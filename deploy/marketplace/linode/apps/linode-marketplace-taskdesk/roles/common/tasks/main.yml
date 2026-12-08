@@ -1,5 +1,0 @@
----
-# apt may be busy right after the first boot: the installer waits for its lock, and the helper upgrades what is there.
-- name: Update system packages
-  import_role:
-    name: update_pkgs

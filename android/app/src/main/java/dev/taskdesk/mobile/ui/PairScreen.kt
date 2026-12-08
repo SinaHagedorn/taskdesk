@@ -103,13 +103,13 @@ fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit, joining: Boolean
     ) {
         Text("Connect to Taskdesk", style = MaterialTheme.typography.headlineSmall, color = p.ink)
         Text(
-            "On your computer, open Taskdesk and press ⇧I (or ⌘K › Connect the phone app), then point the camera at the " +
-                "QR code. Tailscale must be on, on this phone too.",
+            "Scan the QR code your server's setup showed you (the join link). A new one: Settings › Taskdesk network › " +
+                "Add a phone, on a computer that is in already. No Tailscale needed.",
             color = p.inkMuted,
         )
         Text(
-            "Your server runs the Taskdesk network? Then use Settings › Taskdesk network › Add a phone instead: that code " +
-                "needs no Tailscale on this phone.",
+            "Server in your tailnet instead? Press ⇧I on your computer and scan that code, with Tailscale on, on this " +
+                "phone too.",
             color = p.inkMuted,
         )
         if (joining) Text("Joining the Taskdesk network…", color = p.ink, style = MaterialTheme.typography.titleMedium)

@@ -172,7 +172,7 @@ export function ConnectModel({ server, shared, admin = false, onKeys }: { server
           <TerminalPane spec={term} onClose={() => setTerm(null)} />
         </div>
       )}
-      {term && <p className="tm-note">A browser window opens for the sign-in where needed. The tour goes on by itself when the model is ready.</p>}
+      {term && <p className="tm-note">Press Open sign-in page when it shows (it opens in your own browser, also when Taskdesk runs on a server) and enter the code there if one is shown. The tour goes on by itself when the model is ready.</p>}
       {note && <p className="tm-note">{note}</p>}
     </div>
   );

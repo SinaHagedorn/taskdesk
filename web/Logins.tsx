@@ -13,6 +13,7 @@ import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
 import { ConnectorCatalog, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
 import { CATALOG, byAgent, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
+import { isTyping } from './typing.ts';
 
 const STATE_TEXT: Record<LoginConnector['state'], string> = { ok: 'OK', error: 'Sign-in broken', expired: 'Sign-in expired', 'needs-login': 'Not signed in' };
 const label = (s: Pick<LoginSecret, 'service' | 'name'>) => (s.service === 'taskdesk' ? s.name : `${s.service} / ${s.name}`);
@@ -373,8 +374,7 @@ export function Logins({
         else onClose();
         return;
       }
-      const t = document.activeElement as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      if (isTyping(e)) return;
       const key = (fn: () => void) => (e.preventDefault(), e.stopImmediatePropagation(), fn());
       if (e.key === 'r') key(load);
       else if (e.key === '/') key(() => searchRef.current?.focus());

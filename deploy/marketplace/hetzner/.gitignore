@@ -1,2 +1,0 @@
-# build.sh copies the shared first-login script here for the build and removes it again
-apps/hetzner/taskdesk/files/etc/profile.d/taskdesk-first-login.sh

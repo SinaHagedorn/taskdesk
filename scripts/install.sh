@@ -219,7 +219,8 @@ Q="Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
 # window reloads itself), so the app is rebuilt only when its own files changed. Then it is built off to the side,
 # swapped in while closed for a moment, registered again (else the Dock can show the plain Electron icon) and opened
 # again when it was open.
-# An optional server address is remembered across app updates. Without it the app opens the local service.
+# An optional server address (a server in your tailnet; a server on the Taskdesk network joins with TASKDESK_JOIN, at
+# the end) is remembered across app updates. Without it the app opens the local service.
 if [ -n "${TASKDESK_URL:-}" ]; then
   SERVER_FILE="$HOME/Library/Application Support/Taskdesk/server.json" node -e 'require("./electron/server.cjs").write(process.env.SERVER_FILE, process.env.TASKDESK_URL)'
   ok "App server: $TASKDESK_URL"
@@ -369,6 +370,24 @@ if [ -f "$HOME/.taskdesk/chrome-extension/config.js" ] && [ -d "$ROOT/chrome-ext
     && ok "Chrome extension: updated" || warn "Chrome extension: could not update files"
 fi
 if [ "${RESTART_AT_END:-0}" = 1 ]; then "$ROOT/scripts/restart-service.sh" --detached; fi
+# A Taskdesk server's join link (taskdesk://join?…: the end of its setup, Settings › Taskdesk network, or
+# `sudo taskdesk-join` on it): the app joins that server's network and opens on it. It asks once, naming the server
+# (open-url in electron/main.cjs), the same as pasting the link with File › Change Server….
+JOINING=0
+if [ -n "${TASKDESK_JOIN:-}" ]; then
+  case "$TASKDESK_JOIN" in
+    taskdesk://join\?*)
+      if [ -d "$APP" ] && open -a "$APP" "$TASKDESK_JOIN" 2>/dev/null; then
+        JOINING=1; ok "App: joining your server (click Join in the app)"
+      else
+        warn "App: could not open the join link; open Taskdesk and paste it with File › Change Server…"
+      fi ;;
+    *) warn "TASKDESK_JOIN is not a join link (taskdesk://join?…); open Taskdesk and paste the link with File › Change Server…" ;;
+  esac
+fi
 echo
 echo "Done. Open Taskdesk:  open \"$APP\""
 echo "Log: ~/.taskdesk/service.log. The welcome tour starts on the first open."
+if [ "$JOINING" = 0 ]; then
+  echo "Have a Taskdesk server? Paste its join link (taskdesk://join?…) in the app: the welcome tour's Join your server, or File › Change Server…"
+fi

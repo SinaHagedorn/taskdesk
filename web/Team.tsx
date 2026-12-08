@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
 import { getMe, initial, myId, personColor, personName } from './team.ts';
+import { isTyping } from './typing.ts';
 
 /** A small round badge with the person's initial in their colour. */
 export function Avatar({ person, size = 18, title }: { person: string | null | undefined; size?: number; title?: string }) {
@@ -38,10 +39,7 @@ export function useKeys(handler: (e: KeyboardEvent) => boolean) {
   }, []);
 }
 
-export const typing = () => {
-  const el = document.activeElement as HTMLElement | null;
-  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
-};
+export const typing = () => isTyping();
 
 /** The kit's own key for the person's gateway: never set or deleted here (server/kit.ts refuses it). */
 

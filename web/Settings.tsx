@@ -12,6 +12,7 @@ import { I } from "./icons.tsx";
 import { Embedded } from "./surface.tsx";
 import { catalogEntries, findRow, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
 import { InfoTip, shortNote } from "./ui.tsx";
+import { isTyping } from "./typing.ts";
 
 export type SettingsId =
   | "accounts"
@@ -148,7 +149,7 @@ export function Settings({
       }
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
       const el = document.activeElement as HTMLElement | null;
-      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+      if (isTyping(e)) return;
       window.setTimeout(() => {
         if (e.defaultPrevented || document.activeElement !== el) return;
         searchRef.current?.focus();
@@ -332,12 +333,14 @@ export function SetGroup({ title, tip, note, actions, children }: { title?: Reac
   );
 }
 
-/** One switch row: the label left, the switch right; the whole row toggles. `tip` says what it does. */
+/** One switch row: the label left, the switch right; the whole row toggles. `tip` says what it does: an ⓘ after the
+ *  label shows it on hover or focus (a click on the ⓘ does not toggle the switch). */
 export function SetSwitch({ label, on, onChange, keys, disabled, tip }: { label: string; on: boolean; onChange: (on: boolean) => void; keys?: string; disabled?: boolean; tip?: string }) {
   return (
-    <label className={`mrow set-row ${disabled ? "off" : ""}`} data-tip={tip ? `${tip}${keys ? ` · ${keys}` : ""}` : undefined}>
+    <label className={`mrow set-row ${disabled ? "off" : ""}`} data-tip={!tip && keys ? keys : undefined}>
       <span className="set-label">
         {tr(label)}
+        {tip && <RowInfo tip={tip} />}
         {keys && <kbd>{keys}</kbd>}
       </span>
       <input type="checkbox" role="switch" className="switch" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
@@ -345,17 +348,32 @@ export function SetSwitch({ label, on, onChange, keys, disabled, tip }: { label:
   );
 }
 
+/** The ⓘ of a settings row: its tip in a small card. Inside a switch row's label a click must not toggle the switch. */
+function RowInfo({ tip }: { tip: string }) {
+  return (
+    <span className="set-info" onClick={(e) => e.preventDefault()}>
+      <InfoTip>{tr(tip)}</InfoTip>
+    </span>
+  );
+}
+
 /** A row with a value or a button on the right. */
 export function SetRow({ label, sub, tip, children }: { label: ReactNode; sub?: ReactNode; tip?: string; children?: ReactNode }) {
   return (
-    <div className="mrow set-row" data-tip={tip}>
+    <div className="mrow set-row">
       {sub ? (
         <span className="set-label set-label-2">
-          <span>{typeof label === "string" ? tr(label) : label}</span>
+          <span>
+            {typeof label === "string" ? tr(label) : label}
+            {tip && <RowInfo tip={tip} />}
+          </span>
           <span className="set-sub">{sub}</span>
         </span>
       ) : (
-        <span className="set-label">{typeof label === "string" ? tr(label) : label}</span>
+        <span className="set-label">
+          {typeof label === "string" ? tr(label) : label}
+          {tip && <RowInfo tip={tip} />}
+        </span>
       )}
       <span className="set-value">{children}</span>
     </div>

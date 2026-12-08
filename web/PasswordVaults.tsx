@@ -8,6 +8,7 @@ import { SetGroup, SetRow } from "./Settings.tsx";
 import { Select } from "./ui.tsx";
 import { SITE_LOGINS_EVENT } from "./Mac.tsx";
 import { PW_APPS, PwAppLogo, type PwApp } from "./pwapps.tsx";
+import { isTyping } from "./typing.ts";
 
 const LEVEL: Record<PwLevel, { label: string; tip: string }> = {
   free: { label: "Fills at once", tip: "Agents use these logins without asking you. The key is on this server." },
@@ -25,10 +26,7 @@ const base64Of = (f: File) =>
     r.readAsDataURL(f);
   });
 
-const typing = (e: KeyboardEvent) => {
-  const t = e.target as HTMLElement | null;
-  return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
-};
+const typing = (e: KeyboardEvent) => isTyping(e);
 
 /** ⌘K "New vault" / "Import passwords": opens Settings › Passwords and starts that action there. The page may mount
  *  only after the call, so the wish waits here until it does. */

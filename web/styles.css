@@ -451,6 +451,13 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .term-head { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px 0 14px; color: #d6d3d1; font-size: var(--fs-xs); border-bottom: 1px solid #2e2a26; }
 .term-title { flex: 1; min-width: 0; font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .term-head .btn { color: #d6d3d1; }
+.term-signin { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 14px; color: #d6d3d1; font-size: var(--fs-xs); border-bottom: 1px solid #2e2a26; }
+.term-signin-text { color: #a8a29e; }
+.term-signin .btn.primary { background: #f5f5f4; color: #1c1917; border-color: #f5f5f4; }
+.term-head .btn.ghost { color: #d6d3d1; }
+.term-code { display: inline-flex; align-items: center; gap: 8px; padding: 3px 4px 3px 8px; border: 1px solid #44403c; border-radius: 6px; background: #292524; color: #f5f5f4; font-family: var(--font-mono); font-size: var(--fs-sm); letter-spacing: 0.04em; cursor: pointer; }
+.term-code:hover { border-color: #78716c; }
+.term-code-copy { padding: 1px 6px; border-radius: 4px; background: #44403c; color: #d6d3d1; font-family: var(--font-sans, inherit); font-size: var(--fs-xs); letter-spacing: 0; }
 .term-head .btn:hover { background: #2e2a26; color: #fafaf8; }
 .term-ok { color: #4ade80; }
 .term-starting { color: #a8a29e; }
@@ -611,7 +618,8 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 .acct-note { color: var(--ink-faint); font-size: var(--fs-xs); }
 .acct-opts { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--fs-sm); }
 .acct-opts label { display: inline-flex; align-items: center; gap: 8px; }
-.limit-banner { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--danger); font-size: var(--fs-sm); }
+.limit-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--danger); font-size: var(--fs-sm); }
+.limit-banner-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .srow.moved:not(.sel) { opacity: .55; }
 /* Pin a task (web/pins.ts): on hover at the row's right, kept visible (accent) on a pinned row. */
 .srow { position: relative; }
@@ -670,6 +678,7 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .composer:has(textarea.polishing) { box-shadow: var(--shadow-card), 0 0 0 2px var(--surface-strong); }
 .composer-meta { display: inline-flex; align-items: center; gap: 4px; }
 .attach-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px -4px; }
+.chat-foot .composer .attach-row { margin: 8px 0 8px -4px; }
 .attach { display: inline-flex; align-items: center; gap: 8px; max-width: 260px; padding: 4px 4px 4px 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
 .attach.bad { border-color: var(--danger, #dc2626); }
 .attach img, .attach-icon { width: 34px; height: 34px; border-radius: 4px; object-fit: cover; flex: none; }
@@ -1234,25 +1243,18 @@ div.out-row { cursor: default; }
 .place-text .pick-path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .place-row kbd { margin-left: auto; }
 
-/* This Mac's CPU, memory and disk (server/system.ts): a small line above the sidebar footer, and a red notice
-   with a fix button when one is near its limit, red like the usage limit banner. */
-.sys-line { display: flex; gap: 10px; margin: 0 14px 6px; font-size: var(--fs-2xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+/* The machine list (developer mode): one short line per machine, a dot, its whole name and only what is wrong
+   (red), or "offline" (faint). The numbers are in the line's tooltip. A red notice with a fix button shows for
+   everyone when this machine is near its limit, red like the usage limit banner. */
+.sys-line { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0 14px 6px; font-size: var(--fs-2xs); line-height: 16px; color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sys-line .bad { color: var(--danger); font-weight: 600; }
-/* The numbers in fixed slots: "100%" and "562G" are the widest (gb() switches to T at 1000 G). */
-.sys-n { display: inline-block; min-width: 4.4ch; text-align: right; }
-/* More than one host: one line each, the label in a fixed column; at most about six lines, then it scrolls. */
-.sys-hosts.multi { max-height: 112px; overflow-y: auto; margin-bottom: 6px; }
-/* A divider line between the session list and the server lines, like Claude desktop's sidebar footer. */
-.sys-hosts { flex: none; border-top: 1px solid var(--line); margin: 0 14px; padding-top: 8px; }
-.sys-hosts .sys-line { margin-left: 0; margin-right: 0; }
-.sys-hosts.multi .sys-line { margin-bottom: 2px; gap: 0; }
-.sys-hosts.multi .sys-dot { margin-right: 3px; }
-/* Thin vertical lines between host, CPU, RAM and disk so the columns read at a glance. */
-.sys-hosts.multi .sys-line > span:not(.sys-dot) + span { border-left: 1px solid var(--line); padding-left: 3px; margin-left: 1px; }
-.sys-hosts.multi .sys-host { flex-basis: 66px; }
-.sys-host { flex: 0 0 72px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); font-weight: 600; }
-.sys-line { align-items: center; }
-.sys-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; margin-right: -3px; }
+.sys-hosts { flex: none; border-top: 1px solid var(--line); margin: 0 14px; padding-top: 6px; max-height: 112px; overflow-y: auto; }
+.sys-hosts .sys-line { margin: 0 0 2px; }
+.sys-host { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); font-weight: 500; }
+.sys-line.off .sys-host { color: var(--ink-faint); }
+.sys-state { flex: none; }
+.sys-state:empty { display: none; }
+.sys-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; }
 .sys-dot.on { background: #22a559; }
 .sys-dot.off { background: var(--ink-faint); box-shadow: inset 0 0 0 1px var(--line); }
 .disk-warn { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; margin: 0 10px 6px; padding: 5px 6px 5px 9px; border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--danger); font-size: var(--fs-xs); line-height: 1.35; }
@@ -2310,8 +2312,12 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .uplan-warn { margin-left: 8px; font-size: var(--fs-xs); color: var(--warn, #b7791f); }
 .udaily { display: flex; align-items: flex-end; gap: 4px; height: 120px; padding: 12px 14px 8px; }
 .udaily-col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: 4px; }
-.udaily-stack { display: flex; flex-direction: column-reverse; min-height: 1px; border-radius: 3px; overflow: hidden; background: var(--ink); }
+.udaily-stack { display: flex; flex-direction: column-reverse; min-height: 1px; border-radius: 3px; background: var(--ink); }
 .udaily-stack > span { min-height: 0; }
+.udaily-stack > span:first-child { border-radius: 0 0 3px 3px; }
+.udaily-stack > span:last-child { border-radius: 3px 3px 0 0; }
+.udaily-stack > span:only-child { border-radius: 3px; }
+.udaily-stack:hover, .udaily-stack > span:hover { z-index: 5; }
 .udaily-day { font-size: var(--fs-2xs); text-align: center; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .udaily.dense { gap: 2px; }
 .udaily.dense .udaily-day { white-space: nowrap; overflow: visible; }
@@ -2781,7 +2787,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 /* Quiet sidebar bottom: only the account row stays. The CPU / RAM / disk line (and the other computers) floats above it
    while the pointer is on the bottom or it has focus; when something is near its limit it shows in the list instead. */
 .side-bottom { position: relative; flex: none; }
-.side-bottom > .sys-hosts.quiet { position: absolute; left: 0; right: 0; bottom: 100%; margin: 0; padding: 8px 14px 4px; background: var(--sidebar); opacity: 0; pointer-events: none; transition: opacity 120ms ease; z-index: 2; }
+.side-bottom > .sys-hosts.quiet { position: absolute; left: 0; right: 0; bottom: 100%; margin: 0; padding: 6px 14px 4px; border-top: 1px solid var(--line); background: var(--sidebar); opacity: 0; pointer-events: none; transition: opacity 120ms ease; z-index: 2; }
 .side-bottom:hover > .sys-hosts.quiet, .side-bottom:focus-within > .sys-hosts.quiet { opacity: 1; pointer-events: auto; }
 
 /* The one "Set up" item, bottom left of the sidebar (AppsBox.tsx): its head opens the setup session, a row per app. */
@@ -3261,6 +3267,8 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 
 /* ⓘ with a hover card (InfoTip in web/ui.tsx). */
 .infotip { position: relative; display: inline-flex; vertical-align: middle; }
+/* The ⓘ after a settings row's label (SetSwitch, SetRow in web/Settings.tsx), close to the label. */
+.set-info { display: inline-flex; margin-left: -4px; }
 .infotip-btn { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-faint); cursor: help; }
 .infotip-btn:hover, .infotip:focus-within .infotip-btn { color: var(--ink); background: var(--surface-hover); }
 .infotip-card {
@@ -3269,6 +3277,12 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
   font-size: var(--fs-sm); font-weight: 400; line-height: 19px; letter-spacing: 0; text-transform: none; white-space: normal; text-align: left; cursor: auto;
 }
 .infotip.end .infotip-card { left: auto; right: -8px; }
+/* Keep row help inside the settings pane even when its icon sits near the right edge. */
+.set-row { position: relative; }
+.set-info .infotip { position: static; }
+.set-info .infotip-card { left: 16px; max-width: min(340px, calc(100% - 32px)); margin-top: 0; }
+.set-info .infotip-card::before { top: -16px; height: 16px; }
+
 /* a bridge, so the pointer can move from the ⓘ into the card */
 .infotip-card::before { content: ""; position: absolute; left: 0; right: 0; top: -8px; height: 8px; }
 .infotip:hover .infotip-card, .infotip:focus-within .infotip-card { display: block; }

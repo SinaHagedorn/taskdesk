@@ -78,6 +78,27 @@ test('a run with something for the person surfaces; only the quiet end stays in 
   assert.equal(workflowEnd('A new mail from Google needs your answer.', 0, { status: 'archived', pending: null }), 'reply');
 });
 
+// quietFyi (on by default): the run itself decides that its report needs no one; the report stays, the Quiet line ends it.
+test('quiet report: a report whose last line starts with "Quiet:" stays in Workflows only with quietFyi', () => {
+  const report = 'Merged PR #668 after a review of the diff.\n\nQuiet: #668 merged, nothing else needs Bob.';
+  assert.equal(isQuietEnd(report), false);
+  assert.equal(isQuietEnd(report, true), true);
+  assert.equal(workflowEnd(report, 0, { status: 'archived', pending: null }), 'reply');
+  assert.equal(workflowEnd(report, 0, { status: 'archived', pending: null }, true), null);
+  // A question after the Quiet line, or no Quiet line at all, still surfaces.
+  assert.equal(isQuietEnd('Quiet: nothing new.\nBut should I also watch the other repo?', true), false);
+  assert.equal(workflowEnd('PR #29 is merged; should I release it?', 0, undefined, true), 'reply');
+  // An open card always counts.
+  assert.equal(workflowEnd(report, 1, undefined, true), 'ask');
+  // The report stays in the chat: only a bare Quiet line is hidden.
+  assert.equal(quietLineToHide([{ id: 'a', kind: 'assistant', text: report }], report), null);
+  assert.equal(quietLineToHide([{ id: 'a', kind: 'assistant', text: 'Quiet: nothing.' }], 'Quiet: nothing.'), 'a');
+  // The note tells the run that it decides.
+  assert.match(quietNote('Bob', true), /you decide whether Bob must see this run/);
+  assert.match(quietNote('Bob', true), /"Failed:"/);
+  assert.doesNotMatch(quietNote('Bob'), /you decide/);
+});
+
 test('every scheduled run tells the agent how to end quietly', () => {
   assert.match(quietNote('Bob'), /starts with "Quiet:"/);
   assert.match(quietNote('Bob'), /Needs you/);

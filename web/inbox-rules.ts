@@ -144,6 +144,13 @@ export function viewThreads(threads: InboxThread[], view: InboxView, now: number
 export const needsCount = (threads: InboxThread[], now: number) =>
   threads.filter((t) => (t.state === "needs" || t.state === "draft") && !(t.snoozeUntil && t.snoozeUntil > now)).length;
 
+/** Each channel chip's number: the threads its Inbox list shows (every open, not snoozed thread, FYI included). */
+export function sourceCounts(threads: InboxThread[], now: number): Map<string, number> {
+  const c = new Map<string, number>();
+  for (const t of viewThreads(threads, "inbox", now)) c.set(t.source, (c.get(t.source) ?? 0) + 1);
+  return c;
+}
+
 /** The next thread after `id` in the list, else the one before it (after Done or Send). */
 export function neighbour(list: InboxThread[], id: string): string | null {
   const i = list.findIndex((t) => t.id === id);

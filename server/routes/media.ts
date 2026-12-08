@@ -81,14 +81,27 @@ function realRoots(roots: string[]): string[] {
   return out;
 }
 
-/** Whether a card can show this file: a media file (by its extension) in one of mediaRoots(). Same check as sendMedia. */
+/** Whether a card can show this file: a media file (by its extension) in one of mediaRoots() that the service can read.
+ *  Same check as sendMedia. */
 export function mediaServable(f: string): boolean {
+  return !mediaProblem(f);
+}
+
+/** Why a card cannot show this file: `unreadable` when it is a media file in place but the service may not read it (a
+ *  copy that kept mode 600 on a shared server), `invalid` for every other reason, null when it can. */
+export function mediaProblem(f: string): 'invalid' | 'unreadable' | null {
   try {
     const file = fs.realpathSync(path.resolve(f));
     const roots = realRoots(mediaRoots());
-    return !!MEDIA_MIME[path.extname(file).toLowerCase()] && roots.some((r) => file.startsWith(r + path.sep)) && fs.statSync(file).isFile();
+    if (!MEDIA_MIME[path.extname(file).toLowerCase()] || !roots.some((r) => file.startsWith(r + path.sep)) || !fs.statSync(file).isFile()) return 'invalid';
+    try {
+      fs.accessSync(file, fs.constants.R_OK);
+    } catch {
+      return 'unreadable';
+    }
+    return null;
   } catch {
-    return false;
+    return 'invalid';
   }
 }
 

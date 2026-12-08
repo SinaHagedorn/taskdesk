@@ -14,6 +14,10 @@ export type CuaConnector = 'cua_mac' | 'cua_pc';
 export const CUA_CONNECTORS: readonly CuaConnector[] = ['cua_mac', 'cua_pc'];
 /** The one process a computer without general `spawn` (Windows) starts for the server. */
 export const CUA_ARGV = ['cua-driver', 'mcp'] as const;
+/** Every name Cua Driver runs under as a connector: the Mac's own (kit recipe), and on a server the person's computer. */
+export const CUA_SERVER_NAMES = ['cua-driver', ...CUA_CONNECTORS] as const;
+/** Claude Code permission rules that keep every Cua Driver tool away (a whole server: `mcp__<name>`). */
+export const CUA_OFF_TOOLS = CUA_SERVER_NAMES.map((n) => `mcp__${n}`);
 
 export type CuaInput = {
   /** The connected computer's platform, else the paired one's; null: none known (older pairings are Macs). */
@@ -26,11 +30,13 @@ export type CuaInput = {
   caps: readonly string[];
   /** The person lets their computer run without asking. */
   auto: boolean;
+  /** Computer use is on for the person (not turned off: Settings › Features, the first-start question). */
+  allowed?: boolean;
 };
 
 /** The Cua connector this person's tasks get, or null. */
 export function cuaConnector(i: CuaInput): CuaConnector | null {
-  if (!i.auto || !i.present) return null;
+  if (i.allowed === false || !i.auto || !i.present) return null;
   if ((i.platform ?? 'mac') === 'mac') return 'cua_mac';
   return i.online && i.caps.includes('cua') ? 'cua_pc' : null;
 }

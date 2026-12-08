@@ -9,19 +9,28 @@ import { isMultiplayer } from './team.ts';
 import { ConnectModel } from './TourModel.tsx';
 import { AllowMac, canAllowMac } from './AllowMac.tsx';
 import { forgetScreen, keepScreen, resumeScreen } from './tourresume.ts';
+import { isTyping } from './typing.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
+/** The desktop app's File › Change Server…: the start page with the field for a server's join link (electron/main.cjs). */
+const joinServerApp = () => (inElectron ? (window as Window & { taskdeskApp?: { changeServer?: () => Promise<boolean> } }).taskdeskApp?.changeServer : undefined);
 
-type Screen = 'hello' | 'use' | 'model' | 'access' | 'how' | 'practice' | 'ready';
-// The permissions screen only where the Mac app can show them (Mac, Electron).
+type Screen = 'hello' | 'use' | 'model' | 'computer' | 'access' | 'how' | 'practice' | 'ready';
+// Computer use only where the Mac app can show its permissions (Mac, Electron): first the question whether agents may
+// use apps on this computer at all ('computer'); only a yes shows the permissions it needs ('access'), a no asks nothing.
 // 'use': everyday work or software development; it sets the Developer switch (web/features.ts, Settings › Features).
-const FIRST_RUN: Screen[] = canAllowMac() ? ['hello', 'use', 'model', 'access', 'practice'] : ['hello', 'use', 'model', 'practice'];
+const FIRST_RUN: Screen[] = canAllowMac() ? ['hello', 'use', 'model', 'computer', 'access', 'practice'] : ['hello', 'use', 'model', 'practice'];
 /** The answers of the "How will you use Taskdesk?" screen. */
 const USES: { dev: boolean; key: string; title: string; about: string }[] = [
   { dev: false, key: '1', title: 'Everyday work', about: 'Research, email, documents, planning, errands. Taskdesk keeps folders, code and model details out of your way.' },
   { dev: true, key: '2', title: 'Software development', about: 'Agents work in your repositories: folders and branches on every task, the terminal, code changes and model details.' },
 ];
-const TOUR: Screen[] = canAllowMac() ? ['how', 'access', 'practice', 'ready'] : ['how', 'practice', 'ready'];
+/** The answers of the "Should agents use apps on this computer?" screen. */
+const COMPUTER: { on: boolean; key: string; title: string; about: string }[] = [
+  { on: false, key: '1', title: 'Not now', about: 'Agents work in their own browser and with their own tools. Nothing on this computer asks for a permission. You can turn it on later in Settings › Features.' },
+  { on: true, key: '2', title: 'Yes, let agents use apps here', about: 'For apps without a website. Agents click and type in the background with Cua Driver, never with your mouse. The next screen shows the two macOS permissions it needs.' },
+];
+const TOUR: Screen[] = canAllowMac() ? ['how', 'computer', 'access', 'practice', 'ready'] : ['how', 'practice', 'ready'];
 /** What comes after the tour: the setup task (first start), a new task, or the app as it is. */
 export type TourEnd = 'agent' | 'task' | 'none';
 
@@ -46,6 +55,8 @@ export function Onboarding({
   const [setup, setSetup] = useState<SetupInfo | null>(null);
   // A model choice is open on the agent connection: its fields and terminal own the keys.
   const [connecting, setConnecting] = useState(false);
+  // The answer of the 'computer' screen (null: not picked yet). No: the permissions screen is left out.
+  const [cu, setCu] = useState<boolean | null>(null);
   // The answer of the 'use' screen (null: not picked yet).
   const [dev, setDev] = useState<boolean | null>(null);
   // For the wording only: the pick on the 'use' screen, else the saved switch.
@@ -97,9 +108,24 @@ export function Onboarding({
     const i = SCREENS.indexOf(screen);
     // The name is kept as soon as the person goes on, so a restart later in the tour does not ask it again.
     if (screen === 'hello') void api.saveSettings({ name: name.trim() || setup?.name }).catch(() => {});
-    if (i >= SCREENS.length - 1) return end();
-    setScreen(SCREENS[i + 1]);
-  }, [SCREENS, screen, end, name, setup]);
+    const to = SCREENS[i + 1] === 'access' && cu === false ? i + 2 : i + 1;
+    if (to > SCREENS.length - 1) return end();
+    setScreen(SCREENS[to]);
+  }, [SCREENS, screen, end, name, setup, cu]);
+  // Computer use or not: saved at once (Settings › Features › Computer use), then on; a no skips the permissions.
+  const pickComputer = useCallback(
+    (on: boolean) => {
+      setCu(on);
+      void api.saveSettings({ features: { computerUse: on } }).catch(() => {});
+      // The setup checklist follows: a no declines its computer-use item, so its agent does not ask again.
+      void api.setupItem('cua', on ? 'unskip' : 'decline').catch(() => {});
+      const i = SCREENS.indexOf(screen);
+      const to = !on && SCREENS[i + 1] === 'access' ? i + 2 : i + 1;
+      if (to > SCREENS.length - 1) return end();
+      setScreen(SCREENS[to]);
+    },
+    [SCREENS, screen, end],
+  );
   // Everyday work or software development: saved at once as the Developer switch, then on to the next screen.
   const pickUse = useCallback(
     (d: boolean) => {
@@ -110,14 +136,30 @@ export function Onboarding({
     [next],
   );
   const back = useCallback(() => {
-    setScreen((s) => SCREENS[Math.max(0, SCREENS.indexOf(s) - 1)]);
-  }, [SCREENS]);
+    setScreen((s) => {
+      const i = SCREENS.indexOf(s);
+      const to = SCREENS[i - 1] === 'access' && cu === false ? i - 2 : i - 1;
+      return SCREENS[Math.max(0, to)];
+    });
+  }, [SCREENS, cu]);
 
   // Every key belongs to the tour while it is open: nothing reaches the app behind it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (screen === 'model' && connecting && !ready) return;
       e.stopPropagation();
+      if (screen === 'computer' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const c = COMPUTER.find((x) => x.key === e.key);
+        if (c) {
+          e.preventDefault();
+          pickComputer(c.on);
+          return;
+        }
+        if (e.key === 'Enter' && cu === null) {
+          e.preventDefault();
+          return;
+        }
+      }
       if (screen === 'use' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const u = USES.find((x) => x.key === e.key);
         if (u) {
@@ -132,7 +174,14 @@ export function Onboarding({
       }
       // The practice handles its own keys, Esc too (a step may want it; else it skips the rest of the tour).
       if (screen === 'practice') return;
-      const typing = (e.target as HTMLElement | null)?.tagName === 'INPUT';
+      const typing = isTyping(e);
+      // J: this computer's agents need no model of their own when a server runs them: join that server instead.
+      const join = joinServerApp();
+      if (screen === 'model' && !ready && !server && join && !typing && e.key.toLowerCase() === 'j' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        void join();
+        return;
+      }
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         if (screen === 'model' && !ready) return;
@@ -154,7 +203,7 @@ export function Onboarding({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [screen, name, setup, ready, connecting, next, back, finish, end, dev, pickUse]);
+  }, [screen, name, setup, ready, connecting, next, back, finish, end, dev, pickUse, server, cu, pickComputer]);
 
   const first = (name.trim() || setup?.name || '').split(/\s+/)[0];
 
@@ -226,14 +275,45 @@ export function Onboarding({
           </section>
         )}
 
-        {screen === 'access' && (
+        {screen === 'computer' && (
           <section className="tour-card">
             <p className="tour-eyebrow">This computer</p>
-            <h1>Allow Taskdesk on this computer.</h1>
+            <h1>Should agents use apps on this computer?</h1>
+            <p className="tour-lede">Most tasks need no apps on your computer. Say yes only if agents should work in apps here, for example a desktop app without a website.</p>
+            <div className="tour-uses" role="radiogroup" aria-label="Should agents use apps on this computer?">
+              {COMPUTER.map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={cu === c.on}
+                  className={`tour-use ${cu === c.on ? 'on' : ''}`}
+                  onClick={() => pickComputer(c.on)}
+                  title={`${c.title} (${c.key})`}
+                >
+                  <kbd>{c.key}</kbd>
+                  <b>{c.title}</b>
+                  <span>{c.about}</span>
+                </button>
+              ))}
+            </div>
+            <div className="tour-foot">
+              <button type="button" className="btn ghost" onClick={back}>
+                Back <kbd>←</kbd>
+              </button>
+              <span className="tour-wait">Pick one to go on</span>
+            </div>
+          </section>
+        )}
+
+        {screen === 'access' && (
+          <section className="tour-card">
+            <p className="tour-eyebrow">Computer use</p>
+            <h1>Allow computer use on this computer.</h1>
             <p className="tour-lede">
-              macOS asks for each of these once. Press Allow, switch it on in the window that opens, and the tick turns on by itself. You can skip any of them and come back later from the setup checklist.
+              macOS asks for two permissions for Cua Driver, the helper agents use for apps. Press Allow: a window walks you through both, and the tick turns on by itself.
             </p>
-            <AllowMac />
+            <AllowMac only="computer" />
             <Footer onNext={next} onBack={back} />
           </section>
         )}
@@ -299,6 +379,14 @@ export function Onboarding({
                   </p>
                 )}
                 <ConnectModel server={server} shared={isMultiplayer()} admin={admin} onKeys={setConnecting} />
+                {!server && joinServerApp() && (
+                  <p className="tm-note">
+                    Have a Taskdesk server? Its agents run there, with the server’s model accounts: join it with the link its setup gave you (taskdesk://join?…).{' '}
+                    <button type="button" className="btn sm" onClick={() => void joinServerApp()?.()} data-tip="Paste your server's join link · J">
+                      Join your server <kbd>J</kbd>
+                    </button>
+                  </p>
+                )}
               </>
             )}
             {ready ? (

@@ -32,3 +32,9 @@ test('spawn: everything with `spawn`; with only `cua` exactly cua-driver mcp', (
   assert.equal(spawnAllowed(['resume', 'cua'], { argv: ['cua-driver', 'mcp'], script: 'calc.exe' }), false);
   assert.equal(spawnAllowed(['resume'], { argv: ['cua-driver', 'mcp'] }), false, 'no driver, nothing');
 });
+
+test('computer use turned off: no Cua connector, whatever the computer can do', () => {
+  assert.equal(cuaConnector({ platform: 'mac', present: true, online: true, caps: ['spawn'], auto: true, allowed: false }), null);
+  assert.equal(cuaConnector({ platform: 'windows', present: true, online: true, caps: ['cua'], auto: true, allowed: false }), null);
+  assert.equal(cuaConnector({ platform: 'mac', present: true, online: true, caps: ['spawn'], auto: true, allowed: true }), 'cua_mac');
+});

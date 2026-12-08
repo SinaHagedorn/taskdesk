@@ -11,6 +11,7 @@ import { linkTarget } from "./mode.ts";
 import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
 import { FrameHost, framePlace, frameShot, frameSrc, isFilePreview } from "./framehost.ts";
 import { pickScript, type Picked } from "./picker.ts";
+import { isTyping } from "./typing.ts";
 
 /** A picked element for a task's reply box (Chat listens): `{ taskId, pick, file }`, `file` its screenshot or null. */
 export const PICKED_EVENT = "taskdesk:picked";
@@ -497,8 +498,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   useEffect(() => {
     if (hidden) return;
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t?.closest?.("input, textarea, select, [contenteditable='true'], .xterm")) return;
+      if (isTyping(e)) return;
       if (e.key === "V" && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -520,8 +520,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   useEffect(() => {
     if (hidden || !shown) return;
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t?.closest?.("input, textarea, [contenteditable='true'], .xterm")) return;
+      if (isTyping(e)) return;
       const to = previewNavKey(e);
       if (!to) return;
       e.preventDefault();

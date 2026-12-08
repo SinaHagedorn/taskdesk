@@ -382,20 +382,56 @@ test('run_on_mac: setting off (default) shows a card; Always turns it on; then i
   mc.setMacAuto('ann', false);
 });
 
-test('run_on_mac with the setting on while the Mac is away: it waits and runs when the Mac is back', async () => {
+test('run_on_mac with the setting on while the Mac is away longer than the grace: a card, it runs when the Mac is back and the card closes', async () => {
   const { taskdeskTools } = await import('./tools.ts');
   const outcome = { ask: null, done: null } as { ask: { id: string } | null; done: null };
   const tool = taskdeskTools(task.id, () => outcome as never).find((t) => t.name === 'run_on_mac')!;
   mc.setMacAuto('ann', true);
+  process.env.TASKDESK_MAC_GRACE_MS = '300';
   agent.stopMacAgent();
   await until(() => !mc.macConnected('ann'), 'offline');
-  const r = await tool.handler({ why: 'later', command: 'echo back again' });
+  const started = Date.now();
+  // Still away after the grace: the card comes up.
+  const r = await tool.handler({ why: 'later', command: 'echo back again; exit 3' });
+  assert.ok(Date.now() - started >= 250, 'it waited for the grace first');
   assert.match(r.content[0].text, /offline now/);
   const id = outcome.ask!.id;
   assert.equal(runsOf(id).length, 0);
+  heard.length = 0;
   agent.startMacAgent();
   await until(() => runsOf(id).length === 1, 'run after reconnect');
   assert.match((runsOf(id)[0] as { output?: string }).output ?? '', /back again/);
+  // The run answers the card, also with a failing exit code; the agent hears the result.
+  await until(() => heard.some((h) => /exit code 3/.test(h.text)), 'agent hears');
+  assert.equal((store.getEvents(task.id).find((e) => e.id === id) as { answered?: boolean }).answered, true, 'the card closed by itself');
+  delete process.env.TASKDESK_MAC_GRACE_MS;
+  mc.setMacAuto('ann', false);
+});
+
+test('run_on_mac while the Mac is away only a moment (its service restarts): no card, the job runs when it is back', async () => {
+  // Prior tests share this task and stub the runner that normally clears a completed card's pending state.
+  store.updateTask(task.id, { pending: null });
+  const { taskdeskTools } = await import('./tools.ts');
+  const outcome = { ask: null, done: null } as { ask: { id: string } | null; done: null };
+  const tool = taskdeskTools(task.id, () => outcome as never).find((t) => t.name === 'run_on_mac')!;
+  mc.setMacAuto('ann', true);
+  process.env.TASKDESK_MAC_GRACE_MS = '20000';
+  await until(() => mc.macConnected('ann'), 'connected');
+  agent.stopMacAgent();
+  await until(() => !mc.macConnected('ann'), 'offline');
+  const asks = () => store.getEvents(task.id).filter((e) => e.kind === 'ask').length;
+  const before = asks();
+  const call = tool.handler({ why: 'right after an update', command: 'echo quiet wait' });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(asks(), before, 'no card while it waits');
+  agent.startMacAgent();
+  const r = await call;
+  assert.equal(r.isError, undefined, r.content[0].text);
+  assert.match(r.content[0].text, /exit code 0[\s\S]*quiet wait/);
+  assert.equal(outcome.ask, null, 'no card');
+  assert.equal(asks(), before, 'no card at all');
+  assert.equal(store.getTask(task.id)?.pending === 'ask', false);
+  delete process.env.TASKDESK_MAC_GRACE_MS;
   mc.setMacAuto('ann', false);
 });
 

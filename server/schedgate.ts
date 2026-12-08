@@ -121,13 +121,19 @@ export function limitServers<T>(servers: Record<string, T>, allowed: string[] | 
   return Object.fromEntries(Object.entries(servers).filter(([name]) => keep.includes(name) || allowed.includes(name)));
 }
 
-/** A scheduled run's last text says "nothing for the person": one line that starts with `Quiet:`, or no text at all. */
-export function isQuietEnd(lastText: string): boolean {
+/**
+ * A scheduled run's last text says "nothing for the person": one line that starts with `Quiet:`, or no text at all.
+ * `fyi` (the person's quietFyi setting, on by default): the run decided itself that its report is of low impact, so a
+ * report whose last line starts with `Quiet:` counts too; the report stays in the chat, the task goes back to Workflows.
+ */
+export function isQuietEnd(lastText: string, fyi = false): boolean {
   const t = lastText.trim();
-  return !t || (/^quiet:/i.test(t) && !t.includes('\n'));
+  if (!t || (/^quiet:/i.test(t) && !t.includes('\n'))) return true;
+  return fyi && /^quiet:/i.test(t.split('\n').pop()!.trim());
 }
 
-/** The chat line to hide after a scheduled run: its own quiet end ("Quiet: …"), the newest assistant message with that text. */
+/** The chat line to hide after a scheduled run: its own quiet end ("Quiet: …") when it is the whole message, the newest
+ *  assistant message with that text. A quiet report (text above the Quiet line) stays: the person may read it later. */
 export function quietLineToHide(events: { id: string; kind: string; text?: string }[], lastText: string): string | null {
   if (!lastText.trim() || !isQuietEnd(lastText)) return null;
   return [...events].reverse().find((e) => e.kind === 'assistant' && e.text === lastText)?.id ?? null;
@@ -150,14 +156,17 @@ export function doneBackToWorkflows(jobs: number, done: { nextSteps?: unknown[];
  * quiet end puts it back into Workflows. A quiet run keeps what was waiting for the person before it (a reply or a
  * done card not yet put away), unless they had sent the task back (archived). An open card always counts.
  */
-export function workflowEnd(lastText: string, openCards: number, prior?: { status: string; pending: Pending }): Pending {
+export function workflowEnd(lastText: string, openCards: number, prior?: { status: string; pending: Pending }, fyi = false): Pending {
   if (openCards) return 'ask';
   // A failed run is quiet too: Taskdesk counts them and asks once after FAIL_PAUSE in a row (runner.ts).
-  if (!isQuietEnd(lastText) && !isFailedEnd(lastText)) return 'reply';
+  if (!isQuietEnd(lastText, fyi) && !isFailedEnd(lastText)) return 'reply';
   if (prior && prior.status !== 'archived' && (prior.pending === 'reply' || prior.pending === 'done')) return prior.pending;
   return null;
 }
 
-/** Added to every scheduled run's message: how to end a run that has nothing for the person. */
-export const quietNote = (n: string) =>
-  `\n\n[Taskdesk: when this run has nothing for ${n}, end with one line that starts with "${QUIET_PREFIX}" (e.g. "${QUIET_PREFIX} no new mail since 09:00.") and no tool call; the task then stays in Workflows. When the run could not do its work (blocked, a tool, login or access failed), end with one line that starts with "${FAILED_PREFIX}" and the reason, and no card: after ${FAIL_PAUSE} failed runs in a row Taskdesk pauses this job and asks ${n} once. Any other end shows this task to ${n} under Needs you.]`;
+/** Added to every scheduled run's message: how to end a run that has nothing for the person. `fyi` (the person's
+ *  quietFyi setting): the run also decides itself whether a report is worth a place under Needs you. */
+export const quietNote = (n: string, fyi = false) =>
+  fyi
+    ? `\n\n[Taskdesk: you decide whether ${n} must see this run. Needs you is only for what ${n} must act on, decide or would want to know now: a decision or approval, a risk, money, a message from a person to answer, something that went wrong and needs ${n}. Routine work done as planned, a short FYI, nothing new: end with a last line that starts with "${QUIET_PREFIX}" (e.g. "${QUIET_PREFIX} merged #12, nothing else needs ${n}.") and no tool call; a short report above that line may stay, ${n} can read it in the chat, and the task stays in Workflows. When the run could not do its work (blocked, a tool, login or access failed), end with one line that starts with "${FAILED_PREFIX}" and the reason, and no card: after ${FAIL_PAUSE} failed runs in a row Taskdesk pauses this job and asks ${n} once. Any other end shows this task to ${n} under Needs you.]`
+    : `\n\n[Taskdesk: when this run has nothing for ${n}, end with one line that starts with "${QUIET_PREFIX}" (e.g. "${QUIET_PREFIX} no new mail since 09:00.") and no tool call; the task then stays in Workflows. When the run could not do its work (blocked, a tool, login or access failed), end with one line that starts with "${FAILED_PREFIX}" and the reason, and no card: after ${FAIL_PAUSE} failed runs in a row Taskdesk pauses this job and asks ${n} once. Any other end shows this task to ${n} under Needs you.]`;

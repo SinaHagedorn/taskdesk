@@ -42,10 +42,11 @@ function reasonOf({ url, online, status = null, mesh = false }) {
 const TEXT = {
   connecting: { title: 'Connecting to Taskdesk…', body: '' },
   starting: { title: 'Starting Taskdesk…', body: 'The Taskdesk service on this computer is not up yet. This is normal right after you log in.' },
-  // Windows and Linux: no service of its own on this computer (it runs on a Mac or a server); the app needs the address.
+  // Windows and Linux: no service of its own on this computer (it runs on a server or a Mac); the app needs the join link
+  // the server's setup ended with (docs/deploy.md). A tailnet address still works, as the second way.
   noservice: {
     title: 'Connect to your Taskdesk server',
-    body: 'Taskdesk runs on a server (or on a computer). Enter its address, for example https://taskdesk.tailxxxx.ts.net, or paste a join code from Settings › Taskdesk network.',
+    body: 'Paste the join link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.',
   },
   // A server on the Taskdesk network (docs/mesh.md): no Tailscale, the app's own helper connects.
   meshdown: {
@@ -96,8 +97,9 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
     host,
     local: isLocal(url) && !mesh,
     mac,
-    // The field for the server's address or a join code: always outside the Mac (to change it later too); on the Mac
-    // only when the person chose File › Change Server… or opened a join link (otherwise its install script sets it).
+    // The field for the join link (or, on a tailnet, the server's address): always outside the Mac (to change it later
+    // too); on the Mac when the person chose File › Change Server… or the welcome tour's "Join your server" (both call
+    // changeServer), or opened a join link. Otherwise the Mac shows its own local service.
     ask: ask ?? (!mac || changing),
     // Change Server… can be left again: Cancel goes back to the server this app showed.
     cancel: Boolean(changing),
@@ -167,7 +169,7 @@ function offlinePage(state) {
   <div class="next" id="n"></div>
   <button id="r" type="button">Retry now<kbd>↵</kbd></button>
   <div id="m" hidden><p class="alt">Tasks on this Mac don’t need the server.</p><button id="mb" type="button" class="alt-btn">Use this Mac<kbd>M</kbd></button></div>
-  <form id="f" hidden><input id="u" type="text" placeholder="https://taskdesk.example.com or taskdesk://join?…" spellcheck="false" autocomplete="url" aria-label="Taskdesk server address or join code"><button type="submit">Connect</button></form>
+  <form id="f" hidden><input id="u" type="text" placeholder="taskdesk://join?…" spellcheck="false" autocomplete="off" aria-label="Join link of your Taskdesk server" title="The join link from your server’s setup. On a tailnet, the server’s https address works too."><button type="submit">Connect</button></form>
   <div id="su" hidden><p class="alt">No server yet? One with any cloud provider sets itself up, no SSH needed.</p><button id="sub" type="button" class="alt-btn">Set up a new server<kbd>N</kbd></button></div>
   <button id="c" type="button" class="alt-btn" hidden>Cancel<kbd>Esc</kbd></button>
   <div id="cs" hidden><button id="csb" type="button" class="alt-btn" title="Connect to another server, or join one with a code">Change server<kbd>S</kbd></button></div>

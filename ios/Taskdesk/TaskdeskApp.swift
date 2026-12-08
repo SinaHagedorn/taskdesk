@@ -94,7 +94,7 @@ struct PairView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("On your computer, open Taskdesk and press **⇧I** (or ⌘K › Connect the phone app), then point the camera at the QR code. Tailscale must be on, on this \(Device.name) too. A server with its own Taskdesk network needs no Tailscale: scan the code of Settings › Taskdesk network › Add a phone.")
+                    Text("Scan the QR code your server's setup showed you (the join link). A new one: Settings › Taskdesk network › Add a phone, on a computer that is in already. No Tailscale needed. Server in your tailnet instead? Press **⇧I** on your computer and scan that code, with Tailscale on, on this \(Device.name) too.")
                         .font(.callout)
                     scanner
                         .listRowInsets(EdgeInsets())

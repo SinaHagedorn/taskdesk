@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   AUTO_PICK,
   createModelFields,
+  creditBalance,
+  creditFallbacks,
   formatModelName,
   isAutoPick,
   parseSavedDefault,
@@ -91,4 +93,35 @@ test('resolveSessionModel and createModelFields never fall back to Automatic whi
   assert.deepEqual(createModelFields(null, AUTO_PICK, true), { provider: 'auto', model: 'auto' });
   assert.deepEqual(createModelFields(sonnet, neon, true), { provider: 'claude', model: 'sonnet' });
   assert.equal(isAutoPick(null), false);
+});
+
+test('creditFallbacks lists ready, non-limited credit-based providers, OpenRouter first', () => {
+  const now = 1_000_000;
+  const providers = [
+    { id: 'claude', kind: 'claude' as const, name: 'Claude', ready: true, status: 'Claude account' },
+    { id: 'codex-plan', kind: 'codex' as const, name: 'Codex Plan', ready: true, status: 'Logged in using ChatGPT' },
+    { id: 'codex-key', kind: 'codex' as const, name: 'Codex API', ready: true, status: 'OpenAI API key (OPENAI_API_KEY)' },
+    { id: 'antigravity', kind: 'antigravity' as const, name: 'Google Antigravity', ready: true, status: 'Signed in' },
+    { id: 'custom', kind: 'anthropic' as const, name: 'Abliteration.ai', ready: true, status: 'https://api.abliteration.ai' },
+    { id: 'openrouter', kind: 'openrouter' as const, name: 'OpenRouter', ready: true, status: 'Key works · $49.76 left' },
+    { id: 'or-limited', kind: 'openrouter' as const, name: 'OpenRouter Limited', ready: true, status: 'Key works · $10.00 left', limitedUntil: now + 60_000 },
+    { id: 'or-unready', kind: 'openrouter' as const, name: 'OpenRouter Off', ready: false, status: 'Key missing' },
+  ];
+
+  assert.deepEqual(
+    creditFallbacks(providers, undefined, now).map((p) => p.id),
+    ['openrouter', 'custom', 'codex-key'],
+  );
+  // Excludes the current provider.
+  assert.deepEqual(
+    creditFallbacks(providers, 'openrouter', now).map((p) => p.id),
+    ['custom', 'codex-key'],
+  );
+  // Limited provider becomes available again once its reset passes.
+  assert.deepEqual(
+    creditFallbacks(providers, 'claude', now + 120_000).map((p) => p.id),
+    ['openrouter', 'or-limited', 'custom', 'codex-key'],
+  );
+  assert.equal(creditBalance('Key works · $49.76 left'), '$49.76 left');
+  assert.equal(creditBalance('https://api.abliteration.ai'), null);
 });

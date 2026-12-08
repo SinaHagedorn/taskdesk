@@ -490,13 +490,30 @@ function rowIcon(mark: RowMarkKind): ReactNode {
 }
 /** The working wave's period: every row starts on this shared clock, so all rows wave in step. */
 export const WAVE_MS = 1600;
+let waveUsers = 0;
+let waveTimer: ReturnType<typeof setInterval> | undefined;
+/** Put every row's wave animation on the document timeline's origin, so all dots of all rows are in the same phase. */
+function syncWaves() {
+  for (const a of document.getAnimations()) {
+    if ((a as CSSAnimation).animationName === 'rmwave' && a.startTime !== 0) a.startTime = 0;
+  }
+}
 export function RowMark({ mark }: { mark: RowMarkKind }) {
   // Every wave starts at the document timeline's origin (startTime 0), so all rows are in the same phase whenever they
   // mount, re-render or scroll into view. (A per-row negative delay drifted: rows mounted late or hidden started late.)
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     if (mark !== 'working') return;
-    for (const a of ref.current?.getAnimations({ subtree: true }) ?? []) a.startTime = 0;
+    syncWaves();
+    // The browser may create a row's animations after this effect, or restart them on a style change: sync once more
+    // next frame, and keep all rows aligned on a slow timer (one shared timer, see syncWaves).
+    const raf = requestAnimationFrame(syncWaves);
+    waveUsers++;
+    if (!waveTimer) waveTimer = setInterval(syncWaves, 2000);
+    return () => {
+      cancelAnimationFrame(raf);
+      if (--waveUsers <= 0 && waveTimer) { clearInterval(waveTimer); waveTimer = undefined; }
+    };
   }, [mark]);
   const label = ROW_MARK_LABEL[mark];
   const inner =

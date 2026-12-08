@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { I } from "./icons.tsx";
 import { commentsText, embedAspect, fileName, readWidgetMsg, widgetDoc, type Picked, type WidgetComment, type WidgetTheme } from "./widget.ts";
+import { isTyping } from "./typing.ts";
 
 function theme(): WidgetTheme {
   const cs = getComputedStyle(document.documentElement);
@@ -103,7 +104,7 @@ function FullView({ id, taskId, title, html, onClose }: { id: string; taskId: st
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement | null)?.closest?.("input, textarea");
+      const typing = isTyping(e);
       if (e.key === "Escape") {
         e.stopPropagation();
         if (open) { tell({ unpin: open.n }); setOpen(null); setText(""); }

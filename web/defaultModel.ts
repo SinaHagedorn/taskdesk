@@ -91,3 +91,27 @@ export function createModelFields(picked: ModelPick | null, defaultModel: ModelP
   if (incognito) return { model: m.model, provider: isAutoPick(m) ? 'auto' : 'claude' };
   return { model: m.model, provider: m.provider };
 }
+
+/** Ready, non-limited pay-per-use providers the person can click to continue a limited task (not auto-picked at a Claude limit). */
+export function creditFallbacks(
+  providers: Pick<ProviderStatus, 'id' | 'kind' | 'name' | 'ready' | 'status' | 'baseUrl' | 'limitedUntil'>[],
+  current: string | undefined,
+  now = Date.now(),
+): Pick<ProviderStatus, 'id' | 'kind' | 'name' | 'ready' | 'status' | 'baseUrl' | 'limitedUntil'>[] {
+  const cur = current || 'claude';
+  const rank = (k: ProviderKind) => (k === 'openrouter' ? 0 : k === 'anthropic' ? 1 : 2);
+  return providers
+    .filter((p) => {
+      if (p.id === cur || !p.ready) return false;
+      if (p.limitedUntil && p.limitedUntil > now) return false;
+      if (p.kind === 'openrouter' || p.kind === 'anthropic') return true;
+      if (p.kind === 'codex') return !!p.baseUrl || /^OpenAI API key\b/i.test(p.status);
+      return false;
+    })
+    .sort((a, b) => rank(a.kind) - rank(b.kind));
+}
+
+/** Short credit balance from a provider status string ("Key works · $49.76 left" → "$49.76 left"). */
+export function creditBalance(status: string): string | null {
+  return status.match(/\$\d[\d,.]*\s+left\b/i)?.[0] ?? null;
+}

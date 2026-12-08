@@ -4,6 +4,9 @@ import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { wsUrl } from './api.ts';
+import { linksIn, signInFrom, type SignIn } from './termlinks.ts';
+
+const openUrl = (url: string) => window.open(url, '_blank', 'noopener');
 
 /** id "": the service is still starting it (the pane shows at once). token: which start this pane waits for. */
 export type TermSpec = { id: string; label: string; autoClose?: boolean; token?: string };
@@ -11,6 +14,9 @@ export type TermSpec = { id: string; label: string; autoClose?: boolean; token?:
 export function TerminalPane({ spec, onClose }: { spec: TermSpec; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [exit, setExit] = useState<number | null>(null);
+  // A sign-in link (and a device code) in the output: shown above it as a button and a copy line (web/termlinks.ts).
+  const [signIn, setSignIn] = useState<SignIn | null>(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!spec.id) return;
@@ -27,6 +33,18 @@ export function TerminalPane({ spec, onClose }: { spec: TermSpec; onClose: () =>
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(ref.current!);
+    // Links in the output open with a click (in the desktop app: in the browser), like a terminal app's ⌘-click.
+    const links = term.registerLinkProvider({
+      provideLinks(y, done) {
+        const line = term.buffer.active.getLine(y - 1)?.translateToString(true) ?? '';
+        const found = linksIn(line).map((text) => {
+          const x = line.indexOf(text) + 1;
+          return { text, range: { start: { x, y }, end: { x: x + text.length - 1, y } }, activate: () => openUrl(text) };
+        });
+        done(found.length ? found : undefined);
+      },
+    });
+    let out = '';
     const ws = new WebSocket(wsUrl(`/pty/${spec.id}`));
     const sendSize = () => {
       try {
@@ -42,7 +60,12 @@ export function TerminalPane({ spec, onClose }: { spec: TermSpec; onClose: () =>
     };
     ws.onmessage = (e) => {
       const msg = JSON.parse(e.data);
-      if (msg.data) term.write(msg.data);
+      if (msg.data) {
+        term.write(msg.data);
+        out = (out + msg.data).slice(-20_000);
+        const found = signInFrom(out);
+        setSignIn((was) => (found && (found.url !== was?.url || found.code !== was?.code) ? found : was));
+      }
       if (msg.type === 'exit') setExit(msg.code);
     };
     const sub = term.onData((d) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: 'input', data: d })));
@@ -51,6 +74,7 @@ export function TerminalPane({ spec, onClose }: { spec: TermSpec; onClose: () =>
     return () => {
       ro.disconnect();
       sub.dispose();
+      links.dispose();
       ws.close();
       term.dispose();
     };
@@ -77,6 +101,32 @@ export function TerminalPane({ spec, onClose }: { spec: TermSpec; onClose: () =>
           Close
         </button>
       </div>
+      {signIn && exit === null && (
+        <div className="term-signin">
+          <button type="button" className="btn primary sm" onClick={() => openUrl(signIn.url)} data-tip={signIn.url}>
+            Open sign-in page
+          </button>
+          {signIn.code ? (
+            <>
+              <span className="term-signin-text">then enter</span>
+              <button
+                type="button"
+                className="term-code"
+                data-tip="Copy the code"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(signIn.code!).then(() => setCopied(true));
+                  setTimeout(() => setCopied(false), 1600);
+                }}
+              >
+                {signIn.code}
+                <span className="term-code-copy">{copied ? 'Copied' : 'Copy'}</span>
+              </button>
+            </>
+          ) : (
+            <span className="term-signin-text">Sign in there, then come back here.</span>
+          )}
+        </div>
+      )}
       <div className="term-body" ref={ref} />
     </div>
   );

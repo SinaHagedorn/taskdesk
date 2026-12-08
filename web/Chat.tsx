@@ -30,7 +30,8 @@ import { WidgetCard } from "./Widget.tsx";
 import { linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
-import { ModelLabel, providerCan } from "./Models.tsx";
+import { ModelLabel, providerCan, useModels } from "./Models.tsx";
+import { creditBalance, creditFallbacks } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, SiteLoginRequests } from "./Mac.tsx";
 import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
@@ -1521,6 +1522,19 @@ export function Chat(props: {
 }) {
   const { task, events, composerRef } = props;
   const actions = useContext(TaskActions);
+  const { providers } = useModels();
+  const [switchingTo, setSwitchingTo] = useState<string | null>(null);
+  useEffect(() => {
+    setSwitchingTo(null);
+  }, [task.id, task.pending, task.provider]);
+  const creditOffers = useMemo(
+    () => (task.pending === "limit" && task.status === "input" && !task.incognito && !task.limitLogin && canDo(task, "model") ? creditFallbacks(providers, task.provider) : []),
+    [task, providers],
+  );
+  const currentProviderName = useMemo(
+    () => providers.find((p) => p.id === (task.provider || "claude"))?.name ?? (task.provider || "Claude"),
+    [providers, task.provider],
+  );
   const [draft, setDraft] = useState(() => {
     try {
       return localStorage.getItem(`draft:${task.id}`) ?? "";
@@ -2565,16 +2579,43 @@ export function Chat(props: {
               <span>
                 {task.limitLogin
                   ? "The Claude login expired. Sign in again (or switch the account), then reply to go on."
-                  : "The Claude account hit its usage limit. Switch the account and the task goes on."}
+                  : creditOffers.length > 0
+                    ? "Usage limit reached and no free fallback is available. Continue with a credit-based provider or switch account."
+                    : task.provider && task.provider !== "claude"
+                      ? `${currentProviderName} hit its usage limit. Switch the account or provider and the task goes on.`
+                      : "The Claude account hit its usage limit. Switch the account and the task goes on."}
               </span>
-              <button
-                type="button"
-                className="btn primary"
-                onClick={props.onSwitchAccount}
-              >
-                {task.limitLogin ? "Sign in again" : "Switch account"}{" "}
-                <kbd>⇧A</kbd>
-              </button>
+              <div className="limit-banner-acts">
+                {creditOffers.map((p, i) => {
+                  const bal = creditBalance(p.status);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={i === 0 ? "btn primary" : "btn"}
+                      disabled={switchingTo !== null}
+                      onClick={() => {
+                        setSwitchingTo(p.id);
+                        void api.setModel(task.id, p.id, "").catch((e) => {
+                          setSwitchingTo(null);
+                          flashNote((e as Error).message);
+                        });
+                      }}
+                    >
+                      {switchingTo === p.id ? `Switching to ${p.name}…` : `Continue on ${p.name}${bal ? ` (${bal})` : ""}`}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  className={creditOffers.length > 0 ? "btn" : "btn primary"}
+                  disabled={switchingTo !== null}
+                  onClick={props.onSwitchAccount}
+                >
+                  {task.limitLogin ? "Sign in again" : "Switch account"}{" "}
+                  <kbd>⇧A</kbd>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -2597,7 +2638,6 @@ export function Chat(props: {
               />
             )}
             {slashItems && <SlashMenu items={slashItems} selected={slashSel} onPick={pickSlash} onHover={setSlashSel} />}
-            {files.chips}
             {files.picker}
             {folderPick && (
               <FolderRefPicker
@@ -2708,6 +2748,8 @@ export function Chat(props: {
                 });
               }}
             />
+            {/* Attached images sit under the text (the chips in the text name them). */}
+            {files.chips}
             {/* The typed text and the files stay in view while recording: they go with the voice message. */}
             {voice.recording && <VoiceBar voice={voice} />}
             {voice.error && !voice.recording && <div className="voice-error">{voice.error}</div>}

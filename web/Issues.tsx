@@ -18,6 +18,7 @@ import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./to
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable } from "./undo.ts";
 import { t as tr } from "./i18n.ts";
+import { isTyping } from "./typing.ts";
 
 /** After an undo: every list of to-dos loads again (this page, the sidebar). */
 const reloadTodos = () => void window.dispatchEvent(new Event(TODOS_EVENT));
@@ -415,10 +416,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   const keyState = useRef({ order, sel, open, view, data });
   keyState.current = { order, sel, open, view, data };
   useEffect(() => {
-    const typing = () => {
-      const el = document.activeElement as HTMLElement | null;
-      return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
-    };
+    const typing = () => isTyping();
     const on = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".scrim")) return;
       if (e.target instanceof Element && e.target.closest(".select.open")) return; // an open dropdown or calendar has its own keys

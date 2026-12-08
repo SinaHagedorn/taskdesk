@@ -1,9 +1,11 @@
-name: Desktop release (Windows, Linux)
+name: Desktop release (Mac, Windows, Linux)
 
-# Publishes the desktop app for Windows and Linux on GitHub Releases whenever the app changed on master: what it is
+# Publishes the desktop app for macOS, Windows and Linux on GitHub Releases whenever the app changed on master: what it is
 # made of (electron/, the icons, scripts/build-desktop.mjs and scripts/desktop-linux.mjs, the Electron version, the
 # Go files of the Taskdesk network's helper taskdesk-net, built into the app with the Go of mesh/go.mod;
 # `build-desktop.mjs --fingerprint`) differs from the newest release. Each release `desktop-v<version>` carries:
+#   macOS:   Taskdesk.dmg (universal; signed with Developer ID, notarized, stapled), Taskdesk-darwin-universal.zip and
+#            RELEASES.json (the installed app's update: Electron's autoUpdater, Squirrel.Mac, serverType json);
 #   Windows: TaskdeskSetup.exe, the portable zip, and RELEASES + the full .nupkg the installed apps update from;
 #   Linux:   Taskdesk-x86_64.AppImage and Taskdesk-aarch64.AppImage (they update themselves), taskdesk_amd64.deb,
 #            taskdesk_arm64.deb, taskdesk-x86_64.rpm, taskdesk-aarch64.rpm;
@@ -24,6 +26,11 @@ name: Desktop release (Windows, Linux)
 #   with a federated credential for this environment and the role "Artifact Signing Certificate Profile Signer"),
 #   AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE. No secret: the job signs in with OIDC.
 # - Or a .pfx: the secrets WINDOWS_CERT_PFX_B64 (base64 of the file) and WINDOWS_CERT_PASSWORD.
+# Code signing (macOS, required too), secrets of the same environment, scripts/mac-sign.mjs:
+# - MAC_CSC_P12_B64 (base64 of a .p12: the Developer ID Application key and certificate with Apple's Developer ID G2
+#   intermediate) and MAC_CSC_PASSWORD; the job signs from a temporary keychain it deletes at the end.
+# - Notarization with an App Store Connect API key of the same Apple team: ASC_KEY_P8_B64 (base64 of the .p8),
+#   ASC_KEY_ID, ASC_ISSUER_ID.
 on:
   push:
     branches: [master]
@@ -38,6 +45,7 @@ on:
       - 'mesh/meshclient/**'
       - 'mesh/cmd/taskdesk-net/**'
       - 'scripts/windows-sign.mjs'
+      - 'scripts/mac-sign.mjs'
       - 'scripts/windows-install-check.ps1'
       - 'scripts/windows-props.ps1'
       - 'scripts/linux-install-check.sh'
@@ -73,6 +81,7 @@ jobs:
       previous: ${{ steps.decide.outputs.previous }}
       version: ${{ steps.decide.outputs.version }}
       fingerprint: ${{ steps.decide.outputs.fingerprint }}
+      mac: ${{ steps.decide.outputs.mac }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
@@ -98,6 +107,7 @@ jobs:
           echo "previous=$last" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+          if [ -f scripts/desktop-mac.mjs ]; then echo "mac=true" >> "$GITHUB_OUTPUT"; fi
 
   windows:
     needs: decide
@@ -187,6 +197,83 @@ jobs:
           path: out/*
           retention-days: 3
 
+  mac:
+    needs: decide
+    if: needs.decide.outputs.publish == 'true' && needs.decide.outputs.mac == 'true'
+    name: Build, sign and notarize macOS
+    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-macos-15' || 'macos-15' }}
+    environment: desktop-release
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: mesh/go.mod
+          cache-dependency-path: mesh/go.sum
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node node_modules/electron/install.js
+      - name: Build (unsigned, universal)
+        run: node scripts/build-desktop.mjs --out dist-desktop --version ${{ needs.decide.outputs.version }} --mac --installer --require-net
+      - name: Sign, notarize, staple, check
+        env:
+          MAC_CSC_P12_B64: ${{ secrets.MAC_CSC_P12_B64 }}
+          MAC_CSC_PASSWORD: ${{ secrets.MAC_CSC_PASSWORD }}
+          ASC_KEY_P8_B64: ${{ secrets.ASC_KEY_P8_B64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          app="$(find dist-desktop -maxdepth 3 -type d -name Taskdesk.app -not -path '*/mac/*' | head -1)"
+          [ -n "$app" ] || { echo "::error::build-desktop.mjs --mac made no Taskdesk.app"; exit 1; }
+          v='${{ needs.decide.outputs.version }}'
+          # mac-sign.mjs makes Taskdesk.dmg from the signed app itself (the build's dmg holds the unsigned one).
+          node scripts/mac-sign.mjs --app "$app" --entitlements electron/entitlements.mac.plist --out dist-desktop/mac \
+            --version "$v" --feed-base "https://github.com/${{ github.repository }}/releases/download/desktop-v$v"
+      - name: Opens like a download (quarantine, Gatekeeper)
+        run: |
+          # What a person's Mac does with a file from the browser: quarantined, mounted, assessed before the first start.
+          cp dist-desktop/mac/Taskdesk.dmg "$RUNNER_TEMP/Taskdesk.dmg"
+          xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Safari;" "$RUNNER_TEMP/Taskdesk.dmg"
+          out="$(spctl -a -t open --context context:primary-signature -vv "$RUNNER_TEMP/Taskdesk.dmg" 2>&1)"
+          echo "$out"
+          grep -q 'source=Notarized Developer ID' <<<"$out"
+          mnt="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$RUNNER_TEMP/Taskdesk.dmg" >/dev/null
+          trap 'hdiutil detach "$mnt" >/dev/null || true' EXIT
+          out="$(spctl -a -t exec -vv "$mnt/Taskdesk.app" 2>&1)"
+          echo "$out"
+          grep -q 'source=Notarized Developer ID' <<<"$out"
+          xcrun stapler validate "$mnt/Taskdesk.app"
+          codesign --verify --deep --strict "$mnt/Taskdesk.app"
+          archs="$(lipo -archs "$mnt/Taskdesk.app/Contents/MacOS/Taskdesk")"
+          echo "Architectures: $archs"
+          [[ "$archs" == *arm64* && "$archs" == *x86_64* ]] || { echo "::error::Taskdesk.app is not universal ($archs)"; exit 1; }
+          smoke="$RUNNER_TEMP/taskdesk-mac-smoke"
+          mkdir -p "$smoke/home" "$smoke/data"
+          read -r port mobile < <(node --input-type=module -e '
+            import { createServer } from "node:net";
+            const servers = [createServer(), createServer()];
+            await Promise.all(servers.map(server => new Promise(resolve => server.listen(0, "127.0.0.1", resolve))));
+            console.log(servers.map(server => server.address().port).join(" "));
+            servers.forEach(server => server.close());
+          ')
+          env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET -u ELECTRON_RUN_AS_NODE \
+            HOME="$smoke/home" TASKDESK_DATA="$smoke/data" TASKDESK_URL="http://127.0.0.1:$port" TASKDESK_MOBILE_PORT="$mobile" \
+            TASKDESK_SMOKE=1 TASKDESK_SMOKE_SERVICE=1 \
+            "$mnt/Taskdesk.app/Contents/MacOS/Taskdesk" --user-data-dir="$smoke/electron"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-mac
+          path: |
+            dist-desktop/mac/Taskdesk.dmg
+            dist-desktop/mac/Taskdesk-darwin-universal.zip
+            dist-desktop/mac/RELEASES.json
+          retention-days: 3
+
   linux:
     needs: decide
     if: needs.decide.outputs.publish == 'true'
@@ -229,7 +316,8 @@ jobs:
           retention-days: 3
 
   publish:
-    needs: [decide, windows, linux]
+    needs: [decide, windows, linux, mac]
+    if: ${{ !cancelled() && needs.decide.outputs.publish == 'true' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     name: Publish
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     environment: desktop-release
@@ -278,6 +366,13 @@ jobs:
           tag="desktop-v$v"
           cd out
           files=(TaskdeskSetup.exe RELEASES *-full.nupkg Taskdesk-win32-x64.zip Taskdesk-x86_64.AppImage Taskdesk-aarch64.AppImage taskdesk_amd64.deb taskdesk_arm64.deb taskdesk-x86_64.rpm taskdesk-aarch64.rpm)
+          mac_download=()
+          mac_notes="The macOS download stays on the last signed and notarized release, when available."
+          if [ '${{ needs.mac.result }}' = success ]; then
+            files+=(Taskdesk.dmg Taskdesk-darwin-universal.zip RELEASES.json)
+            mac_download+=(Taskdesk.dmg)
+            mac_notes="Download **Taskdesk.dmg**, open it and drag Taskdesk into Applications (Apple silicon and Intel, signed and notarized)."
+          fi
           for f in "${files[@]}"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
           sha256sum "${files[@]}" > SHA256SUMS
           cat SHA256SUMS
@@ -289,19 +384,19 @@ jobs:
           tar -czf rpm-repodata.tar.gz -C rpm repodata
           cp ../src/deploy/linux/taskdesk.asc taskdesk.asc
           repo="https://github.com/${{ github.repository }}/releases/download/desktop"
-          notes="$(printf 'Taskdesk desktop %s for Windows and Linux.\n\n**Windows**: download **TaskdeskSetup.exe** and run it (per person, no admin; code-signed). The app updates itself; File › Update Now gets a new version at once. Taskdesk-win32-x64.zip is the same app without installer and without updates.\n\n**Linux**: download **Taskdesk-x86_64.AppImage** (or -aarch64), make it executable and start it; it adds itself to the menu, starts at sign-in and updates itself (File › Update Now). Or install **taskdesk_amd64.deb** / **taskdesk-x86_64.rpm** (also arm64/aarch64) with apt or dnf: the package adds our signed repository, so `sudo apt upgrade` / `sudo dnf upgrade` keeps it current (SETUP.md 6b3).\n\nThe newest version is always at %s/<file>. SHA256SUMS lists every file, SHA256SUMS.asc is its signature (key: taskdesk.asc on the release desktop).\n\nCommit: %s\nFingerprint: `%s`\n' "$v" "$repo" "$GITHUB_SHA" "${{ needs.decide.outputs.fingerprint }}")"
+          notes="$(printf 'Taskdesk desktop %s release.\n\n**macOS**: %s\n\n**Windows**: download **TaskdeskSetup.exe** and run it (per person, no admin; code-signed). The app updates itself; File › Update Now gets a new version at once. Taskdesk-win32-x64.zip is the same app without installer and without updates.\n\n**Linux**: download **Taskdesk-x86_64.AppImage** (or -aarch64), make it executable and start it; it adds itself to the menu, starts at sign-in and updates itself (File › Update Now). Or install **taskdesk_amd64.deb** / **taskdesk-x86_64.rpm** (also arm64/aarch64) with apt or dnf: the package adds our signed repository, so `sudo apt upgrade` / `sudo dnf upgrade` keeps it current (SETUP.md 6b3).\n\nThe newest version is always at %s/<file>. SHA256SUMS lists every file, SHA256SUMS.asc is its signature (key: taskdesk.asc on the release desktop).\n\nCommit: %s\nFingerprint: `%s`\n' "$v" "$mac_notes" "$repo" "$GITHUB_SHA" "${{ needs.decide.outputs.fingerprint }}")"
           # A draft first: the installed apps see the release only once every file is there.
           gh release create "$tag" -R "${{ github.repository }}" --draft --target "$GITHUB_SHA" --title "Taskdesk desktop $v" --notes "$notes" "${files[@]}" SHA256SUMS SHA256SUMS.asc
           gh release edit "$tag" -R "${{ github.repository }}" --draft=false --latest=false
           # The fixed download links: the release "desktop" always holds the newest files under the same names.
           title="Taskdesk desktop (newest)"
-          dnotes="The newest Taskdesk desktop app. Windows: TaskdeskSetup.exe. Linux: Taskdesk-x86_64.AppImage (or -aarch64), taskdesk_amd64.deb, taskdesk-x86_64.rpm (also arm64). The apps update themselves; every version: the releases desktop-v…"
+          dnotes="The newest Taskdesk desktop app. macOS: Taskdesk.dmg. Windows: TaskdeskSetup.exe. Linux: Taskdesk-x86_64.AppImage (or -aarch64), taskdesk_amd64.deb, taskdesk-x86_64.rpm (also arm64). The apps update themselves; every version: the releases desktop-v…"
           if ! gh release view desktop -R "${{ github.repository }}" >/dev/null 2>&1; then
             gh release create desktop -R "${{ github.repository }}" --target "$GITHUB_SHA" --latest=false --title "$title" --notes "$dnotes"
           else
             gh release edit desktop -R "${{ github.repository }}" --title "$title" --notes "$dnotes"
           fi
-          gh release upload desktop -R "${{ github.repository }}" TaskdeskSetup.exe Taskdesk-win32-x64.zip Taskdesk-x86_64.AppImage Taskdesk-aarch64.AppImage taskdesk_amd64.deb taskdesk_arm64.deb taskdesk-x86_64.rpm taskdesk-aarch64.rpm SHA256SUMS SHA256SUMS.asc taskdesk.asc rpm-repodata.tar.gz --clobber
+          gh release upload desktop -R "${{ github.repository }}" "${mac_download[@]}" TaskdeskSetup.exe Taskdesk-win32-x64.zip Taskdesk-x86_64.AppImage Taskdesk-aarch64.AppImage taskdesk_amd64.deb taskdesk_arm64.deb taskdesk-x86_64.rpm taskdesk-aarch64.rpm SHA256SUMS SHA256SUMS.asc taskdesk.asc rpm-repodata.tar.gz --clobber
           # apt's index last, InRelease at the very end: its Filename lines point into $tag, which is complete now.
           gh release upload desktop -R "${{ github.repository }}" apt/Packages.gz apt/Packages apt/Release apt/Release.gpg --clobber
           gh release upload desktop -R "${{ github.repository }}" apt/InRelease --clobber
@@ -309,7 +404,9 @@ jobs:
           echo "Published $tag" >> "$GITHUB_STEP_SUMMARY"
       - name: Download links answer
         run: |
-          for f in TaskdeskSetup.exe Taskdesk-x86_64.AppImage taskdesk_amd64.deb taskdesk-x86_64.rpm; do
+          files=(TaskdeskSetup.exe Taskdesk-x86_64.AppImage taskdesk_amd64.deb taskdesk-x86_64.rpm)
+          if [ '${{ needs.mac.result }}' = success ]; then files+=(Taskdesk.dmg); fi
+          for f in "${files[@]}"; do
             echo "$f: $(curl -fsSIL "https://github.com/${{ github.repository }}/releases/download/desktop/$f" | grep -i '^content-length' | tail -1)"
           done
 

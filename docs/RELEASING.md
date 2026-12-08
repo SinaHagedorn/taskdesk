@@ -80,12 +80,13 @@ A stable release is made by promotion (above). By hand, without the workflow:
 2. Squash-merge it, then tag the merge commit on `master`: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 3. Create the GitHub release from the tag with the CHANGELOG section as its notes.
 
-## The desktop app (Windows, Linux)
+## The desktop app (Mac, Windows, Linux)
 
-The desktop app for Windows and Linux has releases of its own, made by CI without a person:
+The desktop app for macOS, Windows and Linux has releases of its own, made by CI without a person:
 `.github/workflows/desktop-release.yml` publishes `desktop-v<major.minor of package.json>.<run number>` whenever the
 app changed on `master` (electron/, the icons, the build and packaging scripts, the Electron version), never marked
-"Latest" (that stays the service's `vX.Y.Z`). One release carries both platforms: the Windows installer, zip,
+"Latest" (that stays the service's `vX.Y.Z`). One release carries every platform: the macOS `Taskdesk.dmg`
+(universal), `Taskdesk-darwin-universal.zip` and `RELEASES.json`; the Windows installer, zip,
 RELEASES and .nupkg; the Linux AppImages (x86_64, aarch64), .deb and .rpm (amd64/x86_64, arm64/aarch64); and
 `SHA256SUMS` of every file. A draft is filled first and published only when every file is there. The release `desktop`
 holds the newest files under fixed names (the download links of README and SETUP.md 6b2/6b3). After publishing, the
@@ -138,6 +139,37 @@ once: `gh workflow run desktop-release.yml -f force=true`. Without `AZURE_CLIENT
 (secrets `WINDOWS_CERT_PFX_B64`, `WINDOWS_CERT_PASSWORD`); with neither the release fails, nothing goes out unsigned. CI ("Desktop app (Windows)")
 signs every build's second version with a throwaway self-signed certificate, so the signing path is tested on each
 change.
+
+**Code signing on macOS** (Developer ID, notarized; the job "Build, sign and notarize macOS" on Depot's macOS 15
+runner). `scripts/mac-sign.mjs` (tested: `scripts/mac-sign.test.mjs`) takes the unsigned `Taskdesk.app` of
+`build-desktop.mjs --mac`, imports the certificate into a temporary keychain (deleted at the end), signs every piece of
+code deepest first with the hardened runtime, `electron/entitlements.mac.plist` and a secure timestamp, notarizes the
+app with `xcrun notarytool` and staples it, makes `Taskdesk.dmg` around it (hdiutil, a link to /Applications), signs,
+notarizes and staples that too, and zips the stapled app for the updates (`Taskdesk-darwin-universal.zip`, with
+`RELEASES.json`: Squirrel.Mac's JSON feed, `serverType: 'json'`, whose `url` points at that zip in the same release).
+It fails when any Mach-O file lacks a Developer ID signature, the hardened runtime or a timestamp, when Apple does not
+accept a submission (it prints Apple's log), or when `codesign --verify --deep --strict`, `spctl -a -t exec`/`-t open`
+or `xcrun stapler validate` disagree. The job then opens the dmg the way a download is opened (quarantined, mounted,
+assessed by Gatekeeper, universal). No unsigned or unnotarized Mac release goes out.
+
+Secrets of the environment `desktop-release` (never in the repository):
+
+- `MAC_CSC_P12_B64` and `MAC_CSC_PASSWORD`: base64 of a .p12 with the Developer ID Application key and certificate
+  plus Apple's Developer ID G2 intermediate (https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer), and its
+  password. Made from the key and certificate files with legacy algorithms, which every macOS `security` reads:
+  `openssl pkcs12 -export -inkey devid.key -in devid.pem -certfile DeveloperIDG2CA.pem -keypbe PBE-SHA1-3DES
+  -certpbe PBE-SHA1-3DES -macalg sha1 -passout file:pw -out ci.p12`, then
+  `base64 < ci.p12 | gh secret set MAC_CSC_P12_B64 --env desktop-release` and
+  `gh secret set MAC_CSC_PASSWORD --env desktop-release < pw`. The certificate has an end date (`openssl x509 -in devid.pem -noout -enddate`);
+  a new one (Apple Developer › Certificates › Developer ID Application, from a CSR of a new key) replaces both secrets.
+  Keep the key outside GitHub; the .p12 can always be made again from it.
+- `ASC_KEY_P8_B64`, `ASC_KEY_ID`, `ASC_ISSUER_ID`: an App Store Connect API key of the same Apple team (the same kind
+  as the TestFlight environment's; notarization needs the Developer role or higher). No team ID is needed: the key
+  names its team.
+
+The contract for the installed app's update (`electron/updater.cjs`): find the newest `desktop-v<version>` release as
+on Windows, then point Electron's autoUpdater at `https://github.com/<repo>/releases/download/desktop-v<version>/RELEASES.json` with
+`serverType: 'json'`; Squirrel.Mac downloads the zip, checks it is signed by the same Developer ID, and swaps it in.
 
 ## Keeping private data out
 

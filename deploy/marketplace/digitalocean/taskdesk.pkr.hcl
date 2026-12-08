@@ -6,7 +6,7 @@
 #   packer build deploy/marketplace/digitalocean
 #
 # The image has everything installed (Taskdesk, Claude Code, Chrome, Docker, the Tailscale client) but sets up no
-# network and holds no person, key or data. The first root SSH login (deploy/marketplace/common/taskdesk-first-login.sh) finishes the server
+# network and holds no person, key or data. The first root SSH login (files/taskdesk-first-login.sh) finishes the server
 # with scripts/server/mesh-first.sh (the Taskdesk network and a join code). A droplet made with user data from
 # deploy/cloud-init.yaml finishes by itself instead. README.md in this folder has the steps to submit it.
 
@@ -31,12 +31,12 @@ variable "region" {
 }
 
 locals {
-  stamp = formatdate("YYYYMMDD-hhmm", timestamp())
+  stamp      = formatdate("YYYYMMDD-hhmm", timestamp())
   # DigitalOcean's marketplace-partners scripts at a fixed commit, checked by their SHA-256 before they run.
-  mp_commit = "fb9f872e7ade13b530da5ef2b7a3e7938c0f3774"
-  mp_base   = "https://raw.githubusercontent.com/digitalocean/marketplace-partners/${local.mp_commit}/scripts"
-  sha_clean = "5e2fe7ce30892a26ed2731238d9f26c40ae8b1084b070ce095f3b99ab1a2cc81"
-  sha_check = "91ff2b1880439c97ccdc49554c5ed8901b89ef250c8ac5fffe52811c68abac49"
+  mp_commit  = "fb9f872e7ade13b530da5ef2b7a3e7938c0f3774"
+  mp_base    = "https://raw.githubusercontent.com/digitalocean/marketplace-partners/${local.mp_commit}/scripts"
+  sha_clean  = "5e2fe7ce30892a26ed2731238d9f26c40ae8b1084b070ce095f3b99ab1a2cc81"
+  sha_check  = "91ff2b1880439c97ccdc49554c5ed8901b89ef250c8ac5fffe52811c68abac49"
 }
 
 source "digitalocean" "taskdesk" {
@@ -51,7 +51,7 @@ build {
   sources = ["source.digitalocean.taskdesk"]
 
   provisioner "file" {
-    source      = "${path.root}/../common/taskdesk-first-login.sh"
+    source      = "${path.root}/files/taskdesk-first-login.sh"
     destination = "/etc/profile.d/taskdesk-first-login.sh"
   }
 

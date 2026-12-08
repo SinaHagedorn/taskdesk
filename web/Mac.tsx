@@ -10,6 +10,7 @@ import { I } from "./icons.tsx";
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
 import { clientOs, computerName } from "./device.ts";
+import { isTyping } from './typing.ts';
 
 type Ev<K extends ChatEvent["kind"]> = Extract<ChatEvent, { kind: K }>;
 export const MAC_EVENT = "taskdesk:mac";
@@ -559,7 +560,7 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!s) return;
     const on = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement | null)?.closest("input, textarea")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e)) return;
       const k = e.key.toLowerCase();
       if (k === "a") setAuto(!auto.on);
       else if (k === "w") setLogOpen((o) => !o);
@@ -716,7 +717,7 @@ function ClosingRow({ cw }: { cw: string }) {
   }, [cw]);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.target as HTMLElement | null)?.closest("input, textarea") || e.key.toLowerCase() !== "c") return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e) || e.key.toLowerCase() !== "c") return;
       e.preventDefault();
       close();
     };
@@ -761,7 +762,7 @@ function UseMacRow({ cw }: { cw: string }) {
   }, []);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.target as HTMLElement | null)?.closest("input, textarea") || e.key.toLowerCase() !== "u" || !mode) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e) || e.key.toLowerCase() !== "u" || !mode) return;
       e.preventDefault();
       pick(USE_MAC[(USE_MAC.findIndex(([m]) => m === mode) + 1) % USE_MAC.length][0]);
     };

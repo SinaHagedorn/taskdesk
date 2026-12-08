@@ -39,8 +39,9 @@ import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
-import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
-import { CUA_CONNECTORS } from './computercua.ts';
+import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
+import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES } from './computercua.ts';
+import { computerUseOn } from '../web/features.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
 import { browserExpected, browserFor, browserReady, macOnline, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, personHome, restoreMcpToken } from './authz.ts';
@@ -201,8 +202,9 @@ const crashTries = new Map<string, number>();
  * Never a bare error that waits for the person to nudge it.
  */
 export const MAC_WAIT_MS = 15 * 60_000;
-/** How long a task waits for its Mac to come back before it moves to the server (TASKDESK_MAC_GRACE_MS overrides). */
-export const macGraceMs = () => Number(process.env.TASKDESK_MAC_GRACE_MS || 90_000);
+/** How long a task waits for its Mac to come back before it moves to the server (TASKDESK_MAC_GRACE_MS overrides;
+ *  the same grace a run_on_mac job waits before its card, macchannel.ts). */
+export { macGraceMs };
 export function macWentAway(error: string | null | undefined, connected: boolean): boolean {
   if (!error) return false;
   if (/The (Mac|computer) is not connected|Could not reach the Mac|The Mac went offline/i.test(error)) return true;
@@ -747,8 +749,9 @@ function stepListHooks(taskId: string): NonNullable<Options['hooks']>['UserPromp
 
 /** The rule, plus the steps still open in the task's list (also a list the person no longer sees, so the agent closes it). */
 export function stepListNote(taskId: string): string {
-  const open = (planOf(getEvents(taskId), { stale: true }) ?? []).filter((p) => p.status !== 'completed');
-  return open.length ? `${STEP_LIST_NOTE}\n${openStepsNote(open)}` : STEP_LIST_NOTE;
+  const plan = planOf(getEvents(taskId), { stale: true }) ?? [];
+  const open = plan.filter((p) => p.status !== 'completed');
+  return open.length ? `${STEP_LIST_NOTE}\n${openStepsNote(open, plan.length)}` : STEP_LIST_NOTE;
 }
 
 /** The hooks of a session: the chat's (above), the step list's rule (not in the WhatsApp chat, which has no step list)
@@ -1290,7 +1293,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     task = { ...task, sessionId: null };
   }
 
-  if (!fresh && !task.sessionId && !task.incognito && !task.channel && message === messageBefore) {
+  if (!fresh && !task.sessionId && !task.incognito && !isChat(task) && message === messageBefore) {
     // A new session on a task with a conversation before this turn (its first turn never ran, a provider switch came
     // first, the session was lost): the agent hears it, else it only reads "Continue where you stopped".
     const before = unseenConversation(task.id, evIds, text);
@@ -1530,6 +1533,14 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
     if (mcp.servers) Object.assign(mcp.servers, mac);
     if (dropped.length && !task.sessionId) addEvent(task.id, { kind: 'status', text: `Private session: without the server's connectors (${dropped.join(', ')})` });
   }
+  // Computer use turned off (Settings › Features, the first-start question): no Cua Driver, so nothing asks the computer
+  // for its permissions (CUA_OFF_TOOLS also keeps a session that reads its own connector list away from it).
+  if (!computerUseOn(getSettings(owner?.id ?? null).features)) {
+    for (const name of CUA_SERVER_NAMES) {
+      delete servers[name];
+      if (mcp.servers) delete mcp.servers[name];
+    }
+  }
   updateTask(task.id, { mcp: { rule: mcp.rule, limited: !!mcp.servers, servers: mcp.servers ? Object.keys(mcp.servers).map((name) => ({ name, status: 'pending' })) : [] } });
   return { servers, mcp, personMcp, only, priv };
 }
@@ -1646,7 +1657,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       ...(remote || onMac ? { mcpServersDelivery: 'argv' as const } : {}),
       // On the Mac its own MCP servers (~/.claude.json, the project's) come in too.
       strictMcpConfig: incog ? true : onMac ? false : only ? true : personMcp ? personMcp.strict : true,
-      disallowedTools: ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup'],
+      disallowedTools: ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', ...(computerUseOn(getSettings(owner?.id ?? null).features) ? [] : CUA_OFF_TOOLS)],
       // Claude in Chrome needs the extension next to Claude Code; on another place chrome-devtools (from this Mac) drives the browser.
       // Server mode has no Chrome next to it: no --chrome (agents use headless Playwright there).
       extraArgs: !onMac && (remote || !caps.chromeLocal) ? { 'replay-user-messages': null } : { chrome: null, 'replay-user-messages': null },
@@ -2648,6 +2659,7 @@ async function settleTurn(taskId: string, run: Run) {
   // account at once; without one it waits like at a usage limit.
   const problem = onServerClaude && isMultiplayer() && run.account && !outcome.limit && outcome.error ? accountProblem([outcome.lastText, outcome.error]) : null;
   const hit = problem && run.account ? accountProblemHit(run.account, problem, task.owner ?? null) : null;
+  let accountHandled = false;
   if (hit) {
     if (hit.next) {
       activity(taskId, 'account', `Account switched from ${hit.from} to ${hit.next}: ${problem!.reason}`);
@@ -2656,9 +2668,10 @@ async function settleTurn(taskId: string, run: Run) {
       await runTurn(task, text, 'continue', 'system');
       return;
     }
-    addEvent(taskId, { kind: 'status', text: `${hit.from} cannot be used: ${problem!.reason.replace(/[.!]?$/, '.')} No other Claude account of yours is usable; add or fix one (⇧A) to go on.` });
-    updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: null });
-    return;
+    crashTries.delete(taskId);
+    accountHandled = true;
+    outcome.limit = { text: `${hit.from} cannot be used: ${problem!.reason.replace(/[.!]?$/, '.')}`, resetsAt: null };
+    outcome.error = null;
   }
   // Server mode: Claude rejected this account's token. Like a limit: the task waits, or goes on with another account.
   // On the Mac: the Claude login expired and Claude Code could not renew it ("Failed to authenticate: OAuth session
@@ -2692,16 +2705,16 @@ async function settleTurn(taskId: string, run: Run) {
         return;
       }
       const why = limited ? limited.text.replace(/[.!]?$/, '.') : `${from}: ${problem!.reason.replace(/[.!]?$/, '.')}`;
-      addEvent(taskId, { kind: 'status', text: `${why} No other Claude account of your Taskdesk server or of this computer is usable right now. Add or switch an account or provider (⇧A), then reply to go on.` });
-      updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: limited?.resetsAt ?? null });
-      run.keepFresh = true;
-      return;
+      crashTries.delete(taskId);
+      accountHandled = true;
+      outcome.limit = { text: why, resetsAt: limited?.resetsAt ?? null };
+      outcome.error = null;
     }
   }
-  if (loginFailed && onServerClaude) {
+  if (!accountHandled && loginFailed && onServerClaude) {
     serverTokenRejected(run.account ?? null, task.owner ?? null);
     outcome.limit = { text: 'Claude rejected the token of this Claude account (run claude setup-token again).', resetsAt: null };
-  } else if (loginFailed) {
+  } else if (!accountHandled && loginFailed) {
     // An install without any Claude login (it runs on other providers): no "expired", but where to go.
     outcome.limit = claudeConfigured(task.owner ?? null)
       ? { text: 'The Claude login expired and could not renew itself. Sign in again: ⇧A, then S on the account.', resetsAt: null }
@@ -2736,25 +2749,25 @@ async function settleTurn(taskId: string, run: Run) {
     providerLimits.clear(task.owner ?? null, task.provider || 'claude');
   }
   if (!outcome.error) crashTries.delete(taskId);
-  // Multiplayer: no account of the owner was usable when the turn started (all limited or broken). The task waits like
-  // at a usage limit, so it goes on by itself as soon as one of their accounts works again (resumeOnServerAccount).
+  // Multiplayer: no account of the owner was usable when the turn started (all limited or broken). Treat it like a
+  // Claude limit so limitFallback moves the task to another ready provider right away (and back to Claude later);
+  // without a ready fallback it waits in pending: 'limit' and resumes as soon as a Claude account works again.
   if (onServerClaude && isMultiplayer() && !outcome.limit && outcome.error?.endsWith(NO_ACCOUNT)) {
     crashTries.delete(taskId);
-    addEvent(taskId, { kind: 'status', text: 'No Claude account is usable right now (all limited or broken). This task goes on by itself as soon as one is; or add or fix one (⇧A).' });
-    updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: null });
-    run.keepFresh = true;
-    return;
+    accountHandled = true;
+    outcome.limit = { text: 'No Claude account is usable right now (all limited or broken).', resetsAt: null };
+    outcome.error = null;
   }
   if (outcome.limit) {
     // Server mode: the session's account is limited until its reset (also when no rate_limit_event said so).
-    if (onServerClaude && !outcome.limit.partial) serverLimitHit(run.account ?? null, outcome.limit.resetsAt, true);
+    if (onServerClaude && !outcome.limit.partial && !accountHandled) serverLimitHit(run.account ?? null, outcome.limit.resetsAt, true);
     // Another provider is out of quota: like a switch between Claude accounts, the task moves to the next best provider
     // (Claude first) and goes on by itself. Its old provider is skipped until its reset (or an hour).
     // Claude itself is out (no other Claude account of the owner is usable): only a provider not paid per use takes
     // over, and the task goes back to Claude when an account has room again (limitFrom, returnFromLimit).
     const from = getProvider(task.provider);
     const owner = task.owner ?? null;
-    const claudeHit = from.kind === 'claude' && !outcome.limit.partial && !loginFailed;
+    const claudeHit = from.kind === 'claude' && !outcome.limit.partial && (!loginFailed || accountHandled);
     const until = outcome.limit.resetsAt ?? Date.now() + 3_600_000;
     // The Mac has one Claude login: it is out until the reset.
     if (claudeHit && !isServer()) providerLimits.mark(owner, 'claude', until);
@@ -2896,13 +2909,15 @@ async function settleTurn(taskId: string, run: Run) {
   // An open card of the agent (from this run or before) still waits under Needs you.
   const nowJobs = getTask(taskId)?.workflow?.jobs.length ?? 0;
   if (nowJobs && (scheduled || !task.workflow?.jobs.length)) {
-    if (scheduled && jobId && isQuietEnd(outcome.lastText)) bumpTally(taskId, jobId, 'quiet');
+    // The person's quietFyi setting: the run decided itself that its report needs no one (a last line "Quiet: …").
+    const fyi = getSettings(task.owner ?? null).quietFyi;
+    if (scheduled && jobId && isQuietEnd(outcome.lastText, fyi)) bumpTally(taskId, jobId, 'quiet');
     if (scheduled && jobId) noteLast(taskId, jobId, outcome.lastText);
     const paused = scheduled && jobId ? countFailure(taskId, jobId, outcome.lastText) : false;
     // A quiet end ("Quiet: nothing new") is for no one: it leaves no line in the chat.
     const quietId = scheduled ? quietLineToHide(getEvents(taskId), outcome.lastText) : null;
     if (quietId) patchEvent(taskId, quietId, { hidden: 'cancelled' });
-    updateTask(taskId, { status: 'input', pending: paused ? 'ask' : workflowEnd(outcome.lastText, openAsks(taskId).length, run.prior) });
+    updateTask(taskId, { status: 'input', pending: paused ? 'ask' : workflowEnd(outcome.lastText, openAsks(taskId).length, run.prior, fyi) });
     return;
   }
   // The agent moved itself to another place and ended its turn: it goes on there at once.
@@ -4311,7 +4326,7 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
   runJobs.set(taskId, job.id);
   // A Bot's wake-ups are always fresh (bots.ts): its memory is its folder, not the chat.
   const fresh = (!!job.fresh || !!t.bot) && engineOf(getProvider(t.provider)) === 'claude' && !t.incognito;
-  let prompt = job.prompt + gateNote + quietNote(ownerName(t));
+  let prompt = job.prompt + gateNote + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi);
   // The nightly retro job is the nightly care run too (docs/care.md): its care steps go along, for the job's owner.
   const care = isRetroJob(job.prompt) && careForJob(job.prompt, t.owner ?? null) ? careNightlyNote({ n: ownerName(t), reports: getSettings(t.owner ?? null).careReports, server: isServer(), repo: reportRepo(), kit: retroKit() }) : '';
   prompt += care;
@@ -4323,7 +4338,7 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     const input = [gateNote.trim(), t.bot ? budgetLine(t.bot) : ''].filter(Boolean).join('\n\n');
     updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now() });
     const kept = t.bot && fs.existsSync(stateFileOf(t, job.id)) ? `This routine also has its own state file from before it joined you: ${statePath(taskId, job.id)}. Read it first and keep it current.\n\n` : '';
-    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, statePath(taskId, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t)) + care;
+    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, statePath(taskId, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
   } else if (runModelOf(job, !!t.route)) runModels.set(taskId, runModelOf(job, !!t.route)!);
   void send(taskId, prompt, 'continue', 'system');
 }

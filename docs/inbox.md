@@ -2,7 +2,7 @@
 
 One list for every message other people send the person (mail, Slack, Telegram, WhatsApp, LinkedIn, …), with the whole conversation and the agent next to it. Like Superhuman: a list, ↵ opens a conversation, its whole thread in the middle, the chat of that conversation's own agent on the right.
 
-- Page: `#/inbox` (G M, sidebar "Inbox" with the count of conversations that need the person), `#/inbox/<thread>` for one conversation. `web/InboxPage.tsx`.
+- Page: `#/inbox` (G M, sidebar "Inbox" with the count of conversations that need the person; each channel chip counts every conversation its Inbox list shows, FYI too, `sourceCounts`), `#/inbox/<thread>` for one conversation. `web/InboxPage.tsx`.
 - Store: `server/inbox.ts`, one file per person (`<data>/people/<id>/inbox.json`, single-user `<data>/inbox.json`). API: `server/routes/inbox.ts`. Pure rules shared by both: `web/inbox-rules.ts`. Tests `server/inbox.test.ts`.
 
 ## Sync

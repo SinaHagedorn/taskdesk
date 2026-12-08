@@ -5,6 +5,7 @@ import { I } from './icons.tsx';
 import { api, wsUrl, type MacBrowserStatus, type SiteInfo } from './api.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { tabForUrl } from './tabpick.ts';
+import { isTyping } from './typing.ts';
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
@@ -511,7 +512,7 @@ export function ServerBrowser({
       }
       if (t?.closest?.('.bp-pickbox, .bp-overlay')) return; // the note box and the banners handle their own keys
       if (!inStage) {
-        const typing = !!t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+        const typing = isTyping(e);
         if (e.key === 'V' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !typing && onDock) {
           e.preventDefault();
           onDock(!docked);

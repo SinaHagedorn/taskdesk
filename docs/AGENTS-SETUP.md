@@ -18,7 +18,8 @@ Recommend a server over this Mac. Do every step yourself; stop only for my sign-
 hidden prompts, never into this chat) and taps on my devices.
 ```
 
-You need: a fresh Ubuntu 24.04 VM (4 vCPU, 8 GB RAM, 80 GB disk is a good start; 2 vCPU and 4 GB work) with root SSH, a Mac (Apple silicon or Intel) for the desktop app, an account with one
+You need: an account with any cloud provider for a fresh Ubuntu 24.04 machine (4 vCPU, 8 GB RAM, 80 GB disk is a good
+start; 2 vCPU and 4 GB work; no SSH needed), a Mac (Apple silicon or Intel) for the desktop app, an account with one
 model provider (Claude recommended), and about 30 minutes.
 
 ## Rules for the agent
@@ -28,7 +29,7 @@ model provider (Claude recommended), and about 30 minutes.
   Ask for one step at a time, with the exact command or click, and wait until it is done.
 - **No secrets in the chat.** Never ask for a token, key or password, never print, echo or log one, never put one on a
   command line. Keys go into the key store with `taskdesk secret set <NAME>` (hidden input; on a Mac the Keychain, on a
-  server the kit's file store), typed by the person; only Taskdesk's own settings on a server (account tokens, push
+  server the kit's file store), typed by the person only when no saved login lets the agent make the key itself; only Taskdesk's own settings on a server (account tokens, push
   keys) go into `/etc/taskdesk/env` with `sudoedit`. Check a key only by whether it works.
 - **Recommend a server.** Advise strongly against running the agents on the Mac itself (more knobs than the person
   wants, agents stop when it sleeps, passwords, payments, protected mail and SMS codes need a server) and recommend
@@ -75,43 +76,64 @@ Check: `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/setup` returns JSON
 
 ## 3. A server + this Mac
 
-### 3a. Preflight and install in one step (agent, over SSH)
+### 3a. The desktop app first (agent, on the Mac)
+
+Tools as in section 2 (Node, pnpm, git), then:
 
 ```bash
-ssh root@<server> 'grep -E "^(ID|VERSION_ID)=" /etc/os-release; uname -m; nproc; free -g | head -2; df -h / | tail -1'
-ssh -t root@<server> 'curl -fsSL https://taskdesk.dev/install.sh | bash'
+git clone https://github.com/taskdeskdev/taskdesk.git ~/Source/taskdesk
+cd ~/Source/taskdesk && ./scripts/install.sh
 ```
 
-Want: `ubuntu` `24.04`, `x86_64` or `aarch64`, 2+ CPU, 4+ GB RAM, 20+ GB free. The install takes 10–15 minutes.
-[scripts/bootstrap.sh](../scripts/bootstrap.sh) clones Taskdesk to `/opt/taskdesk-deploy`, runs `install-server.sh`
-with the hardening and several-people mode, sets up the Taskdesk network ([mesh.md](mesh.md): Headscale on 443/tcp and
-3478/udp of `<ip>.sslip.io`, no Tailscale account), makes the first person (admin, id `admin`) and prints a join code
-(`taskdesk://join?…`) with a QR code: **Person** pastes it into the desktop app's start page or scans it with the phone
-app (one device, 30 minutes; `sudo taskdesk-join` makes a new one). A person who wants their tailnet instead: run it with
-`TASKDESK_NETWORK=tailscale` (`-t` gives Tailscale's sign-in link the terminal); then the web UI is on
-`https://<machine>.<tailnet>.ts.net/` and the signed-in Tailscale user is the first person.
-No server yet: [deploy.md](deploy.md) creates one with the person's cloud account (cloud-init, nothing to type on the
-server). Optional afterwards: `WITH_BACKUP=1`, `WITH_LIMITS=1`, `WITH_DICTATION=1` with
-`install-server.sh` (every piece in `scripts/server/` also runs alone, with `--dry-run` first).
+### 3b. The server, without SSH (person, with the agent's help)
 
-### 3b. Person only, one at a time
+The desktop app sets the server up and joins it by itself ([deploy.md](deploy.md), "Without SSH"):
 
-1. The desktop app and the phone app joined with a code each (the first from the install, the next from Settings ›
-   Places › Taskdesk network); with Tailscale instead: Tailscale on the Mac and the phone, the same account as the sign-in.
-2. The model account: in the welcome tour at the address above, or by hand: Claude:
+1. **Person:** in the app, File › Set Up a New Server… › Make a setup token. The page shows the user data with the token
+   inside (`#cloud-config`, or a one-line bash variant).
+2. **Person:** create an Ubuntu 24.04 machine with any cloud provider (the table in [deploy.md](deploy.md) says where the
+   user data field is) and paste that user data. Without such a field: paste the one line into the provider's browser
+   terminal.
+3. The page shows each step of the install (10 to 15 minutes) and checks the firewall from the Mac. At the end the join
+   link (`taskdesk://join?…`) appears; the app asks once, naming the server, and joins. From now on the app opens the
+   server; the Mac's own service stays for private sessions.
+
+Never ask the person for `root@<host>`, an SSH login, a host name or a Tailscale address for this: the join link is all
+a computer or a phone needs. A server the person already has: they make a join link there (Settings › Taskdesk network
+on a device that is in, or `sudo taskdesk-join` on the server) and paste it with File › Change Server….
+
+What the install does: [scripts/bootstrap.sh](../scripts/bootstrap.sh) clones Taskdesk to `/opt/taskdesk-deploy`, runs
+`install-server.sh` with the hardening and several-people mode, sets up the Taskdesk network ([mesh.md](mesh.md):
+Headscale on 443/tcp and 3478/udp of `<ip>.sslip.io`, no Tailscale account), makes the first person (admin, id `admin`)
+and ends with the join link and a QR code for the phone app (one device, 30 minutes; the setup page keeps a fresh one
+until the first device joined).
+
+Only when you were given root SSH to the machine (an agent with shell access to the server, no cloud console): the same
+install in one line, `ssh -t root@<server> 'curl -fsSL https://taskdesk.dev/install.sh | bash'` (want: `ubuntu`
+`24.04`, `x86_64` or `aarch64`, 2+ CPU, 4+ GB RAM, 20+ GB free); its end prints the join link, which the person pastes
+with File › Change Server…. A person who wants their tailnet instead: run it with `TASKDESK_NETWORK=tailscale` (`-t`
+gives Tailscale's sign-in link the terminal); then the web UI is on `https://<machine>.<tailnet>.ts.net/` and the
+signed-in Tailscale user is the first person. Optional afterwards: `WITH_BACKUP=1`, `WITH_LIMITS=1`,
+`WITH_DICTATION=1` with `install-server.sh` (every piece in `scripts/server/` also runs alone, with `--dry-run` first).
+
+### 3c. Person only, one at a time
+
+1. The phone app joined: scan the QR code of Settings › Places › Taskdesk network › P (a phone join link); with
+   Tailscale instead: Tailscale on the Mac and the phone, the same account as the sign-in.
+2. The model account: in the welcome tour the app shows once it joined, or by hand on the server: Claude:
    `sudo -u taskdesk -H /home/taskdesk/.local/bin/claude setup-token`, then `sudoedit /etc/taskdesk/env` and add
    `TASKDESK_ACCOUNT_MAIN_TOKEN=<the token>` (optional `_EMAIL=`, `_PLAN=`). Other providers in the app (⇧A).
 3. GitHub for the agents: in the person's Taskdesk terminal, `gh auth login` (a fine-grained token for the repos they
    may change).
 
-### 3c. Again, by hand (only when 3a stopped half way)
+### 3d. Again, by hand (only when the install stopped half way, root shell on the server)
 
 `sudo /opt/taskdesk-deploy/scripts/server/mesh-first.sh` repeats the network part alone (Headscale, the server's node,
 the first person, the join code); with Tailscale `sudo /opt/taskdesk-deploy/scripts/server/tailnet.sh` (join,
 `TASKDESK_PUBLIC_HOSTS`, `tailscale serve` to `unix:/run/taskdesk/http.sock`, the first person). Every step is skipped
 when done. Running the one-liner again is safe too.
 
-### 3d. Check until green (agent)
+### 3e. Check until green (agent, with a shell on the server)
 
 ```bash
 sudo /srv/taskdesk/app/scripts/doctor-server.sh   # ✓ / ! / ✗ per check; tries each Claude token once
@@ -121,20 +143,12 @@ Fix every `✗` and run it again; list the `!` lines for the person. Logs: `jour
 opens only from a device on the server's network: the desktop or phone app joined with a code, or a device in the
 tailnet at `https://<machine>.<tailnet>.ts.net/` (on the server itself it answers 403).
 
-### 3e. The desktop app, connected to the server (agent, on the Mac)
+### 3f. Pair the Mac (person)
 
-Tools as in section 2 (Node, pnpm, git), then:
-
-```bash
-git clone https://github.com/taskdeskdev/taskdesk.git ~/Source/taskdesk
-cd ~/Source/taskdesk && ./scripts/install.sh
-```
-
-On the app's start page **Person** pastes a join code (`sudo taskdesk-join` on the server; File › Change Server… later).
-With Tailscale instead: `TASKDESK_URL=https://<machine>.<tailnet>.ts.net ./scripts/install.sh`. The desktop app now
-opens the server. In the app: ⇧D › Pair this Mac, and **Person** trusts it (one click, the same code
-on both sides). From then on, server agents run Mac steps (Xcode builds, the 1Password CLI, Cua Driver) through
-`run_on_mac`, after the person's OK.
+In the app: ⇧D › Pair this Mac, and **Person** trusts it (one click, the same code on both sides). From then on, server
+agents run Mac steps (Xcode builds, the 1Password CLI, Cua Driver) through `run_on_mac`, after the person's OK. With
+Tailscale instead of the Taskdesk network: `TASKDESK_URL=https://<machine>.<tailnet>.ts.net ./scripts/install.sh` makes
+the app open the server.
 
 ## 4. The full setup
 
@@ -151,7 +165,7 @@ Recommend all of these. Each line: what it gives, then what to do.
 | Item | What it gives | How |
 | --- | --- | --- |
 | **Model account** | The account the agents think with. | ⇧A: a Claude account (several to switch at a usage limit), or OpenRouter, Codex, Google Antigravity, Ollama, LM Studio. Keys: `taskdesk secret set <NAME>` (person types). |
-| **Desktop app** | The desktop app (Mac, Windows, Linux): its own window, keys, dictation, Chrome next to it. Recommended over the browser tab. | Done in section 2 or 3e. Ticks itself the first time the app talks to Taskdesk. |
+| **Desktop app** | The desktop app (Mac, Windows, Linux): its own window, keys, dictation, Chrome next to it. Recommended over the browser tab. | Done in section 2 or 3a. Ticks itself the first time the app talks to Taskdesk. |
 | **Folders and repos** | Where tasks start. | Ask which repos; `gh auth login` (person, once), then `gh repo clone <owner>/<repo> ~/Source/<repo>`. |
 | **Connectors** | GitHub, Linear, Slack, Notion, … for every agent. | `taskdesk search <service>`, `taskdesk add <name>`; keys with `taskdesk secret set`; browser sign-ins in ⇧M. Never `claude mcp add`, never claude.ai account connectors. |
 | **GitHub** | Agents clone, push and open pull requests as the person. | Checklist › GitHub › Sign in to GitHub: a terminal in the app runs `gh auth login --web` (the person types a one-time code at github.com/login/device), then `gh auth setup-git`. |
@@ -160,7 +174,7 @@ Recommend all of these. Each line: what it gives, then what to do.
 | **Chrome for agents** (Mac) | Agents check their work in the person's real Chrome, with their tabs and sign-ins. | Chrome installed; `taskdesk add chrome-devtools`. **Person:** switch on `chrome://inspect/#remote-debugging` once, click Allow when Chrome asks (SETUP.md section 4). |
 | **Computer use** (Mac) | Agents use Mac apps in the background, without taking the mouse. | `install.sh` installs Cua Driver (official installer, stable channel, no extension) and adds its connector (`taskdesk add cua-driver`); `TASKDESK_CUA=0` skips it. Person: switch on Accessibility and Screen Recording for Cua Driver. Read them with `cua-driver permissions status --json`; `cua-driver permissions grant` opens a guide. The welcome tour ("Allow Taskdesk on this Mac") asks for these and Taskdesk's own: Accessibility, Input Monitoring, Microphone, Notifications. |
 | **Dictation** (Mac, optional) | Hold fn and speak; the text is typed where the cursor is. Runs on the Mac. | `install.sh` sets it up (whisper.cpp, clean-up model); check `GET /api/dictate`. **Person:** 🌐 key → Do Nothing in System Settings › Keyboard (SETUP.md section 5). |
-| **Connect your computer** (server) | Server agents run things on your computer after an OK. | Section 3e. |
+| **Connect your computer** (server) | Server agents run things on your computer after an OK. | Section 3f. |
 | **Phone app** | Answer cards, approve sign-ins, payments and computer jobs with the phone's face or fingerprint unlock, push when a task needs you. | Android: the APK ([android.md](android.md); Google Play coming soon); join with the phone code (Settings › Places › Taskdesk network › P) or pair with `⇧I`, scanned on the app's pairing screen. iPhone: TestFlight first (public beta, the link is at the top of [iphone.md](iphone.md); push works through the relay). Only to use the person's own Apple team and push key, build it on the Mac with their Apple ID, step by step in [iphone.md](iphone.md). Xcode with the iOS platform (`xcodebuild -downloadPlatform iOS`), `brew install xcodegen`; person: Apple ID in Xcode › Settings › Accounts, iPhone on the cable, Developer Mode on. Then `pnpm mobile:install` in `~/Source/taskdesk` (`TASKDESK_TEAM=<team id>`, `TASKDESK_BUNDLE_ID=<your bundle id>` if the default is taken; for a server add `TASKDESK_PAIR=skip` and pair with the QR code of ⇧I). A free Apple ID works for 7 days at a time; push needs a paid team and an APNs key (`scripts/push-key.sh`, person types it). |
 | **WhatsApp** (optional) | Talk to an agent on WhatsApp, on a number of the person's own. | Settings › Personal assistant › WhatsApp (⇧H): link the number with its QR code. The allowlist (`POST /api/whatsapp/allow`) is the person's choice: ask which numbers, then set it. See [whatsapp.md](whatsapp.md). |
 | **Keep awake** (Mac, optional) | The Mac does not sleep while a task works. | ⇧W; the person allows the one `pmset` sudo rule (`taskdesk setup --awake` prints it). |

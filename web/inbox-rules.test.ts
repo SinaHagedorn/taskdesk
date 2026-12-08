@@ -72,3 +72,14 @@ test("focusDm: a Slack DM opens on the newest message from the other side, the r
   assert.equal(isSlackDm("slack", "D123:1700000000.1"), false, "a sub-thread shows whole");
   assert.equal(isSlackDm("email", "abc"), false);
 });
+
+import { sourceCounts, type InboxThread } from "./inbox-rules.ts";
+test("sourceCounts: a chip counts every thread its Inbox list shows, FYI too, not Done or snoozed", () => {
+  const now = 1_000_000;
+  const th = (id: string, source: string, state: InboxThread["state"], snoozeUntil?: number) =>
+    ({ id, source, state, snoozeUntil, subject: id, people: [], ext: id, lastAt: now, messages: [] }) as unknown as InboxThread;
+  const c = sourceCounts([th("1", "a", "draft"), th("2", "a", "fyi"), th("3", "a", "fyi"), th("4", "a", "done"), th("5", "a", "needs", now + 10), th("6", "b", "fyi"), th("7", "c", "done")], now);
+  assert.equal(c.get("a"), 3);
+  assert.equal(c.get("b"), 1);
+  assert.equal(c.get("c"), undefined);
+});

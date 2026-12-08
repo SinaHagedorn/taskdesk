@@ -53,15 +53,17 @@ page ever writes or deletes. The desktop app reads without CORS.
 
 ## Deploy
 
-Not deployed yet. Once (production, needs the person's OK):
+Live since 2026-12-08. The database exists and has both migrations. How it was made, for a new account:
 
 ```bash
 cd setup-relay
-npx wrangler d1 create taskdesk-setup-relay        # put the id it prints into wrangler.toml
+npx wrangler d1 create taskdesk-setup-relay        # its id goes into wrangler.toml
 npx wrangler d1 migrations apply taskdesk-setup-relay --remote   # 0001, and 0002 (the tombstones)
 openssl rand -base64 32 | npx wrangler secret put IP_SALT          # the HMAC key of the limits' address keys
 npx wrangler deploy
 ```
+
+An update of the code: `npx wrangler deploy` in `setup-relay/`.
 
 A server uses another relay with `TASKDESK_SETUP_RELAY=https://…` (or `off`); the desktop app reads the same variable
 (https only; plain http only on 127.0.0.1 or localhost). The website's page takes `?relay=` only for a relay on the

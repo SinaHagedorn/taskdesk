@@ -13,8 +13,7 @@ routes = [
 [[d1_databases]]
 binding = "DB"
 database_name = "taskdesk-setup-relay"
-# Made at the first deploy (README, "Deploy"): npx wrangler d1 create taskdesk-setup-relay, then its id here.
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "9f30bcda-4bc9-497c-8f5c-1d32de1fd8d9"
 migrations_dir = "migrations"
 
 # Reads (a page polls every 3 s) are limited without a database write: Cloudflare's rate limiting, per hashed address.

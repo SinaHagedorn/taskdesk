@@ -2,6 +2,7 @@
 // "Next time: E to archive" for a moment, in the toast's place (below the toast when one shows).
 import { useEffect, useState } from "react";
 import { HINTS, LIMITS, isHintId, onKey, onMouse, type HintId } from "./keyhints.ts";
+import { inField as isField, isTyping } from "./typing.ts";
 
 const storage = () => {
   try {
@@ -11,7 +12,7 @@ const storage = () => {
   }
 };
 
-const inField = (t: EventTarget | null) => t instanceof Element && !!t.closest("input, textarea, select, [contenteditable]");
+const inField = (t: EventTarget | null) => isField(t) || isTyping();
 
 export function KeyHint({ below }: { below: boolean }) {
   const [hint, setHint] = useState<{ id: HintId; key: string; at: number } | null>(null);

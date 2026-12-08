@@ -34,7 +34,8 @@ export const canAllowMac = () => preview || (navigator.userAgent.includes('Elect
 
 type Row = { key: string; label: string; why: string; on: boolean | null; act?: () => void; actLabel?: string; note?: string };
 
-export function AllowMac() {
+/** `only="computer"`: just computer use (Cua Driver's two permissions), for the tour's yes to computer use. */
+export function AllowMac({ only }: { only?: 'computer' } = {}) {
   const [own, setOwn] = useState<Own | null>(null);
   const [cua, setCua] = useState<CuaPermissions | null | 'none'>(null);
   const [notify, setNotify] = useState(typeof Notification === 'undefined' ? null : Notification.permission);
@@ -64,18 +65,22 @@ export function AllowMac() {
       note: notify === 'denied' ? 'Blocked: allow Taskdesk in System Settings › Notifications.' : undefined,
     },
   ];
+  if (only === 'computer') rows.length = 0;
   if (cua && cua !== 'none') {
     const both = cua.accessibility && cua.screenRecording;
     rows.push({
       key: 'cua',
       label: 'Computer use (Cua Driver)',
-      why: 'Agents use Mac apps in the background, without your mouse. Needs Accessibility and Screen Recording for Cua Driver.',
+      why: 'Agents click and type in apps in the background, never with your mouse. Cua Driver needs Accessibility (press buttons, type) and Screen Recording (see the app).',
       on: !cua.installed ? false : both,
       act: cua.installed ? () => void cuaGrant().then(setCua).catch(() => {}) : undefined,
       actLabel: 'Allow…',
       note: !cua.installed ? 'Not installed yet: run ./scripts/install.sh again.' : both ? undefined : `Still off: ${[cua.accessibility ? '' : 'Accessibility', cua.screenRecording ? '' : 'Screen Recording'].filter(Boolean).join(' and ')}. The Allow window shows each switch.`,
     });
   }
+
+  if (only === 'computer' && cua === 'none')
+    rows.push({ key: 'cua', label: 'Computer use (Cua Driver)', why: 'Agents click and type in apps in the background with Cua Driver.', on: false, note: 'Cua Driver is not on this computer yet. The setup checklist installs it and asks for its two permissions there.' });
 
   return (
     <ul className="tour-checks">

@@ -152,5 +152,5 @@ else
   "$HERE/mesh.sh" --join "$OWNER_ID"
 fi
 echo "SSH: $SSH_NOTE"
-echo "Install the desktop app (https://github.com/taskdeskdev/taskdesk/releases/tag/desktop) or the phone app and paste or scan the code above."
+echo "Install the desktop app (Windows, Linux: https://github.com/taskdeskdev/taskdesk/releases/tag/desktop; Mac: SETUP.md) or the phone app and paste or scan the join link above (Mac: File › Change Server…)."
 echo "The code works once, for 30 minutes. A new one: sudo taskdesk-join"

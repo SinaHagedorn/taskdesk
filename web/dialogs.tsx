@@ -13,6 +13,7 @@ import { at, DAY, nextWeekday, suggestWhen, whenText } from './when.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
 import { VENDORS, byVendor, providerLimit, providerWins, vendorOf } from './vendors.ts';
+import { isTyping } from './typing.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 
@@ -895,7 +896,7 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const inField = (e.target as HTMLElement)?.tagName === 'INPUT';
+      const inField = isTyping(e);
       if (e.key === 'Escape') onClose();
       else if (e.key === 'Enter' && !e.shiftKey) submit();
       else if (!inField && !e.metaKey && !e.ctrlKey && /^[1-6]$/.test(e.key)) setKind(KIND_INFO[Number(e.key) - 1].kind);

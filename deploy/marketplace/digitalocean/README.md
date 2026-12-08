@@ -11,7 +11,7 @@ listed there, [docs/deploy.md](../../../docs/deploy.md) gives the same result wi
   Docker, Tailscale (not signed in), the multiplayer wrapper.
 - No tailnet, person, key, task or sign-in. DigitalOcean's `90-cleanup.sh` and `99-img-check.sh` run last (fetched at
   a fixed commit and checked by SHA-256 in `taskdesk.pkr.hcl`).
-- `../common/taskdesk-first-login.sh` goes to `/etc/profile.d/`: the first interactive root login runs
+- `files/taskdesk-first-login.sh` goes to `/etc/profile.d/`: the first interactive root login runs
   `scripts/server/mesh-first.sh`, which sets up the Taskdesk network (docs/mesh.md: no account needed), makes the
   first person (admin) and prints a join code with a QR code for the desktop app or the phone app. A droplet created
   with user data from `deploy/cloud-init.yaml` finishes by itself without a login; `TASKDESK_NETWORK=tailscale` (or a

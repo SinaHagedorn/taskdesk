@@ -10,6 +10,7 @@ import { api, type UsagePlanList, type UsageShare, type UsageSummary, type Usage
 import { SetGroup, SetTitle } from "./Settings.tsx";
 import { Select } from "./ui.tsx";
 import { personColor, personName } from "./team.ts";
+import { isTyping } from "./typing.ts";
 
 const money = (x: number) => (x >= 100 ? `$${Math.round(x).toLocaleString("en")}` : `$${x.toFixed(x >= 10 ? 0 : 2)}`);
 const pct = (x: number) => `${Math.round(x * 100)} %`;
@@ -69,11 +70,18 @@ function Daily({ s, rows = s.daily, dense }: { s: UsageSummary; rows?: UsageSumm
   return (
     <div className={`udaily ${dense ? "dense" : ""}`}>
       {rows.map((d) => (
-        <div key={d.day} className={`udaily-col ${d.day === changeDay ? "change" : ""}`} data-tip={`${d.day}: ${money(d.cost)} list price${d.paid ? `, ${money(d.paid)} paid` : ""}${people.length > 1 ? " · " + people.map((p) => `${s.people.find((x) => x.id === p)?.label ?? p} ${money(d.byPerson[p] ?? 0)}`).join(", ") : ""}`}>
-          <span className="udaily-stack" style={{ height: `${(d.cost / max) * 100}%` }}>
-            {people.map((p) => (
-              <span key={p} style={{ flex: d.byPerson[p] ?? 0, background: people.length > 1 ? personColor(p) : undefined }} />
-            ))}
+        <div key={d.day} className={`udaily-col ${d.day === changeDay ? "change" : ""}`}>
+          <span className="udaily-stack" style={{ height: `${(d.cost / max) * 100}%` }} data-tip={people.length > 1 ? undefined : `${d.day}: ${money(d.cost)} list price${d.paid ? `, ${money(d.paid)} paid` : ""}`}>
+            {people.map((p) => {
+              const c = d.byPerson[p] ?? 0;
+              return (
+                <span
+                  key={p}
+                  style={{ flex: c, background: people.length > 1 ? personColor(p) : undefined }}
+                  data-tip={people.length > 1 ? `${d.day} · ${s.people.find((x) => x.id === p)?.label ?? p}: ${money(c)} · ${pct(d.cost ? c / d.cost : 0)} of the day (${money(d.cost)} list price${d.paid ? `, ${money(d.paid)} paid` : ""})` : undefined}
+                />
+              );
+            })}
           </span>
           <span className="udaily-day">{dense && Number(d.day.slice(8)) % 5 !== 1 ? "" : d.day.slice(8)}</span>
         </div>
@@ -198,8 +206,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
   // Keys on this page: D steps through 7 / 14 / 30 days, M the month view, ← / → the month before / after, T this month.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || t?.closest("input, textarea, select, [contenteditable]")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e)) return;
       const k = e.key.toLowerCase();
       if (k === "d") {
         // From the month view D goes back to the last N days; there it steps to the next span.

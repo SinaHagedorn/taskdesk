@@ -555,6 +555,8 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   setInterval(() => void readVoice(), 15_000).unref?.();
   return {
     status: () => ({ helper: helperState }),
+    /** The Input Monitoring prompt, only on the person's request (the helper never asks by itself). */
+    askListen: () => helper?.stdin.write('ask\n'),
     toggle: (target) => (rec ? stop() : start('free', target)),
     /** Menu items for View › Dictation. */
     menu: () => [
@@ -562,8 +564,11 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       ...(helperState === 'noperm'
         ? [
             {
-              label: '⚠︎ fn key off: allow Taskdesk in Input Monitoring…',
-              click: () => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'),
+              label: 'Hold fn to dictate: allow Input Monitoring…',
+              click: () => {
+                helper?.stdin.write('ask\n');
+                shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent');
+              },
             },
             { type: 'separator' },
           ]

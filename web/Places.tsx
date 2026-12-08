@@ -1,4 +1,5 @@
-// Places: where an agent runs. This Mac, another machine over SSH (same account, connectors and logins), or Auto (⇧P).
+// Places: where an agent runs. This computer, another machine over SSH (same account, connectors and logins), or Auto (⇧P).
+// A Taskdesk server is not a place: a computer joins it with its join link (electron/connect.cjs, docs/deploy.md).
 import { useEffect, useRef, useState } from 'react';
 import { record } from './undo.ts';
 import { api, type Place, type Task } from './api.ts';
@@ -254,6 +255,9 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
                   Name
                   <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Agent host" spellCheck={false} />
                 </label>
+                {!isServerMode() && (
+                  <p className="muted">A place is one more machine for agents. A Taskdesk server is not added here: join it with the link its setup gave you (File › Change Server…).</p>
+                )}
                 <label>
                   SSH host (alias from ~/.ssh/config or user@host)
                   <input value={ssh} onChange={(e) => setSsh(e.target.value)} placeholder="my-server" spellCheck={false} />

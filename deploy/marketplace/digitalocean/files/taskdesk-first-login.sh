@@ -2,7 +2,7 @@
 # Taskdesk's 1-Click image: the first interactive root login finishes the setup and makes you the first person. On the
 # Taskdesk network (the default, no account needed: scripts/server/mesh-first.sh) it prints your join code; with
 # /etc/taskdesk/network set to tailscale it puts the server on your tailnet (scripts/server/tailnet.sh). Done once:
-# after that this file does nothing. Written by the image builds (deploy/marketplace/*, shared by all of them); delete it to never
+# after that this file does nothing. Written by the image build (deploy/marketplace/digitalocean); delete it to never
 # be asked.
 if [ "$(id -u)" = 0 ] && [ -t 0 ] && [ -t 1 ] && [ ! -f /srv/taskdesk/data/people.json ] \
   && [ -x /opt/taskdesk-deploy/scripts/server/tailnet.sh ] && ! pgrep -f taskdesk-deploy/scripts/bootstrap.sh >/dev/null; then

@@ -13,6 +13,7 @@ import { cronWords, fromCron, toCron, type Tr } from "./repeat.ts";
 import { rowMark } from "./rowstatus.ts";
 import { whenText } from "./when.ts";
 import { needsYou, viewOf } from "./view.ts";
+import { isTyping } from "./typing.ts";
 
 /** A short name for a job: its title, else its prompt up to the first "run." or sentence end (like the panel's). */
 export function jobName(j: WorkflowJob) {
@@ -135,8 +136,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
     const onKey = (e: KeyboardEvent) => {
       const r = ref.current;
       if (r.editing || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || !r.rows.length) return;
-      const el = document.activeElement;
-      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable)) return;
+      if (isTyping(e)) return;
       if (document.querySelector(".scrim, .palette")) return;
       const k = e.key.toLowerCase();
       const go = (f: () => void) => {
@@ -146,7 +146,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
       };
       if (k === "j" || e.key === "ArrowDown") go(() => setSel((i) => Math.min(r.rows.length - 1, i + 1)));
       else if (k === "k" || e.key === "ArrowUp") go(() => setSel((i) => Math.max(0, i - 1)));
-      else if (e.key === "Enter" && r.cur && !(el instanceof HTMLButtonElement)) go(() => r.open(r.cur!.t));
+      else if (e.key === "Enter" && r.cur && !(document.activeElement instanceof HTMLButtonElement)) go(() => r.open(r.cur!.t));
       else if (e.shiftKey) return;
       else if (k === "r") go(() => r.act(r.cur, "run"));
       else if (k === "p") go(() => r.act(r.cur, "pause"));

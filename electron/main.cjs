@@ -335,6 +335,11 @@ ipcMain.handle('permissions:ask', async (e, kind) => {
   const url = perms.paneUrl(String(kind));
   if (process.platform !== 'darwin' || !url) return false;
   if (kind === 'accessibility') systemPreferences.isTrustedAccessibilityClient(true); // macOS' own prompt, once
+  if (kind === 'inputMonitoring' && dict) {
+    dict.askListen(); // macOS' own prompt through the fn helper, once (it never asks by itself)
+    await new Promise((r) => setTimeout(r, 1500));
+    if (dict.status().helper === 'ready') return true;
+  }
   if (kind === 'microphone' && systemPreferences.getMediaAccessStatus('microphone') === 'not-determined') {
     if (await systemPreferences.askForMediaAccess('microphone')) return true;
   }
@@ -1302,8 +1307,8 @@ function keepServiceLoaded() {
   });
 }
 
-// File › Change Server… (every computer, also Settings › General): the start page with the address field (a join code
-// from Settings › Taskdesk network works too), the current address filled in, and a Cancel back to it.
+// File › Change Server… (every computer, also Settings › General and the welcome tour's "Join your server"): the start
+// page with the join-link field (a tailnet address works too), the current address filled in, and a Cancel back to it.
 function changeServer() {
   if (!win) return;
   clearTimeout(retryTimer);
@@ -1312,7 +1317,7 @@ function changeServer() {
   showingOffline = false;
   showOffline({
     ...connect.pageState({ url: URL, reason: { kind: 'starting' }, mac: MAC, changing: true }),
-    body: 'Enter the address of your Taskdesk server, or paste a join code from Settings › Taskdesk network. Taskdesk starts again on it.',
+    body: 'Paste the join link of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Taskdesk network. Taskdesk starts again on it. On a tailnet, the server’s https address works too.',
   });
 }
 

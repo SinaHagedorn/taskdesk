@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { api, type MeshDevice } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
+import { isTyping } from "./typing.ts";
 
 type Join = { kind: "desktop" | "phone"; code: string; expires: string; qr?: string };
 
@@ -38,8 +39,7 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (e.metaKey || e.ctrlKey || e.altKey || t?.closest("input, textarea, [contenteditable]")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e)) return;
       if (e.key === "c") (e.preventDefault(), void add("desktop"));
       if (e.key === "p") (e.preventDefault(), void add("phone"));
     };

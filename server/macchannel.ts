@@ -35,6 +35,7 @@ import type { RelayRequest } from './passkey.ts';
 import { type GuardScope, scopeOf } from './macguardsig.ts';
 import { type CuaConnector, cuaConnector, spawnAllowed } from './computercua.ts';
 import { getSettings, saveSettings, userName } from './settings.ts';
+import { computerUseOn } from '../web/features.ts';
 import { accountsForMac, loginForMac, macAccountReport } from './accounts.ts';
 
 const FILE = path.join(DATA_DIR, 'mac.json');
@@ -940,6 +941,35 @@ export function macAwayFor(person: string | null, macId?: string | null): number
   return Date.now() - (awaySince.get(jobKey(key, id)) ?? startedAt);
 }
 
+/** How long work for the person's computer waits for it to come back before Taskdesk acts on its absence: a task on it
+ *  moves to the server (`macFailover` in runner.ts), a run_on_mac job puts up its "Waits for your computer" card
+ *  (tools.ts). A service restart or a network blip is back well within it (TASKDESK_MAC_GRACE_MS overrides). */
+export const macGraceMs = () => Number(process.env.TASKDESK_MAC_GRACE_MS || 90_000);
+
+/** What is left of the grace for one computer: the full grace while it is connected, 0 once it has been away longer. */
+export const macGraceLeft = (person: string | null, macId?: string | null) => Math.max(0, macGraceMs() - macAwayFor(person, macId));
+
+/**
+ * Waits quietly for the person's computer (`macId`, else the default one) to be connected and ready, at most `ms`.
+ * true at once when it is connected already; false when it is still away after `ms`.
+ */
+export function untilComputerBack(person: string | null, macId: string | null | undefined, ms: number): Promise<boolean> {
+  if (macConnected(person, macId)) return Promise.resolve(true);
+  if (ms <= 0) return Promise.resolve(false);
+  const key = keyOf(person);
+  return new Promise((resolve) => {
+    const done = (ok: boolean) => {
+      clearTimeout(timer);
+      off();
+      resolve(ok);
+    };
+    const timer = setTimeout(() => done(macConnected(person, macId)), ms);
+    const off = onMacReady((p, id) => {
+      if (keyOf(p) === key && (!macId || !id || id === macId) && macConnected(person, macId)) done(true);
+    });
+  });
+}
+
 export type PairedMacStatus = PairedMac & {
   primary: boolean;
   online: boolean;
@@ -1405,7 +1435,9 @@ async function runCard(taskId: string, askId: string, index: number, approver: s
 function cardDone(taskId: string, cmd: Command, r: MacResult, card: { askId: string; index: number }, approver: string) {
   const code = r.exitCode ?? -1;
   const ask0 = findAsk(taskId, card.askId);
-  const isAsk = ask0?.proposal?.kind === 'mac';
+  // run_on_mac's card that waited for the computer: the result is what the agent waits for, so the run answers it
+  // (also with a failing exit code) and the card closes by itself.
+  const isAsk = ask0?.proposal?.kind === 'mac' || (!!ask0?.macJob && !ask0.answered);
   // A message answered the card while its command waited for the Mac: the command still ran, the agent hears it.
   const lateRun = !isAsk && !!ask0?.answered;
   addEvent(taskId, {
@@ -1501,6 +1533,7 @@ export function computerCua(person: string | null): CuaConnector | null {
     online,
     caps: online ? c!.info.caps : [],
     auto: macAuto(person).on,
+    allowed: computerUseOn(getSettings(person).features),
   });
 }
 /** Ready, and it runs processes for the server (a Mac, a Linux desktop; a Windows PC runs commands only). */

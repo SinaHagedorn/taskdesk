@@ -44,6 +44,9 @@ if [ "$mode" = pty ]; then
   while [ "$1" != -- ]; do shift; done; shift
   mkdir -p "$L/$user"; HOME="$L/$user" exec /bin/bash "$@"
 fi
+if [ "$mode" = codex ]; then
+  case "$*" in *"login status") echo "Logged in using ChatGPT"; exit 0;; esac
+fi
 printf '%s\\n' "$user" "$mode" "$unit" "$@" > "$L/$unit.args"
 n=0
 while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
@@ -457,5 +460,38 @@ test('an incognito task runs in its box: no Taskdesk prompt, tools or name; Task
   for (const action of ['place', 'terminal', 'fork', 'command']) {
     const r = await settings.asPerson('sam', () => callApi(agentCtx(task), 'POST', `/api/tasks/${task.id}/${action}`, { place: 'mac' }));
     assert.equal(r.status, 400, action);
+  }
+});
+
+test('all Claude accounts already limited before a turn starts: falls back to a flat-rate provider and remembers limitFrom', async () => {
+  const accounts = await import('./accounts.ts');
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    { id: 'codex-fb', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] },
+  ]));
+  const beforeSecrets = process.env.TASKDESK_SECRETS_DIR;
+  process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'empty-secrets');
+  process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
+  accounts.serverLimitHit('test', Date.now() + 3_600_000);
+  try {
+    const task = ownTask('sam');
+    await send(task.id, 'please help', 'continue', 'person', undefined, { person: 'sam' });
+    const after = store.getTask(task.id)!;
+    assert.equal(after.provider, 'codex-fb', 'moved to flat-rate Codex instead of parking at NO_ACCOUNT');
+    assert.deepEqual(after.limitFrom, { provider: 'claude', model: 'opus' }, 'remembers Claude to return once an account has room');
+    const args = fs.readFileSync(path.join(log, `${unitForTask(task.id)}.args`), 'utf8').split('\n');
+    assert.deepEqual(args.slice(0, 2), ['td-sam', 'codex'], 'Codex actually ran for sam');
+
+    // Without any ready fallback provider, the task waits in pending: 'limit'.
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    const stuck = ownTask('sam');
+    await send(stuck.id, 'still limited', 'continue', 'person', undefined, { person: 'sam' });
+    assert.equal(store.getTask(stuck.id)!.pending, 'limit');
+    assert.equal(store.getTask(stuck.id)!.provider, undefined);
+  } finally {
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+    if (beforeSecrets === undefined) delete process.env.TASKDESK_SECRETS_DIR;
+    else process.env.TASKDESK_SECRETS_DIR = beforeSecrets;
+    accounts.accountWorked('test');
   }
 });

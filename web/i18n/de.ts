@@ -45,7 +45,7 @@ export const DE: Record<string, string> = {
   'Set up Taskdesk: {n} open': 'Taskdesk einrichten: {n} offen',
   '{n} free': '{n} frei',
   free: 'frei',
-  'Disk {n} free': 'Speicher {n} frei',
+  'This computer': 'Dieser Computer',
   'Get the Taskdesk apps': 'Hol dir die Taskdesk-Apps',
   'desktop app': 'Desktop-App',
   'phone app': 'Handy-App',

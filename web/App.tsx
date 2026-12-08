@@ -145,6 +145,7 @@ const SRV_ASKED_KEY = "srv-update-asked";
 import { withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 import { behindLabel, updateLabel } from "./serverinfo.ts";
+import { isTyping } from "./typing.ts";
 
 // A view is where a task shows. Status is the service's; a reminder or a workflow waiting for its next run hides a task from Needs you.
 const inElectron = navigator.userAgent.includes("Electron");
@@ -228,17 +229,6 @@ function rowStatus(t: Task, v: View, run: number | null | undefined): string {
   if (word === "nextRun") return tr("Next run {when}", { when: whenText(run!) });
   return word ? tr(ROW_WORD_TEXT[word]) : "";
 }
-const isTyping = () => {
-  const el = document.activeElement as HTMLElement | null;
-  return (
-    !!el &&
-    (el.tagName === "TEXTAREA" ||
-      el.tagName === "INPUT" ||
-      el.tagName === "SELECT" ||
-      el.isContentEditable ||
-      !!el.closest(".term"))
-  );
-};
 /** Whether a media query matches, following changes (window size, a mouse attached). */
 function useMedia(q: string) {
   const [on, setOn] = useState(() => matchMedia(q).matches);
@@ -570,6 +560,7 @@ export function App() {
     inbox: !!inbox && (inbox.threads.length > 0 || inbox.sources.length > 0),
     assistant: !!wa?.linked || [tg, sl, dc, em].some((c) => c?.linked) || tasksAll.some((t) => t.channel === "whatsapp"),
     passwords: pwCount > 0,
+    computerUse: true, // on until the person says no (computerUseOn)
   };
   const featOn = (f: Feature) => featureOn(f, featureSet, featureUse);
   const inboxOn = featOn("inbox");
@@ -606,6 +597,8 @@ export function App() {
   // "Only my tasks" (⇧O, the person's own setting): no Mine / Everyone switch, always only their tasks.
   const [onlyMine, setOnlyMine] = useState(false);
   const [sameTask, setSameTask] = useState(false);
+  // Scheduled runs (workflows, Bots) decide themselves whether a report needs the person (quietFyi, on by default).
+  const [quietFyi, setQuietFyi] = useState(true);
   const [smartOrder, setSmartOrder] = useState(false);
   // Task names in the app's language (the person's own; off: the language the task is written in).
   const [namesInAppLang, setNamesInAppLang] = useState(false);
@@ -687,6 +680,7 @@ export function App() {
         setOnlyMine(!!s.onlyMine);
         setSidebarSort(s.sidebar ?? DEFAULT_SIDEBAR);
         setSameTask(!!s.sameTask);
+        setQuietFyi(s.quietFyi !== false);
         setSmartOrder(!!s.smartOrder);
         setNamesInAppLang(!!s.namesInAppLanguage);
         setFeatureSet(s.features ?? {});
@@ -1423,6 +1417,19 @@ export function App() {
         flash((e as Error).message);
       });
   }, [sameTask, flash]);
+  const toggleQuietFyi = useCallback(() => {
+    const on = !quietFyi;
+    record(`Scheduled runs decide what needs you ${on ? "on" : "off"}`, () => togglesRef.current.toggleQuietFyi());
+    const say: typeof flash = isMuted() ? () => {} : flash;
+    setQuietFyi(on);
+    api
+      .saveSettings({ quietFyi: on })
+      .then(() => say(on ? "Scheduled runs and Bots keep low-impact reports out of Needs you." : "Every scheduled run with a report shows under Needs you."))
+      .catch((e) => {
+        setQuietFyi(!on);
+        flash((e as Error).message);
+      });
+  }, [quietFyi, flash]);
 
   // Working as its own tab (`workingChip`, each person's own, on every device): off by default, one Active tab.
   const toggleWorkingTab = useCallback(() => {
@@ -1509,7 +1516,7 @@ export function App() {
       });
   }, [showBots, flash]);
 
-  togglesRef.current = { toggleAwake, toggleOnlyMine, toggleAutoNext, toggleKeyHints, toggleBugOffers, toggleSameTask, toggleBringToFront, toggleVoice, toggleShowBots, toggleWorkingTab };
+  togglesRef.current = { toggleAwake, toggleOnlyMine, toggleAutoNext, toggleKeyHints, toggleBugOffers, toggleSameTask, toggleQuietFyi, toggleBringToFront, toggleVoice, toggleShowBots, toggleWorkingTab };
   const startNow = useCallback(
     (t: Task) =>
       api
@@ -3628,6 +3635,13 @@ export function App() {
         run: toggleSameTask,
       },
       {
+        id: "quiet-fyi",
+        label: quietFyi ? "Scheduled runs decide what needs you: off" : "Scheduled runs decide what needs you: on",
+        group: "Taskdesk",
+        hint: "Low-impact reports of workflows and Bots stay out of Needs you",
+        run: toggleQuietFyi,
+      },
+      {
         id: "show-bots",
         label: showBots ? "Bots: off" : "Bots: on",
         group: "Taskdesk",
@@ -3934,6 +3948,8 @@ export function App() {
     toggleOnlyMine,
     onlyMine,
     toggleSameTask,
+    toggleQuietFyi,
+    quietFyi,
     toggleWorkingTab,
     workingTab,
     sameTask,
@@ -4583,7 +4599,7 @@ export function App() {
                 <SetSwitch
                   key={f.id}
                   label={f.label}
-                  tip={`${f.about}. ${typeof featureSet[f.id] === "boolean" ? "Set by you" : featureUse[f.id] ? (f.id === "developer" ? "On by itself: a task ran in a git folder" : "On by itself: in use") : f.id === "developer" ? "Off until a task runs in a git folder" : "Off until you use it"}`}
+                  tip={`${f.about}. ${typeof featureSet[f.id] === "boolean" ? "Set by you" : featureUse[f.id] ? (f.id === "developer" ? "On by itself: a task ran in a git folder" : f.id === "computerUse" ? "On until you turn it off" : "On by itself: in use") : f.id === "developer" ? "Off until a task runs in a git folder" : "Off until you use it"}`}
                   on={featOn(f.id)}
                   onChange={(on) => setFeature(f.id, on)}
                 />
@@ -4600,7 +4616,7 @@ export function App() {
               <SetSwitch label="Open the next task after Archive or a reminder" tip="After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device" on={autoNext} onChange={toggleAutoNext} />
               <SetSwitch label="Shortcut hints" tip="After a click on a main action (Archive, Later, the mic, …) its key shows for a moment; rarely, and no more once you use the key; this device" on={keyHints} onChange={toggleKeyHints} />
               <SetSwitch label="Voice input" tip="The mic and ⌃⌥R (voice messages), hold fn in the desktop app (dictation), the phone's mic; off when you dictate with another tool; all your devices" on={voiceOn} onChange={toggleVoice} />
-              <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own (docs/bots.md); off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
+              <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own; off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
               <SetSwitch label="Task names in the app's language" tip="New tasks get their name and summary in the app's language; off: in the language the task is written in" on={namesInAppLang} onChange={toggleNamesInAppLang} />
               {devOn && <SetRow label="Compact at" tip="When a task's conversation gets compacted: 400k is cheaper and faster per request, 1M keeps more context and uses more of the limits; for all your tasks, ⇧K changes one task">
                 <span className="ctx-pick" role="radiogroup" aria-label="Compact at">
@@ -4614,6 +4630,7 @@ export function App() {
               <SetSwitch label="Working as its own tab" tip="Off (default): one Active tab with Needs you on top and Working below it; your own setting, on all your devices" on={workingTab} onChange={toggleWorkingTab} />
               <SetSwitch label="Smart order" tip="Quietly puts the most important tasks in Needs you at the top" on={smartOrder} onChange={(on: boolean) => { setSmartOrder(on); void api.saveSettings({ smartOrder: on }); }} />
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
+              <SetSwitch label="Scheduled runs decide what needs you" tip="On (default): a workflow run or a Bot's wake-up with only a low-impact report (an FYI, routine work) goes back to Scheduled or Bots; the report stays in its chat" on={quietFyi} onChange={toggleQuietFyi} />
               {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
               {server && (
                 <SetRow label="Open links in" tip="Where a link on a card or in a message opens; ⌥-click asks again">
@@ -5432,7 +5449,7 @@ export function App() {
           </div>
         )}
         {connected && sys && sysProblem(sys) && (
-          <SystemLine sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} />
+          <SystemLine sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} dev={devOn} />
         )}
         {behind && (
           <div className="disk-warn behind-warn" role="status" data-tip={behind.tip}>
@@ -5489,11 +5506,11 @@ export function App() {
             <kbd>⇧L</kbd>
           </button>
         )}
-        {/* Only the account row stays: the CPU, memory and disk line (and the other computers) shows while the pointer
-            is on it or it has focus, and on its own above it when something is near its limit (`sysProblem`). */}
+        {/* Only the account row stays. In developer mode the machine list (one short line per machine) shows while the
+            pointer is on it or it has focus; a red notice shows for everyone when something is near its limit (`sysProblem`). */}
         <div className="side-bottom">
-        {connected && sys && !sysProblem(sys) && (
-          <SystemLine quiet sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} />
+        {connected && sys && devOn && !sysProblem(sys) && (
+          <SystemLine dev quiet sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} />
         )}
         <div className="side-foot">
           <AccountRow
@@ -5910,10 +5927,6 @@ function gb(bytes: number) {
 
 /** A number of the machine list in a fixed, right-aligned slot ("100%", "562G" at most), so CPU, RAM and free
  *  start at the same place on every line, whatever the numbers are (styles: .sys-n). */
-function SysNum({ children }: { children: string }) {
-  return <span className="sys-n">{children}</span>;
-}
-
 /** The short form for the machine list, where every line must fit the sidebar: "632G". */
 function gbShort(bytes: number) {
   return gb(bytes).replace(" GB", "G").replace(" TB", "T");
@@ -5961,19 +5974,20 @@ function HostLine({ host }: { host: Place }) {
       ]
         .filter(Boolean)
         .join(" · ");
+  const problem = unreachable
+    ? tr("offline")
+    : [
+        s.cpuPct != null && s.cpuPct >= 90 ? `CPU ${s.cpuPct}%` : "",
+        memPct != null && memPct >= 80 ? `RAM ${memPct}%` : "",
+        s.diskFree != null && s.diskTotal && s.diskFree < Math.min(20 * 1024 ** 3, s.diskTotal * 0.05) ? `${gbShort(s.diskFree)} ${tr("free")}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
   return (
-    <div className="sys-line" data-tip={tip}>
+    <div className={`sys-line ${unreachable ? "off" : ""}`} data-tip={tip}>
       <span className={`sys-dot ${unreachable ? "off" : "on"}`} aria-label={unreachable ? "offline" : "online"} />
       <span className="sys-host">{host.name}</span>
-      {unreachable ? (
-        <span className="bad">offline</span>
-      ) : (
-        <>
-          {s.cpuPct != null && <span className={s.cpuPct >= 90 ? "bad" : ""}>CPU <SysNum>{`${s.cpuPct}%`}</SysNum></span>}
-          {memPct != null && <span className={memPct >= 80 ? "bad" : ""}>RAM <SysNum>{`${memPct}%`}</SysNum></span>}
-          {s.diskFree != null && <span className={s.diskTotal && s.diskFree < Math.min(20 * 1024 ** 3, s.diskTotal * 0.05) ? "bad" : ""}><SysNum>{gbShort(s.diskFree)}</SysNum> free</span>}
-        </>
-      )}
+      <span className={`sys-state ${unreachable ? "" : "bad"}`}>{problem}</span>
     </div>
   );
 }
@@ -6067,7 +6081,9 @@ function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: 
 /** Something on this machine is near its limit: then the system line shows by itself, with its warning. */
 const sysProblem = (sys: SystemStatus) => sys.low || !!sys.saveError || sys.memLow || sys.cpuHigh;
 
-function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, quiet = false }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; fixTask?: Task; quiet?: boolean }) {
+/** `dev`: the machine list (this machine and the others, one short line each) shows only in developer mode; the red
+ *  notice when something is near its limit shows for everyone. */
+function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, quiet = false, dev = false }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; fixTask?: Task; quiet?: boolean; dev?: boolean }) {
   const diskBad = sys.low || !!sys.saveError;
   const problems = [
     sys.saveError ? "Disk full: cannot save" : sys.low ? "Disk almost full" : "",
@@ -6109,21 +6125,21 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, quiet 
           )}
         </div>
       )}
-      <div className={`sys-hosts ${hosts.length ? "multi" : ""} ${quiet ? "quiet" : ""}`}>
-        <div
-          className="sys-line"
-          data-tip={`${hosts.length ? (server ? "This server · " : "This computer · ") : ""}CPU ${sys.cpu}% now, ${sys.cpuAvg}% over the last minute · Memory ${gb(sys.memUsed)} of ${gb(sys.memTotal)} used · Disk ${gb(sys.free)} free of ${gb(sys.total)}`}
-        >
-          {hosts.length > 0 && <span className="sys-dot on" aria-label="online" />}
-          {hosts.length > 0 && <span className="sys-host">{server ? "Server" : "Computer"}</span>}
-          <span className={sys.cpuHigh ? "bad" : ""}>CPU <SysNum>{`${sys.cpu}%`}</SysNum></span>
-          <span className={sys.memLow ? "bad" : ""}>RAM <SysNum>{`${memPct}%`}</SysNum></span>
-          <span className={diskBad ? "bad" : ""}>{hosts.length ? <><SysNum>{gbShort(sys.free)}</SysNum> {tr("free")}</> : tr("Disk {n} free", { n: gb(sys.free) })}</span>
+      {dev && (
+        <div className={`sys-hosts ${quiet ? "quiet" : ""}`}>
+          <div
+            className="sys-line"
+            data-tip={`${server ? "This server" : "This computer"} · CPU ${sys.cpu}% now, ${sys.cpuAvg}% over the last minute · Memory ${gb(sys.memUsed)} of ${gb(sys.memTotal)} used · Disk ${gb(sys.free)} free of ${gb(sys.total)}`}
+          >
+            <span className="sys-dot on" aria-label="online" />
+            <span className="sys-host">{server ? tr("Server") : tr("This computer")}</span>
+            <span className="sys-state bad">{[sys.cpuHigh ? `CPU ${sys.cpuAvg}%` : "", sys.memLow ? `RAM ${memPct}%` : "", diskBad ? `${gbShort(sys.free)} ${tr("free")}` : ""].filter(Boolean).join(" · ")}</span>
+          </div>
+          {hosts.map((h) => (
+            <HostLine key={h.id} host={h} />
+          ))}
         </div>
-        {hosts.map((h) => (
-          <HostLine key={h.id} host={h} />
-        ))}
-      </div>
+      )}
     </>
   );
 }

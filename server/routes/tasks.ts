@@ -997,8 +997,8 @@ export function register(router: Router) {
           if (task.incognito && p.kind !== 'claude') return json(res, 400, { error: INCOGNITO_ONLY_HERE });
           const model = await modelFor(p, body.model);
           if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
-          // A move off Claude at a usage limit is for the limit only: the task comes back when an account has room.
-          const atLimit = task.pending === 'limit' && getProvider(current).kind === 'claude' && p.kind !== 'claude';
+          // A move off Claude (or off a flat-rate fallback of Claude) at a usage limit is for the limit only: the task comes back when an account has room.
+          const atLimit = task.pending === 'limit' && (getProvider(current).kind === 'claude' || !!task.limitFrom) && p.kind !== 'claude';
           const from = atLimit ? (task.limitFrom ?? { provider: current, model: task.model }) : null;
           setTaskModel(ctx, task, p.id, model);
           updateTask(task.id, { limitFrom: from });

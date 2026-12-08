@@ -1,7 +1,7 @@
 // Taskdesk key helper: watches the dictation key everywhere and pastes dictated text into the front app.
 // Started by the Taskdesk app; talks over stdin/stdout, one line per message.
 //   out: ready | noperm | down | up | other | esc | pasted | noaccess | learned <spec> | learn-timeout
-//   in:  paste | keys <spec,spec,…> | learn
+//   in:  paste | keys <spec,spec,…> | learn | ask (the Input Monitoring prompt, only when the person asks for it)
 // A spec names a key: "fn" (any keyboard that reports fn/🌐 to macOS), "key:<keycode>" (a modifier or F13–F20)
 // "hid:<usagePage>:<usage>" (a raw HID button, for keyboards whose keys never become macOS key events)
 // or "hidpp:<cid>" (a Logitech key read over HID++: the 🎤 Dictation key of MX Keys, only when chosen).
@@ -286,8 +286,11 @@ func paste() {
   say("pasted")
 }
 
+var hidStarted = false
+
 func command(_ line: Substring) {
   if line == "paste" { paste() }
+  else if line == "ask" { _ = CGRequestListenEventAccess() }  // the Input Monitoring prompt, once; the person asked
   else if line == "learn" {
     learning?.cancel()
     let w = DispatchWorkItem { learning = nil; say("learn-timeout") }
@@ -311,7 +314,6 @@ FileHandle.standardInput.readabilityHandler = { h in
   }
 }
 
-startHID()
 for sig in [SIGTERM, SIGINT] {
   signal(sig, SIG_IGN)
   let s = DispatchSource.makeSignalSource(signal: sig, queue: .main)
@@ -320,14 +322,21 @@ for sig in [SIGTERM, SIGINT] {
   signalSources.append(s)
 }
 say("perm listen=\(CGPreflightListenEventAccess()) ax=\(AXIsProcessTrusted())")
+// Nothing here asks macOS for a permission by itself: the keyboard (HID) and the event tap open only once Input
+// Monitoring is on, so a fresh start shows no anonymous "receive keystrokes" prompt. The prompt comes only when the
+// person asks for dictation ("ask" from the app: the permissions screen or View › Dictation), with the reason on screen.
 // A listen-only tap is created also without Input Monitoring, but then it gets no events: check the permission itself.
-if CGPreflightListenEventAccess() && startTap() {
+func listen() -> Bool {
+  guard CGPreflightListenEventAccess() else { return false }
+  if !hidStarted { hidStarted = true; startHID() }
+  return tap != nil || startTap()
+}
+if listen() {
   say("ready")
 } else {
-  _ = CGRequestListenEventAccess()  // shows the Input Monitoring prompt once
   say("noperm")
   Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { timer in
-    if CGPreflightListenEventAccess() && (tap != nil || startTap()) {
+    if listen() {
       timer.invalidate()
       say("ready")
     }

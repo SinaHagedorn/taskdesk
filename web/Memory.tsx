@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type MemoryState, type MemoryType } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
+import { isTyping } from "./typing.ts";
 
 const MODES: [MemoryMode, string, string][] = [
   ["taskdesk", "Taskdesk memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"],
@@ -50,8 +51,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
   // "/" searches the notes while this page is open (the app's own "/" is the task search).
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (e.key !== "/" || t.closest("input, textarea, [contenteditable]")) return;
+      if (e.key !== "/" || isTyping(e)) return;
       e.preventDefault();
       e.stopPropagation();
       searchRef.current?.focus();

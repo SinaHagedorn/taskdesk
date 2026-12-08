@@ -60,7 +60,7 @@ So a Bot is mostly **a workflow task with a face, a folder, a budget and the rig
 1. **Wake:** a trigger fires (cron, gate change, an event, your message).
 2. **Look:** a fresh session reads `bot.md`, memory, the last journal lines, the open threads and what woke it. Small and cheap: the start is the same every run, so the prompt cache holds it.
 3. **Act:** small work itself; big or parallel work as worker tasks. It waits for them across wake-ups (open threads), not in one long session.
-4. **Report:** nothing new: no message at all (the `Quiet:` end of today's workflows). News: one line in the Bot's feed. Needs you: one card. A daily digest only when something happened.
+4. **Report:** nothing new: no message at all (the `Quiet:` end of today's workflows). News of low impact: a short report that ends with a `Quiet:` line; it stays in the chat and the Bot goes back to its place, not into Needs you (Settings › Behavior › "Scheduled runs decide what needs you", on by default; `quietFyi`). News: one line in the Bot's feed. Needs you: one card. A daily digest only when something happened.
 5. **Remember:** one journal line per wake-up; at night the Bot reads its runs and your corrections and makes its memory better.
 6. **Repair:** a wake-up that fails (a `Failed:` end, a gate that errors or is too slow, an error) starts a repair turn in the Bot at once, once a day per routine; a stuck Bot goes into its owner's failure log, and the nightly care run looks at it again ([care.md](care.md)).
 

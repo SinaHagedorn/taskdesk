@@ -8,14 +8,20 @@ The setup takes about 15 minutes, mostly waiting.
 
 You need:
 
-- A cloud account (Hetzner, DigitalOcean, Hostinger, Vultr, Akamai (Linode), Scaleway, OVH, AWS, Google Cloud, ... any
-  provider with Ubuntu 24.04).
+- A cloud account (DigitalOcean, AWS, Google Cloud, Vultr, Akamai (Linode), ... any provider with Ubuntu 24.04).
 - The Taskdesk desktop app ([Windows, Linux](https://github.com/taskdeskdev/taskdesk/releases/tag/desktop); on a Mac:
   [SETUP.md](../SETUP.md)) or the phone app, on the device you open Taskdesk on.
 - A model account for the agents: a Claude subscription (recommended), or Codex, OpenRouter, ... The welcome tour
   connects it after the install.
 
 About 15 minutes, most of it waiting.
+
+**The easy way, no SSH:** start in the desktop app: its start page › **Set up a new server** (File › Set Up a New
+Server… on every computer, or [taskdesk.dev/setup/](https://taskdesk.dev/setup/)). It gives you the user data for step 1
+with a setup token inside, shows the install live and ends with your **join link** (`taskdesk://join?…`), which the app
+joins by itself ([Without SSH](#without-ssh)). That link is all your other devices need too: no `root@`, host name or
+Tailscale address to type anywhere. The plain user data below works as well; then you fetch the join link over SSH
+(step 2).
 
 ## 1. The machine
 
@@ -34,55 +40,23 @@ runcmd:
   - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://taskdesk.dev/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']
 ```
 
-Most providers take it in a "user data" or "cloud-init" field. Where the field wants a shell script instead (or
-when in doubt: cloud-init runs one too), paste [deploy/user-data.sh](../deploy/user-data.sh):
-
-```bash
-#!/bin/bash
-set -eu
-export TASKDESK_NETWORK=mesh
-curl -fsSL --retry 5 --retry-delay 10 https://taskdesk.dev/install.sh | bash
-```
-
-| Provider | Where to paste it | Size | About |
+| Provider | Where | Size (4 vCPU, 8 GB) | About |
 | --- | --- | --- | --- |
 | DigitalOcean | [Create Droplet](https://cloud.digitalocean.com/droplets/new?image=ubuntu-24-04-x64&size=s-4vcpu-8gb) → Advanced options → Add initialization scripts | `s-4vcpu-8gb` (Basic, Regular) | $48 / month |
-| Hetzner Cloud | [Console](https://console.hetzner.com/) → your project → Servers → Add server → Cloud config | CX33 (4 vCPU, 8 GB) | about €9 / month |
-| Vultr | [Deploy](https://console.vultr.com/deploy/) → Cloud Compute → Additional features → Enable Cloud-Init User-Data | `vc2-4c-8gb` | $40 / month |
-| Akamai (Linode) | [Create Linode](https://cloud.linode.com/linodes/create) → Add user data | Linode 8 GB (`g6-standard-4`) | $48 / month |
-| Scaleway | [Console](https://console.scaleway.com/) → Instances → Create instance → Cloud-init (toggle) | 4 vCPU, 8 GB | about €35 / month |
-| OVHcloud Public Cloud | [Control panel](https://www.ovh.com/manager/) → Public Cloud → Instances → Create → Post-installation script | 4 vCPU, 8 GB | check OVH |
-| IONOS Cloud | Data Center Designer → the server's volume → Inspector → Cloud-Init user data | 4 vCPU, 8 GB | check IONOS |
-| UpCloud | [Hub](https://hub.upcloud.com/) → Deploy a server → Initialization script ([user-data.sh](../deploy/user-data.sh)) | 4 vCPU, 8 GB | check UpCloud |
-| AWS Lightsail | [Create instance](https://lightsail.aws.amazon.com/) → Linux, OS Only, Ubuntu 24.04 → Add launch script ([user-data.sh](../deploy/user-data.sh)) | 2 vCPU, 4 GB at least | from $24 / month |
 | AWS EC2 | [Launch instance](https://console.aws.amazon.com/ec2/home#LaunchInstances:) → Advanced details → User data | `t3.large` or bigger | ~$60 / month |
 | Google Cloud | [Create instance](https://console.cloud.google.com/compute/instancesAdd) → Advanced → Management → Metadata, key `user-data` | `e2-standard-4` | ~$98 / month |
+| Vultr | [Deploy](https://my.vultr.com/deploy/) → Cloud Compute → Additional features → Cloud-init user data | 4 vCPU, 8 GB | $40–48 / month |
+| Akamai (Linode) | [Create Linode](https://cloud.linode.com/linodes/create) → Add user data | Linode 8 GB | $48 / month |
 
-Prices change; check the provider. 2 vCPU and 4 GB work too, from about $24 a month.
+Prices change; check the provider. 2 vCPU and 4 GB work too, from about $24 a month. A provider firewall in front of
+the machine (AWS security groups, Google Cloud's VPC firewall) must let in 22/tcp, 443/tcp, 3478/udp and 41642/udp.
 
-One-click listings in provider marketplaces (DigitalOcean, Vultr, Akamai, Hetzner) and why others are not possible: [deploy/marketplace/README.md](../deploy/marketplace/README.md).
+## 2. Your join link
 
-**Without a user data field** (Hostinger VPS, Contabo, IONOS VPS, netcup, Strato, any VPS with Ubuntu 24.04): create
-the server with Ubuntu 24.04, open its terminal (Hostinger: hPanel → VPS → your server → Browser terminal; elsewhere
-the provider's web console or `ssh root@<the IP>`) and paste the one line from
-[A server you already have](#a-server-you-already-have). On Hostinger, KVM 2 (2 vCPU, 8 GB) is enough for one person,
-KVM 4 (4 vCPU, 16 GB) for a team.
-
-**Firewalls.** A provider firewall in front of the machine must let in 22/tcp, 443/tcp, 3478/udp and 41642/udp, else
-your devices cannot reach the server (the usual sign: the install log says the certificate could not be fetched):
-
-| Provider | Where |
-| --- | --- |
-| Hostinger | hPanel → VPS → your server → Firewall: when a firewall is on, add accept rules for the four ports |
-| AWS Lightsail | the instance → Networking → IPv4 (and IPv6) firewall: add 443/tcp, 3478/udp, 41642/udp (22 is open) |
-| AWS EC2 | the instance's security group → Inbound rules |
-| Google Cloud | VPC network → Firewall → a rule for the instance |
-| Hetzner, DigitalOcean, Vultr, Linode, Scaleway, OVH | only when you attached a cloud firewall or security group: add the four ports there |
-
-## 2. Your join code
-
-After 10 to 15 minutes, `ssh root@<the machine's IP>`. The login message shows a join code (`taskdesk://join?…`) and
-a QR code: paste the code into the desktop app's start page, or scan the QR code with the phone app. You are in as the
+With a setup token (the easy way above) the link shows on your setup page and the desktop app joins with it: nothing
+to do here. With the plain user data: after 10 to 15 minutes, `ssh root@<the machine's IP>`. The login message shows a join code (`taskdesk://join?…`) and
+a QR code: paste the code into the desktop app's start page (Windows, Linux; on a Mac File › Change Server…, or open
+the link), or scan the QR code with the phone app. You are in as the
 server's first person and its admin. The welcome tour connects your model account and walks you through the rest:
 GitHub for your repos, the server browser for sign-ins, passwords, the phone app.
 
@@ -96,7 +70,7 @@ Watching the install: the same SSH, `tail -f /var/log/taskdesk-bootstrap.log`.
 
 ## Without SSH
 
-You can also skip SSH completely: watch the install live and join from a page on your side.
+The recommended way: no SSH at all. You watch the install live and join from a page on your side.
 
 1. Make a setup token: the desktop app's start page › **Set up a new server** › Make a setup token (also File › Set
    Up a New Server…), or [taskdesk.dev/setup/](https://taskdesk.dev/setup/) › Make a setup token (a page with no
@@ -114,8 +88,7 @@ You can also skip SSH completely: watch the install live and join from a page on
      - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://taskdesk.dev/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']
    ```
 
-   Where only a shell script fits (UpCloud, Lightsail, any `#!` field): the bash variant, which is
-   [deploy/user-data.sh](../deploy/user-data.sh) with `TASKDESK_CLAIM` added:
+   Where only a shell script fits (any `#!` field): the bash variant:
    `curl -fsSL https://taskdesk.dev/install.sh | TASKDESK_NETWORK=mesh TASKDESK_CLAIM=tdc1_… bash` (under
    `#!/bin/bash`). Without a user data field (Hostinger VPS, Contabo): paste that one line into the provider's browser
    terminal of a fresh Ubuntu 24.04 machine.
