@@ -184,7 +184,8 @@ a new server** (N) › **Create my server** (C).
 4. The button says the provider's exact monthly price: "Create server for €8.49/month". Only a click on it, or ↵ while
    it has the focus (Tab), creates the server. It is named `taskdesk`, runs Ubuntu 24.04 and has the user data with a
    setup token made on this computer (the cloud-config of "Without SSH" above).
-5. Then the setup page above takes over: it watches the install and joins this computer when the join code is there.
+5. Then the setup page above takes over: it watches the install, and when the join code is there it asks once
+   ("Join <host>?") and joins this computer.
    The app knows the server's IPv4 address from the provider, so a report that names another address is refused from
    the first one on, and the join dialog names the provider and that address.
    The app remembers the provider and the server's id (never the token) with the server, so the app's menu has
