@@ -696,11 +696,12 @@ function createWindow() {
       else console.log('[setup] ignored a setup action from a page that is not the app’s own');
       return;
     }
-    // "Create my server" (createpage.cjs): only from the app's own pages (data:), never from a server's page.
+    // "Create my server" (createpage.cjs): only from the app's own page, never from a server's page.
     const ca = createPageMod.parseAction(url);
     if (ca) {
       e.preventDefault();
-      if (win.webContents.getURL().startsWith('data:')) void createAction(ca);
+      if (onOwnPage()) void createAction(ca);
+      else console.log('[create] ignored an action from a page that is not the app’s own');
       return;
     }
     if (url.startsWith(connect.RETRY_URL)) {
@@ -1485,7 +1486,8 @@ function renderCreate(model) {
   createShown = true;
   setupShown = false;
   showingOffline = false;
-  win.loadURL(createPageMod.createPage(model)).catch(() => {});
+  ownPage = createPageMod.createPage(model);
+  win.loadURL(ownPage).catch(() => {});
 }
 
 function publicKeys() {
