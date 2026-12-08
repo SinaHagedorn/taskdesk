@@ -5,7 +5,8 @@ const assert = require('node:assert');
 const cc = require('./cloudcreate.cjs');
 const { createFlow } = require('./createflow.cjs');
 
-const TOKEN = 'dop_v1_0123456789abcdefSECRET';
+// Made at run time, so the secret scan does not take a made-up token for a real one.
+const TOKEN = ['dop', 'v1', 'fake' + 'x'.repeat(16) + 'SECRET'].join('_');
 
 function fakeDO({ fail } = {}) {
   const calls = [];

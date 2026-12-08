@@ -12,3 +12,5 @@ e5a7b3ad2ca54b5b02439638626a212a9a5105b8:electron/setupclaim.cases.json:generic-
 e5a7b3ad2ca54b5b02439638626a212a9a5105b8:electron/setupclaim.cases.json:generic-api-key:50
 9bf75c88c1a29809af74346414869cab98d75c22:electron/setupclaim.cases.json:generic-api-key:5
 9bf75c88c1a29809af74346414869cab98d75c22:electron/setupclaim.cases.json:generic-api-key:50
+# A made-up DigitalOcean token in electron/createflow.test.cjs (made at run time since the next commit).
+ec27e3073d5c3bebfa4e3b569b805dae553098fb:electron/createflow.test.cjs:generic-api-key:8
