@@ -151,7 +151,7 @@ const inElectron = navigator.userAgent.includes("Electron");
 // The desktop app on a Mac: only there is there a local service for private sessions (Windows and Linux show a server).
 const inMacApp = inElectron && navigator.userAgent.includes("Macintosh");
 // Change the server this app shows (File › Change Server…, every computer): the desktop app's start page with the address field.
-type ServerApp = { changeServer?: () => Promise<boolean> };
+type ServerApp = { changeServer?: () => Promise<boolean>; openCreateServer?: (preset: { provider?: string; size?: string }) => Promise<boolean> };
 const changeServerApp = () => (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp?.changeServer;
 const changeServer = () => void changeServerApp()?.();
 // Private sessions (⌥⌘P): the Mac app opens the Mac's own Taskdesk in a window of its own (electron/main.cjs).
@@ -1849,6 +1849,11 @@ export function App() {
         } else if (msg.type === "mac") {
           // My Mac connected, left, asks to be paired, or the allow list changed (server/macchannel.ts).
           window.dispatchEvent(new Event(MAC_EVENT));
+        } else if (msg.type === "create-server") {
+          // The setup agent opens "Create my server" (routes/setup.ts): only the desktop app has that page.
+          const open = (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp?.openCreateServer;
+          if (open) void open(msg.preset ?? {}).catch(() => {});
+          else if (inElectron) flashRef.current("Create my server needs a newer desktop app: update it (⇧U)");
         } else if (msg.type === "chromebridge") {
           // My Chrome extension connected, disconnected, or tab claims changed (server/chromebridge.ts).
           window.dispatchEvent(new Event(CHROME_BRIDGE_EVENT));

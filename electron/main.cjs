@@ -348,6 +348,14 @@ ipcMain.handle('server:change', (e) => {
   changeServer();
   return true;
 });
+// "Create my server" from the page (web/App.tsx, on the server's `create-server` message: the setup agent's
+// POST /api/setup/create-server, or a button): the same page as File › Set Up a New Server… › Create my server, with an
+// optional preset {provider, size} that createflow.cjs checks. The token is still pasted by the person on that page.
+ipcMain.handle('create:open', (e, preset) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  openCreate(createFlowMod.presetOf(preset));
+  return true;
+});
 // The window lost the server (web/App.tsx's bottom bar): is this computer offline, or only the server? netcheck.cjs.
 ipcMain.handle('net:check', (e) => (fromTaskdesk(e) ? netReport(true) : null));
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
@@ -1503,7 +1511,8 @@ function publicKeys() {
   }
 }
 
-function openCreate() {
+/** preset: {provider?, size?} from the page (openCreateServer); createflow.cjs keeps only known values. */
+function openCreate(preset) {
   if (!win) return;
   clearTimeout(retryTimer);
   retryTimer = null;
@@ -1523,7 +1532,7 @@ function openCreate() {
       openSetup(claim, { trusted: true, fresh: false, server: made, onReport: dropScript });
     },
   });
-  createFlow.start();
+  createFlow.start(preset);
 }
 
 async function createAction({ action, params }) {

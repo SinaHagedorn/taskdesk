@@ -7,6 +7,8 @@
 //   GET  /api/mac-permissions          (Mac) { installed, accessibility, screenRecording }: Cua Driver's own permissions (read-only)
 //   POST /api/mac-permissions/cua      (Mac) opens Cua Driver's guide that walks through both switches
 //   POST /api/github/login             { star? }: the GitHub sign-in in a terminal; star: true stars Taskdesk after it worked
+//   POST /api/setup/create-server      { provider?, size? }: opens "Create my server" in the person's open desktop app
+//                                      (also for the setup agent); 409 with the docs/deploy.md way when none is open
 import os from 'node:os';
 import type { Router } from './router.ts';
 import { DEMO, json, readBody, route } from './router.ts';
@@ -36,6 +38,7 @@ import { dictationStatus } from '../dictate.ts';
 import { cuaPermissions, startCuaGrant } from '../macperms.ts';
 import { GH_LOGIN_COMMAND, forgetGithubLogin, githubLoginSettled } from '../github.ts';
 import { openTerminal } from '../terminal.ts';
+import { createServerPreset, desktopOpen } from '../desktopwindows.ts';
 import { ACTIONS, applyAction, isItemId, isMailConnector, itemsFor, loadStored, openItems, resolve, saveStored, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 
 /** WhatsApp: the cheap summary of `GET /api/whatsapp` (available, linked, state, masked number, allowed count). */
@@ -224,4 +227,19 @@ export function register(router: Router) {
     }
     return false;
   });
+  // "Create my server" (electron/createpage.cjs) in the person's desktop app: the window gets `create-server` and asks
+  // the app (preload openCreateServer). The provider token is still pasted there by the person, never through here.
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[0] !== 'api' || parts[1] !== 'setup' || parts[2] !== 'create-server' || parts.length !== 3 || method !== 'POST') return false;
+    const body = await readBody(req).catch(() => ({} as Record<string, unknown>));
+    const preset = createServerPreset(body);
+    const person = ctx.person ?? null;
+    if (!desktopOpen(person)) return json(res, 409, { error: NO_DESKTOP, fallback: 'docs/deploy.md' });
+    broadcast({ type: 'create-server', preset, ...(person ? { person } : {}) });
+    return json(res, 200, { ok: true, preset, note: 'Sent to the open desktop app: its window now shows Create my server. The person picks or confirms the provider there and pastes the API token on that page (never in the chat). If the window still shows Taskdesk, the desktop app is older than this call: walk them through docs/deploy.md instead.' });
+  });
 }
+
+const NO_DESKTOP =
+  'Create my server is a page of the Taskdesk desktop app, and no desktop app window is open here. Ask the person to open the desktop app (Mac, Windows or Linux) and call this again; or, without it, walk them through docs/deploy.md: Make a setup token at taskdesk.dev/setup/ and paste the user data it shows into a new Ubuntu 24.04 machine at their provider.';

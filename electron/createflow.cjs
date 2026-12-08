@@ -15,6 +15,20 @@ const NOTES = {
   hostinger: 'Sets up a VPS you already bought. Buying stays in hPanel.',
 };
 
+/** Shown on the picker but not pickable yet. TODO: Taskdesk hosting (a server Taskdesk runs for you, a future plan):
+ *  once it exists it becomes a provider of its own in cloudcreate.cjs and leaves this list. */
+const SOON = [{ id: 'taskdesk', name: 'Taskdesk hosting', note: 'Coming soon: a server Taskdesk runs for you, no cloud account needed.' }];
+
+/** A preset from the app (`openCreateServer`, POST /api/setup/create-server): a known provider and a size tier
+ *  ('small' | 'rec' | 'team'), else nothing. Anything else is dropped, never shown. */
+function presetOf(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const out = {};
+  if (typeof r.provider === 'string' && Object.prototype.hasOwnProperty.call(cc.PROVIDERS, r.provider)) out.provider = r.provider;
+  if (typeof r.size === 'string' && cc.TIERS.some((t) => t.id === r.size)) out.size = r.size;
+  return out;
+}
+
 /**
  * deps: {emit(model), makeToken(), userData(claim, kind), publicKeys() → [{name,text}], tz, fetchImpl?, http?
  * (provider, token) → http (tests), onCreated({claim, server}), wait?}
@@ -26,12 +40,14 @@ function createFlow(deps) {
   let catalog = null;
   let vpsRaw = []; // Hostinger: the VPS waiting for setup, with their data center (the page shows less)
   let gen = 0; // a newer action wins over an older answer
+  let preset = {}; // presetOf(): the size picked for the person ahead (they can still change it)
   let m = base();
 
   function base() {
     return {
       step: 'provider',
       providers: cc.ORDER.map((id) => ({ id, name: cc.PROVIDERS[id].name, note: NOTES[id], kind: cc.PROVIDERS[id].kind })),
+      soon: SOON,
       provider: cc.ORDER[0],
       error: '',
       busy: '',
@@ -85,7 +101,8 @@ function createFlow(deps) {
       if (my !== gen) return;
       if (!catalog.regions.length) throw new cc.ProviderError('stock', `${p().name} offers no region with a fitting size to this account right now.`);
       const region = cc.pickRegion(catalog.regions, catalog.sizes, deps.tz);
-      const tier = cc.pickSize(catalog.sizes, region, 'rec') ? 'rec' : 'small';
+      const want = preset.size && cc.pickSize(catalog.sizes, region, preset.size) ? preset.size : '';
+      const tier = want || (cc.pickSize(catalog.sizes, region, 'rec') ? 'rec' : 'small');
       set({ step: 'plan', busy: '', region, tier, sshKey: key ? { file: key.file, md5: key.md5 } : null, useKey: !!key });
     } catch (err) {
       if (my !== gen) return;
@@ -149,8 +166,11 @@ function createFlow(deps) {
 
   return {
     view,
-    start() {
+    /** Opens the picker; with a preset provider (presetOf) it goes straight to its token step (Back returns to the list). */
+    start(raw) {
+      preset = presetOf(raw);
       m = base();
+      if (preset.provider) m = { ...m, provider: preset.provider, step: 'token', tokenMasked: '' };
       emit();
     },
     /** One action of the page; 'leave' when the person leaves the flow (main.cjs goes back). */
@@ -185,10 +205,11 @@ function createFlow(deps) {
       http = null;
       catalog = null;
       vpsRaw = [];
+      preset = {};
       m = base();
     },
     hasToken: () => Boolean(secret),
   };
 }
 
-module.exports = { createFlow, NOTES };
+module.exports = { createFlow, NOTES, SOON, presetOf };

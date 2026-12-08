@@ -203,6 +203,12 @@ the one you pick up with Ubuntu 24.04 and Taskdesk's script as its post-install 
 install; its output is `/post_install.log` on the VPS). The script holds the setup token, so the app deletes it from
 your Hostinger account once the server reported that it started.
 
+**From the setup session:** the setup agent opens this page for the person with the app call `openCreateServer`
+(`POST /api/setup/create-server`, `{ provider?, size? }`, size `small`, `rec` or `team`): the open desktop app shows
+the page with that provider's token step and that size picked ahead; the person still pastes the token and clicks
+Create. With no desktop app window open the call answers 409, and the agent walks the person through "Without SSH"
+instead. The picker also lists **Taskdesk hosting** as "Coming soon" (a server Taskdesk runs for you; not pickable yet).
+
 Not here: Scaleway (creating a server there needs a project id or the access key besides the secret key, and three
 more calls); use "Without SSH" with its console.
 

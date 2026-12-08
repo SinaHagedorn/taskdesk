@@ -168,3 +168,25 @@ test('Hostinger: no VPS waiting shows the way to buy one; a waiting VPS gets the
   await created[0].dropScript();
   assert.ok(calls.some((c) => c.method === 'DELETE' && c.path === '/api/vps/v1/post-install-scripts/3'));
 });
+
+test('a preset from the app: the provider opens at its token step, the size is picked ahead, junk is dropped', async () => {
+  const { presetOf } = require('./createflow.cjs');
+  assert.deepEqual(presetOf({ provider: 'digitalocean', size: 'small' }), { provider: 'digitalocean', size: 'small' });
+  assert.deepEqual(presetOf({ provider: 'aws', size: 'huge' }), {});
+  assert.deepEqual(presetOf({ provider: '__proto__', size: 'toString' }), {});
+  assert.deepEqual(presetOf(null), {});
+  const { flow, last } = setup();
+  flow.start({ provider: 'digitalocean', size: 'small' });
+  assert.equal(last().step, 'token');
+  assert.equal(last().provider, 'digitalocean');
+  await flow.act('token', q(''), async () => TOKEN);
+  assert.equal(last().tier, 'small');
+  assert.equal(last().size, 's-2vcpu-4gb');
+  await flow.act('back');
+  await flow.act('back');
+  assert.equal(last().step, 'provider');
+  flow.leave();
+  flow.start();
+  assert.equal(last().step, 'provider');
+  assert.equal(last().soon[0].name, 'Taskdesk hosting');
+});

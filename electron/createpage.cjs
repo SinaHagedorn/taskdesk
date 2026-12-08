@@ -129,6 +129,8 @@ function createPage(model) {
     if (m.step === 'provider') {
       $('plist').innerHTML = '';
       m.providers.forEach((p, i) => $('plist').append(row(i, p.id === m.provider, p.name, p.note, p.kind === 'setup' ? 'your VPS' : 'new server', p.kind === 'setup' ? 'Sets up' : 'Creates', () => go('provider?id=' + p.id))));
+      // Not pickable yet (createflow.cjs SOON): no number key, no click, never selected.
+      for (const p of m.soon || []) { const r = row(0, false, p.name, p.note, '', 'Coming soon', null, true); r.querySelector('.k').textContent = ''; r.setAttribute('aria-disabled', 'true'); $('plist').append(r); }
     }
     if (m.step === 'token') {
       $('tt').textContent = 'Your ' + m.providerName + ' API token';

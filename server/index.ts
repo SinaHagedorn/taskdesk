@@ -89,6 +89,7 @@ import { requestRelogin } from './relogin.ts';
 import { onAccountRejected, setReloginStarter } from './accounts.ts';
 import { send as sendToTask } from './runner.ts';
 import { noteClient } from './setupitems.ts';
+import { dropWindow, noteWindow } from './desktopwindows.ts';
 import { endOpStrays } from './onepass.ts';
 import { stopConnectors } from './mcpproxy.ts';
 import { claimSocketPath, probeSocket, socketFileState, socketIdOf, statOrNull, type SocketId } from './unixsocket.ts';
@@ -400,10 +401,12 @@ const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Dupl
     ws.on('error', () => {});
     if (url.pathname === '/ws') {
       clients.set(ws, ctx);
+      noteWindow(ws, ctx.person, req.headers['user-agent']);
       alive.add(ws);
       ws.on('pong', () => alive.add(ws));
       ws.on('close', () => {
         clients.delete(ws);
+        dropWindow(ws);
         alive.delete(ws);
       });
     } else if (url.pathname.startsWith('/pty/')) {
