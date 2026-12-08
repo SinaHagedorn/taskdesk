@@ -162,6 +162,55 @@ How it works and what it keeps:
 - No certificate (the usual sign of a closed 443/tcp): the install says so in its log and on the page, and Headscale
   keeps trying; open the ports and it goes on.
 
+## Create it from the desktop app
+
+The desktop app can also create the machine for you, with an API token of your cloud account: start page › **Set up
+a new server** (N) › **Create my server** (C).
+
+1. Pick the provider (1–5): Hetzner, DigitalOcean, Vultr, Akamai (Linode), or Hostinger (below).
+2. Paste an API token. The page says where to make one and which access it needs:
+
+   | Provider | Where | Access |
+   | --- | --- | --- |
+   | Hetzner | [Console](https://console.hetzner.com/) › your project › Security › API tokens | Read & Write |
+   | DigitalOcean | [API tokens](https://cloud.digitalocean.com/account/api/tokens) | Full, or custom: `droplet:create`, `droplet:read`, `ssh_key:create`, `ssh_key:read`, `regions:read`, `sizes:read`, `image:read` |
+   | Vultr | [Account › API](https://my.vultr.com/settings/#settingsapi) | The API key; allow this computer's IP address under Access Control |
+   | Akamai (Linode) | [API tokens](https://cloud.linode.com/profile/tokens) | Linodes: Read/Write |
+   | Hostinger | [hPanel › Profile › API](https://hpanel.hostinger.com/profile/api) | The API token |
+
+3. The app reads the provider's regions, sizes and prices, and picks the region nearest to this computer's time zone
+   and 4 vCPU / 8 GB (2 vCPU / 4 GB is offered as cheaper and slower). Change both if you like. Your SSH key
+   (`~/.ssh/*.pub`, ed25519 first) is added when there is one; untick it to leave it out. Taskdesk never needs it.
+4. The button says the provider's exact monthly price: "Create server for €8.49/month". Only a click on it, or ↵ while
+   it has the focus (Tab), creates the server. It is named `taskdesk`, runs Ubuntu 24.04 and has the user data with a
+   setup token made on this computer (the cloud-config of "Without SSH" above).
+5. Then the setup page above takes over: it watches the install and joins this computer when the join code is there.
+   The app remembers the provider and the server's id (never the token) with the server, so the app's menu has
+   **Delete This Server at …**: it opens that server in the provider's console, where you delete it (the app deletes
+   nothing itself).
+
+The API token stays in the desktop app's own process: it goes only to the provider's API, is kept in memory until
+the server exists (or you go back, or close the window), and is never written to disk, logged, or sent to a Taskdesk
+server or the setup relay. Errors come in plain words: a refused token, a token that may only read, the account's
+server limit, a size sold out in a region, a missing payment method.
+
+**Hostinger** sells a VPS as a plan paid for months ahead, so the app buys nothing there: buy the VPS in hPanel, leave
+it without an operating system, then pick Hostinger here. The app lists the VPS that wait for their setup and sets
+the one you pick up with Ubuntu 24.04 and Taskdesk's script as its post-install script (it runs once after the
+install; its output is `/post_install.log` on the VPS). The script holds the setup token, so the app deletes it from
+your Hostinger account once the server reported that it started.
+
+Not here: Scaleway (creating a server there needs a project id or the access key besides the secret key, and three
+more calls); use "Without SSH" with its console.
+
+**Sign in instead of a token** (for the maintainers; the code is ready for it in `OAUTH` of
+[electron/cloudcreate.cjs](../electron/cloudcreate.cjs), the page still asks for a token): DigitalOcean takes a public
+OAuth client (authorization code with PKCE S256, a loopback redirect `http://127.0.0.1/…` on any port); register it
+once (Dynamic Client Registration at `https://cloud.digitalocean.com/v1/oauth/register`, keep the
+`registration_access_token`) and ship its client id as `TASKDESK_OAUTH_DIGITALOCEAN_CLIENT_ID`. Akamai (Linode): an
+OAuth client made in Cloud Manager (OAuth Apps), public, with the app's callback; Linode documents no PKCE, so a public
+client gets the implicit flow (a 2-hour token, no refresh). Hetzner, Vultr and Hostinger have no OAuth for other apps.
+
 ## A server you already have
 
 On a fresh Ubuntu 24.04 machine, over SSH:

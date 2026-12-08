@@ -69,3 +69,20 @@ test('a server on the Taskdesk network: its proxy is the address, the mesh entry
   assert.equal(privateUrl('http://127.0.0.1:31234'), null);
   assert.equal(privateUrl('http://127.0.0.1:31234', true), DEFAULT_URL);
 });
+
+test('a server this app created: provider and id stay with it (never a token), and go with another server', () => {
+  const { readCloud, writeMesh } = require('./server.cjs');
+  const f = path.join(dir, 'cloud', 'server.json');
+  const at = { control: 'https://mesh.example.com', target: 'taskdesk.mesh.internal:80', port: 31234 };
+  writeMesh(f, { ...at, cloud: { provider: 'hetzner', id: '4711', name: 'taskdesk', ip: '192.0.2.10', consoleUrl: 'x', token: 'secret' } });
+  assert.deepEqual(readCloud(f), { provider: 'hetzner', id: '4711', name: 'taskdesk', ip: '192.0.2.10' });
+  assert.ok(!fs.readFileSync(f, 'utf8').includes('secret'));
+  // A new port for the same server keeps it.
+  writeMesh(f, { ...at, port: 31235 });
+  assert.equal(readCloud(f).id, '4711');
+  // Another server drops it.
+  writeMesh(f, { ...at, target: 'other.mesh.internal:80' });
+  assert.equal(readCloud(f), null);
+  writeMesh(f, { ...at, cloud: { provider: 'Bad Provider', id: '1' } });
+  assert.equal(readCloud(f), null);
+});

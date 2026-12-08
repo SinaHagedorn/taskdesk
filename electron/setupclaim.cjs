@@ -145,13 +145,15 @@
    *   and nothing that comes after it is shown or joined;
    * - joined and expired end it too.
    * `ended` is then set and every later report is ignored; the caller stops polling and forgets the token.
+   * `expect.ip`: the server's IPv4 known before any report (the desktop app's Create my server has it from the provider's
+   * API), pinned from the start, so even the first report must name it.
    */
-  function createTracker() {
+  function createTracker(expect = {}) {
     let state = null;
     let seq = -Infinity;
     let seen = false;
     let ended = '';
-    const pin = { meshHost: '', ip: '' };
+    const pin = { meshHost: '', ip: /^\d{1,3}(\.\d{1,3}){3}$/.test(String(expect.ip || '')) ? String(expect.ip) : '' };
     return {
       get state() {
         return state;
