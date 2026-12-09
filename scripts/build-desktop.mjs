@@ -161,7 +161,18 @@ async function smokeEnv(withService) {
     });
   const home = fs.mkdtempSync(path.join((await import('node:os')).tmpdir(), 'td-smoke-home-'));
   Object.assign(env, { HOME: home, TASKDESK_URL: `http://127.0.0.1:${await free()}`, TASKDESK_MOBILE_PORT: String(await free()), TASKDESK_SMOKE_SERVICE: '1' });
-  return { env, done: () => fs.rmSync(home, { recursive: true, force: true }) };
+  // The service child may still write its last files while the app quits: retry, and never let the clean-up of a
+  // temp folder fail the smoke test itself (its result is what counts).
+  return {
+    env,
+    done: () => {
+      try {
+        fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch (err) {
+        console.log(`Left the smoke test's temp home ${home} (${err.code || err.message}).`);
+      }
+    },
+  };
 }
 
 /** Starts the built app (or the AppImage) once in smoke mode; ends the build when its page did not draw. */
