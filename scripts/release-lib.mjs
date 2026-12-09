@@ -69,11 +69,20 @@ export function androidBuildOf(tag) {
   return m ? { versionName: m[1], versionCode: +m[2] } : null
 }
 
-/** The phone build tags among `tags` ({ name, sha }), newest build first. */
+/** "desktop-v0.3.62" → { version: "0.3.62", n: [0, 3, 62] }: a build of desktop-release.yml. null for other tags. */
+export function desktopBuildOf(tag) {
+  const m = /^desktop-v(\d+)\.(\d+)\.(\d+)$/.exec(tag)
+  return m ? { version: `${m[1]}.${m[2]}.${m[3]}`, n: [+m[1], +m[2], +m[3]] } : null
+}
+
+const byNumbers = (a, b) => b.n[0] - a.n[0] || b.n[1] - a.n[1] || b.n[2] - a.n[2]
+
+/** The build tags among `tags` ({ name, sha }): iPhone, Android and the desktop app, newest build first. */
 export function buildTags(tags) {
   const ios = tags.filter((t) => iosBuildOf(t.name) !== null).map((t) => ({ ...t, build: iosBuildOf(t.name) })).sort((a, b) => b.build - a.build)
   const android = tags.filter((t) => androidBuildOf(t.name)).map((t) => ({ ...t, ...androidBuildOf(t.name) })).sort((a, b) => b.versionCode - a.versionCode)
-  return { ios, android }
+  const desktop = tags.filter((t) => desktopBuildOf(t.name)).map((t) => ({ ...t, ...desktopBuildOf(t.name) })).sort(byNumbers).map(({ n, ...t }) => t)
+  return { ios, android, desktop }
 }
 
 /**
@@ -165,7 +174,8 @@ export function statusText(s) {
     if (!c) { out.push(`${name}: none yet`); return }
     const ios = c.ios ? `iPhone ${c.ios.build}` : 'iPhone -'
     const android = c.android ? `Android ${c.android.versionName} (${c.android.versionCode})` : 'Android -'
-    out.push(`${name}: ${c.tag ?? c.sha.slice(0, 8)} ${c.sha.slice(0, 8)} ${c.date?.slice(0, 16).replace('T', ' ') ?? ''}${c.hours !== null && c.hours !== undefined ? ` (${c.hours} h ago)` : ''} · ${ios} · ${android}`)
+    const desktop = c.desktop ? `desktop ${c.desktop.version}` : 'desktop -'
+    out.push(`${name}: ${c.tag ?? c.sha.slice(0, 8)} ${c.sha.slice(0, 8)} ${c.date?.slice(0, 16).replace('T', ' ') ?? ''}${c.hours !== null && c.hours !== undefined ? ` (${c.hours} h ago)` : ''} · ${ios} · ${android} · ${desktop}`)
   }
   ch('edge', s.edge)
   ch('beta', s.beta)

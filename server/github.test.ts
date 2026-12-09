@@ -17,4 +17,6 @@ test('the sign-in is the web one (a one-time code), with git set up to use it', 
   assert.match(GH_LOGIN_COMMAND, /--scopes workflow/);
   assert.match(GH_LOGIN_COMMAND, /&& gh auth setup-git$/);
   assert.doesNotMatch(GH_LOGIN_COMMAND, /--with-token/);
+  // No interactive questions: a fresh home would otherwise ask "Authenticate Git …? (Y/n)" and the tour hangs.
+  assert.match(GH_LOGIN_COMMAND, /^GH_PROMPT_DISABLED=1 /);
 });

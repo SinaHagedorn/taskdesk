@@ -30,7 +30,8 @@ struct MeshServer: Equatable, Codable {
 ///
 /// The node runs while the app is in front and stops in the background (`TaskdeskApp`); the next request starts it
 /// again (`ensure`), also a notification button's in the background. Each start has a new port and secret, so every
-/// request is built against `current` right before it goes out (`API.ready`, `API.fresh`).
+/// request is built against `current` right before it goes out (`API.ready`, `API.fresh`). A change of the phone's
+/// network does not start it again: the running node is told (`watchNetwork`).
 enum MeshNet {
     struct Endpoint: Equatable {
         var listen: String // "127.0.0.1:<port>"
@@ -101,16 +102,15 @@ enum MeshNet {
     static func cameToFront() { lock.withLock { inFront = true } }
     nonisolated(unsafe) private static var inFront = true
 
-    /// A node that lives through a change of the phone's network (Wi-Fi to mobile data, another Wi-Fi) can stay on
-    /// the path that is gone: its control and relay connections hang and every request fails until the app is
-    /// restarted. The Tailscale app is told of such changes by iOS; this node is not. So the app starts it again:
-    /// at once when the network changes (`watchNetwork`), and when a request through it got no answer (`API.send`,
-    /// at most every `retryGap` seconds, so a server that is really down does not make it start again and again).
+    /// Starts the node again: when a request through it got no answer (`API.send`), at most every `retryGap` seconds
+    /// (a server that is really down does not make it start again and again), and never within `settle` seconds of a
+    /// network change (the running node is finding its new path then; a start would only cut it off for longer).
     /// `reason` goes into the error log. Nothing happens when the node is not running for this server.
     static func restart(_ server: MeshServer, reason: String, force: Bool = false, startAgain: Bool = true) {
         let go = lock.withLock { () -> Bool in
             guard runningFor == server, running != nil else { return false }
             if !force, Date().timeIntervalSince(lastRestart) < retryGap { return false }
+            if !force, Date().timeIntervalSince(lastChange) < settle { return false }
             lastRestart = Date()
             running = nil; runningFor = nil
             return true
@@ -122,10 +122,25 @@ enum MeshNet {
         if startAgain, lock.withLock({ inFront }) { Task.detached { _ = try? await ensure(server) } }
     }
     static let retryGap: TimeInterval = 15
+    static let settle: TimeInterval = 10
     nonisolated(unsafe) private static var lastRestart = Date.distantPast
+    nonisolated(unsafe) private static var lastChange = Date.distantPast
 
-    /// Watches the phone's network while the app runs (started with the first node). A change of the interfaces or
-    /// their gateways while a node runs starts it again on the new network; the first report is only remembered.
+    /// The phone's network changed within the last `settle` seconds: a request that failed is worth one more try on
+    /// the same node after a moment (`API.overNewNode`).
+    static var settling: Bool { lock.withLock { Date().timeIntervalSince(lastChange) < settle } }
+
+    /// Posted on the main queue after the node was told of a network change: the list and the open chat load at once
+    /// (and a few times more while the new path forms), so the app does not stay "offline" until its next poll.
+    static let changed = Notification.Name("dev.taskdesk.mesh.changed")
+
+    /// Watches the phone's network while the app runs (started with the first node). The node itself learns little of
+    /// the phone's network from inside the app (Android: nothing), and a node left on a network that is gone hangs:
+    /// its relay and control connections and its direct path stay on the old address. So every change is told to the
+    /// running node (`MobileNetworkChanged`, as the Tailscale app tells its own from NWPathMonitor): it binds anew and
+    /// finds its paths again while it keeps its proxy, port and secret. Measured with scripts/mesh-netswitch.sh:
+    /// requests go on about 2 s after a 2 s gap, against 4 to 6 s untold and 5 s plus the gap for a stop and start.
+    /// The first report is only remembered.
     static func watchNetwork() {
         let start = lock.withLock { () -> Bool in
             if monitor != nil { return false }
@@ -134,7 +149,7 @@ enum MeshNet {
         }
         guard start, let m = lock.withLock({ monitor }) else { return }
         m.pathUpdateHandler = { path in
-            networkChanged(to: signature(path), usable: path.status == .satisfied)
+            networkChanged(to: signature(path), usable: path.status == .satisfied, primary: path.availableInterfaces.first?.name ?? "")
         }
         m.start(queue: DispatchQueue(label: "dev.taskdesk.mesh.path"))
     }
@@ -149,21 +164,27 @@ enum MeshNet {
         return "\(path.status)|\(ifs)|\(gws)"
     }
 
-    /// A report of the phone's network (`signature`). Tests call it directly.
-    static func networkChanged(to network: String, usable: Bool) {
+    /// A report of the phone's network (`signature`; `primary` is the interface that carries the traffic, "" without
+    /// a usable network). Tests call it directly.
+    static func networkChanged(to network: String, usable: Bool, primary: String = "") {
         let (before, server) = lock.withLock { () -> (String?, MeshServer?) in
             let b = lastNetwork
             lastNetwork = network
             return (b, runningFor)
         }
-        guard let before, before != network, let server else { return }
-        // Without a usable network the node is ended only; the next request (or the next change) starts it.
-        restart(server, reason: usable ? "the phone's network changed" : "the phone lost its network", force: true, startAgain: usable)
+        guard let before, before != network, server != nil else { return }
+        lock.withLock { lastChange = Date() }
+        ErrorLog.add("Taskdesk network: the phone's network changed (\(usable ? primary.isEmpty ? "usable" : primary : "none"))")
+        tell(usable ? primary : "")
+        if usable { DispatchQueue.main.async { NotificationCenter.default.post(name: changed, object: nil) } }
     }
+
+    /// Tells the running node (on the node's queue, after a start or stop that is still going on). Tests replace it.
+    nonisolated(unsafe) static var tell: (String) -> Void = { primary in queue.async { MobileNetworkChanged(primary, "") } }
 
     /// Tests only: forget the last network and the last start-again; `front: false` keeps a test from starting a
     /// real node after a start-again.
-    static func resetWatchForTests(front: Bool) { lock.withLock { lastNetwork = nil; lastRestart = .distantPast; inFront = front } }
+    static func resetWatchForTests(front: Bool) { lock.withLock { lastNetwork = nil; lastRestart = .distantPast; lastChange = .distantPast; inFront = front } }
 
     /// Leaves the server for good (unpair, or a new pairing): the node, its keys and a join key not used yet.
     /// `after`: a last request that must still go out over the node (Push.forget), at most 5 s.

@@ -76,6 +76,14 @@ import SwiftUI
         return got
     }
 
+    /// The username of a login: from the opened vault, else the one this phone kept at the last unlock
+    /// (PwShared.users), so a list tells accounts of one site apart (several Google logins) while the vaults are shut.
+    func user(_ v: PwVault, _ it: PwItem) -> String? {
+        if let u = value(v, it, "username"), !u.isEmpty { return u }
+        return cachedUsers["\(v.slug)/\(it.id)"].flatMap { $0.isEmpty ? nil : $0 }
+    }
+    private lazy var cachedUsers = PwShared.users()
+
     /// The usernames for the logins iOS offers above the keyboard (only after an unlock: they are sealed).
     private func publishAutoFill() {
         guard let page else { return }
@@ -91,6 +99,13 @@ import SwiftUI
             }
         }
         PwShared.publish(entries)
+        // Every login's username, also those iOS does not offer (no password or code yet), for the lists.
+        var u = PwShared.users()
+        for v in page.vaults where opened[v.slug] != nil {
+            for it in v.items where !it.archived { if let n = value(v, it, "username"), !n.isEmpty { u["\(v.slug)/\(it.id)"] = n } }
+        }
+        PwShared.setUsers(u)
+        cachedUsers = u
     }
 
     /// Saves an item: only the changed fields go, each sealed here to the vault's key.
@@ -231,13 +246,21 @@ struct PwVaultView: View {
                         ForEach(PwLevel.all, id: \.self) { l in Label(PwLevel.name(l), systemImage: PwLevel.icon(l)).tag(l) }
                     } label: { Text("Agents") }
                 } footer: { Text(PwLevel.detail(v.level) + (s.unlocked ? "" : " Making it less protected needs the vault open.")) }
-                let items = v.items.filter { !$0.archived && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.hosts.contains { $0.localizedCaseInsensitiveContains(query) }) }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+                let items = v.items.filter { !$0.archived && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || (s.user(v, $0)?.localizedCaseInsensitiveContains(query) ?? false) || $0.hosts.contains { $0.localizedCaseInsensitiveContains(query) }) }.sorted {
+                    let t = $0.title.localizedCaseInsensitiveCompare($1.title)
+                    return t != .orderedSame ? t == .orderedAscending : (s.user(v, $0) ?? "").localizedCaseInsensitiveCompare(s.user(v, $1) ?? "") == .orderedAscending
+                }
                 Section {
                     ForEach(items) { it in
                         Button { editing = it } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(it.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-                                Text((it.kind == "passkey" ? "Passkey · " : "") + (s.value(v, it, "username") ?? it.hosts.first ?? (it.kind == "card" ? "•••• \(it.last4 ?? "")" : it.kind))).font(.caption).foregroundStyle(.secondary)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(it.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+                                    if let u = s.user(v, it) { Text(u).font(.subheadline).foregroundStyle(.primary).lineLimit(1).truncationMode(.middle) }
+                                    Text((it.kind == "passkey" ? "Passkey · " : "") + (it.kind == "card" ? "•••• \(it.last4 ?? "")" : it.hosts.first ?? it.kind)).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if it.fields["otp"] != nil { PwCodeChip(s: s, vault: v, item: it) }
                             }
                         }
                         .swipeActions { Button("Delete", role: .destructive) { Task { await s.delete(store.api, vault: v, item: it) } } }
@@ -298,11 +321,19 @@ struct PwItemEditor: View {
                             Button { UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: password]], options: [.expirationDate: Date().addingTimeInterval(90), .localOnly: true]) } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.borderless)
                         }
                         Button("Generate a strong password") { password = PwCrypto.generate(); show = true }
+                        if let sp = try? PwTotp.spec(otp) { PwLiveCode(spec: sp) }
                         TextField("One-time code secret", text: $otp).textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
                     Section("Notes") { TextField("Notes", text: $notes, axis: .vertical).lineLimit(3 ... 10) }
-                } else {
-                    Section { Text("Open the vaults with \(Biometry.name) to see and change the secrets.").font(.caption).foregroundStyle(.secondary) }
+                } else if let item {
+                    // Shut: what is saved shows as dots, so nothing looks empty; Face ID opens it.
+                    Section {
+                        if let u = s.user(vault, item) { LabeledContent("Username", value: u) } else if item.fields["username"] != nil { LabeledContent("Username", value: "••••••••") }
+                        if item.fields["password"] != nil { LabeledContent("Password", value: "••••••••••") }
+                        if item.fields["otp"] != nil { LabeledContent("One-time code", value: "••• •••").font(.body.monospaced()) }
+                        if item.fields["notes"] != nil { LabeledContent("Notes", value: "••••••") }
+                        Button { Task { await s.unlock() } } label: { Label("Show with \(Biometry.name)", systemImage: Biometry.name == "Touch ID" ? "touchid" : "faceid") }
+                    } footer: { Text("Saved and sealed. Open the vaults to see and change them.") }
                 }
                 if let n = item?.versions, n > 0 { Section { Text("\(n) earlier version\(n == 1 ? "" : "s") kept in Taskdesk.").font(.caption).foregroundStyle(.secondary) } }
             }
@@ -325,13 +356,58 @@ struct PwItemEditor: View {
                 loaded = true
                 title = item?.title ?? ""
                 url = item?.urls.first ?? ""
-                if let item {
-                    username = s.value(vault, item, "username") ?? ""
-                    password = s.value(vault, item, "password") ?? ""
-                    otp = s.value(vault, item, "otp") ?? ""
-                    notes = s.value(vault, item, "notes") ?? ""
+                fill()
+            }
+            .onChange(of: s.unlocked) { _, open in if open { fill() } }
+        }
+    }
+}
+
+extension PwItemEditor {
+    fileprivate func fill() {
+        guard let item, s.unlocked else { return }
+        username = s.value(vault, item, "username") ?? ""
+        password = s.value(vault, item, "password") ?? ""
+        otp = s.value(vault, item, "otp") ?? ""
+        notes = s.value(vault, item, "notes") ?? ""
+    }
+}
+
+/// The current one-time code with the seconds left; a tap copies it (expires from the clipboard in 90 s).
+struct PwLiveCode: View {
+    let spec: PwTotp.Spec
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { t in
+            let code = PwTotp.code(spec, at: t.date)
+            let left = spec.period - Int(t.date.timeIntervalSince1970) % spec.period
+            Button {
+                UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: code]], options: [.expirationDate: Date().addingTimeInterval(90), .localOnly: true])
+            } label: {
+                LabeledContent("Code now") {
+                    HStack(spacing: 8) {
+                        Text(PwLiveCode.spaced(code)).font(.title3.monospaced().weight(.semibold)).foregroundStyle(.primary)
+                        Text("\(left)s").font(.caption.monospacedDigit()).foregroundStyle(left <= 5 ? .red : .secondary)
+                    }
                 }
             }
+            .accessibilityLabel("One-time code \(code), \(left) seconds left. Tap to copy.")
+        }
+    }
+    static func spaced(_ c: String) -> String { let h = (c.count + 1) / 2; return "\(c.prefix(h)) \(c.dropFirst(h))" }
+}
+
+/// A list row's code: dots while the vaults are shut, the live code once open.
+struct PwCodeChip: View {
+    @ObservedObject var s: PwSession
+    let vault: PwVault
+    let item: PwItem
+    var body: some View {
+        if let otp = s.value(vault, item, "otp"), let sp = try? PwTotp.spec(otp) {
+            TimelineView(.periodic(from: .now, by: 1)) { t in
+                Text(PwLiveCode.spaced(PwTotp.code(sp, at: t.date))).font(.subheadline.monospaced()).foregroundStyle(.primary)
+            }
+        } else {
+            Text("••• •••").font(.subheadline.monospaced()).foregroundStyle(.secondary)
         }
     }
 }

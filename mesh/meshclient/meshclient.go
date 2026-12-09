@@ -127,6 +127,19 @@ func (n *Node) Close() error {
 	return n.ts.Close()
 }
 
+// NetworkChanged tells the node that the device's network changed (Wi-Fi to mobile data, another Wi-Fi), as the
+// Tailscale apps do from the system's network callbacks: it checks the interfaces again, binds its sockets anew, finds
+// its paths again and reconnects to the relay and the coordination server, while it keeps running with the same proxy
+// address and secret. A phone's sandbox hides most network events from the node itself (Android: none at all), so
+// without this call it stays on a network that is gone until it is restarted. ifName is the new default interface
+// ("wlan0", "rmnet0", "en0", "pdp_ip0") and gateway its gateway (Android only), "" when not known.
+func (n *Node) NetworkChanged(ifName, gateway string) {
+	setDefaultRoute(ifName, gateway)
+	if nm, ok := n.ts.Sys().NetMon.GetOK(); ok {
+		nm.InjectEvent()
+	}
+}
+
 // IP is the node's own mesh address (empty while it has none).
 func (n *Node) IP() string {
 	v4, _ := n.ts.TailscaleIPs()

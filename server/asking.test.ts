@@ -59,10 +59,10 @@ test('a new card on a task in Later brings it back to Needs input; one already o
   assert.equal(viewOf(store.getTask(t.id)!), 'reminders');
 });
 
-test('a result or an error while a task waits in Later brings it back; one already there keeps it in Later', () => {
+test('a new result or error clears a reminder; an existing result can be put in Later', () => {
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
   store.updateTask(t.id, { status: 'working', busy: true, pending: null, remindAt: Date.now() + 3_600_000 });
-  assert.equal(viewOf(store.getTask(t.id)!), 'reminders');
+  assert.equal(viewOf(store.getTask(t.id)!), 'working');
   store.updateTask(t.id, { status: 'input', busy: false, pending: 'done' });
   assert.equal(store.getTask(t.id)!.remindAt, null);
   assert.equal(viewOf(store.getTask(t.id)!), 'input');

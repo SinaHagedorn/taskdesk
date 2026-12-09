@@ -1,17 +1,18 @@
 name: Promote
 
 # Promotes a build from one release channel to the next (docs/RELEASING.md, "Channels and promotion"): edge → beta or
-# beta → stable, for the service, the iPhone and the Android app at once. Never by itself: the release agent runs it on the release train (docs/RELEASING.md)
+# beta → stable, for the service, the iPhone, the Android app and the desktop app at once. Never by itself: the release agent runs it on the release train (docs/RELEASING.md)
 # and reports afterwards.
 #   gh workflow run promote.yml -f to=beta [-f commit=<sha>] [-f dry_run=true]
 #   gh workflow run promote.yml -f to=stable [-f commit=<sha of a beta>] [-f dry_run=true]
 # beta: the newest master commit with green checks that holds the newest edge builds (or `commit`) gets the tag
 # v<version>-beta.<N> and a GitHub pre-release with the commits since the last beta; the newest iPhone build on or
 # before it (tag ios-b<build>) goes to the TestFlight group "Public Beta" + Apple's beta review; the newest Android build
-# on or before it (tag android-v<versionName>) becomes the Play track `beta` (open testing).
+# on or before it (tag android-v<versionName>) becomes the Play track `beta` (open testing); the newest desktop build on
+# or before it (tag desktop-v<version>) goes on the desktop's beta channel (desktop-channel.yml).
 # stable: the newest beta (or the beta on `commit`) gets vX.Y.Z and a GitHub release with its CHANGELOG entries; the
 # iPhone build goes to the App Store (skipped while the app is not on the App Store yet), the Android build to Play
-# production; then a branch moves CHANGELOG "Unreleased" into the release and raises package.json, for a pull request.
+# production, the desktop build to the stable channel, the download links and the apt/dnf repositories; then a branch moves CHANGELOG "Unreleased" into the release and raises package.json, for a pull request.
 # Each platform is a job of its own: one failing does not stop the others, but the run ends red. dry_run only prints
 # the plan. The logic lives in scripts/promote.mjs, release-gh.mjs and release-lib.mjs (tested).
 on:
@@ -57,6 +58,7 @@ jobs:
       ios_build: ${{ steps.plan.outputs.ios_build }}
       android_name: ${{ steps.plan.outputs.android_name }}
       android_code: ${{ steps.plan.outputs.android_code }}
+      desktop_tag: ${{ steps.plan.outputs.desktop_tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -178,6 +180,21 @@ jobs:
         run: |
           set -o pipefail
           node scripts/play-promote.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The desktop app: the newest desktop build on or before the commit goes on the channel (desktop-channel.yml; on
+  # stable also the download links and the apt/dnf repositories).
+  desktop:
+    needs: [plan, release]
+    if: ${{ !inputs.dry_run && needs.plan.outputs.desktop_tag != '' }}
+    name: Desktop app
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop-channel.yml
+    with:
+      channel: ${{ inputs.to }}
+      tag: ${{ needs.plan.outputs.desktop_tag }}
+      service: ${{ needs.plan.outputs.tag }}
+    secrets: inherit
 
   changelog:
     needs: [plan, release]

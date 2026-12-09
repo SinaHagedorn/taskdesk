@@ -1,5 +1,6 @@
 // Taskdesk desktop app (macOS, Windows, Linux): a window that shows the Taskdesk service.
-// Links open in Google Chrome. On Windows and Linux there is no local service and no
+// Links open in Google Chrome. The Mac and Linux apps carry the Taskdesk service and start it themselves when no server
+// is set (localservice.cjs); a server stays the second choice on the start page. Windows has no local service and no
 // AppleScript: the app shows a Taskdesk server (its address on the start page or `--server=…`), and Chrome opens as a
 // new window on the right half (platform.cjs).
 const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
@@ -29,6 +30,7 @@ const setupWatch = require('./setupwatch.cjs');
 const cloudCreate = require('./cloudcreate.cjs');
 const createFlowMod = require('./createflow.cjs');
 const createPageMod = require('./createpage.cjs');
+const localService = require('./localservice.cjs');
 
 const MAC = process.platform === 'darwin';
 const WIN = process.platform === 'win32';
@@ -72,6 +74,15 @@ const URL = server.resolve({ file: SERVER_FILE });
 // The Taskdesk network (mesh.cjs, docs/mesh.md): a server joined with a join code, reached through the app's own helper
 // instead of Tailscale. URL is then the helper's proxy on this computer. TASKDESK_URL (development) wins.
 const MESH = process.env.TASKDESK_URL ? null : server.readMesh(SERVER_FILE);
+// The Taskdesk service this app carries (macOS, Linux; localservice.cjs, scripts/desktop-service.mjs), null in a build
+// without it (Windows, `pnpm app`, install.sh's Mac app). TASKDESK_LOCAL_SERVICE=0 leaves it off.
+const BUNDLE = process.env.TASKDESK_LOCAL_SERVICE === '0' ? null : localService.bundleOf(process.resourcesPath);
+// No server set (the address is this computer's): the app starts its own service and shows it. The Mac runs it also
+// while the app shows a server: it is the private side and the server's link to this Mac (server/macagent.ts).
+// A port below 1024 is no service of ours (a person cannot bind it; the checks use 127.0.0.1:9 for "no server").
+const SELF_SERVICE = !!BUNDLE && (MAC || LINUX) && !MESH && connect.isLocal(URL) && localService.portOf(URL) >= 1024;
+const verifyLocalOwner = () => !LINUX || !SELF_SERVICE || localService.ownsListener(localService.portOf(URL), process.getuid());
+let local = null;
 // The live proxy for the Mac's own service (its computer channel goes through it, server/macagent.ts).
 const MESH_LIVE = path.join(app.getPath('userData'), 'mesh-live.json');
 // Private sessions: the Mac's own Taskdesk in a window of its own, while the main window shows a server (null: no server).
@@ -443,8 +454,10 @@ function scheduleRetry(reason) {
   if (setupOpen) return; // the setup page stays until the person leaves it
   const wait = connect.backoff(attempt);
   attempt += 1;
-  showOffline(connect.pageState({ url: URL, reason, nextAt: Date.now() + wait, attempt, mac: MAC, privateSide: Boolean(PRIVATE_URL), mesh: MESH }));
+  showOffline(connect.pageState({ url: URL, reason, nextAt: Date.now() + wait, attempt, mac: MAC, selfService: SELF_SERVICE, privateSide: Boolean(PRIVATE_URL), mesh: MESH }));
   retryTimer = setTimeout(load, wait);
+  // The app's own service ran as a child and ended (a crash): start it again (localservice.cjs waits between starts).
+  if (reason.kind === 'starting') local?.retry();
   // The local service is not up after a few tries (a login where launchd started it before its files were there):
   // start it, at most once a minute. kickstart without -k only starts it when it is not running.
   if (reason.kind === 'starting' && attempt >= 3 && Date.now() - lastKickstart > 60_000 && process.platform === 'darwin') {
@@ -554,7 +567,7 @@ async function joinServer(code) {
       console.log(`[smoke] join failed: ${err?.message || err}`);
       return void app.exit(1);
     }
-    showOffline({ ...connect.pageState({ url: URL, reason: { kind: 'noservice' }, mac: MAC, ask: true }), body: String(err?.message || err), server: value });
+    showOffline({ ...connect.pageState({ url: URL, reason: { kind: 'noservice' }, mac: MAC, selfService: SELF_SERVICE, ask: true }), body: String(err?.message || err), server: value });
   };
   try {
     j = mesh.parseJoin(code);
@@ -609,12 +622,14 @@ async function load() {
   let status = null;
   try {
     await ensureMesh();
+    if (!verifyLocalOwner()) throw new Error('Local service is not ready');
     const res = await fetch(`${URL}/`, { method: 'GET', headers: meshHeaders(), cache: 'no-store', signal: AbortSignal.timeout(PROBE_MS) });
     if (!res.ok) {
       status = res.status;
       throw new Error(String(res.status));
     }
     if (!win) return;
+    if (!verifyLocalOwner()) throw new Error('Local service is not ready');
     await withTimeout(win.loadURL(meshNode ? mesh.firstPage(URL, meshNode.secret) : URL), LOAD_MS, () => win?.webContents.stop());
     attempt = 0;
     showingOffline = false;
@@ -679,12 +694,28 @@ function setServer(url) {
     if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
     server.write(SERVER_FILE, value);
   } catch (err) {
-    const state = connect.pageState({ url: URL, reason: { kind: 'noservice' }, mac: MAC, ask: true });
+    const state = connect.pageState({ url: URL, reason: { kind: 'noservice' }, mac: MAC, selfService: SELF_SERVICE, ask: true });
     showOffline({ ...state, body: String(err?.message || err), server: value });
     return;
   }
   app.relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
   app.exit(0);
+}
+
+// Taskdesk is a normal app with a Dock icon and the menu bar. Should anything turn it into a UIElement (Electron does
+// that for setVisibleOnAllWorkspaces with visibleOnFullScreen unless told to skip it, dictation.cjs), its windows stay
+// on screen but the app is never in front: no Dock dot, the other app's menu bar, clicks that do not activate it.
+// The Dock icon comes back at start and whenever a window of ours is shown or focused.
+function keepDockIcon() {
+  const dock = MAC ? app.dock : null;
+  if (!dock) return;
+  const fix = () => {
+    if (!dock.isVisible()) dock.show().catch(() => {});
+  };
+  fix();
+  app.on('browser-window-focus', fix);
+  app.on('browser-window-created', (_e, w) => w.on('show', fix));
+  setInterval(fix, 30_000).unref?.();
 }
 
 function createWindow() {
@@ -777,7 +808,7 @@ function createWindow() {
     createFlow?.leave(); // the provider token lives only as long as the window
   });
   // Show "Connecting…" at once (the window would stay hidden while a slow first try runs), then connect.
-  showOffline(connect.pageState({ url: URL, reason: { kind: 'connecting' }, mac: MAC, mesh: MESH }));
+  showOffline(connect.pageState({ url: URL, reason: { kind: 'connecting' }, mac: MAC, selfService: SELF_SERVICE, mesh: MESH }));
   load();
 }
 
@@ -807,6 +838,15 @@ async function startPrivateTask(url) {
   const prompt = String(d.prompt || '').trim();
   if (!prompt) return;
   const cwd = server.privateCwd(String(d.cwd || 'auto'), os.homedir(), fs.existsSync);
+  const starting = BUNDLE && !local;
+  if (starting) {
+    openPrivate();
+    const until = Date.now() + 15_000;
+    while ((!privateWin || privateWin.webContents.getURL().startsWith('data:') || !privateWin.webContents.getURL()) && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      if (!privateWin) return;
+    }
+  }
   try {
     const res = await fetch(`${PRIVATE_URL}/api/tasks`, {
       method: 'POST',
@@ -846,12 +886,14 @@ async function loadPrivate(attempt = 0) {
     else privateWin.loadURL(connect.offlinePage(state)).catch(() => {});
     // The local service is not up: start it (kickstart without -k only starts it when it is not running).
     if (attempt === 2 && process.platform === 'darwin') execFile('launchctl', ['kickstart', `gui/${process.getuid()}/${SERVICE_LABEL}`], () => {});
+    local?.retry();
     privateTimer = setTimeout(() => loadPrivate(attempt + 1), wait);
   }
 }
 
 function openPrivate() {
   if (!PRIVATE_URL) return;
+  startLocalService(true);
   if (privateWin) {
     if (privateWin.isMinimized()) privateWin.restore();
     privateWin.show();
@@ -973,7 +1015,8 @@ function updateNow(done = () => {}) {
     void upd.now().then(tell, () => tell('error'));
     return;
   }
-  if (WIN || LINUX) {
+  // The Mac app that carries its service updates like Windows (Squirrel.Mac, updater.cjs), not with update-mac.sh.
+  if (WIN || LINUX || (MAC && BUNDLE)) {
     if (!upd) return done('off');
     updManual = true;
     sendUpdate({ where: 'windows', phase: upd.state() === 'downloading' ? 'downloading' : 'starting', version: upd.version() || undefined });
@@ -1284,7 +1327,13 @@ const UPDATE_LABEL = 'dev.taskdesk.update';
 const UPDATE_PLIST = path.join(os.homedir(), 'Library', 'LaunchAgents', `${UPDATE_LABEL}.plist`);
 let updateSeen = null;
 function keepServiceLoaded() {
+  local?.retry();
   if (process.platform !== 'darwin' || !fs.existsSync(SERVICE_PLIST)) return;
+  if (BUNDLE && !local) {
+    try {
+      if (fs.readFileSync(SERVICE_PLIST, 'utf8').includes('<key>TASKDESK_DESKTOP</key>')) return;
+    } catch { return; }
+  }
   const domain = `gui/${process.getuid()}`;
   execFile('launchctl', ['print', `${domain}/${SERVICE_LABEL}`], (missing, out) => {
     if (missing) {
@@ -1316,7 +1365,7 @@ function changeServer() {
   changingServer = true;
   showingOffline = false;
   showOffline({
-    ...connect.pageState({ url: URL, reason: { kind: 'starting' }, mac: MAC, changing: true }),
+    ...connect.pageState({ url: URL, reason: { kind: 'starting' }, mac: MAC, selfService: SELF_SERVICE, changing: true }),
     body: 'Paste the join link of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Taskdesk network. Taskdesk starts again on it. On a tailnet, the server’s https address works too.',
   });
 }
@@ -1621,14 +1670,83 @@ if (LINUX && process.env.TASKDESK_UPDATE_TEST === '1') {
   });
 }
 
+/**
+ * The Mac app from the disk image or Downloads: offer to move it into Applications first (Gatekeeper runs a downloaded
+ * app from a random folder until it is moved; the service's launchd job needs a lasting path). True when it moves (the
+ * app then starts again from there).
+ */
+function offerMoveToApplications() {
+  if (!MAC || !BUNDLE || !app.isPackaged || process.env.TASKDESK_SMOKE === '1' || app.isInApplicationsFolder()) return false;
+  if (readPrefs().moveAsked) return false;
+  setPref('moveAsked', true);
+  const r = dialog.showMessageBoxSync({
+    type: 'question',
+    message: 'Move Taskdesk to your Applications folder?',
+    detail: 'Taskdesk keeps working in the background from there, starts at login and updates itself.',
+    buttons: ['Move to Applications', 'Not now'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (r !== 0) return false;
+  try {
+    return app.moveToApplicationsFolder();
+  } catch (err) {
+    console.log('[move]', err?.message || err);
+    return false;
+  }
+}
+
+/** The app's own service (localservice.cjs): launchd on the Mac, a child of the app on Linux (and from a disk image). */
+function startLocalService(privateSide = false) {
+  if (!BUNDLE || local || (!SELF_SERVICE && !(MAC && privateSide))) return;
+  // The smoke test with a server (or none): no launchd job for the Mac's private side.
+  if (!SELF_SERVICE && process.env.TASKDESK_SMOKE === '1') return;
+  const serviceUrl = SELF_SERVICE ? URL : server.DEFAULT_URL;
+  local = localService.start({
+    bundle: BUNDLE,
+    url: serviceUrl,
+    version: app.getVersion(),
+    home: os.homedir(),
+    appPath: MAC ? path.resolve(process.execPath, '..', '..', '..') : null,
+    uid: process.getuid?.(),
+    deps: {
+      spawn,
+      execFile,
+      log: (...a) => console.log('[service]', ...a),
+      // Something already answers on that port (a Taskdesk of install.sh, a test instance): use it, start none (a
+      // second one could not bind the port anyway).
+      fetchOk: async (u) => {
+        if (!verifyLocalOwner()) return false;
+        const res = await fetch(`${u}/api/version`, { headers: { 'x-taskdesk': '1' }, signal: AbortSignal.timeout(1500), redirect: 'error' });
+        const version = res.ok ? await res.json() : null;
+        return version?.mode === 'mac' || version?.mode === 'server';
+      },
+      canReplace: async (u) => {
+        try {
+          const res = await fetch(`${u}/api/tasks?archived=none`, { headers: { 'x-taskdesk': '1' }, signal: AbortSignal.timeout(1500), redirect: 'error' });
+          const tasks = res.ok ? await res.json() : null;
+          return Array.isArray(tasks) && !tasks.some((t) => t.busy || t.status === 'working');
+        } catch (err) {
+          return err.cause?.code === 'ECONNREFUSED';
+        }
+      },
+    },
+  });
+  console.log(`[service] the app's own service: ${local.mode}`);
+}
+
 app.whenReady().then(() => {
   if (process.env.TASKDESK_UPDATE_TEST === '1') return;
+  if (offerMoveToApplications()) return;
+  startLocalService();
   watchNetwork();
   keepServiceLoaded();
   setInterval(keepServiceLoaded, 60_000);
   setupArtifactSession();
+  if (LINUX && SELF_SERVICE) session.defaultSession.webRequest.onBeforeRequest({ urls: [`${URL}/*`] }, (details, done) => done({ cancel: details.resourceType === 'mainFrame' && !verifyLocalOwner() }));
   menu();
   createWindow();
+  keepDockIcon();
   // taskdesk:// links (join codes) open with this app on every platform (the Mac also needs its Info.plist entry,
   // install.sh; Linux the .desktop entry, linux.cjs). Windows: the registry entry names this executable, so it is set
   // again on every start (an update moves the app to a new folder).
@@ -1688,11 +1806,12 @@ app.whenReady().then(() => {
     const viaSquirrel = fs.existsSync(updater.updateExe());
     app.setLoginItemSettings(viaSquirrel ? { openAtLogin: true, path: updater.updateExe(), args: ['--processStart', `"${exe}"`] } : { openAtLogin: true });
   }
-  if (WIN && process.env.TASKDESK_SMOKE !== '1') {
+  if ((WIN || (MAC && BUNDLE)) && process.env.TASKDESK_SMOKE !== '1') {
     upd = updater.setup({
       app,
       autoUpdater,
       net,
+      mac: MAC,
       log: (...a) => console.log('[update]', ...a),
       onChange: (s, v) => {
         menu();
@@ -1735,13 +1854,14 @@ app.whenReady().then(() => {
     openProtocol(linux.protocolUrl(process.argv));
   }
 });
-app.on('before-quit', () => (dict?.quit(), cua?.stop(), computer?.stop(), stopMesh()));
+app.on('before-quit', () => (dict?.quit(), cua?.stop(), computer?.stop(), stopMesh(), local?.stop()));
 // app.exit() (every restart: a join, Change Server, a new port) skips before-quit: the helper gets its SIGTERM here, so
 // it never outlives the app holding its port and node (the app that starts again needs both).
 process.on('exit', () => {
   try {
     meshNode?.child.kill('SIGTERM');
   } catch {}
+  local?.stop(); // a child service ends with the app (launchd's job keeps running)
 });
 // The GPU process restarted (sleep, display change): the window repaints, else it can stay white.
 app.on('child-process-gone', (_e, details) => {

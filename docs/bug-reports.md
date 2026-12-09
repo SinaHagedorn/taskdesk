@@ -74,7 +74,7 @@ people's names, logins and Linux users, this machine's host name and tailnet nam
 
 ## Where it goes
 
-`TASKDESK_REPORT_URL` (default `https://linedesk.ai/api/taskdesk-reports`, the Taskdesk team's receiver; `off`: reports
+`TASKDESK_REPORT_URL` (default `https://reports.taskdesk.dev/api/taskdesk-reports`, the Taskdesk team's receiver; `off`: reports
 stay here and no offers are made; a fork sets its own). POST JSON, 15 s, no redirects. 200/201 with `{ok: true}` is
 sent; 400 is refused for good; anything else is kept and tried again every hour for 7 days. Kept in
 `<data>/bug-reports/<id>.json` (0600) for 90 days. The receiver keeps the reports, mails the team a digest and shows them

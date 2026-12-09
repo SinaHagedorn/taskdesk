@@ -271,11 +271,14 @@ export function useModels() {
 
 /** What the task runs on; a click opens "Model of this task" (⌘K → Model). */
 export function ModelLabel({ task, button }: { task: Task; button?: boolean }) {
-  const { taskLabel } = useModels();
+  const { taskLabel, providerKind } = useModels();
   const text = taskLabel(task);
-  if (!button) return <>{text}</>;
+  // The provider's small logo in front of the name, so Claude, Codex, Gemini … tell apart at a glance.
+  const logo = <Logo kind={providerKind(task.provider) ?? (task.provider || 'claude')} size={12} />;
+  if (!button) return <span className="model-label">{logo}{text}</span>;
   return (
     <button type="button" className="link-btn model-btn" data-tip="Change the model of this task · ⌘K → Model" onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'model' }))}>
+      {logo}
       {text}
     </button>
   );

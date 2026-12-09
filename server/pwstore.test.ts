@@ -37,6 +37,13 @@ test('a free vault fills at once: its key is in the service-only store, its item
   const got = await m.getItem(token, v.name, it.id);
   assert.deepEqual(got.secrets, { username: 'bot@example.com', password: PASSWORD, otp: 'JBSWY3DPEHPK3PXP' });
   assert.equal(pw.revealItem(P, v.slug, it.id).password, PASSWORD);
+  // The current code, never the secret: RFC 6238's SHA-1 vector at 59 s gives …287082 for its 20-byte key; ours is
+  // the usual JBSWY3DPEHPK3PXP, so only shape and timing are checked here.
+  const c = pw.itemCode(P, v.slug, it.id, 59_000);
+  assert.match(c.code, /^\d{6}$/);
+  assert.deepEqual([c.left, c.period], [1, 30]);
+  assert.ok(!JSON.stringify(c).includes('JBSWY3DPEHPK3PXP'));
+  assert.equal(pw.itemCode(P, v.slug, it.id, 60_000).left, 30);
 });
 
 test('a vault that asks: the key is only sealed to the phone for release, and what the phone hands back opens it', async () => {

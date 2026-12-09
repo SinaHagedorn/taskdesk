@@ -478,16 +478,38 @@ struct TaskListView: View {
         let bots = store.me?.caps?.bots == true ? store.bots : []
         let groups = Self.botGroups(bots)
         ForEach(Array(groups.enumerated()), id: \.element.name) { i, g in
+            let key = g.name.isEmpty ? "Bots" : g.name
+            let folded = foldedBotGroups.split(separator: "|").contains { $0 == key }
             Section {
-                ForEach(g.bots) { b in
+                if !folded { ForEach(g.bots) { b in
                     Group {
                         // The Personal Assistant lives in WhatsApp: its row only shows how it is doing.
                         if b.isAssistant { BotRow(b: b) } else { NavigationLink(value: b.id) { BotRow(b: b) } }
                     }
                     .listRowBackground(rowCard(b.id))
                     .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 14))
+                } }
+            } header: {
+                // A tap folds the group or opens it again (remembered on this device).
+                Button {
+                    withAnimation(.snappy) {
+                        var set = Set(foldedBotGroups.split(separator: "|").map(String.init))
+                        if folded { set.remove(key) } else { set.insert(key) }
+                        foldedBotGroups = set.sorted().joined(separator: "|")
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(folded ? 0 : 90))
+                        listHead(g.name.isEmpty ? "Bots" : "Bots: \(g.name)", g.bots.count)
+                        Spacer()
+                    }
+                    .foregroundStyle(Palette.inkMuted)
+                    .contentShape(Rectangle())
                 }
-            } header: { listHead(g.name.isEmpty ? "Bots" : "Bots: \(g.name)", g.bots.count) }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(folded ? "Bots: \(key), \(g.bots.count), folded" : "Bots: \(key), \(g.bots.count)")
+                .accessibilityHint(folded ? "Shows the group" : "Folds the group")
+            }
             .id(i == 0 ? "bots" : "bots-\(g.name)")
         }
     }
@@ -538,6 +560,8 @@ struct TaskListView: View {
     @AppStorage("todoGroupFilter") private var todoFilter = "all"
     /// Folded headings of the to-do list (Overdue, Today, …), "|"-separated, on this device.
     @AppStorage("todoFoldedBuckets") private var foldedBuckets = ""
+    /// Folded groups of the Bots section (a company, or "Bots" while there are no companies), "|"-separated, on this device.
+    @AppStorage("botFoldedGroups") private var foldedBotGroups = ""
 
     /// Your to-dos (docs/todos.md): group chips, then the open ones under Overdue, Today, Next 7 days, Later, No date;
     /// a tap opens the editor, the box ticks it. Done (folded): the ticked ones, one tap brings one back.

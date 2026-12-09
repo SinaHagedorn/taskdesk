@@ -30,6 +30,7 @@ export type SlashData = {
   /** Tokens the session's context holds now, and where it compacts. */
   contextUsed?: number;
   window: number;
+  reportedWindow?: boolean;
   /** The session's compactions so far (newest last). */
   compactions?: { at: number; before: number; after?: number }[];
   /** The Claude account's limits. */
@@ -81,17 +82,18 @@ function rows(pairs: [string, string][]): string[] {
 }
 
 function contextText(d: SlashData, now: number): string {
+  if (d.reportedWindow && !d.window) return 'No context measurement has been reported for this session yet.';
   const used = d.contextUsed ?? 0;
   const pct = d.window ? Math.round((used / d.window) * 100) : 0;
   const out = [`${bar(pct)}  ${pct}% · ${d.model}`, ''];
   out.push(...rows([
     ['Used', used ? `${tok(used)} tokens` : 'nothing yet (no turn has run)'],
-    ['Compacts at', tok(d.window)],
+    [d.reportedWindow ? 'Context window' : 'Compacts at', tok(d.window)],
     ['Free', `${tok(Math.max(0, d.window - used))} tokens`],
   ]));
   const last = d.compactions?.at(-1);
   if (last) out.push('', `Compacted ${d.compactions!.length}× · last ${ago(last.at, now)} ago (${tok(last.before)}${last.after ? ` → ${tok(last.after)}` : ''})`);
-  out.push('', 'Compact now: /compact · Compact at: Settings › Behavior · ⇧K changes this task');
+  if (!d.reportedWindow) out.push('', 'Compact now: /compact · Compact at: Settings › Behavior · ⇧K changes this task');
   return out.join('\n');
 }
 
@@ -106,7 +108,7 @@ function statusText(d: SlashData): string {
   if (d.branch) pairs.push(['Branch', [d.branch.name, d.branch.changed ? `${d.branch.changed} changed` : '', d.branch.ahead ? `${d.branch.ahead} ahead` : ''].filter(Boolean).join(' · ')]);
   pairs.push(['Session', d.sessionId ?? 'none yet']);
   const used = d.contextUsed ?? 0;
-  pairs.push(['Context', `${tok(used)} of ${tok(d.window)} (${d.window ? Math.round((used / d.window) * 100) : 0}%)`]);
+  if (d.window || !d.reportedWindow) pairs.push(['Context', `${tok(used)} of ${tok(d.window)} (${d.window ? Math.round((used / d.window) * 100) : 0}%)`]);
   return rows(pairs).join('\n');
 }
 

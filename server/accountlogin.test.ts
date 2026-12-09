@@ -1,0 +1,31 @@
+// The Claude sign-in of the welcome tour and the account switcher (accounts.ts accountLoginCommand): each method starts
+// its own Claude Code login flow; the subscription one stays taskdesk's `account add`.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-login-'));
+const fake = path.join(dir, 'claude');
+fs.writeFileSync(fake, '#!/bin/sh\n', { mode: 0o755 });
+process.env.TASKDESK_CLAUDE = fake;
+// The command is for a computer (a server signs in another way); CI also runs the suite in server mode.
+delete process.env.TASKDESK_MODE;
+const { accountLoginCommand } = await import('./accounts.ts');
+
+test('console and SSO run Claude Code\'s own sign-in with their flag, by the installed binary', () => {
+  assert.equal(accountLoginCommand('', 'console'), `'${fake}' auth login --console`);
+  assert.equal(accountLoginCommand('', 'sso'), `'${fake}' auth login --sso`);
+  assert.equal(accountLoginCommand('Ann@Example.com', 'sso'), `'${fake}' auth login --sso --email 'ann@example.com'`);
+});
+
+test('the subscription sign-in stays taskdesk account add', () => {
+  assert.match(accountLoginCommand('', 'subscription'), /taskdesk'? account add$/);
+  assert.match(accountLoginCommand('ann@example.com'), /taskdesk'? account add --email 'ann@example.com'$/);
+});
+
+test('an unknown method or a bad email is refused', () => {
+  assert.throws(() => accountLoginCommand('', 'bare'), /sign-in method/);
+  assert.throws(() => accountLoginCommand('not an email', 'console'), /email address/);
+});

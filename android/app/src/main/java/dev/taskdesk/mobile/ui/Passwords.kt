@@ -186,8 +186,10 @@ fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth().clickable { shown = i }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(i.title, maxLines = 1)
+                        i.user?.takeIf { it.isNotEmpty() && i.kind == "login" }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1) }
                         Text(subtitle(i), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1)
                     }
+                    if ("otp" in i.has) RowCode(v.slug, i, unlocked)
                 }
             }
         }
@@ -217,7 +219,7 @@ private fun subtitle(i: PwItem): String = when (i.kind) {
     "card" -> listOfNotNull(i.last4?.let { "•••• $it" }, i.exp).joinToString(" · ").ifEmpty { "Card" }
     "note" -> "Note" + (i.folder?.let { " · $it" } ?: "")
     "passkey" -> listOfNotNull("Passkey", i.user?.takeIf { it.isNotEmpty() }, i.hosts.firstOrNull()).joinToString(" · ")
-    else -> listOfNotNull(i.user?.takeIf { it.isNotEmpty() }, i.hosts.firstOrNull(), i.folder).joinToString(" · ")
+    else -> listOfNotNull(i.hosts.firstOrNull(), i.folder).joinToString(" · ").ifEmpty { "Login" }
 }
 
 /** Copies a secret: marked sensitive (Android 13+ hides it in the clipboard preview), cleared after a minute. */
@@ -300,7 +302,13 @@ private fun ItemDialog(vm: VaultModel, v: PwVault, i: PwItem, unlocked: Boolean,
                 if (i.hosts.isNotEmpty()) Text(i.hosts.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 i.folder?.let { Text("Folder: $it", style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
                 if (secrets == null) {
-                    Text(if (v.keep == null) Passwords.notHere(v.name) else "Open the vault to see ${i.has.joinToString(", ").ifEmpty { "its fields" }}.", style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                    // Shut: what is saved shows as dots, so nothing looks empty.
+                    i.user?.takeIf { it.isNotEmpty() }?.let { Saved("Username", it) } ?: run { if ("username" in i.has) Saved("Username", "••••••••") }
+                    if ("password" in i.has) Saved("Password", "••••••••••")
+                    if ("otp" in i.has) Saved("One-time code", "••• •••", mono = true)
+                    if ("card" in i.has) Saved("Card number", "•••• ${i.last4.orEmpty()}", mono = true)
+                    if ("notes" in i.has) Saved("Notes", "••••••")
+                    Text(if (v.keep == null) Passwords.notHere(v.name) else "Saved and sealed. Open the vault to see them.", style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                     if (v.keep != null) Button(onClick = { vm.openPasswords(v) }) { Text("Open") }
                 } else {
                     secrets.username?.let { Field("Username", it, ctx) }
@@ -339,6 +347,27 @@ private fun Field(label: String, value: String, ctx: Context, copyValue: String 
             TextButton(onClick = { copy(ctx, label, copyValue) }) { Text("Copy") }
         }
     }
+}
+
+/** A saved field while the vault is shut: its label and dots. */
+@Composable
+private fun Saved(label: String, value: String, mono: Boolean = false) {
+    val p = LocalPalette.current
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
+        Text(value, fontFamily = if (mono) FontFamily.Monospace else null)
+    }
+}
+
+/** A list row's code: dots while the vault is shut, the live code once open (a tap on the row shows and copies it). */
+@Composable
+private fun RowCode(slug: String, i: PwItem, unlocked: Boolean) {
+    val p = LocalPalette.current
+    val secret = remember(i.id, unlocked) { if (unlocked) runCatching { Passwords.secrets(slug, i).otp }.getOrNull() else null }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    if (secret != null) LaunchedEffect(secret) { while (true) { delay(1000); now = System.currentTimeMillis() } }
+    val code = secret?.let { runCatching { Totp.code(it, now) }.getOrNull() }
+    Text(code?.chunked(3)?.joinToString(" ") ?: "••• •••", fontFamily = FontFamily.Monospace, color = if (code != null) p.ink else p.inkFaint)
 }
 
 @Composable

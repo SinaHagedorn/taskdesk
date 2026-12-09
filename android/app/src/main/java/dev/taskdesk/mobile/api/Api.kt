@@ -103,19 +103,23 @@ class Api(private val pairing: Pairing) {
                 http.newCall(b.build()).execute()
             }
             // The Taskdesk network: no answer through the node (502: its proxy did not reach the server; or no answer
-            // at all) may be a node that hangs on a network the phone has left. It starts again (MeshNode.restart);
-            // a read goes out once more over the new one, a change never (it may have reached the server).
+            // at all) may be a node that hangs on a network the phone has left. Right after a network change it is
+            // finding its new path: a read waits a moment and goes out once more over the same node. Otherwise it
+            // starts again (MeshNode.restart) and a read goes out once more over the new one. A change never goes out
+            // twice (it may have reached the server).
+            val again = suspend {
+                if (MeshNode.settling()) kotlinx.coroutines.delay(1_500) else MeshNode.restart(mesh!!, "a request got no answer")
+            }
             val first = try { once() } catch (e: IOException) {
                 if (mesh == null) throw e
                 ErrorLog.add("$method ${path.substringBefore('?')}: no answer over the Taskdesk network (${e.javaClass.simpleName})")
-                MeshNode.restart(mesh, "a request got no answer")
-                if (method != "GET") throw e
+                if (method != "GET") { if (!MeshNode.settling()) MeshNode.restart(mesh, "a request got no answer"); throw e }
+                again()
                 once()
             }
             val res = if (first.code == 502 && mesh != null) {
                 ErrorLog.add("$method ${path.substringBefore('?')}: HTTP 502 from the Taskdesk network")
-                MeshNode.restart(mesh, "a request got no answer")
-                if (method == "GET") { first.close(); once() } else first
+                if (method == "GET") { first.close(); again(); once() } else { if (!MeshNode.settling()) MeshNode.restart(mesh, "a request got no answer"); first }
             } else first
             res.use { r ->
                 r.header("ETag")?.let { seen?.put("etag", it) }

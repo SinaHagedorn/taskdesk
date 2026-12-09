@@ -22,11 +22,12 @@ async function channel(tag, sha, date) {
 }
 
 const head = commitOf(BRANCH)
-const { ios, android } = buildTags(tags)
+const { ios, android, desktop } = buildTags(tags)
 const edge = {
   tag: null, sha: head.sha, date: head.date, hours: hoursSince(head.date),
   ios: ios[0] ? { build: ios[0].build, tag: ios[0].name, sha: ios[0].sha } : null,
   android: android[0] ? { versionName: android[0].versionName, versionCode: android[0].versionCode, tag: android[0].name, sha: android[0].sha } : null,
+  desktop: desktop[0] ? { version: desktop[0].version, tag: desktop[0].name, sha: desktop[0].sha } : null,
 }
 const b = newestBeta(names)
 const s = newestStable(names)

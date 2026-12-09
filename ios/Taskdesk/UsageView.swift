@@ -561,6 +561,7 @@ private struct StateBadge: View {
         let (text, bad): (String, Bool) = {
             switch account.effectiveState {
             case "limited": return ("Limited", true)
+            case "capped": return ("At its cap", true)
             case "problem": return ("Skipped", true)
             case "rejected": return ("Token rejected", true)
             case "no-token": return ("No token", true)

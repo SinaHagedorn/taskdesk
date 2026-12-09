@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile
 
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,6 +27,8 @@ class MeshNodeTest {
             return """{"listen":"127.0.0.1:$port","secret":"${"s".repeat(32)}","ip":"100.64.0.9"}"""
         }
         override fun stop() { stops++ }
+        val told = mutableListOf<Pair<String, String>>()
+        override fun networkChanged(ifName: String, gateway: String) { synchronized(told) { told += ifName to gateway } }
     }
 
     private lateinit var dir: File
@@ -126,19 +129,39 @@ class MeshNodeTest {
         assertTrue(MeshNode.restart(a, "test", now = 100_000 + 1 + MeshNode.RETRY_GAP_MS))
     }
 
-    /** A change of the phone's network ends a running node (it would hang on the path that is gone); the first
-     *  report is only remembered, the same network twice changes nothing. */
+    /** A change of the phone's network is told to the running node, which keeps running with the same port and
+     *  secret; the first report is only remembered, the same network twice changes nothing, a lost network is told
+     *  as "" (the node waits), and the app is asked to load at once once there is a network again. */
     @Test
-    fun networkChangeStartsTheNodeAgain() = runBlocking {
-        MeshNode.ensure(a, "k")
-        MeshNode.networkChanged("100|192.168.1.20", true)
-        MeshNode.networkChanged("100|192.168.1.20", true)
+    fun networkChangeIsToldToTheRunningNode() = runBlocking {
+        val node = MeshNode.ensure(a, "k")
+        val reloads = mutableListOf<Unit>()
+        val watch = launch(kotlinx.coroutines.Dispatchers.Default) { MeshNode.changed.collect { synchronized(reloads) { reloads += it } } }
+        kotlinx.coroutines.delay(100)
+        MeshNode.networkChanged("100|wlan0|192.168.1.20", true, "wlan0", "192.168.1.1", now = 1_000_000)
+        MeshNode.networkChanged("100|wlan0|192.168.1.20", true, "wlan0", "192.168.1.1", now = 1_000_000)
         kotlinx.coroutines.delay(200)
-        assertEquals(0, fake.stops)
-        MeshNode.networkChanged("101|10.20.30.40", true)
+        assertTrue(fake.told.isEmpty())
+        MeshNode.networkChanged("none", false, now = 1_000_000)
+        MeshNode.networkChanged("101|rmnet_data0|10.20.30.40", true, "rmnet_data0", "10.20.30.1", now = 1_000_000)
         var waited = 0
-        while (fake.stops == 0 && waited < 2000) { kotlinx.coroutines.delay(20); waited += 20 }
-        assertEquals(1, fake.stops)
-        assertNull(MeshNode.secretFor(a))
+        while ((fake.told.size < 2 || reloads.isEmpty()) && waited < 2000) { kotlinx.coroutines.delay(20); waited += 20 }
+        assertEquals(listOf("" to "", "rmnet_data0" to "10.20.30.1"), synchronized(fake.told) { fake.told.toList() })
+        assertEquals(1, synchronized(reloads) { reloads.size })
+        assertEquals(0, fake.stops)
+        assertEquals(node.secret, MeshNode.secretFor(a))
+        watch.cancel()
+    }
+
+    /** Right after a network change a request without an answer does not start the node again: it is finding its
+     *  new path. A forced start, or one after SETTLE_MS, still goes. */
+    @Test
+    fun noStartAgainWhileTheNodeSettles() = runBlocking {
+        MeshNode.ensure(a, "k")
+        MeshNode.networkChanged("100|wlan0|192.168.1.20", true, "wlan0", now = 1_000_000)
+        MeshNode.networkChanged("101|rmnet_data0|10.20.30.40", true, "rmnet_data0", now = 1_000_000)
+        assertTrue(MeshNode.settling(1_000_000 + 1))
+        assertFalse(MeshNode.restart(a, "test", now = 1_000_000 + MeshNode.SETTLE_MS - 1))
+        assertTrue(MeshNode.restart(a, "test", now = 1_000_000 + MeshNode.SETTLE_MS))
     }
 }

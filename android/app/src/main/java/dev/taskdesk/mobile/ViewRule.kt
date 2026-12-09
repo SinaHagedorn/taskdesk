@@ -25,10 +25,10 @@ object ViewRule {
 
     fun viewOf(t: ViewTask, now: Double = System.currentTimeMillis().toDouble()): View {
         if (t.status == "archived" && !t.hasWorkflow) return View.ARCHIVED
+        if (t.asking != true && (t.busy || t.status == "working")) return View.WORKING
         val remind = t.remindAt
         if (remind != null && remind > now) return View.REMINDERS
         if (needsYou(t)) return View.INPUT
-        if (t.busy || t.status == "working") return View.WORKING
         if (t.hasWorkflow && !(t.status == "input" && t.pending == "reply")) return View.WORKFLOWS
         return View.INPUT
     }

@@ -1,0 +1,149 @@
+// The welcome tour's state on the server (web/Onboarding.tsx draws it): one file per person, so the person in the app
+// and an outside agent (Claude Code in a terminal, a task's `api` tool) work on the same tour. Each step is open, done
+// or skipped, with who did it (person or agent) and when. The effects of a step go through the same functions as the
+// app's own buttons (routes/setup.ts `onboardingRoute`: settings, the setup checklist, the model check, the GitHub login).
+// The rules here are pure and tested (onboarding.test.ts); docs/AGENTS-SETUP.md "Drive the welcome tour as an agent".
+import fs from 'node:fs';
+import path from 'node:path';
+import { DATA_DIR } from './store.ts';
+
+export type StepId = 'hello' | 'use' | 'model' | 'github' | 'computer' | 'access' | 'practice';
+export const ALL_STEPS: StepId[] = ['hello', 'use', 'model', 'github', 'computer', 'access', 'practice'];
+/** Computer use: only where the Mac app can show its permissions (the desktop app on macOS). */
+export const MAC_APP_STEPS: StepId[] = ['computer', 'access'];
+export type StepState = 'open' | 'done' | 'skipped';
+export type Who = 'person' | 'agent';
+export type Mark = { state: 'done' | 'skipped'; by: Who; at: number; value?: unknown; note?: string };
+export type Tour = {
+  /** The steps the app showing the tour registered (its list rule); none yet: `defaultSteps`. */
+  steps?: StepId[];
+  marks: Partial<Record<StepId, Mark>>;
+  finishedAt?: number;
+  finishedBy?: Who;
+  then?: 'agent' | 'none';
+  /** The setup task a finish with `then: agent` started. */
+  task?: string;
+};
+
+export const isStepId = (s: unknown): s is StepId => typeof s === 'string' && (ALL_STEPS as string[]).includes(s);
+
+/** The steps when no app registered its list: computer use only on a Mac (that is where Cua Driver runs). */
+export const defaultSteps = (mac: boolean): StepId[] => (mac ? ALL_STEPS : ALL_STEPS.filter((s) => !MAC_APP_STEPS.includes(s)));
+
+/** A list an app sent: known steps only, in the tour's order, the Mac-app pair only together and only on a Mac. */
+export function cleanSteps(v: unknown, mac: boolean): StepId[] | null {
+  if (!Array.isArray(v)) return null;
+  let want = ALL_STEPS.filter((s) => v.includes(s));
+  if (!mac || !MAC_APP_STEPS.every((s) => want.includes(s))) want = want.filter((s) => !MAC_APP_STEPS.includes(s));
+  return want.length ? want : null;
+}
+
+export const TITLES: Record<StepId, string> = {
+  hello: 'Your name',
+  use: 'How you use Taskdesk',
+  model: 'Agent connection (a model account)',
+  github: 'GitHub (optional)',
+  computer: 'Computer use on this computer (optional)',
+  access: 'Computer use permissions (macOS)',
+  practice: 'Shortcut practice',
+};
+
+/** For agents: which calls do a step (besides `POST /api/onboarding`). */
+export const HOW: Record<StepId, string> = {
+  hello: 'POST /api/onboarding {step: "hello", action: "done", value: "<first name>"} saves the name (as POST /api/settings {name}). Skip keeps the name Taskdesk has.',
+  use: 'POST /api/onboarding {step: "use", action: "done", value: {everyday: true, dev: true}}: dev sets Settings › Features › Developer (POST /api/settings {features: {developer}}). Skip leaves it automatic.',
+  model:
+    'Connect a model first: Claude (`claude auth login` in a terminal, or on a server POST /api/accounts/add), or another provider (GET /api/providers, POST /api/providers {kind, key?, baseUrl?}). GET /api/setup says models.ready. Then {step: "model", action: "done"}; it is refused while no model is ready. Skip marks the setup item "model" as Later.',
+  github: 'The person signs in (POST /api/github/login is the person\'s own; an agent puts `gh auth login --web` on a card). {step: "github", action: "done"} is refused until `gh` is signed in. Skip marks the setup item "github" as Later.',
+  computer: 'value "on" or "off": Settings › Features › Computer use (POST /api/settings {features: {computerUse}}) and the setup item "cua" (on: back on the list, off: declined). Off or skip also skips "access".',
+  access: 'The two macOS permissions for Cua Driver: GET /api/mac-permissions, POST /api/mac-permissions/cua opens the guide. Then done, or skip.',
+  practice: 'The keyboard practice is for the person; an agent marks it done or skips it.',
+};
+
+export function stepState(t: Tour, id: StepId): StepState {
+  return t.marks[id]?.state ?? 'open';
+}
+
+/** The first open step of the list; null when every step is done or skipped. */
+export function currentStep(t: Tour, steps: StepId[]): StepId | null {
+  return steps.find((s) => stepState(t, s) === 'open') ?? null;
+}
+
+export type Action = 'done' | 'skip' | 'reopen';
+export const STEP_ACTIONS: Action[] = ['done', 'skip', 'reopen'];
+
+/** A mark on a step. Computer use off (or skipped) skips the permissions too; reopening it opens them again. */
+export function mark(t: Tour, id: StepId, action: Action, by: Who, value?: unknown, now = Date.now()): Tour {
+  const marks = { ...t.marks };
+  if (action === 'reopen') {
+    delete marks[id];
+    if (id === 'computer' && marks.access?.note === 'computer use off') delete marks.access;
+  } else {
+    marks[id] = { state: action === 'done' ? 'done' : 'skipped', by, at: now, ...(value !== undefined ? { value } : {}) };
+    if (id === 'computer') {
+      const on = action === 'done' && computerOn(value) === true;
+      if (!on && !marks.access) marks.access = { state: 'skipped', by, at: now, note: 'computer use off' };
+      if (on && marks.access?.note === 'computer use off') delete marks.access;
+    }
+  }
+  return { ...t, marks };
+}
+
+/** The 'computer' answer: true, false, or null when it is none of on/off/yes/no/true/false. */
+export function computerOn(v: unknown): boolean | null {
+  if (v === true || v === 'on' || v === 'yes' || v === 'true') return true;
+  if (v === false || v === 'off' || v === 'no' || v === 'false') return false;
+  return null;
+}
+
+/** The 'use' answer: {everyday, dev}; a plain "dev"/"everyday"/"both" works too. Null: nothing ticked or unreadable. */
+export function usesOf(v: unknown): { everyday: boolean; dev: boolean } | null {
+  let u: { everyday: boolean; dev: boolean } | null = null;
+  if (v === 'dev') u = { everyday: false, dev: true };
+  else if (v === 'everyday') u = { everyday: true, dev: false };
+  else if (v === 'both') u = { everyday: true, dev: true };
+  else if (v && typeof v === 'object') u = { everyday: (v as { everyday?: unknown }).everyday === true, dev: (v as { dev?: unknown }).dev === true };
+  return u && (u.everyday || u.dev) ? u : null;
+}
+
+/** What GET /api/onboarding answers. */
+export function view(t: Tour, steps: StepId[], finished: boolean) {
+  return {
+    steps: steps.map((id) => {
+      const m = t.marks[id];
+      return { id, title: TITLES[id], state: stepState(t, id), ...(m ? { by: m.by, at: m.at, ...(m.value !== undefined ? { value: m.value } : {}), ...(m.note ? { note: m.note } : {}) } : {}), how: HOW[id] };
+    }),
+    current: finished ? null : currentStep(t, steps),
+    finished,
+    ...(t.finishedAt ? { finishedAt: t.finishedAt, finishedBy: t.finishedBy } : {}),
+    ...(t.then ? { then: t.then } : {}),
+    ...(t.task ? { task: t.task } : {}),
+  };
+}
+export type OnboardingView = ReturnType<typeof view>;
+
+// <data>/onboarding.json (single user) or <data>/people/<person>/onboarding.json, like setup-items.json.
+const fileOf = (person: string | null) => (person ? path.join(DATA_DIR, 'people', person, 'onboarding.json') : path.join(DATA_DIR, 'onboarding.json'));
+
+export function loadTour(person: string | null): Tour {
+  try {
+    const raw = JSON.parse(fs.readFileSync(fileOf(person), 'utf8')) as Partial<Tour>;
+    const marks: Tour['marks'] = {};
+    for (const [k, m] of Object.entries(raw.marks ?? {})) if (isStepId(k) && m && (m.state === 'done' || m.state === 'skipped')) marks[k] = m;
+    return {
+      marks,
+      ...(Array.isArray(raw.steps) ? { steps: raw.steps.filter(isStepId) } : {}),
+      ...(typeof raw.finishedAt === 'number' ? { finishedAt: raw.finishedAt, finishedBy: raw.finishedBy === 'agent' ? 'agent' : 'person' } : {}),
+      ...(raw.then === 'agent' || raw.then === 'none' ? { then: raw.then } : {}),
+      ...(typeof raw.task === 'string' ? { task: raw.task } : {}),
+    };
+  } catch {
+    return { marks: {} };
+  }
+}
+
+export function saveTour(person: string | null, t: Tour) {
+  const f = fileOf(person);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify(t, null, 2));
+}

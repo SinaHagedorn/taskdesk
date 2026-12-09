@@ -44,7 +44,8 @@ import { Panel } from "./Panel.tsx";
 import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
-import { LINK_EVENT, PREVIEW_LINK, linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
+import { LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openLinkAs, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
+import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { ArtifactPane, ELEMENT_PICK, PREVIEW_FULL, isArtifact, viewArtifact } from "./Artifact.tsx";
 import { isFilePreview } from "./framehost.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
@@ -97,7 +98,7 @@ import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
-import { isUnread } from "./unread.ts";
+import { boldRow, isUnread } from "./unread.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from "./sidesort.ts";
 import { IssuesPage, TODOS_WHO } from "./Issues.tsx";
 import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
@@ -216,9 +217,10 @@ const nextRun = (t: Task) =>
 function RowTimer({ since }: { since: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [since]);
   return <span className="srow-run" title={tr("Working for this long")}>{duration(Math.max(0, now - since))}</span>;
 }
 /** A sidebar row's status line under the title (the rule is web/rowstatus.ts, shared with the phone apps). */
@@ -548,6 +550,7 @@ export function App() {
   };
   // Side products as modules (features.ts, Settings › Features): off until in use, or as the person set them.
   const [featureSet, setFeatureSet] = useState<FeatureSettings>({});
+  const [featuresLoaded, setFeaturesLoaded] = useState(false);
   // A task of the person ran in a git folder (settings `gitSeen`): Developer shows by itself.
   const [gitSeen, setGitSeen] = useState(false);
   const [pwCount, setPwCount] = useState(0);
@@ -575,6 +578,12 @@ export function App() {
     setFeatureSet((cur) => ({ ...cur, [f]: on }));
     void api.saveSettings({ features: { [f]: on } }).catch(() => {});
   };
+  // Passwords is off until a vault exists, so its page is not in Settings yet: whoever goes there (the setup
+  // checklist's "Open passwords", a link, an agent's "Settings › Passwords") turns it on instead of landing on General.
+  const routeSection = route.page === "settings" ? route.section : null;
+  useEffect(() => {
+    if (server && featuresLoaded && routeSection === "passwords" && !passwordsOn) setFeature("passwords", true);
+  }, [server, featuresLoaded, routeSection, passwordsOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // Multiplayer (people.json on a shared server): who I am and the other people. Single-user: nothing changes.
   const [me, setMeState] = useState<Me | null>(null);
   useEffect(() => {
@@ -684,6 +693,7 @@ export function App() {
         setSmartOrder(!!s.smartOrder);
         setNamesInAppLang(!!s.namesInAppLanguage);
         setFeatureSet(s.features ?? {});
+        setFeaturesLoaded(true);
         setGitSeen(s.gitSeen === true);
         setFullContext(s.fullContext === true);
         setBringToFront(s.bringToFront !== false);
@@ -702,6 +712,8 @@ export function App() {
   const [placesOpen, setPlacesOpen] = useState(false);
   /** ⇧B: server mode the live view (url = where it opens), Mac mode the Taskdesk Chrome dialog. */
   const [browserOpen, setBrowserOpen] = useState<{ url?: string; seq?: number } | null>(null);
+  // Server mode: a link in a message asks where it opens (server browser or this device), like a card's link chip.
+  const [linkAsk, setLinkAsk] = useState<{ link: Link; rect: DOMRect } | null>(null);
   /** The task the person opened the browser on (⇧B, a card): it shows there also without a tab of that task. */
   const [browserManual, setBrowserManual] = useState<string | null>(null);
   // Wide screens with a mouse dock the server browser right of the chat (like a browser's side panel);
@@ -3999,8 +4011,10 @@ export function App() {
     window.addEventListener("taskdesk:browser", on);
     return () => window.removeEventListener("taskdesk:browser", on);
   }, []);
-  // Server mode: links of a task that runs on the server open in the server browser (links.ts); a modified click
-  // (⌘, Ctrl, ⇧, ⌥, middle button) opens them on this device. The number keys and the link picker come as LINK_EVENT.
+  // Server mode: a link of a task that runs on the server opens where the person chose (links.ts `linkChoice`: the
+  // server browser or this device); without a remembered choice a click asks in the same popup as a card's link chip,
+  // and ⌥-click always asks. ⌘, Ctrl, ⇧ or the middle button open it on this device. The number keys and the link
+  // picker come as LINK_EVENT.
   const linksToServer = linksInServerBrowser(server, task, !!task && isMine(task));
   const linksToServerRef = useRef(linksToServer);
   linksToServerRef.current = linksToServer;
@@ -4032,14 +4046,18 @@ export function App() {
     const inServer = (href: string | null | undefined) => (linksToServerRef.current ? serverBrowserUrl(href, location.origin) : null);
     const show = (url: string) => setBrowserOpen({ url, seq: Date.now() });
     const onClick = (e: MouseEvent) => {
-      if (e.defaultPrevented || !plainClick(e)) return;
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
       const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!a || a.hasAttribute("download") || a.hasAttribute("data-here") || a.closest(".browser-pane, .browser-dock")) return;
-      if (previewHereRef.current(a.textContent?.trim() ?? "", a.getAttribute("href"))) return e.preventDefault();
+      const label = a.textContent?.trim() ?? "";
+      if (!e.altKey && previewHereRef.current(label, a.getAttribute("href"))) return e.preventDefault();
       const url = inServer(a.getAttribute("href"));
       if (!url) return;
       e.preventDefault();
-      show(url);
+      const how = e.altKey ? null : linkChoice();
+      if (how === "server") show(url);
+      else if (how) openLinkAs(url, how);
+      else setLinkAsk({ link: { label: label || url, url }, rect: a.getBoundingClientRect() });
     };
     const onLink = (e: Event) => {
       const url = (e as CustomEvent<string>).detail;
@@ -4941,6 +4959,7 @@ export function App() {
     <Chat
       key={task.id}
       task={task}
+      setupSession={setupTaskOpen}
       events={events[task.id]}
       stream={streams[task.id] ?? ""}
       info={info[task.id] ?? null}
@@ -5111,6 +5130,12 @@ export function App() {
       <Dividers />
       <aside className="side">
         <div className="side-top">
+          {!phone && (
+            <span className="side-brand" aria-label="Taskdesk">
+              <svg className="side-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg>
+              <span>Taskdesk</span>
+            </span>
+          )}
           {privateSide && (
             <span
               className="private-badge"
@@ -5284,6 +5309,7 @@ export function App() {
                 const un = !isUnread(t, pinWho());
                 keepUnreadRef.current = un ? t.id : null;
                 markSeen(t.id, un);
+                flash(un ? "Marked as unread" : "Marked as read");
               }}
               onPin={t.status !== "archived" && !t.channel ? () => void setPinned(t, !isPinned(t, pinWho())) : null}
               onRename={(title) => void renameTask(t, title)}
@@ -5354,7 +5380,7 @@ export function App() {
                     e.preventDefault();
                     setRowMenu({ x: e.clientX, y: e.clientY, taskId: t.id });
                   }}
-                  className={`srow ${isUnread(t, pinWho()) && t.id !== rowSel ? "unread" : ""} ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === rowSel && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab && !(tab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}`}
+                  className={`srow ${boldRow(t, pinWho(), t.id === rowSel) ? "unread" : ""} ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === rowSel && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab && !(tab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}`}
                   data-k={rowKind(t, v, needsYou(t))}
                   title={`${theirs ? personName(t.owner) + " · " : ""}${rowStatus(t, v, run) || tr("Done")}`}
                   onClick={() => {
@@ -5711,6 +5737,11 @@ export function App() {
             if (what === "github") void startTerm("GitHub: sign in", () => api.githubLogin(star), true);
           }}
           onOpenSection={(id) => {
+            if (id === "passwords" && server && !passwordsOn) {
+              setFeature("passwords", true);
+              setSettings("passwords");
+              return true;
+            }
             if (!settingsSections.some((x) => x.id === id) && !(id === "connectors" && mp)) return false;
             setSettings(id as SettingsId);
             return true;
@@ -5751,12 +5782,18 @@ export function App() {
       {tour && (
         <Onboarding
           firstRun={firstStart.current}
-          developer={featOn("developer")}
-          onFinish={(then) => {
+          onFinish={(then, task) => {
             setTour(false);
             firstStart.current = false;
             if (then === "task") return setCreating(true);
             if (then !== "agent") return;
+            // An outside agent finished the tour and the server already started the setup task: open that one.
+            if (task) {
+              window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
+              setTab("working");
+              setSelected(task);
+              return;
+            }
             // The first start ends in the setup task: the agent sets up the rest, its checklist on the right.
             api
               .setupAgent()
@@ -5816,6 +5853,7 @@ export function App() {
           onClose={() => setRemind(false)}
         />
       )}
+      {linkAsk && <LinkChoicePopup link={linkAsk.link} rect={linkAsk.rect} onClose={() => setLinkAsk(null)} />}
       {linkPicker && task && (
         <LinkPicker
           links={taskLinks(events[task.id] ?? [])}

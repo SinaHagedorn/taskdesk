@@ -268,6 +268,7 @@ function VaultView({ vault, all, flash, reload, onGone, phone }: { vault: Vault;
                 <td className="muted">{i.kind === "card" ? `•••• ${i.last4 ?? ""}${i.exp ? ` · ${i.exp}` : ""}` : i.kind === "note" ? "Note" : i.kind === "passkey" ? `Passkey · ${i.hosts[0] ?? ""}` : (i.hosts[0] ?? "")}</td>
                 <td className="muted">{i.user ?? (i.has.includes("username") ? "••••" : "")}</td>
                 <td className="muted">{i.folder ?? ""}</td>
+                <td className="pw-code-cell">{i.has.includes("otp") && <RowCode vault={vault} item={i} flash={flash} />}</td>
                 {archive && (
                   <td>
                     <button
@@ -286,6 +287,67 @@ function VaultView({ vault, all, flash, reload, onGone, phone }: { vault: Vault;
       )}
       {shown.length > 500 && <div className="muted small">Showing 500 of {shown.length}: search to find the rest.</div>}
     </div>
+  );
+}
+
+/** The current one-time code of a login (free vaults: the server computes it, the secret never comes here). It asks
+ *  again when the code runs out; a click copies it. `big` in the editor, the small chip in the list. */
+function OtpCode({ vault, item, big, flash }: { vault: Vault; item: PwItem; big?: boolean; flash: (t: string) => void }) {
+  const [c, setC] = useState<{ code: string; until: number; period: number } | null>(null);
+  const [err, setErr] = useState("");
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    let stop = false;
+    let timer = 0;
+    const get = () =>
+      api
+        .passwordCode(vault.slug, item.id)
+        .then((r) => {
+          if (stop) return;
+          setC({ code: r.code, until: Date.now() + r.left * 1000, period: r.period });
+          timer = window.setTimeout(get, r.left * 1000 + 150);
+        })
+        .catch((e) => !stop && setErr((e as Error).message));
+    get();
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => ((stop = true), clearTimeout(timer), clearInterval(tick));
+  }, [vault.slug, item.id]);
+  if (err) return <span className="muted small">{err}</span>;
+  const left = c ? Math.max(0, Math.ceil((c.until - now) / 1000)) : 0;
+  const shown = c ? `${c.code.slice(0, Math.ceil(c.code.length / 2))} ${c.code.slice(Math.ceil(c.code.length / 2))}` : "••• •••";
+  return (
+    <button
+      type="button"
+      className={`pw-code${big ? " big" : ""}${c && left <= 5 ? " ending" : ""}`}
+      onClick={(e) => (e.stopPropagation(), c && void navigator.clipboard.writeText(c.code).then(() => flash("Code copied.")))}
+      data-tip="The current one-time code · click to copy"
+      aria-label={c ? `One-time code ${c.code}, ${left} seconds left` : "Loading the one-time code"}
+    >
+      <span className="pw-code-digits">{shown}</span>
+      {c && <span className="pw-code-left">{left}s</span>}
+    </button>
+  );
+}
+
+/** A secret a vault keeps that is not shown right now (a click on Show, or the phone app, opens it). */
+const SAVED = "••••••••••";
+
+/** The list's code column: dots until clicked (no request per row), then the live code. Vaults that ask show the
+ *  dots only: their codes open in the phone app. */
+function RowCode({ vault, item, flash }: { vault: Vault; item: PwItem; flash: (t: string) => void }) {
+  const [on, setOn] = useState(false);
+  if (on) return <OtpCode vault={vault} item={item} flash={flash} />;
+  const free = vault.level === "free";
+  return (
+    <button
+      type="button"
+      className="pw-code"
+      onClick={(e) => (e.stopPropagation(), free && setOn(true))}
+      data-tip={free ? "Show the current one-time code" : "This login has a one-time code: shown in the phone app"}
+      aria-label="Show the one-time code"
+    >
+      <span className="pw-code-digits">••• •••</span>
+    </button>
   );
 }
 
@@ -345,11 +407,15 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
       .then(() => (flash(`${item.title} moved.`), onClose(true)))
       .catch((e) => setError((e as Error).message));
   const gen = () => api.passwordGenerate().then((r) => set("password", r.password));
+  // A field the item has (item.has) but that is not shown: dots, so it never looks empty.
+  const HAS: Record<string, string> = { username: "username", password: "password", otp: "otp", notes: "notes", number: "card", cvc: "card" };
+  const saved = (k: string) => !!item && !secrets && !v[k] && !!HAS[k] && item.has.includes(HAS[k]) && (k !== "username" || !item.user);
   const field = (k: string, label: string, secret = false) => (
     <input
-      className="plain"
       type={secret && !secrets && !v[`show_${k}`] ? "password" : "text"}
-      placeholder={item && secret && !secrets && !free ? `${label} (unchanged unless you type a new one)` : label}
+      placeholder={saved(k) ? SAVED : label}
+      className={`plain${saved(k) ? " pw-saved" : ""}`}
+      data-tip={saved(k) ? `${label}: saved, hidden. ${free ? "Show opens it; typing" : "Typing"} replaces it.` : undefined}
       value={v[k] ?? ""}
       onChange={(e) => set(k, e.target.value)}
       onKeyDown={(e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && save()}
@@ -380,6 +446,12 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
               Generate
             </button>
           </div>
+          {item && free && item.has.includes("otp") && (
+            <div className="pw-actions pw-code-row">
+              <span className="muted small">One-time code</span>
+              <OtpCode vault={vault} item={item} big flash={flash} />
+            </div>
+          )}
           {field("otp", "One-time code secret (otpauth://… or base32)", true)}
         </>
       )}
@@ -397,7 +469,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
           {field("zip", "Billing ZIP")}
         </>
       )}
-      <textarea className="plain" rows={2} placeholder="Notes" value={v.notes ?? ""} onChange={(e) => set("notes", e.target.value)} aria-label="Notes" />
+      <textarea className={`plain${saved("notes") ? " pw-saved" : ""}`} rows={2} placeholder={saved("notes") ? SAVED : "Notes"} value={v.notes ?? ""} onChange={(e) => set("notes", e.target.value)} aria-label="Notes" />
       {field("folder", "Folder (optional)")}
       <div className="pw-actions">
         {item && free && !secrets && kind !== "passkey" && (

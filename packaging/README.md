@@ -10,7 +10,7 @@ Current version in all manifests: 0.3.51 (`desktop-v0.3.51`).
 |---|---|---|---|
 | winget | `winget/manifests/t/Taskdesk/Taskdesk/<version>/` | ready | none known: signed Squirrel installer, user scope, versioned URL |
 | AUR | `aur/taskdesk-bin/PKGBUILD`, `.SRCINFO` | ready | an AUR account with an SSH key (sign-up has a CAPTCHA, so a person makes it) |
-| Homebrew | `homebrew/Casks/taskdesk.rb` | draft | no macOS file on the releases; repo under 30 days old; self-submission needs 225 stars, 90 forks or 90 watchers |
+| Homebrew | `homebrew/Casks/taskdesk.rb` | draft | repo under 30 days old; self-submission needs 225 stars, 90 forks or 90 watchers |
 | Flathub | none, see below | not drafted | Flathub rules (written and submitted by a person, web wrappers, daily releases) |
 
 ## winget
@@ -42,11 +42,11 @@ the release. An `aur` install kind that stays quiet (pacman updates it) would be
 
 ## Homebrew
 
-The cask is a draft: `desktop-v*` releases ship Windows and Linux files only, the Mac app comes from
-`scripts/install.sh`. Needed before it can go to Homebrew/homebrew-cask:
+The cask is a draft. Since `desktop-v0.3.60` each `desktop-v*` release ships the Mac app: `Taskdesk.dmg` and
+`Taskdesk-darwin-universal.zip` (one universal build for Apple silicon and Intel, signed with a Developer ID, notarized and
+stapled, listed in SHA256SUMS; the moving `desktop` release keeps only the dmg, at a fixed link for the website). The
+cask points at the universal zip. Still needed before it can go to Homebrew/homebrew-cask:
 
-- a Taskdesk.app zip per architecture on each release (proposed names `Taskdesk-mac-arm64.zip`,
-  `Taskdesk-mac-x64.zip`), signed with a Developer ID and notarized, since casks must pass Gatekeeper;
 - the repository 30 days old (from 2027-01-02);
 - notability for a self-submission: 225 stars, 90 forks or 90 watchers. Until then a tap (`taskdeskdev/homebrew-tap`)
   can carry the same cask.

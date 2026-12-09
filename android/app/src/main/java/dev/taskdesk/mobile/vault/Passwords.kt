@@ -255,7 +255,10 @@ data class PwRef(val vault: PwVault, val item: PwItem, val score: Int = 0)
 
 /** The phone's copy of the vaults (list and sealed items) and the vault keys opened now. */
 object Passwords {
-    @Serializable private data class Cache(val list: PwList, val items: Map<String, PwItems> = emptyMap(), val at: Long = 0)
+    /** `users`: each login's username ("vault/item"), kept from the last time the phone opened the vault, so lists and
+     *  AutoFill tell accounts of one site apart (several Google logins) while the vault is shut. Not a secret: the
+     *  same names Android shows in its fill suggestions. */
+    @Serializable private data class Cache(val list: PwList, val items: Map<String, PwItems> = emptyMap(), val at: Long = 0, val users: Map<String, String> = emptyMap())
 
     val list = MutableStateFlow<PwList?>(null)
     val items = MutableStateFlow<Map<String, PwItems>>(emptyMap())
@@ -265,6 +268,8 @@ object Passwords {
     private val keys = mutableMapOf<String, Pair<PwKeys.VaultKey, Long>>()
     private val lock = Mutex()
     private var loaded = false
+    private var users: Map<String, String> = emptyMap()
+    private var appCtx: Context? = null
 
     /** The Passwords page holds an opened vault at most this long. */
     const val HOLD_MS = 5 * 60_000L
@@ -276,18 +281,41 @@ object Passwords {
 
     /** The cached copy (once per process). */
     fun load(ctx: Context) {
+        appCtx = ctx.applicationContext
         if (loaded) return
         loaded = true
         runCatching {
             val c = json.decodeFromString(Cache.serializer(), file(ctx).readText())
+            users = c.users
             list.value = c.list
-            items.value = c.items
+            items.value = withUsers(c.items)
         }
     }
 
     private fun save(ctx: Context) {
         val l = list.value ?: return
-        runCatching { file(ctx).writeText(json.encodeToString(Cache.serializer(), Cache(l, items.value, System.currentTimeMillis()))) }
+        runCatching { file(ctx).writeText(json.encodeToString(Cache.serializer(), Cache(l, items.value, System.currentTimeMillis(), users))) }
+    }
+
+    /** The server's username where it has one (free vaults), else the one kept here. */
+    internal fun withUsers(all: Map<String, PwItems>): Map<String, PwItems> = all.mapValues { (slug, v) ->
+        v.copy(items = v.items.map { it.copy(user = it.user?.takeIf { u -> u.isNotEmpty() } ?: users["$slug/${it.id}"]) })
+    }
+
+    /** After an unlock: keep the usernames of the opened vaults (see Cache.users). */
+    private fun rememberUsers(opened: Map<String, PwKeys.VaultKey>) {
+        val got = users.toMutableMap()
+        for ((slug, k) in opened) {
+            val v = vault(slug) ?: continue
+            for (it in items.value[slug]?.items.orEmpty()) {
+                val s = it.fields["username"] ?: continue
+                runCatching { PwKeys.openField(k, v.publicKey, it.id, "username", s) }.getOrNull()?.takeIf { u -> u.isNotEmpty() }?.let { u -> got["$slug/${it.id}"] = u }
+            }
+        }
+        if (got == users) return
+        users = got
+        items.value = withUsers(items.value)
+        appCtx?.let { save(it) }
     }
 
     /**
@@ -324,7 +352,7 @@ object Passwords {
         try {
             val (l, got) = parse(json.decodeFromString(PwPage.serializer(), api.call("/api/vault/passwords")), mine())
             list.value = l
-            items.value = got
+            items.value = withUsers(got)
             error.value = null
             withContext(Dispatchers.IO) { save(ctx) }
         } catch (e: Exception) {
@@ -396,6 +424,7 @@ object Passwords {
             check(k.person == l.person && k.vault == v.slug) { "This key belongs to another vault." }
             v.slug to k
         }
+        runCatching { rememberUsers(out) }
         if (holdMs > 0) {
             val until = System.currentTimeMillis() + holdMs
             out.forEach { (s, k) -> keys[s] = k to until }

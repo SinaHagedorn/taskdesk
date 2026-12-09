@@ -179,7 +179,7 @@ test('setupLinux: the AppImage downloads and is ready; a .deb only hears of it',
   };
   const relaunched = [];
   const fakeApp = { getVersion: () => '0.3.0', relaunch: (o) => relaunched.push(o), exit: () => relaunched.push('exit') };
-  const u = setupLinux({ app: fakeApp, net, shell: {}, kind: 'appimage', appImage: app, api: 'api', every: 0 });
+  const u = setupLinux({ app: fakeApp, net, shell: {}, kind: 'appimage', appImage: app, api: 'api', every: 0, channel: () => 'edge' });
   assert.equal(u.state(), 'idle');
   assert.equal(await u.now(), 'restarting');
   assert.equal(fs.readFileSync(app, 'utf8'), 'v2');
@@ -188,7 +188,7 @@ test('setupLinux: the AppImage downloads and is ready; a .deb only hears of it',
 
   const opened = [];
   const told = [];
-  const d = setupLinux({ app: fakeApp, net, shell: { openExternal: async (p) => opened.push(p) }, kind: 'deb', api: 'api', every: 0, notify: (v, p) => told.push([v, p]) });
+  const d = setupLinux({ app: fakeApp, net, shell: { openExternal: async (p) => opened.push(p) }, kind: 'deb', api: 'api', every: 0, channel: () => 'edge', notify: (v, p) => told.push([v, p]) });
   assert.equal(await d.check(), true);
   assert.equal(d.state(), 'available');
   await d.check();
@@ -198,4 +198,104 @@ test('setupLinux: the AppImage downloads and is ready; a .deb only hears of it',
 
   assert.equal(setupLinux({ app: fakeApp, net, shell: {}, kind: 'portable', every: 0 }).state(), 'off');
   assert.equal(setupLinux({ app: fakeApp, net, shell: {}, kind: 'appimage', appImage: path.join(dir, 'gone'), every: 0 }).state(), 'off');
+});
+
+test('pickMacRelease: the newest release with the Mac zip and its feed, fed as RELEASES.json', () => {
+  const { pickMacRelease } = require('./updater.cjs');
+  const rel = (tag, names, extra = {}) => ({ tag_name: tag, assets: names.map((name) => ({ name, size: 7 })), ...extra });
+  const releases = [
+    rel('desktop-v0.4.0', ['RELEASES', 'Taskdesk-darwin-universal.zip']), // no feed yet: still uploading
+    rel('desktop-v0.3.2', ['RELEASES.json', 'Taskdesk-darwin-universal.zip']),
+    rel('desktop-v0.3.5', ['RELEASES.json', 'Taskdesk-darwin-universal.zip'], { draft: true }),
+    rel('desktop-v0.3.1', ['RELEASES.json', 'Taskdesk-darwin-universal.zip']),
+    rel('v9.9.9', ['RELEASES.json', 'Taskdesk-darwin-universal.zip']),
+  ];
+  assert.deepEqual(pickMacRelease(releases, '0.3.0', 'acme/td'), { version: '0.3.2', feed: 'https://github.com/acme/td/releases/download/desktop-v0.3.2/RELEASES.json', size: 7 });
+  assert.equal(pickMacRelease(releases, '0.3.2'), null);
+  assert.equal(pickMacRelease(null, '0.0.1'), null);
+});
+
+const { channelOf, updateChannel, pointerTag, releaseSource } = require('./updater.cjs');
+
+test('channelOf reads the service channel words, trunk is edge', () => {
+  assert.equal(channelOf('stable\n'), 'stable');
+  assert.equal(channelOf(' Beta '), 'beta');
+  assert.equal(channelOf('edge'), 'edge');
+  assert.equal(channelOf('trunk'), 'edge');
+  assert.equal(channelOf('nightly'), null);
+  assert.equal(channelOf(undefined), null);
+});
+
+test('updateChannel: env first, then the file, else stable (and a missing file is written with stable)', () => {
+  const files = new Map();
+  const fsx = {
+    readFileSync: (f) => { if (!files.has(f)) throw new Error('ENOENT'); return files.get(f); },
+    writeFileSync: (f, t) => files.set(f, t),
+    mkdirSync: () => {},
+  };
+  assert.equal(updateChannel({ env: { TASKDESK_UPDATE_CHANNEL: 'beta' }, file: '/c', fsx }), 'beta');
+  assert.equal(updateChannel({ env: {}, file: '/c', fsx }), 'stable');
+  assert.equal(files.has('/c'), false, 'only with write');
+  assert.equal(updateChannel({ env: {}, file: '/c', fsx, write: true }), 'stable');
+  assert.equal(files.get('/c'), 'stable\n');
+  files.set('/c', 'edge\n');
+  assert.equal(updateChannel({ env: {}, file: '/c', fsx, write: true }), 'edge');
+  files.set('/c', 'garbage\n');
+  assert.equal(updateChannel({ env: {}, file: '/c', fsx, write: true }), 'stable');
+  assert.equal(files.get('/c'), 'garbage\n', 'an existing file is never overwritten');
+});
+
+test('pointerTag reads the build a pointer release names', () => {
+  assert.equal(pointerTag({ body: 'Stable: v0.3.1.\n<!-- desktop: desktop-v0.3.60 -->' }), 'desktop-v0.3.60');
+  assert.equal(pointerTag({ body: 'desktop-v0.3.60' }), null);
+  assert.equal(pointerTag(null), null);
+});
+
+/** A fake GitHub: url → JSON (404 when missing), counting requests and answering 304 to a known ETag. */
+function fakeGitHub(routes) {
+  const calls = [];
+  const fetch = async (url, o) => {
+    calls.push(url);
+    if (!(url in routes)) return { ok: false, status: 404, headers: { get: () => null } };
+    const etag = `"${url}"`;
+    if (o?.headers?.['if-none-match'] === etag) return { ok: false, status: 304, headers: { get: () => etag } };
+    return { ok: true, status: 200, headers: { get: () => etag }, json: async () => routes[url] };
+  };
+  return { fetch, calls };
+}
+
+test('releaseSource: edge takes the list, stable and beta the build their pointer names', async () => {
+  const api = 'https://api.github.com/repos/o/r';
+  const build = (v) => ({ tag_name: `desktop-v${v}`, assets: [{ name: 'RELEASES' }] });
+  const routes = {
+    [`${api}/releases?per_page=30`]: [build('0.3.62'), build('0.3.61'), build('0.3.60')],
+    [`${api}/releases/tags/desktop-stable`]: { body: '<!-- desktop: desktop-v0.3.60 -->' },
+    [`${api}/releases/tags/desktop-beta`]: { body: '<!-- desktop: desktop-v0.3.61 -->' },
+    [`${api}/releases/tags/desktop-v0.3.60`]: build('0.3.60'),
+    [`${api}/releases/tags/desktop-v0.3.61`]: build('0.3.61'),
+  };
+  const gh = fakeGitHub(routes);
+  const src = releaseSource({ fetch: gh.fetch, repo: 'o/r' });
+  assert.deepEqual((await src('edge')).map((r) => r.tag_name), ['desktop-v0.3.62', 'desktop-v0.3.61', 'desktop-v0.3.60']);
+  assert.deepEqual((await src('stable')).map((r) => r.tag_name), ['desktop-v0.3.60']);
+  assert.deepEqual((await src('beta')).map((r) => r.tag_name), ['desktop-v0.3.61']);
+  assert.equal(pickRelease(await src('stable'), '0.3.62', 'o/r'), null, 'no channel goes back to an older build');
+  assert.equal(pickRelease(await src('stable'), '0.3.59', 'o/r').version, '0.3.60');
+  // beta also gets a release that is newer than its beta
+  routes[`${api}/releases/tags/desktop-stable`] = { body: '<!-- desktop: desktop-v0.3.62 -->' };
+  routes[`${api}/releases/tags/desktop-v0.3.62`] = build('0.3.62');
+  const fresh = releaseSource({ fetch: fakeGitHub(routes).fetch, repo: 'o/r' });
+  assert.deepEqual((await fresh('beta')).map((r) => r.tag_name), ['desktop-v0.3.62']);
+  // no pointer yet: nothing to update to
+  const none = releaseSource({ fetch: fakeGitHub({}).fetch, repo: 'o/r' });
+  assert.deepEqual(await none('stable'), []);
+});
+
+test('releaseSource sends the ETag again and reuses the answer of a 304', async () => {
+  const url = 'https://api.github.com/repos/o/r/releases?per_page=30';
+  const gh = fakeGitHub({ [url]: [{ tag_name: 'desktop-v0.3.62' }] });
+  const src = releaseSource({ fetch: gh.fetch, repo: 'o/r' });
+  assert.equal((await src('edge')).length, 1);
+  assert.equal((await src('edge')).length, 1, 'the 304 gives the cached list');
+  assert.equal(gh.calls.length, 2);
 });

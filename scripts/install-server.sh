@@ -647,7 +647,7 @@ if [ "${WITH_BACKUP:-0}" = 1 ]; then
 fi
 
 TS_NAME=""
-if have tailscale; then TS_NAME="$(tailscale status --json 2>/dev/null | jq -r '.Self.DNSName // empty' | sed 's/\.$//')"; fi
+if have tailscale; then TS_NAME="$( (tailscale status --json 2>/dev/null || true) | jq -r '.Self.DNSName // empty' 2>/dev/null | sed 's/\.$//' || true)"; fi
 
 step "Left for you"
 cat <<STEPS

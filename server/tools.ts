@@ -164,7 +164,7 @@ async function api(): Promise<Router> {
 
 export type ApiMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-/** The app's own API calls, read from web/api.ts (`name: (…) => call<…>('METHOD', '/api/…')`): what the `api` tool offers. */
+/** The app's own API calls, read from web/api.ts (`name: (…) => call<…>('METHOD', '/api/…')`, the type argument optional): what the `api` tool offers. */
 let apiCalls: { name: string; method: string; path: string; args: string }[] | null = null;
 export function appApiCalls(src?: string): { name: string; method: string; path: string; args: string }[] {
   if (apiCalls && src === undefined) return apiCalls;
@@ -177,7 +177,7 @@ export function appApiCalls(src?: string): { name: string; method: string; path:
     }
   }
   const out: { name: string; method: string; path: string; args: string }[] = [];
-  const re = /^\s*(\w+):\s*(?:async\s*)?\(([^)]*)\)\s*(?::[^=]*)?=>\s*call<[^(]*\(\s*'(GET|POST|PUT|PATCH|DELETE)',\s*[`'"]([^`'"]+)[`'"]/gm;
+  const re = /^\s*(\w+):\s*(?:async\s*)?\(([^)]*)\)\s*(?::[^=]*)?=>\s*call(?:<.*?>)?\(\s*'(GET|POST|PUT|PATCH|DELETE)',\s*[`'"]([^`'"]+)[`'"]/gm;
   for (const m of text.matchAll(re)) out.push({ name: m[1], args: m[2].replace(/\s+/g, ' ').trim(), method: m[3], path: m[4] });
   if (src === undefined) apiCalls = out;
   return out;
@@ -589,8 +589,11 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       { filter: z.string().optional().describe('Only calls whose name or path contains this text, e.g. "account"') },
       async (args) => {
         const f = (args.filter ?? '').toLowerCase();
-        const rows = appApiCalls().filter((c) => !f || c.name.toLowerCase().includes(f) || c.path.toLowerCase().includes(f));
-        if (!rows.length) return text(f ? `No app call matches "${args.filter}".` : 'The app calls could not be read.', true);
+        const calls = appApiCalls();
+        if (!calls.length) return text('The app calls could not be read.', true);
+        const rows = calls.filter((c) => !f || c.name.toLowerCase().includes(f) || c.path.toLowerCase().includes(f));
+        // No match for a filter is an answer, not a failure (an error result is reported as a failed tool call).
+        if (!rows.length) return text(`No app call matches "${args.filter}". Try a shorter word, or no filter for the whole list.`);
         return text(rows.map((c) => `${c.name}(${c.args}): ${c.method} ${c.path}`).join('\n'));
       },
     ),
@@ -722,7 +725,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'ui',
-      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId: another task shows ${n} a note with an Open it button, it never switches the window away from this task, so name the task in your answer too), "open_artifact" (taskId default this task (another task's preview waits there, with a note; the window stays on this task), url or path, label: opens the preview next to the chat, the way to show ${n} a page you built (before your card or report); \`path\` (or an absolute path as the url): a file or folder of yours (HTML, SVG, PDF, images, Markdown, text; a folder opens its index.html): Taskdesk serves it itself with the files next to it, no server or port needed; \`url\`: claude.ai artifacts, pages on ${n}'s computer (http://localhost:<port>) and tailnet pages (https://<host>.<tailnet>.ts.net); other pages get an "Open in Chrome" note; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only for pages the preview cannot show, like outside sites and sign-ins), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or the app menu, e.g. search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, account, help, palette; commands that leave this task (next, prev, new, side chats, back/forward) do nothing: only ${n} moves to another task).`,
+      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId: another task shows ${n} a note with an Open it button, it never switches the window away from this task, so name the task in your answer too), "open_artifact" (taskId default this task (another task's preview waits there, with a note; the window stays on this task), url or path, label: opens the preview next to the chat, the way to show ${n} a page you built (before your card or report); \`path\` (or an absolute path as the url): a file or folder of yours (HTML, SVG, PDF, images, Markdown, text; a folder opens its index.html): Taskdesk serves it itself with the files next to it, no server or port needed; \`url\`: claude.ai artifacts, pages on ${n}'s computer (http://localhost:<port>) and tailnet pages (https://<host>.<tailnet>.ts.net); other pages get an "Open in Chrome" note; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only when ${n} must act in it themselves (a sign-in only they can do, a captcha); a page to read, like a Google Doc or a dashboard, goes to ${n} as a link in your message instead), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or the app menu, e.g. search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, account, help, palette; commands that leave this task (next, prev, new, side chats, back/forward) do nothing: only ${n} moves to another task).`,
       {
         action: z.enum(['select_task', 'open_artifact', 'close_artifact', 'open_browser', 'close_browser', 'set_view', 'panel', 'command']),
         taskId: z.string().optional(),

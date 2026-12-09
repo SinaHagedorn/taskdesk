@@ -21,9 +21,9 @@ export function linksIn(text: string): string[] {
 export type SignIn = { url: string; code?: string };
 
 /** The last sign-in link in the output (the newest one counts), and the one-time code shown after the word "code". */
-export function signInFrom(out: string): SignIn | null {
+export function signInFrom(out: string, accept: (url: string) => boolean = () => true): SignIn | null {
   const text = plainText(out);
-  const urls = linksIn(text).filter((u) => !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(u));
+  const urls = linksIn(text).filter((u) => !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(u) && accept(u));
   if (!urls.length) return null;
   const url = urls[urls.length - 1];
   // "Enter this one-time code (expires in 15 minutes)\n   ABCD-12345", or GitHub's "one-time code: 1A2B-3C4D" before its

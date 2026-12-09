@@ -44,6 +44,7 @@ console.log(JSON.stringify({
   claude: a.claudeConfigured(null),
   claudeStatus: (await p.providerStatus(get('claude'), null)).ready,
   def: m.defaultProvider(null),
+  small: m.smallAskProvider(null),
   // No network in tests: only providers whose status needs none (Claude, a custom endpoint).
   ready: process.env.READY === '0' ? null : await m.modelsReady(null, process.env.BIN),
   portable: { ...(portable.error ? { error: portable.error } : {}), helper: portable.settings?.apiKeyHelper, url: portable.settings?.env.ANTHROPIC_BASE_URL, model: portable.settings?.env.ANTHROPIC_MODEL, keyInSettings: String(JSON.stringify(portable.settings)).includes('or-secret'), secrets: portable.secrets },
@@ -58,6 +59,8 @@ test('no Claude account, a custom endpoint: it is ready and the default; Claude 
   assert.equal(r.claude, false);
   assert.equal(r.claudeStatus, false);
   assert.deepEqual(r.def, { provider: 'custom' });
+  // A question without a task (To-dos tidy, Auto) goes there too.
+  assert.deepEqual(r.small, { provider: 'custom' });
   assert.equal(r.ready.ready, true);
   assert.deepEqual(r.ready.which.sort(), ['Gateway']);
 });
@@ -77,6 +80,7 @@ test('a Claude Code provider on another place: endpoint in the settings, the key
   assert.match(r.elsewhere.codex, /runs only on This server/);
   // With the OpenRouter key and no Claude: OpenRouter is the default (the first set-up provider).
   assert.deepEqual(r.def, { provider: 'openrouter' });
+  assert.deepEqual(r.small, { provider: 'openrouter' });
 });
 
 test('with a Claude account nothing changes: Claude is ready and the default', () => {
@@ -84,6 +88,8 @@ test('with a Claude account nothing changes: Claude is ready and the default', (
   assert.equal(r.claude, true);
   assert.equal(r.claudeStatus, true);
   assert.deepEqual(r.def, { provider: 'claude' });
+  // askSmall asks Claude here; the other provider is only the answer for an install without a Claude login.
+  assert.deepEqual(r.small, { provider: 'custom' });
   assert.ok(r.ready.which.includes('Claude'));
 });
 
@@ -93,9 +99,23 @@ test('nothing set up: not ready, and new tasks stay on Claude (the task then say
   assert.deepEqual(r.ready, { ready: false, which: [] });
   assert.match(r.portable.error, /OPENROUTER_API_KEY .* is not set/);
   assert.deepEqual(r.def, { provider: 'claude' });
+  // A question without a task has nobody to ask: no answer, as before.
+  assert.equal(r.small, null);
 });
 
 test('without the Claude Code binary only Codex can count', () => {
   const r = run({ BIN: '/nonexistent/claude' }, [CUSTOM], probe);
   assert.deepEqual(r.ready, { ready: false, which: [] });
+});
+
+test('Linux desktop reads a provider key through the kit file store', { skip: process.platform !== 'linux' }, () => {
+  const result = run({ TASKDESK_MODE: 'mac' }, [OR], `
+    const { execSync } = await import('node:child_process');
+    const p = await import('./providers.ts');
+    p.setLocalKey('OPENROUTER_API_KEY', 'provider-test-value');
+    const helper = p.claudeSettings(p.getProvider('openrouter')).apiKeyHelper;
+    const value = execSync(helper, { encoding: 'utf8' }).trim();
+    console.log(JSON.stringify({ matches: value === 'provider-test-value', keyInCommand: helper.includes(value) }));
+  `);
+  assert.deepEqual(result, { matches: true, keyInCommand: false });
 });

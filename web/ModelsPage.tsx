@@ -3,7 +3,7 @@
 // the plan reports one (Claude, Antigravity); everything else sits in the
 // row's ⋯ menu (order, sharing, key, edit, remove). One "Add" button adds a Claude account or a provider.
 import { I } from './icons.tsx';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { record } from './undo.ts';
 import { api, urlEditable, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
 import { AddProvider, KIND_INFO, resetText } from './dialogs.tsx';
@@ -22,16 +22,19 @@ const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
   quality: { label: 'Quality', tip: 'Every task on Opus; search subagents keep Opus too' },
 };
 
-/** The one usage that limits now: the fullest window, as a bar; every window in the tooltip (`head` first). */
-function UsageBar({ wins, head }: { wins: Win[]; head?: string }) {
+/** The one usage that limits now: the fullest window, as a bar; every window in the tooltip (`head` first). `caps`: a
+ * usage cap per window name (%), drawn as a mark on the bar of that window. */
+function UsageBar({ wins, head, caps }: { wins: Win[]; head?: string; caps?: Record<string, number | null | undefined> }) {
   const w = fullest(wins);
   if (!w) return <span className="mrow-usage" />;
   const pct = Math.max(0, Math.min(100, Math.round(w.pct)));
-  const lines = wins.map((x) => `${x.name}: ${Math.round(x.pct)} % used${x.resetsAt ? `, ${resetText(x.resetsAt)}` : ''}`);
+  const cap = caps?.[w.name] ?? null;
+  const lines = wins.map((x) => `${x.name}: ${Math.round(x.pct)} % used${caps?.[x.name] ? ` (cap ${caps[x.name]} %)` : ''}${x.resetsAt ? `, ${resetText(x.resetsAt)}` : ''}`);
   return (
     <span className="mrow-usage" title={[head, ...lines].filter(Boolean).join('\n')}>
-      <span className={`mbar ${pct >= 90 ? 'full' : ''}`}>
+      <span className={`mbar ${pct >= 90 || (cap && pct >= cap) ? 'full' : ''}`}>
         <span style={{ width: `${pct}%` }} />
+        {cap ? <i className="mbar-cap" style={{ left: `${cap}%` }} /> : null}
       </span>
       <span className="mrow-pct">
         {pct} % · {w.name}
@@ -45,7 +48,45 @@ function Usage({ a }: { a: TeamAccount }) {
   const u = a.usage;
   if (!u) return <span className="mrow-usage muted">{a.hasToken ? 'not checked yet' : ''}</span>;
   const wins = [u.noFiveHour ? null : u.fiveHour ? { name: '5 h', ...u.fiveHour } : null, u.sevenDay ? { name: 'week', ...u.sevenDay } : null].filter(Boolean) as Win[];
-  return <UsageBar wins={wins} />;
+  return <UsageBar wins={wins} caps={{ '5 h': a.cap?.fiveHour, week: a.cap?.sevenDay }} />;
+}
+
+/** The text of an account's usage cap, e.g. "5 h 80 % · week 90 %"; empty when it has none. */
+const capText = (cap: TeamAccount['cap']) =>
+  [cap?.fiveHour ? `5 h ${cap.fiveHour} %` : '', cap?.sevenDay ? `week ${cap.sevenDay} %` : ''].filter(Boolean).join(' · ');
+
+/** The usage cap of a Claude account: up to how much of each window its tasks use; then they go on with the next account. */
+function CapForm({ a, onSave, onCancel }: { a: TeamAccount; onSave: (cap: { fiveHour: number | null; sevenDay: number | null }) => void; onCancel: () => void }) {
+  const [five, setFive] = useState(a.cap?.fiveHour ? String(a.cap.fiveHour) : '');
+  const [week, setWeek] = useState(a.cap?.sevenDay ? String(a.cap.sevenDay) : '');
+  const num = (v: string) => (v.trim() ? Number(v) : null);
+  const bad = (v: string) => !!v.trim() && !(/^\d{1,2}$/.test(v.trim()) && Number(v) >= 1);
+  const invalid = bad(five) || bad(week);
+  const save = () => !invalid && onSave({ fiveHour: num(five), sevenDay: num(week) });
+  const keys = (e: KeyboardEvent) => {
+    if (e.key === 'Enter') (e.preventDefault(), save());
+    if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), onCancel());
+  };
+  return (
+    <div className="mrow-form cap-form">
+      <span className="muted small">Stop using this account at</span>
+      <label>
+        <input className="plain" inputMode="numeric" autoFocus value={five} onChange={(e) => setFive(e.target.value)} onKeyDown={keys} placeholder="–" aria-label="5-hour cap in percent" />
+        % of 5 h
+      </label>
+      <label>
+        <input className="plain" inputMode="numeric" value={week} onChange={(e) => setWeek(e.target.value)} onKeyDown={keys} placeholder="–" aria-label="Weekly cap in percent" />
+        % of the week
+      </label>
+      <span className="mrow-fill" />
+      <button type="button" className="btn sm ghost" onClick={onCancel}>
+        Cancel
+      </button>
+      <button type="button" className="btn sm primary" disabled={invalid} onClick={save} data-tip="Empty: no cap, up to the limit">
+        Save
+      </button>
+    </div>
+  );
 }
 
 function accountState(a: TeamAccount): { text: string; tone: '' | 'now' | 'bad' } | null {
@@ -53,6 +94,7 @@ function accountState(a: TeamAccount): { text: string; tone: '' | 'now' | 'bad' 
   if (!a.hasToken) return { text: 'No token', tone: 'bad' };
   if (a.problem) return { text: 'Skipped', tone: 'bad' };
   if (a.limitedUntil) return { text: `Limited · ${resetText(a.limitedUntil)}`, tone: 'bad' };
+  if (a.capped) return { text: `At its cap${a.capped.until ? ` · ${resetText(a.capped.until)}` : ''}`, tone: 'bad' };
   if (a.active) return { text: 'In use', tone: 'now' };
   return null;
 }
@@ -72,6 +114,7 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [sharing, setSharing] = useState<string | null>(null);
+  const [capFor, setCapFor] = useState<string | null>(null);
   const [adding, setAdding] = useState<{ again?: TeamAccount } | null>(null);
   const [addKind, setAddKind] = useState<ProviderKind | null>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -201,6 +244,16 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
     return false;
   });
 
+  const saveCap = (a: TeamAccount, cap: { fiveHour: number | null; sevenDay: number | null }) => {
+    setCapFor(null);
+    api
+      .accountCap(a.id, cap)
+      .then((r) => {
+        load();
+        onSaved(r.cap ? `${a.name}: tasks stop using it at ${capText(r.cap)}` : `${a.name}: no usage cap`);
+      }, fail);
+  };
+
   const accountRow = (a: TeamAccount, pos: number) => {
     const canManage = admin || a.owner === me;
     const st = accountState(a);
@@ -213,6 +266,7 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
         : []),
       ...(canManage && a.problem ? [{ label: 'Check again', run: () => api.accountCheck(a.id).then(() => load(), fail) }] : []),
       ...(canManage && (a.expired || !a.hasToken) ? [{ label: 'Sign in again', run: () => setAdding({ again: a }) }] : []),
+      ...(canManage ? [{ label: a.cap ? `Usage cap (${capText(a.cap)})` : 'Usage cap', run: () => setCapFor((s) => (s === a.id ? null : a.id)) }] : []),
       ...(admin ? [{ label: 'Sharing', run: () => setSharing((s) => (s === a.id ? null : a.id)) }] : []),
       ...(canManage ? [{ label: 'Remove', danger: true, confirm: 'Click again to remove', run: () => removeAccount(a) }] : []),
     ];
@@ -227,6 +281,7 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
           <RowMenu label={a.name} items={items} />
         </div>
         {a.problem && <div className="mrow-note bad">{a.problem}</div>}
+        {capFor === a.id && <CapForm a={a} onCancel={() => setCapFor(null)} onSave={(cap) => saveCap(a, cap)} />}
         {admin && sharing === a.id && <Sharing a={a} onSaved={() => load()} onError={setError} onChange={(c) => setAccounts((l) => l?.map((x) => (x.id === a.id ? { ...x, ...c } : x)) ?? l)} />}
       </div>
     );

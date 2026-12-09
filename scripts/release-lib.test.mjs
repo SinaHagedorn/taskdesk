@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  androidBuildOf, betaVersion, buildTags, ciState, compareVersions, iosBuildOf, isGreen, newestBeta, newestStable,
+  androidBuildOf, betaVersion, buildTags, desktopBuildOf, ciState, compareVersions, iosBuildOf, isGreen, newestBeta, newestStable,
   nextBetaNumber, nextPatch, parseVersion, pickBuild, playBuildFor, releaseChangelog, setPackageVersion, statusText, unreleasedEntries,
 } from './release-lib.mjs'
 
@@ -47,6 +47,13 @@ test('build tags: iPhone build numbers and Android versionCodes', () => {
   ])
   assert.deepEqual(ios.map((b) => b.build), [2052, 2050])
   assert.deepEqual(android.map((b) => b.versionCode), [149, 99])
+  const { desktop } = buildTags([
+    { name: 'desktop-v0.3.9', sha: 'a' }, { name: 'desktop-v0.3.62', sha: 'c' }, { name: 'desktop', sha: 'c' },
+    { name: 'desktop-stable', sha: 'a' }, { name: 'desktop-v0.4.1', sha: 'd' },
+  ])
+  assert.deepEqual(desktop.map((b) => b.version), ['0.4.1', '0.3.62', '0.3.9'])
+  assert.deepEqual(desktop[1], { name: 'desktop-v0.3.62', sha: 'c', version: '0.3.62' })
+  assert.equal(desktopBuildOf('desktop-beta'), null)
 })
 
 test('pickBuild: the newest build on or before the commit', async () => {

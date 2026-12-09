@@ -237,6 +237,7 @@ fun TaskListScreen(
             val sections = sectionsWithPins(rows, shown.filter { it.id !in hidden }, segment, pinWho)
             // The Bots section, under Active (the iPhone's): each Bot with its state; a tap opens its chat.
             val botRows = if (segment == Segment.ACTIVE) bots else emptyList()
+            val botFolds = rememberBotFolds()
             PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize()) {
                     // First load (no list from Taskdesk yet): shadow rows in the shape of task rows.
@@ -287,7 +288,7 @@ fun TaskListScreen(
                             androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         }
                     }
-                    botsSection(botRows, onOpen)
+                    botsSection(botRows, botFolds, onOpen)
                 }
             }
         }

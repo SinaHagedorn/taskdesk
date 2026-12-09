@@ -15,7 +15,7 @@ import type { LiveView as LiveViewT, ServerBrowser as ServerBrowserT } from './b
 // A throwaway data folder before anything reads it (people.json decides single-user or multiplayer).
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-browser-test-'));
 process.env.TASKDESK_DATA = path.join(TMP, 'data');
-const { LiveView, ServerBrowser, findChrome, importLogin, navUrl, startEndpoint, desktopUA, profileNames, personProfiles, migrateDefaultProfile, ownedProfile, browserFor, activeProfileNames } = await import('./browser.ts');
+const { LiveView, ServerBrowser, onHandBack, findChrome, importLogin, navUrl, startEndpoint, desktopUA, profileNames, personProfiles, migrateDefaultProfile, ownedProfile, browserFor, activeProfileNames } = await import('./browser.ts');
 const { reloadPeople, isMultiplayer, PEOPLE_FILE } = await import('./people.ts');
 
 const BIN = findChrome();
@@ -277,11 +277,19 @@ test('live view: a still page shows at once, also for a second viewer; clicks an
   v2.send({ t: 'mouse', type: 'mouseReleased', x: 60, y: 40 });
   assert.ok(await until(() => v2.got.some((x) => x.t === 'focus' && x.editable === true && x.kind === 'text')), 'a tap on the field: a text field');
   v2.send({ t: 'text', text: 'hello ' });
-  v2.send({ t: 'pause', on: true });
+  // Take over from a task's view, then Hand back with a note: the agent of that task hears it (every client, one path).
+  const handed: [string, string, string][] = [];
+  onHandBack((profile, task, note) => handed.push([profile, task, note]));
+  v2.send({ t: 'pause', on: true, task: 'task-1' });
   assert.ok(await until(() => m.paused), 'pause did not pause agents');
   v2.send({ t: 'text', text: 'sk-test-not-a-real-key' });
-  v2.send({ t: 'pause', on: false });
+  v2.send({ t: 'pause', on: false, note: 'I signed in' });
   assert.ok(await until(() => !m.paused), 'agents stayed paused');
+  assert.ok(await until(() => handed.length === 1), 'hand back told no agent');
+  assert.deepEqual(handed[0], ['default', 'task-1', 'I signed in']);
+  v2.send({ t: 'pause', on: false });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(handed.length, 1, 'a second hand back without a take over tells nobody');
   v2.send({ t: 'key', key: 'Backspace' });
   const probe = await m.caller();
   const { targetInfos } = await probe.cdp.call<{ targetInfos: { targetId: string; url: string }[] }>('Target.getTargets');

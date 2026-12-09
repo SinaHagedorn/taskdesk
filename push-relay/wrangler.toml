@@ -7,6 +7,8 @@ compatibility_date = "2026-11-01"
 workers_dev = false
 
 routes = [
+  { pattern = "push-relay.taskdesk.dev", custom_domain = true },
+  # The old address, kept for servers and apps from before the move to taskdesk.dev; removed on 2026-12-10.
   { pattern = "linedesk.ai/api/taskdesk-push/*", zone_name = "linedesk.ai" },
 ]
 

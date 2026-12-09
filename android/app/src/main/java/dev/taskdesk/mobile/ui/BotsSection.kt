@@ -14,10 +14,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -26,14 +35,36 @@ import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.Bots
 import dev.taskdesk.mobile.api.BotStats
 
-/** The Bots section under Active (read only, GET /api/bots); a tap opens the Bot's chat. */
-fun LazyListScope.botsSection(bots: List<BotStats>, onOpen: (String) -> Unit) {
+/** The folded groups of the Bots section, kept on this device (the iPhone's `botFoldedGroups`). */
+class BotFolds(private val prefs: android.content.SharedPreferences) {
+    var folded by mutableStateOf(prefs.getStringSet("folded", emptySet()).orEmpty().toSet())
+        private set
+    fun toggle(name: String) {
+        folded = if (name in folded) folded - name else folded + name
+        prefs.edit().putStringSet("folded", folded).apply()
+    }
+}
+
+@Composable
+fun rememberBotFolds(): BotFolds {
+    val ctx = LocalContext.current
+    return remember { BotFolds(ctx.getSharedPreferences("bots", android.content.Context.MODE_PRIVATE)) }
+}
+
+/** The Bots section under Active (read only, GET /api/bots); a tap opens the Bot's chat. A tap on a company's head
+ *  (or on "Bots" while there are no companies) folds that group. */
+fun LazyListScope.botsSection(bots: List<BotStats>, folds: BotFolds, onOpen: (String) -> Unit) {
     if (bots.isEmpty()) return
     val groups = Bots.groups(bots)
-    item(key = "bots-h") { SectionHead("Bots") }
+    val named = groups.size > 1
+    val shutAll = !named && "Bots" in folds.folded
+    item(key = "bots-h") {
+        if (named) SectionHead("Bots") else FoldHead("Bots", bots.size, shutAll, big = true) { folds.toggle("Bots") }
+    }
     groups.forEach { (name, list) ->
-        if (name.isNotEmpty() && groups.size > 1) item(key = "bots-g-$name") { SubHead(name) }
-        items(list, key = { "bot-" + it.id }) { b ->
+        val shut = if (named) name in folds.folded else shutAll
+        if (name.isNotEmpty() && named) item(key = "bots-g-$name") { FoldHead(name, list.size, shut, big = false) { folds.toggle(name) } }
+        if (!shut) items(list, key = { "bot-" + it.id }) { b ->
             BotRow(b) { onOpen(b.id) }
             HorizontalDivider(color = LocalPalette.current.line, modifier = Modifier.padding(start = 64.dp))
         }
@@ -45,9 +76,19 @@ private fun SectionHead(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 4.dp))
 }
 
+/** A group's head with a chevron; folded, it shows how many Bots it holds. */
 @Composable
-private fun SubHead(text: String) {
-    Text(text, style = MaterialTheme.typography.labelMedium, color = LocalPalette.current.inkFaint, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp))
+private fun FoldHead(text: String, n: Int, shut: Boolean, big: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val tint = if (big) p.ink else p.inkFaint
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 12.dp, top = if (big) 24.dp else 8.dp, bottom = if (big) 4.dp else 2.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(if (shut) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, if (shut) "Unfold" else "Fold", tint = tint, modifier = Modifier.size(18.dp))
+        Text(text, style = if (big) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelMedium, fontWeight = if (big) FontWeight.SemiBold else null, color = tint, modifier = Modifier.padding(start = 4.dp))
+        if (shut) Text("$n", style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
+    }
 }
 
 @Composable

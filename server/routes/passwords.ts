@@ -9,6 +9,7 @@
 //   POST /api/passwords/delete-item         { slug, id, archive? }   POST /api/passwords/restore-item { slug, id }
 //   POST /api/passwords/move                { slug, id, to }
 //   POST /api/passwords/reveal              { slug, id }: the secrets of a free vault's item
+//   POST /api/passwords/code                { slug, id }: the current one-time code of a free vault's login (not its secret)
 //   POST /api/passwords/preview             { fileName, data (base64), format? }: what an import would read
 //   POST /api/passwords/import              { slug, fileName, data (base64), format? }
 //   preview and import also take { macPath, mac? } instead of fileName + data: the export file on the person's paired
@@ -30,7 +31,7 @@ import { broadcast } from '../store.ts';
 import { computerPlatform, execOnMac, macAutoRuns, resolveMac } from '../macchannel.ts';
 import { phoneKeyOf, vaultsOf } from '../sitelogins.ts';
 import { FORMATS, type ImportFormat, parseImport } from '../pwimport.ts';
-import { copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, overviewOf, putItem, renameVault, restoreItem, revealItem, setLevel, stopSync, syncDue } from '../pwstore.ts';
+import { copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, overviewOf, putItem, renameVault, restoreItem, revealItem, itemCode, setLevel, stopSync, syncDue } from '../pwstore.ts';
 
 const AGENT_OK = new Set(['item', 'import', 'preview', 'generate']);
 
@@ -111,7 +112,7 @@ export function register(router: Router) {
       const body = await readBody(req, 45 * 1024 * 1024);
       // An agent adds; changing an item is login_change (which keeps the old values).
       if (what === 'item' && byAgent(ctx) && body.id !== undefined) return json(res, 403, { error: 'Change an item with login_change: it keeps the old values in the history.' });
-      if (what === 'reveal' && isMultiplayer() && fromThisMachine(req)) return json(res, 403, { error: 'Passwords are shown in the app only.' });
+      if ((what === 'reveal' || what === 'code') && isMultiplayer() && fromThisMachine(req)) return json(res, 403, { error: 'Passwords are shown in the app only.' });
       switch (what) {
         case 'vault': {
           const v = createVault(p, { name: body.name, level: body.level });
@@ -154,6 +155,8 @@ export function register(router: Router) {
           const { passkey, ...secrets } = revealItem(p, body.slug, body.id);
           return json(res, 200, { secrets: passkey ? { ...secrets, username: secrets.username ?? passkey.userName } : secrets });
         }
+        case 'code':
+          return json(res, 200, itemCode(p, body.slug, body.id));
         case 'preview': {
           const r = await fileOf(ctx, p, body);
           const n = (k: string) => r.items.filter((i) => i.kind === k).length;

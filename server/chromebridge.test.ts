@@ -273,10 +273,10 @@ test('pairing codes: single use, per person, expire after 10 minutes, end after 
   assert.equal(cb.redeemPairCode('carol', guessed, t0), null, 'gone after 5 wrong tries');
 });
 
-test('pairOffer: paste code holds server and code; connect link only with a store id', () => {
+test('pairOffer: paste code holds server and code; connect link only with a store id (env override; empty = none)', () => {
   cb._resetPairCodes();
   const before = process.env.TASKDESK_CHROME_EXTENSION_ID;
-  delete process.env.TASKDESK_CHROME_EXTENSION_ID;
+  process.env.TASKDESK_CHROME_EXTENSION_ID = '';
   const o = cb.pairOffer('erin', 'wss://td.example.com/chromebridge');
   assert.equal(o.connectUrl, '');
   assert.equal(o.storeUrl, '');

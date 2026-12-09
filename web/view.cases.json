@@ -9,6 +9,8 @@
     { "name": "archived", "task": { "status": "archived", "busy": false, "pending": null }, "view": "archived" },
     { "name": "hidden until later", "task": { "status": "input", "busy": false, "pending": "done", "remindIn": 600 }, "view": "reminders" },
     { "name": "hidden until later, also with a card and a working agent", "task": { "status": "working", "busy": true, "pending": null, "asking": true, "remindIn": 600 }, "view": "reminders" },
+    { "name": "a busy task stays Working with a reminder", "task": { "status": "input", "busy": true, "pending": null, "remindIn": 600 }, "view": "working" },
+    { "name": "a task between turns stays Working with a reminder", "task": { "status": "working", "busy": false, "pending": null, "remindIn": 600 }, "view": "working" },
     { "name": "a reminder that is due", "task": { "status": "input", "busy": false, "pending": "reply", "remindIn": -60 }, "view": "input" },
 
     { "name": "workflow: idle between runs", "task": { "status": "input", "busy": false, "pending": null, "workflow": true }, "view": "workflows" },

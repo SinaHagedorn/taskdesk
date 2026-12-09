@@ -448,6 +448,12 @@ try {
 // Mac mode: what tasks left behind ends; sessions left from the last run end before recover() resumes them (cleanup.ts).
 if (!isServer() && !DEMO) await startCleanup();
 
+// A busy port: one clear line and exit 1 instead of a raw stack trace.
+server.once('error', (e: NodeJS.ErrnoException) => {
+  if (e.code !== 'EADDRINUSE') throw e;
+  console.error(`Port ${PORT} is in use (another Taskdesk running?). Set TASKDESK_PORT to another port.`);
+  process.exit(1);
+});
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Taskdesk on http://127.0.0.1:${PORT}`);
   // What 1Password's op left behind in an earlier run of the service (op daemon, dbus-daemon; issue #249).

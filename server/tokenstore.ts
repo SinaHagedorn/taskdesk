@@ -203,7 +203,9 @@ const codeWaitMs = () => Number(process.env.TASKDESK_SETUP_CODE_MS) || 60_000;
 
 const view = (f: Flow): SetupView => ({ id: f.id, state: f.state, url: f.url, message: f.message, startedBy: f.startedBy, accountId: f.accountId, startedAt: f.startedAt });
 
-function claudeForSetup(): string | null {
+/** Claude Code on this machine: TASKDESK_CLAUDE, else its usual install places (also right after the tour installed it,
+ *  before a new shell has ~/.local/bin on its PATH). */
+export function claudeForSetup(): string | null {
   if (process.env.TASKDESK_CLAUDE) return process.env.TASKDESK_CLAUDE;
   // A Mac also has Homebrew's and Claude Code's own local install.
   return [path.join(os.homedir(), '.local/bin/claude'), path.join(os.homedir(), '.claude/local/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude', '/usr/bin/claude'].find((p) => fs.existsSync(p)) ?? null;

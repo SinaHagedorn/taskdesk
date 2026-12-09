@@ -25,7 +25,7 @@
   const PREFIX = 'tdc1';
   const AAD = 'taskdesk-setup/v1';
   /** The Taskdesk team's setup relay (setup-relay/README.md). A server can use another with TASKDESK_SETUP_RELAY. */
-  const RELAY = 'https://linedesk.ai/api/taskdesk-setup/v1';
+  const RELAY = 'https://setup-relay.taskdesk.dev/api/taskdesk-setup/v1';
   const WATCH_PAGE = 'https://taskdesk.dev/setup/';
   const INSTALL_URL = 'https://taskdesk.dev/install.sh';
   /** How long a claim lives (the relay deletes it then too). */

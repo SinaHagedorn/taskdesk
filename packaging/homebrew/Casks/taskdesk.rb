@@ -1,15 +1,10 @@
-# DRAFT, not submittable yet. desktop-v* releases have no macOS file today (the Mac app is installed by
-# scripts/install.sh together with the service). This cask needs a signed and notarized Taskdesk.app zip per
-# architecture on each desktop-v* release, listed in SHA256SUMS. The asset names below are a proposal; the
-# sha256 values are placeholders until those files exist. See packaging/README.md.
+# DRAFT, not submittable yet (repository age and notability, see packaging/README.md). Each desktop-v* release
+# ships Taskdesk-darwin-universal.zip (signed with a Developer ID, notarized, stapled) and lists it in SHA256SUMS.
 cask "taskdesk" do
-  arch arm: "arm64", intel: "x64"
+  version "0.3.62"
+  sha256 "4a4b63a6efb273593e48e740a9500136d4d081b938c4d09d062329bedfcf0585"
 
-  version "0.3.51"
-  sha256 arm:   "0000000000000000000000000000000000000000000000000000000000000000",
-         intel: "0000000000000000000000000000000000000000000000000000000000000000"
-
-  url "https://github.com/taskdeskdev/taskdesk/releases/download/desktop-v#{version}/Taskdesk-mac-#{arch}.zip",
+  url "https://github.com/taskdeskdev/taskdesk/releases/download/desktop-v#{version}/Taskdesk-darwin-universal.zip",
       verified: "github.com/taskdeskdev/taskdesk/"
   name "Taskdesk"
   desc "Background Claude Code agents that work until they are done or need you"

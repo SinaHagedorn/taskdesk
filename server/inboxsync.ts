@@ -254,6 +254,24 @@ export async function syncPerson(person: string | null, research: (person: strin
   }
 }
 
+/** After an agent wrote in a conversation (a send it did itself, its sorting), the channels are read again soon, not
+ *  only at the next 2-minute run: once after a few seconds and once later (Slack's search finds a new message only after
+ *  a short while). Repeated calls in that time start nothing more. */
+export const SOON = [5_000, 40_000];
+const soon = new Map<string, ReturnType<typeof setTimeout>[]>();
+export function syncSoon(person: string | null, research: Parameters<typeof syncPerson>[1], delays = SOON): void {
+  const k = person ?? '';
+  if (!syncOn() || soon.has(k)) return;
+  const timers = delays.map((d, i) =>
+    setTimeout(() => {
+      if (i === delays.length - 1) soon.delete(k);
+      void syncPerson(person, research);
+    }, d),
+  );
+  for (const t of timers) t.unref?.();
+  soon.set(k, timers);
+}
+
 /** Every person's channels, every 2 minutes (first run 20 s after the start). */
 export function startInboxSync(research: (person: string | null, threadId: string, force?: boolean, triage?: boolean) => Promise<unknown>) {
   if (!syncOn()) return;

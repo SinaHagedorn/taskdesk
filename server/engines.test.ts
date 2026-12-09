@@ -35,8 +35,8 @@ test('unsupported says why, in words, and null when the engine can', () => {
       if (can(e, c)) assert.equal(why, null);
       else assert.match(why!, /My provider/);
     }
-  assert.match(unsupported('codex', 'rewind', 'Codex')!, /checkpoints/);
-  assert.match(unsupported('antigravity', 'compact', 'Gemini')!, /compacts its session by itself/);
+  assert.equal(unsupported('codex', 'rewind', 'Codex'), null);
+  assert.equal(unsupported('antigravity', 'compact', 'Gemini'), null);
 });
 
 test('other places follow the engine caps, then the address', () => {

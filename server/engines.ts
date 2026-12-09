@@ -31,8 +31,8 @@ export type EngineCaps = {
 
 export const ENGINES: Record<Engine, EngineCaps> = {
   claude: { label: 'Claude Code', rewind: true, forkSession: true, compact: true, liveMessages: true, incognito: true, elsewhere: true, sharedServer: true, contextSize: true },
-  codex: { label: 'OpenAI Codex', rewind: false, forkSession: false, compact: false, liveMessages: false, incognito: false, elsewhere: false, sharedServer: true, contextSize: false },
-  antigravity: { label: 'Google Antigravity', rewind: false, forkSession: false, compact: false, liveMessages: false, incognito: false, elsewhere: false, sharedServer: true, contextSize: false },
+  codex: { label: 'OpenAI Codex', rewind: true, forkSession: true, compact: true, liveMessages: false, incognito: false, elsewhere: false, sharedServer: true, contextSize: true },
+  antigravity: { label: 'Google Antigravity', rewind: false, forkSession: false, compact: true, liveMessages: false, incognito: false, elsewhere: false, sharedServer: true, contextSize: true },
 };
 
 export const ENGINE_IDS = Object.keys(ENGINES) as Engine[];

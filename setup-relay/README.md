@@ -1,6 +1,8 @@
 # Taskdesk setup relay
 
-A Cloudflare Worker run by the Taskdesk team at `https://linedesk.ai/api/taskdesk-setup/v1`. A new Taskdesk server
+A Cloudflare Worker run by the Taskdesk team at `https://setup-relay.taskdesk.dev/api/taskdesk-setup/v1` (a Workers custom
+domain; the old address `https://linedesk.ai/api/taskdesk-setup/v1` reaches the same Worker and its data until
+2026-12-10, for servers and apps from before the move). A new Taskdesk server
 set up without SSH (docs/deploy.md, "Without SSH") reports its install's progress here and, at the end, a join code
 for its first person. The person's desktop app or the website's `/setup/` page reads it and shows it. The relay cannot
 read any of it.

@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -30,13 +32,16 @@ import java.security.MessageDigest
  * The node runs while the app is in front (`foreground`, from the process lifecycle in TaskdeskApp) and stops in the
  * background. A call from the background (a notification's action, the push token) starts it for that call; it stops
  * again after [IDLE_MS] without a call. Its keys live in the app's no-backup files, one folder per server; the join
- * key is used only for the first start (pairing) and never stored.
+ * key is used only for the first start (pairing) and never stored. A change of the phone's network does not start it
+ * again: the running node is told ([networkChanged]).
  */
 object MeshNode {
     /** The Go side, swappable in tests. */
     interface Engine {
         fun start(control: String, key: String, stateDir: String, hostname: String, target: String): String
         fun stop()
+        /** Tells the running node that the phone's network changed (`mobile.NetworkChanged`). */
+        fun networkChanged(ifName: String, gateway: String)
     }
 
     @Serializable
@@ -144,16 +149,16 @@ object MeshNode {
     }
 
     /**
-     * A node that lives through a change of the phone's network (Wi-Fi to mobile data, another Wi-Fi) can stay on the
-     * path that is gone: its control and relay connections hang and every request fails until the app is restarted.
-     * So the app starts it again: at once when the network changes ([networkChanged]), and when a request through it
-     * got no answer (`Api`, at most every [RETRY_GAP_MS], so a server that is really down does not make it start again
-     * and again). `reason` goes into the error log. False: not running for this server, or too soon.
+     * Starts the node again when a request through it got no answer (`Api`): at most every [RETRY_GAP_MS] (a server
+     * that is really down does not make it start again and again) and never within [SETTLE_MS] of a network change
+     * (the running node is finding its new path then; a start would only cut it off for longer). `reason` goes into
+     * the error log. False: not running for this server, too soon, or settling.
      */
     suspend fun restart(link: MeshLink, reason: String, force: Boolean = false, startAgain: Boolean = true, now: Long = System.currentTimeMillis()): Boolean {
         val did = lock.withLock {
             if (running == null || runningFor != link) return@withLock false
             if (!force && now - lastRestart < RETRY_GAP_MS) return@withLock false
+            if (!force && now - lastChange < SETTLE_MS) return@withLock false
             lastRestart = now
             withContext(Dispatchers.IO) { stopLocked() }
             true
@@ -166,31 +171,53 @@ object MeshNode {
     }
 
     const val RETRY_GAP_MS = 15_000L
+    const val SETTLE_MS = 10_000L
     @Volatile private var lastRestart = 0L
+    @Volatile private var lastChange = 0L
     @Volatile private var lastNetwork: String? = null
 
+    /** The phone's network changed within the last [SETTLE_MS]: a read that failed is worth one more try on the same
+     *  node after a moment (`Api`). */
+    fun settling(now: Long = System.currentTimeMillis()): Boolean = now - lastChange < SETTLE_MS
+
+    private val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** One item after the node was told of a network change with a usable network: the list and the open chat load
+     *  at once (`Store`), so the app does not stay offline until its next poll. */
+    val changed: SharedFlow<Unit> = changes
+
     /**
-     * A report of the phone's default network: its id and addresses, or "none". The first one is only remembered; a
-     * different one while a node runs starts the node again on the new network (without a network: only ends it).
+     * A report of the phone's default network: an id of it (network, interface, addresses), or "none"; `ifName` and
+     * `gateway` from its LinkProperties. The first one is only remembered. A different one while a node runs is told
+     * to the node, which keeps running with the same port and secret: the Go node learns nothing of Android's network
+     * by itself (it would look again only after 10 minutes) and would hang on the address that is gone. As the
+     * Tailscale app does. Measured with scripts/mesh-netswitch.sh: requests go on about 2 s after a 2 s gap, against
+     * 4 to 6 s untold (on Android much longer) and 5 s plus the gap for a stop and start.
      */
-    fun networkChanged(network: String, usable: Boolean) {
+    fun networkChanged(network: String, usable: Boolean, ifName: String = "", gateway: String = "", now: Long = System.currentTimeMillis()) {
         val before = lastNetwork
         lastNetwork = network
-        val link = runningFor
-        if (before == null || before == network || link == null) return
-        scope.launch { restart(link, if (usable) "the phone's network changed" else "the phone lost its network", force = true, startAgain = usable) }
+        if (before == null || before == network || runningFor == null) return
+        lastChange = now
+        ErrorLog.add("Taskdesk network: the phone's network changed (${if (usable) ifName.ifEmpty { "usable" } else "none"})")
+        scope.launch {
+            runCatching { engine.networkChanged(if (usable) ifName else "", if (usable) gateway else "") }
+            if (usable) changes.tryEmit(Unit)
+        }
     }
 
-    /** Tests: forget the last network and the last start-again. */
-    internal fun resetWatchForTest() { lastNetwork = null; lastRestart = 0L }
+    /** Tests: forget the last network, the last start-again and the last change. */
+    internal fun resetWatchForTest() { lastNetwork = null; lastRestart = 0L; lastChange = 0L }
 
     private fun watchNetwork(ctx: Context) {
         val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return
         runCatching {
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 // Also called right after a new default network is available: covers a switch and a new address.
-                override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) =
-                    networkChanged("$network|" + lp.linkAddresses.mapNotNull { it.address.hostAddress }.sorted().joinToString(","), true)
+                override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
+                    val gateway = lp.routes.firstOrNull { it.isDefaultRoute && it.gateway != null }?.gateway?.hostAddress.orEmpty()
+                    val ifName = lp.interfaceName.orEmpty()
+                    networkChanged("$network|$ifName|" + lp.linkAddresses.mapNotNull { it.address.hostAddress }.sorted().joinToString(","), true, ifName, gateway)
+                }
                 override fun onLost(network: Network) = networkChanged("none", false)
             })
         }
@@ -208,5 +235,6 @@ object MeshNode {
         override fun start(control: String, key: String, stateDir: String, hostname: String, target: String): String =
             dev.taskdesk.mesh.mobile.Mobile.start(control, key, stateDir, hostname, target)
         override fun stop() = dev.taskdesk.mesh.mobile.Mobile.stop()
+        override fun networkChanged(ifName: String, gateway: String) = dev.taskdesk.mesh.mobile.Mobile.networkChanged(ifName, gateway)
     }
 }

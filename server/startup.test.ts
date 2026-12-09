@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -84,6 +85,32 @@ test('startup makes a phone token for every person and keeps existing ones', asy
   } finally {
     child.kill('SIGTERM');
     await new Promise((r) => (child.exitCode !== null ? r(null) : child.once('exit', r)));
+    fs.rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test('a busy port ends the start with one line and exit code 1, no stack trace', async () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-startup-'));
+  // Another instance already listens on the port.
+  const busy = net.createServer();
+  await new Promise<void>((r) => busy.listen(0, '127.0.0.1', r));
+  const port = (busy.address() as net.AddressInfo).port;
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TASKDESK_|CLAUDE_CODE_OAUTH_TOKEN)/.test(k)));
+  const child = spawn(process.execPath, ['--no-warnings', path.join(here, 'index.ts')], {
+    cwd: here,
+    env: { ...clean, TASKDESK_DATA: data, TASKDESK_PORT: String(port), TASKDESK_MOBILE: '0', TASKDESK_BROWSER: 'off', TASKDESK_ACCOUNT_USAGE: 'off', TASKDESK_RETRO: 'off', TASKDESK_CLEANUP: 'off' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let err = '';
+  child.stderr.on('data', (d) => (err += d));
+  try {
+    const code = await new Promise<number | null>((r) => child.once('exit', r));
+    assert.equal(code, 1, err);
+    assert.match(err, new RegExp(`Port ${port} is in use \\(another Taskdesk running\\?\\)\\. Set TASKDESK_PORT to another port\\.`));
+    assert.doesNotMatch(err, /EADDRINUSE|\n\s+at /, err);
+  } finally {
+    if (child.exitCode === null) child.kill('SIGTERM');
+    busy.close();
     fs.rmSync(data, { recursive: true, force: true });
   }
 });

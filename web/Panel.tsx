@@ -324,12 +324,14 @@ function Env({ task, info, onConnectors }: Omit<PanelProps, 'events'>) {
 }
 
 /** How full the session's context is. Where it compacts is a setting (Settings › Behavior › Compact at; ⇧K for one
- *  task), not a control here. Claude sessions only. */
+ *  task), not a control here. Other engines can report their own capacity. */
 function ContextSection({ task, fullContext }: { task: Task; fullContext: boolean }) {
-  if (task.incognito || (task.provider ?? 'claude') !== 'claude') return null;
-  const win = task.contextWindow ?? (fullContext ? 1_000_000 : 400_000);
-  const full = win >= 1_000_000;
-  const pct = contextPct(task.contextUsed, win);
+  const provider = task.provider ?? 'claude';
+  const reported = task.reportedContext?.provider === provider ? task.reportedContext : undefined;
+  if (task.incognito || (provider !== 'claude' && !reported)) return null;
+  const win = reported?.capacity ?? task.contextWindow ?? (fullContext ? 1_000_000 : 400_000);
+  const used = reported?.used ?? task.contextUsed;
+  const pct = contextPct(used, win);
   return (
     <section className="ctx dev-only">
       <h3>
@@ -338,7 +340,7 @@ function ContextSection({ task, fullContext }: { task: Task; fullContext: boolea
       <div className="ctx-bar" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? 0}>
         <span className={pct !== null && pct >= 80 ? 'hot' : ''} style={{ width: `${pct ?? 0}%` }} />
       </div>
-      <div className="ctx-line">{task.contextUsed ? `${kTok(task.contextUsed)} of ${full ? '1M' : `${Math.round(win / 1000)}k`} used` : 'Nothing used yet'}</div>
+      <div className="ctx-line">{used !== undefined ? `${kTok(used)} of ${reported ? kTok(win) : win >= 1_000_000 ? '1M' : `${Math.round(win / 1000)}k`} used` : 'Nothing used yet'}</div>
     </section>
   );
 }

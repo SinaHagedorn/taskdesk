@@ -95,7 +95,7 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
                   {i.state === "skipped" && <span className="sr-opt">later</span>}
                   {i.state === "declined" && <span className="sr-opt">not wanted</span>}
                 </button>
-                {i.state === "todo" && i.id !== "model" ? (
+                {i.state === "todo" ? (
                   <span className="sr-quick">
                     <button type="button" onClick={() => void act(i, "skip")} data-tip="Later: skip for now">
                       Later

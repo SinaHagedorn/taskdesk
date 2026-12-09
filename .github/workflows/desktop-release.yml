@@ -10,16 +10,17 @@ name: Desktop release (Mac, Windows, Linux)
 #   Linux:   Taskdesk-x86_64.AppImage and Taskdesk-aarch64.AppImage (they update themselves), taskdesk_amd64.deb,
 #            taskdesk_arm64.deb, taskdesk-x86_64.rpm, taskdesk-aarch64.rpm;
 #   SHA256SUMS of every file (the AppImage's updater checks its download against it, electron/updater.cjs).
-# The release `desktop` always has the newest of these under the same names, so one link stays the download:
-# https://github.com/taskdeskdev/taskdesk/releases/download/desktop/<file>
+# Channels (docs/RELEASING.md, "Channels and promotion"): every release made here is on edge, and installed apps on
+# the edge channel update to it. promote.yml puts the build that belongs to a beta or a stable release on that channel
+# (desktop-channel.yml): the pointer releases desktop-beta and desktop-stable, and for stable the release `desktop`
+# with the files under fixed names (https://github.com/taskdeskdev/taskdesk/releases/download/desktop/<file>) and
+# the package repositories.
 # Versions: major.minor of package.json, then this workflow's run number (always higher than the one before).
-# Package repositories (Linux): the publish job signs the .rpm files, SHA256SUMS (SHA256SUMS.asc) and the indexes with
-# the secret LINUX_SIGNING_KEY of the environment "desktop-release" (an armored private key without passphrase; its
-# public half is deploy/linux/taskdesk.asc, fingerprint REPO_KEY in scripts/desktop-linux.mjs). apt's flat repository
-# index goes onto the release `desktop` (its Filename lines point into desktop-v<version>), dnf's repodata as
-# rpm-repodata.tar.gz, which the website (repository taskdeskdev/website, its deploy runs every 10 min) puts on
-# https://taskdesk.dev/rpm/ (scripts/linux-repo.mjs).
-# The job "Package repositories" then installs from both on clean Ubuntu and Fedora.
+# Package repositories (Linux): the publish job signs the .rpm files and SHA256SUMS (SHA256SUMS.asc) with the secret
+# LINUX_SIGNING_KEY of the environment "desktop-release" (an armored private key without passphrase; its public half is
+# deploy/linux/taskdesk.asc, fingerprint REPO_KEY in scripts/desktop-linux.mjs). The apt index and the dnf repodata of
+# the stable build are made by desktop-channel.yml (scripts/linux-repo.mjs), which then installs from both on clean
+# Ubuntu and Fedora.
 # Code signing (Windows, required: no unsigned release goes out), set on the environment "desktop-release" (deployments
 # from master only), docs/RELEASING.md:
 # - Azure Artifact Signing: the variables AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID (an app registration
@@ -376,39 +377,17 @@ jobs:
           for f in "${files[@]}"; do [ -f "$f" ] || { echo "missing $f"; exit 1; }; done
           sha256sum "${files[@]}" > SHA256SUMS
           cat SHA256SUMS
-          # Signatures and the package repositories (scripts/linux-repo.mjs).
-          L=../src/scripts/linux-repo.mjs
-          node $L sign --key "$LINUX_KEY" SHA256SUMS
-          node $L apt --key "$LINUX_KEY" --tag "$tag" --out apt taskdesk_amd64.deb taskdesk_arm64.deb
-          node $L rpm --key "$LINUX_KEY" --baseurl "https://github.com/${{ github.repository }}/releases/download/$tag/" --out rpm taskdesk-x86_64.rpm taskdesk-aarch64.rpm
-          tar -czf rpm-repodata.tar.gz -C rpm repodata
-          cp ../src/deploy/linux/taskdesk.asc taskdesk.asc
+          # The signature of SHA256SUMS (scripts/linux-repo.mjs); the repository indexes are made by desktop-channel.yml.
+          node ../src/scripts/linux-repo.mjs sign --key "$LINUX_KEY" SHA256SUMS
           repo="https://github.com/${{ github.repository }}/releases/download/desktop"
-          notes="$(printf 'Taskdesk desktop %s release.\n\n**macOS**: %s\n\n**Windows**: download **TaskdeskSetup.exe** and run it (per person, no admin; code-signed). The app updates itself; File › Update Now gets a new version at once. Taskdesk-win32-x64.zip is the same app without installer and without updates.\n\n**Linux**: download **Taskdesk-x86_64.AppImage** (or -aarch64), make it executable and start it; it adds itself to the menu, starts at sign-in and updates itself (File › Update Now). Or install **taskdesk_amd64.deb** / **taskdesk-x86_64.rpm** (also arm64/aarch64) with apt or dnf: the package adds our signed repository, so `sudo apt upgrade` / `sudo dnf upgrade` keeps it current (SETUP.md 6b3).\n\nThe newest version is always at %s/<file>. SHA256SUMS lists every file, SHA256SUMS.asc is its signature (key: taskdesk.asc on the release desktop).\n\nCommit: %s\nFingerprint: `%s`\n' "$v" "$mac_notes" "$repo" "$GITHUB_SHA" "${{ needs.decide.outputs.fingerprint }}")"
+          notes="$(printf 'Taskdesk desktop %s release.\n\n**macOS**: %s\n\n**Windows**: download **TaskdeskSetup.exe** and run it (per person, no admin; code-signed). The app updates itself; File › Update Now gets a new version at once. Taskdesk-win32-x64.zip is the same app without installer and without updates.\n\n**Linux**: download **Taskdesk-x86_64.AppImage** (or -aarch64), make it executable and start it; it adds itself to the menu, starts at sign-in and updates itself (File › Update Now). Or install **taskdesk_amd64.deb** / **taskdesk-x86_64.rpm** (also arm64/aarch64) with apt or dnf: the package adds our signed repository, so `sudo apt upgrade` / `sudo dnf upgrade` keeps it current (SETUP.md 6b3).\n\nThe newest stable version is always at %s/<file>; this build is on the edge channel until it is promoted (docs/RELEASING.md). SHA256SUMS lists every file, SHA256SUMS.asc is its signature (key: taskdesk.asc on the release desktop).\n\nCommit: %s\nFingerprint: `%s`\n' "$v" "$mac_notes" "$repo" "$GITHUB_SHA" "${{ needs.decide.outputs.fingerprint }}")"
           # A draft first: the installed apps see the release only once every file is there.
           gh release create "$tag" -R "${{ github.repository }}" --draft --target "$GITHUB_SHA" --title "Taskdesk desktop $v" --notes "$notes" "${files[@]}" SHA256SUMS SHA256SUMS.asc
           gh release edit "$tag" -R "${{ github.repository }}" --draft=false --latest=false
-          # The fixed download links: the release "desktop" always holds the newest files under the same names.
-          title="Taskdesk desktop (newest)"
-          dnotes="The newest Taskdesk desktop app. macOS: Taskdesk.dmg. Windows: TaskdeskSetup.exe. Linux: Taskdesk-x86_64.AppImage (or -aarch64), taskdesk_amd64.deb, taskdesk-x86_64.rpm (also arm64). The apps update themselves; every version: the releases desktop-v…"
-          if ! gh release view desktop -R "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release create desktop -R "${{ github.repository }}" --target "$GITHUB_SHA" --latest=false --title "$title" --notes "$dnotes"
-          else
-            gh release edit desktop -R "${{ github.repository }}" --title "$title" --notes "$dnotes"
-          fi
-          gh release upload desktop -R "${{ github.repository }}" "${mac_download[@]}" TaskdeskSetup.exe Taskdesk-win32-x64.zip Taskdesk-x86_64.AppImage Taskdesk-aarch64.AppImage taskdesk_amd64.deb taskdesk_arm64.deb taskdesk-x86_64.rpm taskdesk-aarch64.rpm SHA256SUMS SHA256SUMS.asc taskdesk.asc rpm-repodata.tar.gz --clobber
-          # apt's index last, InRelease at the very end: its Filename lines point into $tag, which is complete now.
-          gh release upload desktop -R "${{ github.repository }}" apt/Packages.gz apt/Packages apt/Release apt/Release.gpg --clobber
-          gh release upload desktop -R "${{ github.repository }}" apt/InRelease --clobber
-          # dnf's repodata: the website (taskdeskdev/website) picks rpm-repodata.tar.gz up within 10 minutes.
+          # The fixed download links (the release "desktop") and the apt/dnf repositories follow the stable channel:
+          # desktop-channel.yml fills them when promote.yml makes this build (or a later one) stable. A new build is
+          # on edge only: installed apps on the edge channel update to it (electron/updater.cjs).
           echo "Published $tag" >> "$GITHUB_STEP_SUMMARY"
-      - name: Download links answer
-        run: |
-          files=(TaskdeskSetup.exe Taskdesk-x86_64.AppImage taskdesk_amd64.deb taskdesk-x86_64.rpm)
-          if [ '${{ needs.mac.result }}' = success ]; then files+=(Taskdesk.dmg); fi
-          for f in "${files[@]}"; do
-            echo "$f: $(curl -fsSIL "https://github.com/${{ github.repository }}/releases/download/desktop/$f" | grep -i '^content-length' | tail -1)"
-          done
 
   # The real path of an update: the previous release, installed from GitHub, updates itself from this one.
   update-windows:
@@ -446,29 +425,3 @@ jobs:
             exit 0
           fi
           xvfb-run -a scripts/linux-install-check.sh -A previous -VersionA "${prev#desktop-v}" -B github -VersionB ${{ needs.decide.outputs.version }} -NoDeb
-
-  # The package repositories as people use them: clean Ubuntu and Fedora containers install (or update the previous
-  # release's package) from the real apt and dnf repositories.
-  repositories:
-    needs: [decide, publish]
-    name: Package repositories (apt, dnf)
-    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Wait for the dnf repodata on the website
-        run: |
-          v='${{ needs.decide.outputs.version }}'
-          # The website (repository taskdeskdev/website; a fork sets the variable SITE_URL to its own) checks every
-          # 10 minutes for new repodata on the release desktop.
-          pages="${{ vars.SITE_URL || 'https://taskdesk.dev' }}/rpm"
-          for i in $(seq 1 90); do
-            primary="$(curl -fsSL "$pages/repodata/repomd.xml" 2>/dev/null | grep -o 'repodata/[^"]*-primary.xml.gz' | head -1 || true)"
-            if [ -n "$primary" ] && curl -fsSL "$pages/$primary" | gzip -dc | grep -q "ver=\"$v\""; then echo "Pages has $v"; exit 0; fi
-            sleep 30
-          done
-          echo "The repodata on $pages did not reach $v in 45 min (the deploy of taskdeskdev/website?)"; exit 1
-      - name: apt on Ubuntu and dnf on Fedora
-        run: |
-          prev='${{ needs.decide.outputs.previous }}'
-          SITE_URL='${{ vars.SITE_URL || 'https://taskdesk.dev' }}' scripts/linux-repo-check.sh live -VersionB ${{ needs.decide.outputs.version }} ${prev:+-Previous "$prev"}

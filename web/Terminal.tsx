@@ -1,4 +1,5 @@
 // Embedded terminal pane (xterm.js on a node-pty in the service).
+import { CopySignInLink } from './CopySignInLink.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -106,6 +107,7 @@ export function TerminalPane({ spec, onClose }: { spec: TermSpec; onClose: () =>
           <button type="button" className="btn primary sm" onClick={() => openUrl(signIn.url)} data-tip={signIn.url}>
             Open sign-in page
           </button>
+          <CopySignInLink key={signIn.url} url={signIn.url} />
           {signIn.code ? (
             <>
               <span className="term-signin-text">then enter</span>

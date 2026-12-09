@@ -22,7 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const AAD = 'taskdesk-setup/v1';
-export const RELAY = 'https://linedesk.ai/api/taskdesk-setup/v1';
+export const RELAY = 'https://setup-relay.taskdesk.dev/api/taskdesk-setup/v1';
 export const STEP_IDS = ['start', 'code', 'install', 'network', 'person', 'harden', 'join'];
 const STATUSES = ['pending', 'running', 'done', 'failed'];
 const TOKEN_RE = /^tdc1_([A-Za-z0-9_-]{22})_([A-Za-z0-9_-]{43})$/;

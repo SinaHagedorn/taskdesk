@@ -1,6 +1,8 @@
 # Taskdesk push relay
 
-A Cloudflare Worker run by the Taskdesk team at `https://linedesk.ai/api/taskdesk-push/v1`. It lets a self-hosted
+A Cloudflare Worker run by the Taskdesk team at `https://push-relay.taskdesk.dev/api/taskdesk-push/v1` (a Workers custom
+domain; the old address `https://linedesk.ai/api/taskdesk-push/v1` reaches the same Worker and its data until
+2026-12-10, for servers and apps from before the move). It lets a self-hosted
 Taskdesk server send notifications to the public apps, the iPhone app (TestFlight / App Store) and the Android app
 (Google Play), without the apps' push keys: Apple's key for the iPhone app's bundle and the service account of the
 Android app's Firebase project stay with the relay.

@@ -19,6 +19,7 @@ import { getProvider, listProviders } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
 import { parseServerAccounts } from '../serveraccounts.ts';
 import { listPlaces } from '../places.ts';
+import { linkedServer } from '../private.ts';
 import { macGuardShown, macStatus } from '../macchannel.ts';
 import { phoneSeen, phonesOf } from '../push.ts';
 import { summary, whatsappAvailable } from '../whatsapp.ts';
@@ -29,7 +30,12 @@ import { getSettings, saveSettings, userName } from '../settings.ts';
 import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
 import { claudeConfigured } from '../accounts.ts';
-import { broadcast, createTask, getTask } from '../store.ts';
+import { broadcast, createTask, getTask, type Task } from '../store.ts';
+import { STEP_ACTIONS, cleanSteps, computerOn, defaultSteps, isStepId, loadTour, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
+import { modelsReady } from '../modelready.ts';
+import { claudeBin } from '../runner.ts';
+import { isAdmin } from '../authz.ts';
+import { featuresOf } from '../../web/features.ts';
 import { setupAgentPrompt } from '../setupPrompt.ts';
 import { origin } from './tasks.ts';
 import { send } from '../runner.ts';
@@ -90,7 +96,8 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
   const stored = loadStored(person);
   const out: Partial<Record<ItemId, Detected>> = {
     model,
-    place: platform === 'server' ? { ok: true, detail: `Runs on ${os.hostname()}` } : places.length ? { ok: true, detail: `This Mac + ${plural(places.length, 'place')}` } : { ok: false },
+    // A local install: done once the desktop app has a server of its own (this computer then keeps private sessions), or an SSH place.
+    place: platform === 'server' ? { ok: true, detail: `Runs on ${os.hostname()}` } : linkedServer() ? { ok: true, detail: 'Server set up; this computer keeps private sessions' } : places.length ? { ok: true, detail: `This computer + ${plural(places.length, 'place')}` } : { ok: false },
     folders: s.folders > 0 ? { ok: true, detail: plural(s.folders, 'folder') } : { ok: false },
     connectors: conns.length ? { ok: true, detail: plural(conns.length, 'connector') } : { ok: false },
     iphone: !ui.mobile ? { ok: false, na: 'The phone listener is not set up here' } : phones.length ? { ok: true, detail: phones.map((d) => d.name).filter(Boolean).join(', ') || plural(phones.length, 'phone') } : phoneSeen(person) ? { ok: true, detail: 'Phone paired' } : { ok: false },
@@ -146,7 +153,159 @@ async function cuaState(connector: boolean): Promise<Detected> {
   return connector ? { ok: true, detail: 'Ready' } : { ok: false, detail: 'Connector not added (taskdesk add cua-driver)' };
 }
 
+/** Starts the "Set up Taskdesk" task with the open, not skipped items (or only `want`); the open one while it works. */
+async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task: Task } | { error: string }> {
+  const open = setupTaskOf(ctx.person);
+  if (open && open.status === 'working') return { task: open };
+  const items = itemsFor(platform);
+  const states = resolve(items, await detect(ctx), loadStored(ctx.person));
+  const todo = want ? items.filter((i) => want.includes(i.id) && states.find((s) => s.id === i.id)?.state !== 'na') : openItems(items, states);
+  if (!todo.length) return { error: 'Nothing open on the checklist.' };
+  // The person's default model (⇧A), else Claude when signed in, else the first provider that is ready.
+  const use = defaultProvider(ctx.person);
+  const provider = use.provider;
+  const model = await modelFor(getProvider(provider), use.model);
+  if (model === null) return { error: `Pick a model for ${getProvider(provider).name} first.` };
+  const name = ctxPerson(ctx)?.name ?? userName();
+  const task = createTask({
+    prompt: setupAgentPrompt({ platform, items: todo, name, only: !!want }),
+    cwd: homeOf(ctx), provider, model, place: 'mac',
+    title: todo.length === 1 ? `Set up ${todo[0].title.toLowerCase()}` : 'Set up Taskdesk',
+    ...origin(ctx),
+  });
+  saveStored(ctx.person, { ...loadStored(ctx.person), task: task.id });
+  // A Taskdesk line, not the person's message: the chat shows only its first line, not the whole brief.
+  void send(task.id, task.prompt, 'continue', 'system', undefined, { person: ctx.person ?? null });
+  broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) });
+  return { task };
+}
+
+// The welcome tour on the server (server/onboarding.ts): the app and an outside agent drive the same tour.
+//   GET  /api/onboarding   { steps: [{id, title, state: open|done|skipped, by?, at?, value?, how}], current, finished, then?, task? }
+//   POST /api/onboarding   { step, action: done|skip|reopen, value?, by?: 'agent' }  |  { action: 'finish', then?: 'agent'|'none' }
+//                          |  { action: 'steps', steps: [...] } (the app registers the screens it shows)
+// Each effect runs through the same functions as the app's own buttons; `by` is "agent" when a task's agent calls it.
+const macHere = platform === 'mac' && process.platform === 'darwin';
+const stepsOf = (t: Tour): StepId[] => t.steps?.length ? t.steps : defaultSteps(macHere);
+const tourFinished = () => getSettings().onboardedAt !== null;
+const tourView = (person: string | null) => {
+  const t = loadTour(person);
+  return view(t, stepsOf(t), tourFinished());
+};
+const whoOf = (ctx: Ctx): Who => (ctx.actor.kind === 'agent' || ctx.via ? 'agent' : 'person');
+class Refused extends Error {
+  status: number;
+  constructor(message: string, status = 409) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** The effect of a step, through the existing settings and checklist functions. Throws Refused when it cannot be done. */
+async function stepEffect(ctx: Ctx, step: StepId, action: StepAction, value: unknown, by: Who): Promise<unknown> {
+  const item = (id: 'model' | 'github' | 'cua', a: 'skip' | 'decline' | 'unskip') => saveStored(ctx.person, applyAction(loadStored(ctx.person), id, a, by));
+  if (action === 'reopen') return value;
+  switch (step) {
+    case 'hello': {
+      if (action !== 'done' || value === undefined) return value;
+      const name = typeof value === 'string' ? value.trim().slice(0, 40) : '';
+      if (!name) throw new Refused('value: the first name, a non-empty string.', 400);
+      // As POST /api/settings: on a shared server the name is the admin's; a person's own name comes from people.json.
+      if (isAdmin(ctx)) saveSettings({ name });
+      return name;
+    }
+    case 'use': {
+      if (action !== 'done' || value === undefined) return value;
+      const u = usesOf(value);
+      if (!u) throw new Refused('value: {everyday: boolean, dev: boolean} with at least one true (or "everyday", "dev", "both").', 400);
+      saveSettings({ features: featuresOf({ ...getSettings().features, developer: u.dev }) });
+      return u;
+    }
+    case 'model': {
+      if (action === 'skip') {
+        item('model', 'skip');
+        return value;
+      }
+      const m = DEMO ? { ready: true, which: ['Claude'] } : await modelsReady(ctx.person, claudeBin());
+      if (!m.ready) throw new Refused('No model is ready yet. Connect one first: Claude (`claude auth login`, or POST /api/accounts/add on a server) or another provider (GET /api/providers, POST /api/providers); GET /api/setup says models.ready. Or skip this step.');
+      return m.which;
+    }
+    case 'github': {
+      if (action === 'skip') {
+        item('github', 'skip');
+        return value;
+      }
+      const gh = await githubLoginSettled(isMultiplayer() ? ctxPerson(ctx) : undefined);
+      if (!gh) throw new Refused('GitHub is not signed in yet: the person signs in (`gh auth login --web`, or the tour\'s Sign in). Or skip this step.');
+      return gh;
+    }
+    case 'computer': {
+      // Skip is the tour's "Not now": computer use off, its checklist item declined, no permissions asked.
+      const on = action === 'done' ? computerOn(value) : false;
+      if (on === null) throw new Refused('value: "on" or "off".', 400);
+      saveSettings({ features: featuresOf({ ...getSettings().features, computerUse: on }) });
+      item('cua', on ? 'unskip' : 'decline');
+      return action === 'done' ? (on ? 'on' : 'off') : undefined;
+    }
+    default:
+      return value;
+  }
+}
+
+async function onboardingRoute(ctx: Ctx, body: Record<string, unknown>) {
+  const person = ctx.person;
+  // An outside agent over plain HTTP (Claude Code in a terminal) says so with `by: "agent"`; a task's agent is known.
+  const by: Who = body.by === 'agent' ? 'agent' : whoOf(ctx);
+  let t = loadTour(person);
+  if (body.action === 'steps') {
+    const steps = cleanSteps(body.steps, macHere);
+    if (!steps) throw new Refused(`steps: a list of ${defaultSteps(macHere).join(', ')}`, 400);
+    saveTour(person, { ...t, steps });
+    return tourView(person);
+  }
+  if (body.action === 'finish') {
+    const then = body.then === 'agent' ? 'agent' : 'none';
+    // The same end as the tour's own: onboarded, then (with a ready model) the setup task.
+    saveSettings({ onboardedAt: Date.now() });
+    t = { ...t, finishedAt: Date.now(), finishedBy: by, then };
+    delete t.task;
+    let note: string | undefined;
+    if (then === 'agent') {
+      const ready = DEMO || (await modelsReady(person, claudeBin())).ready;
+      if (!ready) note = 'No model is ready, so no setup task started; the checklist stays open.';
+      else {
+        const r = await startSetupAgent(ctx, null);
+        if ('error' in r) note = r.error;
+        else t.task = r.task.id;
+      }
+    }
+    saveTour(person, t);
+    return { ...tourView(person), ...(note ? { note } : {}) };
+  }
+  const step = body.step;
+  if (!isStepId(step)) throw new Refused(`step: one of ${stepsOf(t).join(', ')}`, 400);
+  if (!stepsOf(t).includes(step)) throw new Refused(`The step "${step}" is not part of the tour here (${stepsOf(t).join(', ')}).`, 404);
+  const action = String(body.action ?? 'done') as StepAction;
+  if (!STEP_ACTIONS.includes(action)) throw new Refused(`action: ${STEP_ACTIONS.join(', ')}, or finish`, 400);
+  const value = await stepEffect(ctx, step, action, body.value, by);
+  t = mark(loadTour(person), step, action, by, value);
+  saveTour(person, t);
+  broadcast({ type: 'setup-items', ...(person ? { person } : {}) });
+  return tourView(person);
+}
+
 export function register(router: Router) {
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[0] !== 'api' || parts[1] !== 'onboarding' || parts.length !== 2) return false;
+    try {
+      if (method === 'GET') return json(res, 200, tourView(ctx.person));
+      if (method === 'POST') return json(res, 200, await onboardingRoute(ctx, await readBody(req)));
+    } catch (e) {
+      return json(res, e instanceof Refused ? e.status : 400, { error: (e as Error).message });
+    }
+    return false;
+  });
   router.add(async (_ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'mac-permissions') return false;
@@ -186,30 +345,8 @@ export function register(router: Router) {
       if (parts.length === 2 && method === 'GET') return json(res, 200, await checklist(ctx));
       if (parts.length === 3 && parts[2] === 'agent' && method === 'POST') {
         const body = await readBody(req);
-        const open = setupTaskOf(ctx.person);
-        if (open && open.status === 'working') return json(res, 200, open);
-        const items = itemsFor(platform);
-        const states = resolve(items, await detect(ctx), loadStored(ctx.person));
-        const want = Array.isArray(body.ids) ? body.ids.map(String) : null;
-        const todo = want ? items.filter((i) => want.includes(i.id) && states.find((s) => s.id === i.id)?.state !== 'na') : openItems(items, states);
-        if (!todo.length) return json(res, 400, { error: 'Nothing open on the checklist.' });
-        // The person's default model (⇧A), else Claude when signed in, else the first provider that is ready.
-        const use = defaultProvider(ctx.person);
-        const provider = use.provider;
-        const model = await modelFor(getProvider(provider), use.model);
-        if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(provider).name} first.` });
-        const name = ctxPerson(ctx)?.name ?? userName();
-        const task = createTask({
-          prompt: setupAgentPrompt({ platform, items: todo, name, only: !!want }),
-          cwd: homeOf(ctx), provider, model, place: 'mac',
-          title: todo.length === 1 ? `Set up ${todo[0].title.toLowerCase()}` : 'Set up Taskdesk',
-          ...origin(ctx),
-        });
-        saveStored(ctx.person, { ...loadStored(ctx.person), task: task.id });
-        // A Taskdesk line, not the person's message: the chat shows only its first line, not the whole brief.
-        void send(task.id, task.prompt, 'continue', 'system', undefined, { person: ctx.person ?? null });
-        broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) });
-        return json(res, 200, task);
+        const r = await startSetupAgent(ctx, Array.isArray(body.ids) ? body.ids.map(String) : null);
+        return 'error' in r ? json(res, 400, { error: r.error }) : json(res, 200, r.task);
       }
       if (parts.length === 3 && method === 'POST') {
         const id = parts[2];

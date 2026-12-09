@@ -6,6 +6,7 @@ import {
   creditBalance,
   creditFallbacks,
   formatModelName,
+  freeFallbacks,
   isAutoPick,
   parseSavedDefault,
   resolveSessionModel,
@@ -95,33 +96,50 @@ test('resolveSessionModel and createModelFields never fall back to Automatic whi
   assert.equal(isAutoPick(null), false);
 });
 
-test('creditFallbacks lists ready, non-limited credit-based providers, OpenRouter first', () => {
+test('creditFallbacks only offers credit-based providers once all resetting providers are limited', () => {
   const now = 1_000_000;
   const providers = [
     { id: 'claude', kind: 'claude' as const, name: 'Claude', ready: true, status: 'Claude account' },
-    { id: 'codex-plan', kind: 'codex' as const, name: 'Codex Plan', ready: true, status: 'Logged in using ChatGPT' },
+    { id: 'codex-plan', kind: 'codex' as const, name: 'Codex Plan', ready: true, status: 'Logged in using ChatGPT', usage: [{ group: 'Codex', window: 'week' as const, pct: 32, resetsAt: now + 60_000 }] },
     { id: 'codex-key', kind: 'codex' as const, name: 'Codex API', ready: true, status: 'OpenAI API key (OPENAI_API_KEY)' },
-    { id: 'antigravity', kind: 'antigravity' as const, name: 'Google Antigravity', ready: true, status: 'Signed in' },
+    { id: 'antigravity', kind: 'antigravity' as const, name: 'Google Antigravity', ready: true, status: 'Signed in', usage: [{ group: 'Gemini', window: '5h' as const, pct: 15, resetsAt: now + 60_000 }] },
     { id: 'custom', kind: 'anthropic' as const, name: 'Abliteration.ai', ready: true, status: 'https://api.abliteration.ai' },
     { id: 'openrouter', kind: 'openrouter' as const, name: 'OpenRouter', ready: true, status: 'Key works · $49.76 left' },
     { id: 'or-limited', kind: 'openrouter' as const, name: 'OpenRouter Limited', ready: true, status: 'Key works · $10.00 left', limitedUntil: now + 60_000 },
     { id: 'or-unready', kind: 'openrouter' as const, name: 'OpenRouter Off', ready: false, status: 'Key missing' },
   ];
 
+  // While Codex Plan or Antigravity still has room, credit-based providers are NOT offered.
   assert.deepEqual(
-    creditFallbacks(providers, undefined, now).map((p) => p.id),
+    freeFallbacks(providers, undefined, now).map((p) => p.id),
+    ['codex-plan', 'antigravity'],
+  );
+  assert.deepEqual(creditFallbacks(providers, undefined, now), []);
+
+  // Once both Codex Plan (via 100% usage) and Antigravity (via limitedUntil) are exhausted, credit-based providers ARE offered.
+  const allResettingLimited = providers.map((p) =>
+    p.id === 'codex-plan'
+      ? { ...p, usage: [{ group: 'Codex', window: 'week' as const, pct: 100, resetsAt: now + 60_000 }] }
+      : p.id === 'antigravity'
+        ? { ...p, limitedUntil: now + 60_000 }
+        : p,
+  );
+  assert.deepEqual(freeFallbacks(allResettingLimited, undefined, now), []);
+  assert.deepEqual(
+    creditFallbacks(allResettingLimited, undefined, now).map((p) => p.id),
     ['openrouter', 'custom', 'codex-key'],
   );
   // Excludes the current provider.
   assert.deepEqual(
-    creditFallbacks(providers, 'openrouter', now).map((p) => p.id),
+    creditFallbacks(allResettingLimited, 'openrouter', now).map((p) => p.id),
     ['custom', 'codex-key'],
   );
-  // Limited provider becomes available again once its reset passes.
+  // Once Codex Plan's reset passes, it is available again and credit-based offers disappear.
   assert.deepEqual(
-    creditFallbacks(providers, 'claude', now + 120_000).map((p) => p.id),
-    ['openrouter', 'or-limited', 'custom', 'codex-key'],
+    freeFallbacks(allResettingLimited, 'claude', now + 120_000).map((p) => p.id),
+    ['codex-plan', 'antigravity'],
   );
+  assert.deepEqual(creditFallbacks(allResettingLimited, 'claude', now + 120_000), []);
   assert.equal(creditBalance('Key works · $49.76 left'), '$49.76 left');
   assert.equal(creditBalance('https://api.abliteration.ai'), null);
 });

@@ -41,9 +41,9 @@ function reasonOf({ url, online, status = null, mesh = false }) {
 
 const TEXT = {
   connecting: { title: 'Connecting to Taskdesk…', body: '' },
-  starting: { title: 'Starting Taskdesk…', body: 'The Taskdesk service on this computer is not up yet. This is normal right after you log in.' },
-  // Windows and Linux: no service of its own on this computer (it runs on a server or a Mac); the app needs the join link
-  // the server's setup ended with (docs/deploy.md). A tailnet address still works, as the second way.
+  starting: { title: 'Starting Taskdesk…', body: 'The Taskdesk service on this computer is not up yet. This is normal right after you log in or on the first start.' },
+  // No service of its own on this computer (Windows, or an app without one): it runs on a server or a Mac; the app needs
+  // the join link the server's setup ended with (docs/deploy.md). A tailnet address still works, as the second way.
   noservice: {
     title: 'Connect to your Taskdesk server',
     body: 'Paste the join link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.',
@@ -69,10 +69,12 @@ function textOf(state) {
 
 /** The page state the offline page renders: everything it shows, as plain JSON. `privateSide`: this Mac has its own
  *  Taskdesk service besides the server (the private window), so a server that is down need not stop the person. */
-function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privateSide = false, changing = false, mesh = null, ask = null }) {
-  // Outside the Mac nothing starts a local service: ask for the server's address instead of waiting for one.
+function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privateSide = false, changing = false, mesh = null, ask = null, selfService = false }) {
+  // Without a service of its own (Windows, a Linux app without one) nothing starts a local service: ask for the
+  // server's address instead of waiting for one. `selfService`: the app carries the service and starts it
+  // (electron/localservice.cjs), so the page waits for it and offers a server only as the second choice.
   // File › Change Server… (every computer, the Mac too) asks the same way and has a Cancel back to the current server.
-  if ((!mac || changing) && reason.kind === 'starting') reason = { kind: 'noservice' };
+  if (((!mac && !selfService) || changing) && reason.kind === 'starting') reason = { kind: 'noservice' };
   // The network check (netcheck.cjs) knows better than the interface flag: a Wi-Fi without internet is offline.
   const net = reason.net || null;
   if (net && ['offline', 'nointernet', 'dns', 'portal'].includes(net.verdict)) reason = { kind: 'offline' };
@@ -98,9 +100,10 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
     local: isLocal(url) && !mesh,
     mac,
     // The field for the join link (or, on a tailnet, the server's address): always outside the Mac (to change it later
-    // too); on the Mac when the person chose File › Change Server… or the welcome tour's "Join your server" (both call
-    // changeServer), or opened a join link. Otherwise the Mac shows its own local service.
-    ask: ask ?? (!mac || changing),
+    // too), unless the app runs its own service (Linux with no server set); on the Mac when the person chose File ›
+    // Change Server… or the welcome tour's "Join your server" (both call changeServer), or opened a join link.
+    // Otherwise the app shows its own local service.
+    ask: ask ?? ((!mac && !selfService) || changing),
     // Change Server… can be left again: Cancel goes back to the server this app showed.
     cancel: Boolean(changing),
     server: url,
@@ -108,8 +111,10 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
     useMac: Boolean(mac && privateSide && (mesh || !isLocal(url)) && ['error', 'unreachable', 'offline', 'meshdown'].includes(reason.kind)),
     // The server cannot be reached: offer another one right here (the same as File › Change Server…), so nobody has
     // to catch the menu between two tries. Not while the field is already there, and not for this Mac's own service.
-    change: Boolean(!(ask ?? (!mac || changing)) && (mesh || !isLocal(url)) && ['error', 'unreachable', 'offline', 'meshdown'].includes(reason.kind)),
+    change: Boolean(!(ask ?? ((!mac && !selfService) || changing)) && (mesh || !isLocal(url)) && ['error', 'unreachable', 'offline', 'meshdown'].includes(reason.kind)),
     mesh: !!mesh,
+    // The app's own service is starting: "Connect to a server instead" (File › Change Server…) as the second choice.
+    server2: Boolean(selfService && reason.kind === 'starting' && !changing),
     nextAt,
     attempt,
     checks: net ? net.checks : null,
@@ -173,6 +178,7 @@ function offlinePage(state) {
   <div id="su" hidden><p class="alt">No server yet? One with any cloud provider sets itself up, no SSH needed.</p><button id="sub" type="button" class="alt-btn">Set up a new server<kbd>N</kbd></button></div>
   <button id="c" type="button" class="alt-btn" hidden>Cancel<kbd>Esc</kbd></button>
   <div id="cs" hidden><button id="csb" type="button" class="alt-btn" title="Connect to another server, or join one with a code">Change server<kbd>S</kbd></button></div>
+  <div id="s2" hidden><p class="alt">Taskdesk runs on a server already? Connect to it with its address or a join code.</p><button id="s2b" type="button" class="alt-btn">Connect to a server instead<kbd>S</kbd></button></div>
   <div class="host" id="h"></div>
   <details id="d" hidden><summary>Still stuck?</summary>Restart the service in Terminal:<code>launchctl kickstart -k gui/$(id -u)/dev.taskdesk.service</code></details>
 </div>
@@ -191,6 +197,7 @@ function offlinePage(state) {
     $('c').hidden = !s.cancel;
     $('m').hidden = !s.useMac;
     $('cs').hidden = !s.change;
+    $('s2').hidden = !s.server2;
     $('k').hidden = !s.checks;
     $('k').innerHTML = '';
     for (const c of s.checks || []) { const e = document.createElement('span'); e.className = c.state; e.textContent = c.label; e.title = c.label + ': ' + (c.state === 'ok' ? 'works' : c.state === 'fail' ? 'fails' : 'not checked'); $('k').append(e); }
@@ -205,11 +212,12 @@ function offlinePage(state) {
   $('mb').onclick = useMac;
   const change = () => { location.href = ${JSON.stringify(CHANGE_URL)}; };
   $('csb').onclick = change;
+  $('s2b').onclick = change;
   const setup = () => { location.href = ${JSON.stringify(SETUP_URL)}; };
   $('sub').onclick = setup;
   $('c').onclick = retry;
   $('f').onsubmit = (e) => { e.preventDefault(); const v = $('u').value.trim(); if (v) location.href = ${JSON.stringify(SERVER_URL)} + '?url=' + encodeURIComponent(v); };
-  addEventListener('keydown', (e) => { if (s.cancel && e.key === 'Escape') return retry(); if (e.target === $('u')) return; if (e.key === 'Enter' || e.key === 'r') retry(); if (s.useMac && e.key === 'm') useMac(); if (s.change && e.key === 's') change(); if (s.ask && e.key === 'n') setup(); });
+  addEventListener('keydown', (e) => { if (s.cancel && e.key === 'Escape') return retry(); if (e.target === $('u')) return; if (e.key === 'Enter' || e.key === 'r') retry(); if (s.useMac && e.key === 'm') useMac(); if ((s.change || s.server2) && e.key === 's') change(); if (s.ask && e.key === 'n') setup(); });
   addEventListener('online', retry);
   setInterval(render, 250);
   render();

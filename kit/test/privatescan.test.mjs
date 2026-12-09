@@ -51,7 +51,7 @@ test('lets placeholders and public addresses through', () => {
   for (const ok of [
     'write to alice@example.com or bob@example.org',
     'git@github.com:owner/repo.git and 12345+bot@users.noreply.github.com',
-    'Report it to security@linedesk.ai',
+    'Report it to security@taskdesk.dev',
     'tailscale ip 100.64.0.5, DNS 100.100.100.100',
     'docs at 192.0.2.10, 198.51.100.7 and 203.0.113.9; dns 1.1.1.1; local 127.0.0.1 and 10.0.0.2',
     'https://host.tailXXXX.ts.net and box.tailnet.ts.net',

@@ -832,7 +832,7 @@ export function bridgeWsUrl(host: string): string {
 // extension origin with the same person (Tailscale login) as the one who made it.
 
 /** The published extension's id (Chrome Web Store); empty until it is published. TASKDESK_CHROME_EXTENSION_ID overrides. */
-export const CHROME_STORE_ID = '';
+export const CHROME_STORE_ID = 'jpkmdhkhpgpjgnnbnnfinhlchanjhpho';
 export function chromeStoreId(): string {
   const id = (process.env.TASKDESK_CHROME_EXTENSION_ID ?? CHROME_STORE_ID).trim();
   return /^[a-p]{32}$/.test(id) ? id : '';

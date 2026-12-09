@@ -397,7 +397,7 @@ export function SetTitle({ title, sub, info, children }: { title: string; sub?: 
   );
 }
 
-/** Server mode: where a link of a card opens. The same choice the link popup remembers (links.ts), kept for good here. */
+/** Server mode: where a link of a card or a message opens. The same choice the link popup remembers (links.ts), kept for good here. */
 export function LinkWhere() {
   const [how, setHow] = useState<LinkHow | null>(() => linkChoice());
   const pick = (h: LinkHow | null) => {

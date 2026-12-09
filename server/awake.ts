@@ -13,6 +13,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { listTasks, onChange, type Task } from './store.ts';
 import { getSettings } from './settings.ts';
 import { awakeCount } from './awakelease.ts';
+import { viewOf } from '../web/view.ts';
 
 const KIT_DIR = path.resolve(import.meta.dirname, '..', 'kit');
 
@@ -22,8 +23,8 @@ const MARKER = path.join(DIR, `taskdesk-${process.env.TASKDESK_PORT ?? '5270'}.b
 const SUDOERS = '/etc/sudoers.d/pmset-awake';
 const TICK_MS = 60_000; // the kit drops busy markers without activity after 45 min: touch it each minute
 
-/** Same rule as the Working view in the app (web/App.tsx viewOf). */
-const working = (t: Task, now: number) => t.status !== 'archived' && !(t.remindAt && t.remindAt > now) && (t.busy || t.status === 'working');
+/** Count running tasks, including ones with open cards unless put in Later. */
+const working = (t: Task, now: number) => t.status !== 'archived' && viewOf(t, now) !== 'reminders' && (t.busy || t.status === 'working');
 
 const localWorking = () => {
   const now = Date.now();

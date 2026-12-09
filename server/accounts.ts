@@ -16,7 +16,7 @@ import { caps, hubName, isServer } from './mode.ts';
 import { type Person, getPerson, isMultiplayer, listPeople } from './people.ts';
 import type { Ctx } from './ctx.ts';
 import { listTasks } from './store.ts';
-import { type SetupView, cancelSetupFlow, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
+import { type SetupView, cancelSetupFlow, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
 import { keychainDelete, keychainRead, keychainWrite } from '../kit/lib/secrets.mjs';
 import {
   activeOf,
@@ -54,6 +54,9 @@ import {
   regMarkRejected,
   regTidy,
   regUsable,
+  normalizeCap,
+  overCap,
+  type UsageCap,
   saveRegistry,
   shownUsage,
   syncFromEnv,
@@ -545,11 +548,18 @@ function kit(args: string[]): Promise<{ ok: boolean; out: string }> {
 const shellQuote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
 /** The interactive command that adds a Claude account (or signs a saved one in again) with taskdesk and makes it the CLI login. */
-export function accountLoginCommand(email: string): string {
+export function accountLoginCommand(email: string, method: unknown = 'subscription'): string {
   if (isServer()) throw new Error('Sign in on the computer with taskdesk, not on the server.');
   const e = email.trim().toLowerCase();
-  if (!/^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]{2,}$/.test(e)) throw new Error('Enter the email address of the Claude account.');
-  return `${shellQuote(KIT)} account add --email ${shellQuote(e)}`;
+  if (e && !/^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]{2,}$/.test(e)) throw new Error('Enter the email address of the Claude account.');
+  const hint = e ? ` --email ${shellQuote(e)}` : '';
+  if (method === 'subscription') return `${shellQuote(KIT)} account add${hint}`;
+  // Console (API billing) and SSO: Claude Code's own sign-in with that flag (`claude auth login --help`), by the
+  // installed binary's full path, so it runs also when the terminal's PATH lacks it (just installed by the tour).
+  const flag = method === 'console' ? '--console' : method === 'sso' ? '--sso' : null;
+  if (!flag) throw new Error('Choose a Claude sign-in method.');
+  const bin = claudeForSetup();
+  return `${bin ? shellQuote(bin) : 'claude'} auth login ${flag}${hint}`;
 }
 
 /** Switches the CLI login (never the desktop app) and, if asked, Claude in Chrome. The person picked the account in the app. */
@@ -1017,8 +1027,13 @@ export type AccountView = Account & {
   sharedWith: string[];
   /** This person's tasks may use it. */
   mayUse: boolean;
-  /** What decides whether tasks use it: ok, limited (until limitedUntil), problem, rejected token, no token. */
+  /** What decides whether tasks use it: ok, limited (until limitedUntil), capped (past its usage cap until cappedUntil),
+   * problem, rejected token, no token. */
   state: AccountState;
+  /** Its usage cap per window (%), null: none. */
+  cap: UsageCap | null;
+  /** Past its cap: which window and until when (ms; null: not known); null when not. */
+  capped: { window: 'fiveHour' | 'sevenDay'; until: number | null } | null;
   /** When its numbers (or its problem) were last checked (ms), and where the numbers came from. */
   checkedAt: number | null;
   usageFrom: UsageFrom | null;
@@ -1102,9 +1117,9 @@ async function checkAccounts(r: Registry, force = false): Promise<Set<string>> {
 }
 
 /** The state an account is in, for the app: what decides whether tasks use it. */
-export type AccountState = 'ok' | 'limited' | 'problem' | 'rejected' | 'no-token';
+export type AccountState = 'ok' | 'limited' | 'capped' | 'problem' | 'rejected' | 'no-token';
 const stateOf = (a: RegAccount, hasToken: boolean, now = Date.now()): AccountState =>
-  !hasToken ? 'no-token' : a.rejected ? 'rejected' : a.problem ? 'problem' : (a.limited ?? 0) > now ? 'limited' : 'ok';
+  !hasToken ? 'no-token' : a.rejected ? 'rejected' : a.problem ? 'problem' : (a.limited ?? 0) > now ? 'limited' : overCap(a, now) ? 'capped' : 'ok';
 
 export async function listAccountsFor(ctx: Ctx, opts: { refresh?: boolean } = {}): Promise<AccountView[]> {
   const r = registry();
@@ -1133,6 +1148,11 @@ export async function listAccountsFor(ctx: Ctx, opts: { refresh?: boolean } = {}
       checkedAt: Math.max(shown?.at ?? 0, a.problem?.at ?? 0) || null,
       state: stateOf(a, hasTok[i]),
       limitedUntil: (a.limited ?? 0) > Date.now() ? a.limited! : null,
+      cap: a.cap ?? null,
+      capped: (() => {
+        const o = overCap(a);
+        return o ? { window: o.window, until: o.resetsAt } : null;
+      })(),
       owner: a.owner,
       sharedWith: [...a.sharedWith],
       mayUse: !!person && mayUse(a, person),
@@ -1187,6 +1207,28 @@ export function setAccountSharing(ctx: Ctx, key: string, change: { owner?: unkno
   a.sharedWith = a.sharedWith.filter((s) => s !== a.owner);
   regSave();
   return a.sharedWith;
+}
+
+/** Owner or admin: the account's usage cap per window (%; empty = none). Tasks stop using it there and move on to the
+ * next account; with every account past its cap they wait until a window resets. Returns the cap saved. */
+export function setAccountCap(ctx: Ctx, key: string, change: unknown): UsageCap | null {
+  const p = me(ctx);
+  const a = accountByKey(key);
+  if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can set the usage cap of this account.');
+  a.cap = normalizeCap(change);
+  regSave();
+  const o = overCap(a);
+  console.warn(`taskdesk: usage cap of account ${a.id}: ${a.cap ? `5 h ${a.cap.fiveHour ?? '-'} %, week ${a.cap.sevenDay ?? '-'} %` : 'none'}${o ? ' (past it now)' : ''}`);
+  return a.cap;
+}
+
+/** Multiplayer: keeps the usage of accounts with a cap fresh (the check that is due, at most every few minutes), so
+ * tasks leave an account near its cap and come back after its reset without anyone opening ⇧A. Never waits. */
+export function checkCappedAccounts() {
+  if (!mp() || /^(0|off|false|no)$/i.test(process.env.TASKDESK_ACCOUNT_USAGE ?? '')) return;
+  const r = registry();
+  if (!r.accounts.some((a) => a.cap)) return;
+  void checkAccounts({ ...r, accounts: r.accounts.filter((a) => a.cap) }).catch((e) => console.error('taskdesk: usage check of capped accounts:', e));
 }
 
 /** A person's own order of the accounts their tasks use (only accounts they may use). */

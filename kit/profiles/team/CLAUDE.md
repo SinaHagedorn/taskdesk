@@ -51,7 +51,7 @@ When compacting, keep: running agents and background tasks with their ids, task 
 ## Tools
 
 - Connectors (MCP servers) only through taskdesk: `taskdesk add <name>`. No claude.ai account connectors, no `claude mcp add`.
-- Keys only through `taskdesk secret set <NAME>`, typed by the person (on a Mac the Keychain, on a Linux server the kit's file store). Use one with `"$(taskdesk secret get <NAME>)"` inside the command that needs it. Never a value in files, `.env`, chat or a command line.
+- Keys only through `taskdesk secret set <NAME>` (on a Mac the Keychain, on a Linux server the kit's file store). Get a key yourself first: with a saved login (`login_list`, then sign in and make it), store it with `--stdin`. The person types one only when no saved login lets you make it. Use one with `"$(taskdesk secret get <NAME>)"` inside the command that needs it. Never a value in files, `.env`, chat or a command line.
 - Cloudflare: use the `cf` CLI.
 - Containers: Colima, not Docker Desktop. Start it only when needed (`colima start`), `colima stop` afterwards; no `brew services start colima`. Never start Docker Desktop (`open -a Docker`, `docker desktop start`), also not when `docker info` fails: run `colima status || colima start`. The `no-docker-desktop` hook blocks it.
 - Documents and pages: do not create new Claude Docs and do not publish claude.ai artifacts; they belong to one claude.ai account and are lost or unreachable after an account switch. Reading existing ones is fine. Put pages on a place the team owns (the project's intranet, a static page on localhost, a file in the repo) and documents in a Google Doc or a DOCX.

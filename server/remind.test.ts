@@ -18,6 +18,7 @@ const { taskdeskTools, callApi } = await import('./tools.ts');
 const { fireReminders } = await import('./runner.ts');
 const { resolveRemind } = await import('./routes/tasks.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
+const { viewOf } = await import('../web/view.ts');
 const { remindAtOf, cardPresets } = await import('../web/when.ts');
 
 const H = 3600_000;
@@ -85,6 +86,22 @@ test('picking a remind step hides the task, keeps the card open; when due the ag
   assert.deepEqual(sent[0].slice(2), ['continue', 'system', undefined]);
   assert.equal(store.getTask(t.id)!.remindAt, null);
   assert.equal(store.getTask(t.id)!.remindThen, null);
+});
+
+test('setting and clearing a reminder leaves a running task in Working', async () => {
+  const t = newTask();
+  store.updateTask(t.id, { status: 'working', busy: true, pending: null });
+  const since = store.getTask(t.id)!.viewAt;
+  const until = Date.now() + H;
+
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/remind`, { until })).status, 200);
+  assert.equal(store.getTask(t.id)!.remindAt, until);
+  assert.equal(viewOf(store.getTask(t.id)!), 'working');
+
+  fireReminders(until);
+  assert.equal(store.getTask(t.id)!.remindAt, null);
+  assert.equal(viewOf(store.getTask(t.id)!), 'working');
+  assert.equal(store.getTask(t.id)!.viewAt, since);
 });
 
 test('a quick pick (until) only brings the task back to Needs input', async () => {

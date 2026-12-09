@@ -107,7 +107,8 @@ export function attachTerminal(id: string, ws: WebSocket) {
     try {
       const msg = JSON.parse(String(raw));
       if (term.exitCode !== null) return;
-      if (msg.type === 'input') term.proc.write(msg.data);
+      if (msg.type === 'stop') killTerminal(id);
+      else if (msg.type === 'input') term.proc.write(msg.data);
       else if (msg.type === 'resize' && msg.cols > 0 && msg.rows > 0) term.proc.resize(msg.cols, msg.rows);
     } catch {
       // ignore bad frames

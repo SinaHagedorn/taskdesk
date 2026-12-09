@@ -131,7 +131,7 @@ test('AUTH_ERROR matches what Claude Code says for a bad token, not ordinary tex
 });
 
 // ---- Multiplayer registry ----
-import { defaultOwnership, mayUse, orderFor, pickForPerson, applyCheck, checkResult, mergeUsage, parseUnified, planHasNoFiveHour, shownUsage, regClearProblem, regMarkLimited, regMarkProblem, regTidy, syncFromEnv, cleanRegistry, accountIdOf, accountName, type Registry } from './serveraccounts.ts';
+import { defaultOwnership, mayUse, normalizeCap, overCap, orderFor, pickForPerson, applyCheck, checkResult, mergeUsage, parseUnified, planHasNoFiveHour, shownUsage, regClearProblem, regMarkLimited, regMarkProblem, regTidy, syncFromEnv, cleanRegistry, accountIdOf, accountName, type Registry } from './serveraccounts.ts';
 
 const PEOPLE = [
   { id: 'alice', admin: true },
@@ -390,4 +390,43 @@ test('an account removed in the app is not imported from the env again; the list
   assert.deepEqual(s.imports, []);
   assert.deepEqual(cleanRegistry(JSON.parse(JSON.stringify(r))).removed, ['side']);
   assert.equal(cleanRegistry({ accounts: [] }).removed, undefined);
+});
+
+test('usage cap: the app sends whole percents 1-99 per window; empty, 0 or 100 = none', () => {
+  assert.deepEqual(normalizeCap({ fiveHour: '80', sevenDay: 90.4 }), { fiveHour: 80, sevenDay: 90 });
+  assert.deepEqual(normalizeCap({ fiveHour: null, sevenDay: 85 }), { sevenDay: 85 });
+  assert.equal(normalizeCap({ fiveHour: '', sevenDay: 100 }), null);
+  assert.equal(normalizeCap({ fiveHour: 0 }), null);
+  assert.equal(normalizeCap(null), null);
+  assert.throws(() => normalizeCap({ fiveHour: 120 }));
+  assert.throws(() => normalizeCap({ sevenDay: 'lots' }));
+});
+
+test('usage cap: past it the account is skipped until that window resets; with every account past its cap none is picked', () => {
+  const r = regOf();
+  const [acme, , bob] = r.accounts;
+  const w = (pct: number, h: number | null) => ({ pct, resetsAt: h === null ? null : NOW + h * 3600_000 });
+  bob.cap = { fiveHour: 80, sevenDay: 90 };
+  bob.usage = { fiveHour: w(79, 2), sevenDay: w(50, 50), at: NOW };
+  assert.equal(overCap(bob, NOW), null);
+  assert.equal(pickForPerson(r, 'bob', ['bob', 'acme'], null, all, NOW)?.id, 'bob');
+  // 5-hour window at its cap: the next account takes the tasks.
+  bob.usage = { fiveHour: w(80, 2), sevenDay: w(50, 50), at: NOW };
+  assert.deepEqual(overCap(bob, NOW), { window: 'fiveHour', pct: 80, cap: 80, resetsAt: NOW + 2 * 3600_000 });
+  assert.equal(pickForPerson(r, 'bob', ['bob', 'acme'], 'bob', all, NOW)?.id, 'acme');
+  // Both windows past their caps: the later reset decides.
+  bob.usage = { fiveHour: w(85, 2), sevenDay: w(95, 50), at: NOW };
+  assert.equal(overCap(bob, NOW)?.window, 'sevenDay');
+  // After the reset the old number does not count.
+  bob.usage = { fiveHour: w(85, 2), sevenDay: w(50, 50), at: NOW };
+  assert.equal(overCap(bob, NOW + 3 * 3600_000), null);
+  assert.equal(pickForPerson(r, 'bob', ['bob', 'acme'], null, all, NOW + 3 * 3600_000)?.id, 'bob');
+  // A window without a cap is used up to the limit.
+  bob.cap = { sevenDay: 90 };
+  assert.equal(overCap(bob, NOW), null);
+  // Every account past its cap: no account, so the tasks wait (runner: NO_ACCOUNT).
+  bob.cap = { fiveHour: 80 };
+  acme.cap = { sevenDay: 60 };
+  acme.usage = { fiveHour: null, sevenDay: w(61, null), at: NOW };
+  assert.equal(pickForPerson(r, 'bob', ['bob', 'acme'], null, all, NOW), null);
 });

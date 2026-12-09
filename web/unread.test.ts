@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { UNREAD_FROM, isUnread } from './unread.ts';
+import { UNREAD_FROM, boldRow, isUnread } from './unread.ts';
 
 const later = UNREAD_FROM + 1000;
 test('old tasks count as read', () => assert.equal(isUnread({ viewAt: UNREAD_FROM - 5 }, ''), false));
@@ -14,3 +14,7 @@ test('archived and chat tasks are never bold', () => {
   assert.equal(isUnread({ viewAt: later, status: 'archived' }, ''), false);
   assert.equal(isUnread({ viewAt: later, channel: 'whatsapp' }, ''), false);
 });
+test('the open row stays plain while its news shows', () => assert.equal(boldRow({ viewAt: later }, '', true), false));
+test('the open row turns bold when the person marks it unread', () => assert.equal(boldRow({ viewAt: 1, seen: { '': -1 } }, '', true), true));
+test('other unread rows are bold', () => assert.equal(boldRow({ viewAt: later }, '', false), true));
+test('read rows are never bold', () => assert.equal(boldRow({ viewAt: later, seen: { '': later + 1 } }, '', false), false));

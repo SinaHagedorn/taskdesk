@@ -1,6 +1,6 @@
 # Set up Taskdesk (for an AI agent)
 
-Starting from one prompt? [docs/AGENTS-SETUP.md](docs/AGENTS-SETUP.md) is the short path for an agent: it links back here for details and adds the full setup (passwords and payments, mail, iPhone, computer use).
+Starting from one prompt? [docs/AGENTS-SETUP.md](docs/AGENTS-SETUP.md) is the short path for an AI agent: it installs and opens the desktop app, and Taskdesk's own setup session in the app does the rest.
 
 **Not recommended: run Taskdesk on a server.** This file sets Taskdesk up on the person's own Mac. We strongly advise against that: on your own computer there are far more knobs to turn than you will want, agents stop when it sleeps, and passwords, payments, protected mail, SMS codes and the server browser need a server. On a server the setup runs through in one go: [docs/deploy.md](docs/deploy.md), or section "Server" below. For the full experience, use a server; tell the person this before you start here.
 
@@ -11,13 +11,39 @@ Rules while you work:
 - Never use `sudo` without asking. Never change files outside this repo, `~/.taskdesk`, `~/.claude` and `~/Library/LaunchAgents/dev.taskdesk.service.plist` without asking.
 - At the end, give the person a short list: what works, what they still must do, and the checks you ran.
 
+## Contents
+
+- [1. What the Mac needs](#1-what-the-mac-needs)
+- [2. Install Taskdesk](#2-install-taskdesk)
+- [3. taskdesk: accounts and connectors (recommended)](#3-taskdesk-accounts-and-connectors-recommended)
+- [4. Chrome](#4-chrome)
+- [5. Dictation (optional, like Wispr Flow)](#5-dictation-optional-like-wispr-flow)
+- [6. Other providers: OpenRouter, Codex, local models (optional)](#6-other-providers-openrouter-codex-local-models-optional)
+- [6b. iPhone and iPad app (optional)](#6b-iphone-and-ipad-app-optional)
+- [6b1. Android app (optional)](#6b1-android-app-optional)
+- [6b2. Windows desktop app (optional)](#6b2-windows-desktop-app-optional)
+- [6b3. Linux desktop app (optional)](#6b3-linux-desktop-app-optional)
+- [6c. Keep awake (on by default)](#6c-keep-awake-on-by-default)
+- [7. First start](#7-first-start)
+- [8. Hand over](#8-hand-over)
+- [Server: Taskdesk on a Linux server (optional)](#server-taskdesk-on-a-linux-server-optional)
+  - [What the server needs](#what-the-server-needs)
+  - [Several Claude accounts](#several-claude-accounts)
+  - [Server browser (⇧B)](#server-browser-b)
+  - [Run on the Mac (⇧D)](#run-on-the-mac-d)
+  - [Several people](#several-people)
+  - [Optional server scripts](#optional-server-scripts)
+  - [Browser exits](#browser-exits)
+  - [Backups and restore](#backups-and-restore)
+  - [More keys in /etc/taskdesk/env (optional)](#more-keys-in-etctaskdeskenv-optional)
+
 ## 1. What the Mac needs
 
 Check each one and install what is missing (Homebrew: https://brew.sh; ask before you install Homebrew itself):
 
 | Tool | Check | Install |
 | --- | --- | --- |
-| macOS | `uname` is `Darwin` | Taskdesk runs on macOS only |
+| macOS | `uname` is `Darwin` | For Linux server deployment, see [Server setup](docs/deploy.md) |
 | Node 22.18 or newer | `node -v` | `brew install node` |
 | pnpm | `pnpm -v` | `corepack enable pnpm` or `npm install -g pnpm` |
 | ffmpeg (UI videos) | `ffmpeg -version` | `brew install ffmpeg` |
@@ -101,7 +127,7 @@ Tasks can also run on other models than Claude, with all of Taskdesk (questions,
 | Provider | Runs on | What the person needs |
 | --- | --- | --- |
 | OpenRouter | Claude Code (Anthropic-compatible API) | a key from openrouter.ai/keys, typed with `taskdesk secret set OPENROUTER_API_KEY` |
-| OpenAI Codex | the Codex CLI that comes with `@openai/codex-sdk` | sign in with ChatGPT (`S` in `⇧A`), or an OpenAI key (`OPENAI_API_KEY`) |
+| OpenAI Codex | the Codex CLI that comes with `@openai/codex-sdk` | sign in with ChatGPT (`S` in `⇧A`), or an OpenAI key (`OPENAI_API_KEY`). On a server the sign-in is a device code: allow it once in ChatGPT › Settings › Security › "Enable device code sign-in for Codex", else ChatGPT stops at the code |
 | Ollama | Claude Code | Ollama 0.14 or newer running (`ollama serve`) and a model pulled (`ollama pull qwen3-coder:30b`) |
 | LM Studio | Claude Code | LM Studio 0.4.1 or newer with the server on (port 1234) |
 | Custom endpoint | Claude Code | any Anthropic-compatible address (LiteLLM, a gateway); key optional |
@@ -143,7 +169,7 @@ Check: the app shows the same tasks as the desktop app.
 
 `android/` holds the native Android app (Kotlin + Jetpack Compose, Android 9 and newer) with everything the iPhone app has: the task lists, cards, replies, new tasks, to-dos, voice, attachments, Bots, protected connectors and approvals, website logins, SMS codes, and the server browser's live view (a Browser tab, and the card's "Open server browser" button). It talks to the same phone listener (Tailscale only, port 5272, the same token and allowlist) and gets push through Firebase Cloud Messaging. On a server with the Taskdesk network (docs/mesh.md) it needs no Tailscale: pair it with the code of Settings › Places › Taskdesk network › Add a phone.
 
-1. Install the APK from the [android-preview release](https://github.com/taskdeskdev/taskdesk/releases/tag/android-preview) (Google Play, `dev.taskdesk.mobile`, is coming soon). On a server with the Taskdesk network the phone join code (Settings › Places › Taskdesk network › P) joins and pairs in one scan, no Tailscale; otherwise Tailscale on the phone, same tailnet as the server or Mac.
+1. Install the app: Google Play (`dev.taskdesk.mobile`) is coming soon. Until then testers get it through our internal test on Google Play, with updates from the Play Store (ask us in an [issue](https://github.com/taskdeskdev/taskdesk/issues)), or build it yourself ([docs/android.md](docs/android.md)). On a server with the Taskdesk network the phone join code (Settings › Places › Taskdesk network › P) joins and pairs in one scan, no Tailscale; otherwise Tailscale on the phone, same tailnet as the server or Mac.
 2. Pair: in the web UI `⇧I` (or `⌘K` → "Pair phone") shows your QR code; the app's pairing screen scans it (or paste the pairing link). Settings › Unpair this phone forgets it again.
 3. Push needs the server's `TASKDESK_SECRET_FCM_KEY` (docs/android.md, "Push"); without it the app works and says that notifications are off.
 
@@ -180,7 +206,7 @@ mouse, keyboard focus or window order. `TASKDESK_CUA=0` turns it off, `TASKDESK_
 Linux desktop nothing is installed; a `cua-driver` you installed yourself (on the PATH or in `~/.local/bin`) is offered
 the same way.
 
-**Build it yourself** on a Windows PC with Node 22 and pnpm:
+**Build it yourself** on a Windows PC with Node 22.18+ and pnpm:
 
 ```powershell
 pnpm install --frozen-lockfile --ignore-scripts
@@ -207,8 +233,12 @@ time); a signature makes it say who published the app and lets the reputation gr
 
 ## 6b3. Linux desktop app (optional)
 
-The same desktop app for a Linux desktop (x86_64 and arm64; GNOME, KDE and the others), as a window on a Taskdesk
-server. Three packages, all in every release `desktop-v<version>` and, under fixed names, on the release `desktop`:
+The same desktop app for a Linux desktop (x86_64 and arm64; GNOME, KDE and the others). It carries Taskdesk itself:
+with no server set it starts its own service on this computer (`~/.taskdesk`, http://127.0.0.1:5270, log
+`~/.taskdesk/service.log`) while the app is open, and the first start goes straight into the welcome tour; "Connect to
+a server instead" (S) on the start page makes it a window on a Taskdesk server. Nothing else to install: the app
+brings its own Node.js; the tour installs Claude Code into your home when it is missing. Three packages, all in every
+release `desktop-v<version>` and, under fixed names, on the release `desktop`:
 
 - **AppImage** (recommended, updates itself):
   [Taskdesk-x86_64.AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage)
@@ -244,8 +274,10 @@ server. Three packages, all in every release `desktop-v<version>` and, under fix
   after `sudo rpm --import https://taskdesk.dev/linux/taskdesk.asc`.
 
 The packages install to `/opt/Taskdesk` with the menu entry, the icon, the `taskdesk://` handler and the launcher
-`taskdesk-desktop` (not `taskdesk`: that is the command line of section 3). The first page asks for your server's
-address (or `--server=https://…` once; File › Change Server…, Settings › General › Connection or ⌘K later; on every computer, the Mac too).
+`taskdesk-desktop` (not `taskdesk`: that is the command line of section 3). A server's address: the start page's
+"Connect to a server instead", `--server=https://…` once, or later File › Change Server…, Settings › General ›
+Connection or ⌘K (on every computer, the Mac too). The app's own service runs only while no server is set;
+`TASKDESK_LOCAL_SERVICE=0` turns it off.
 
 **The repository and its key.** Everything is signed with one key, `taskdesk.asc`, fingerprint
 `1E1C 0183 C573 A490 D7CF  C87F 2BDB 2D4C B60A 0265` (check it with `gpg --show-keys taskdesk.asc`): apt's index
@@ -267,12 +299,13 @@ Everything else is as on Windows (6b2): it starts at sign-in (turn it off in you
 keeps it off), links open in Chrome or Chromium (else the default browser), and "Run on your
 computer" (⇧D on the server) works through the app.
 
-**Build it yourself** on Linux with Node 22, pnpm, `squashfs-tools` and `dpkg-deb` (`rpm` for the .rpm):
+**Build it yourself** on Linux with Node 22.18+, pnpm, `squashfs-tools` and `dpkg-deb` (`rpm` for the .rpm):
 
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts
 node node_modules/electron/install.js
 node scripts/build-desktop.mjs --linux   # dist-desktop/Taskdesk-<arch>.AppImage, taskdesk_<arch>.deb, taskdesk-<arch>.rpm
+xvfb-run -a node scripts/build-desktop.mjs --linux --smoke   # the same, then starts the app and its own service once
 xvfb-run -a scripts/linux-install-check.sh -A dist-desktop -VersionA 0.2.0 -NoDeb   # start it, check the menu entry
 ```
 
@@ -283,6 +316,28 @@ on your computer" in the packaged app, installs the .rpm on Fedora, and makes si
 throwaway key, installs the first build from them on clean Ubuntu and Fedora and upgrades it to the second
 (`scripts/linux-repo-check.sh local`); the artifacts are kept 14 days. `scripts/linux-repo.mjs` makes the
 repositories (`createrepo-c` for dnf).
+
+## 6b4. macOS app from the download (optional)
+
+Instead of a checkout and `./scripts/install.sh` (sections 1–2), the Mac can take the signed app:
+[Taskdesk.dmg](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk.dmg) (Apple silicon and
+Intel). Open it and drag Taskdesk into Applications (the app offers to move itself there when started from elsewhere).
+It carries the service and its own Node.js: on the first start it sets up the launchd job `dev.taskdesk.service`
+(macOS only: launchd keeps the service running when the app is closed; data in `~/.taskdesk`, log
+`~/.taskdesk/service.log`) and opens the welcome tour, which installs Claude Code when it is missing. It never touches
+a service `install.sh` set up: that one stays and the app shows it. The app updates itself from the releases
+(Squirrel.Mac, `RELEASES.json`), and the service with it: `scripts/update-mac.sh` is not used there. Codex is not in
+this app (its CLI alone is about 400 MB); a checkout install has it.
+
+**Build it yourself** on a Mac with Node 22, pnpm, Go and Xcode's command line tools (`swiftc`, `lipo`):
+
+```bash
+pnpm install --frozen-lockfile --ignore-scripts
+node scripts/build-desktop.mjs --mac --installer --smoke   # dist-desktop/Taskdesk-darwin-universal/Taskdesk.app, dist-desktop/Taskdesk.dmg
+```
+
+The app is universal and only ad hoc signed, so it runs on the Mac that built it; the release signs and notarizes it
+(docs/RELEASING.md, "The desktop app").
 
 ## 6c. Keep awake (on by default)
 
@@ -342,7 +397,7 @@ git clone https://github.com/taskdeskdev/taskdesk.git taskdesk && cd taskdesk
 sudo ./scripts/install-server.sh
 ```
 
-It installs git, ffmpeg, Node 22, pnpm, Claude Code, gh, Docker CE, Playwright's Chromium with its libraries, Google Chrome (amd64; on arm64 the server browser uses Playwright's Chromium) with fonts and an AppArmor profile that keeps Chrome's sandbox on, and Tailscale; creates the user `taskdesk` (home `/home/taskdesk`, repos in `~/Source`), `/srv/taskdesk/{app,data,work,repos,run}` and `/etc/taskdesk/env`; copies the checkout to `/srv/taskdesk/app`, builds it and installs and starts `deploy/taskdesk.service`. Run it again after `git pull` to update. It never signs in anywhere; at the end it prints the steps for the person:
+It installs git, ffmpeg, Node 22.18+, pnpm, Claude Code, gh, Docker CE, Playwright's Chromium with its libraries, Google Chrome (amd64; on arm64 the server browser uses Playwright's Chromium) with fonts and an AppArmor profile that keeps Chrome's sandbox on, and Tailscale; creates the user `taskdesk` (home `/home/taskdesk`, repos in `~/Source`), `/srv/taskdesk/{app,data,work,repos,run}` and `/etc/taskdesk/env`; copies the checkout to `/srv/taskdesk/app`, builds it and installs and starts `deploy/taskdesk.service`. Run it again after `git pull` to update. It never signs in anywhere; at the end it prints the steps for the person:
 
 1. **Person:** `sudo tailscale up --ssh` (sign-in link).
 2. **Person:** a token per Claude account (below), or one as `CLAUDE_CODE_OAUTH_TOKEN=`. Never paste a token into a chat.

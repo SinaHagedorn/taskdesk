@@ -251,6 +251,17 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (poller?.isActive == true) return
         updating.value = true
         poller = viewModelScope.launch {
+            // The phone changed networks (MeshNode.changed): load the list and the open chat at once and a few times
+            // more while the new path forms, so "offline" goes away within a second or two of the network.
+            launch {
+                MeshNode.changed.collect {
+                    for (wait in longArrayOf(300, 1_000, 1_500, 2_000, 3_000)) {
+                        delay(wait)
+                        refreshNow()
+                        if (!offline.value) break
+                    }
+                }
+            }
             while (isActive) {
                 refreshNow()
                 delay(4_000)

@@ -24,10 +24,9 @@ export const needsYou = (t: ViewTask) =>
 
 /**
  * 1. Archived without a schedule: Archived. (Archive does not stop a workflow; "End this workflow" does.)
- * 2. Hidden until later: Reminders.
- * 3. Needs the person: Needs input (also a workflow, also while its agent works on with a card open).
- * 4. Its agent is at work (a turn runs, or it waits on its own steps between turns): Working. Also a task with a
- *    schedule: a schedule never hides an agent that works.
+ * 2. A running task without an open card stays in Working, including when a reminder is set.
+ * 3. Hidden until later: Reminders.
+ * 4. Needs the person: Needs input (also a workflow, also while its agent works on with a card open).
  * 5. A task with a schedule, idle between its runs: Workflows. Not with a reply to read: a run or an answer that ended
  *    with something for the person shows under Needs input until they send it back (Archive).
  * 6. Else: Needs input (a reply to read).
@@ -35,9 +34,9 @@ export const needsYou = (t: ViewTask) =>
 export function viewOf(t: ViewTask, now = Date.now()): View {
   const workflow = !!t.workflow?.jobs.length;
   if (t.status === 'archived' && !workflow) return 'archived';
+  if (!t.asking && (t.busy || t.status === 'working')) return 'working';
   if (t.remindAt && t.remindAt > now) return 'reminders';
   if (needsYou(t)) return 'input';
-  if (t.busy || t.status === 'working') return 'working';
   if (workflow && !(t.status === 'input' && t.pending === 'reply')) return 'workflows';
   return 'input';
 }

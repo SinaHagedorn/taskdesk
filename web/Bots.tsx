@@ -128,6 +128,33 @@ function sideGroups(bots: BotStats[]): { name: string; bots: BotStats[] }[] {
   ].filter((g) => g.bots.length);
 }
 
+/** Which company groups are folded, remembered on this device (`prefix` + group name; the sidebar and All Bots each keep their own). */
+function useGroupFold(prefix: string): [(name: string) => boolean, (name: string) => void] {
+  const [shut, setShut] = useState<Record<string, boolean>>(() => {
+    const out: Record<string, boolean> = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k?.startsWith(prefix)) out[k.slice(prefix.length)] = localStorage.getItem(k) === "1";
+      }
+    } catch {
+      /* private mode */
+    }
+    return out;
+  });
+  const toggle = (name: string) => {
+    const next = !shut[name];
+    setShut({ ...shut, [name]: next });
+    try {
+      if (next) localStorage.setItem(prefix + name, "1");
+      else localStorage.removeItem(prefix + name);
+    } catch {
+      /* private mode: this session only */
+    }
+  };
+  return [(name) => !!shut[name], toggle];
+}
+
 /** The sidebar section: "Bots" (opens All Bots), + (Hire), then one compact row per Bot. */
 export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, needMe }: { bots: BotStats[]; selected: string | null; board: boolean; onBoard: () => void; onOpen: (id: string) => void; onHire: () => void; needMe: (b: BotStats) => boolean }) {
   // A short list: face and name only, to open a Bot. What a Bot needs is in Needs you; the details are on All Bots.
@@ -141,6 +168,7 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
       return false;
     }
   });
+  const [groupShut, toggleGroup] = useGroupFold("bots:sfold:");
   const fold = () => {
     setOpen(!open);
     try {
@@ -169,8 +197,15 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
       {open &&
         sideGroups(bots).map((g) => (
           <Fragment key={g.name || "all"}>
-            {g.name && <span className="bots-side-group">{g.name}</span>}
-            {sideRows(g.bots).map(({ head, bot: b }) =>
+            {g.name && (
+              <button type="button" className="bots-side-group" onClick={() => toggleGroup(g.name)} aria-expanded={!groupShut(g.name)}>
+                <span className={`chev${groupShut(g.name) ? "" : " down"}`}>
+                  <I.chevron />
+                </span>
+                {g.name}
+              </button>
+            )}
+            {!(g.name && groupShut(g.name)) && sideRows(g.bots).map(({ head, bot: b }) =>
               head ? (
                 <span key={`u:${head.path}`} className="bots-side-unit" style={{ paddingLeft: 34 + head.depth * 10 }} title={head.path.split(" / ").join(" › ")}>
                   {head.name}
@@ -261,6 +296,7 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
       onSettings={() => onSettings(b.id)}
     />
   );
+  const [groupShut, toggleGroup] = useGroupFold("bots:gfold:");
   // Grouped by company (bot.company) when any Bot has one: companies A-Z, then the rest; the assistant in "Personal".
   const companies = companiesOf(bots);
   const personal = bots.filter((b) => isPersonal(b.bot.company));
@@ -316,10 +352,15 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
             <div key={g.name} className="bots-group">
               {groups.length > 1 && (
                 <h2 className="bots-group-head">
-                  {g.name} <span>{g.bots.length + (g.pa ? 1 : 0)}</span>
+                  <button type="button" onClick={() => toggleGroup(g.name)} aria-expanded={!groupShut(g.name)}>
+                    <span className={`chev${groupShut(g.name) ? "" : " down"}`}>
+                      <I.chevron />
+                    </span>
+                    {g.name} <span>{g.bots.length + (g.pa ? 1 : 0)}</span>
+                  </button>
                 </h2>
               )}
-              <Org group={g.name} bots={g.bots} card={card} lead={g.pa && <AssistantCard b={g.pa} now={now} onOpen={() => onOpen(g.pa!.id)} onSettings={onAssistant} />} />
+              {!(groups.length > 1 && groupShut(g.name)) && <Org group={g.name} bots={g.bots} card={card} lead={g.pa && <AssistantCard b={g.pa} now={now} onOpen={() => onOpen(g.pa!.id)} onSettings={onAssistant} />} />}
             </div>
           ))}
         </>

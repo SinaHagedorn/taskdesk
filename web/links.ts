@@ -1,6 +1,7 @@
-// Server mode: a link the person clicks for a task that runs on the server opens in the server browser (the live
-// view), so it has the server's sign-ins and is the page the agent sees. A modified click (⌘, Ctrl, ⇧, ⌥, middle
-// button) still opens it on this device. Tasks on the person's Mac keep opening links here.
+// Server mode: a link the person clicks for a task that runs on the server opens where they choose: the server
+// browser (the live view: the server's sign-ins, the page the agent sees) or Chrome on this device. Without a
+// remembered choice (`linkChoice`, Settings › Behavior › Open links in) a click asks; ⌥-click always asks; ⌘, Ctrl,
+// ⇧ or the middle button open it on this device. Tasks on the person's Mac keep opening links here.
 import type { Task } from './api.ts';
 
 /** The place id of the person's Mac in server mode (server/macplace.ts). */

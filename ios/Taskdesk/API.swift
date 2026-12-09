@@ -154,9 +154,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
 
     func view(now: Double) -> Section4 {
         if status == "archived" && !isWorkflow { return .archived }
+        if asking != true && (busy || status == "working") { return .working }
         if let remindAt, remindAt > now { return .reminders }
         if needsYou { return .input }
-        if busy || status == "working" { return .working }
         // A reply to read (a run or an answer with something for the person) shows under Needs input until Archive.
         if isWorkflow && !(status == "input" && pending == "reply") { return .workflows }
         return .input
@@ -720,11 +720,17 @@ struct API {
     }
 
     /// The Taskdesk network: a request got no answer through the node, which may hang on a network the phone has left
-    /// (MeshNet.restart). The node starts again; a read goes out once more over the new one, a change never (it may
-    /// have reached the server). nil: no second try.
+    /// (MeshNet.restart). Right after a network change the node is finding its new path: a read waits a moment and
+    /// goes out once more over the same node. Otherwise the node starts again and a read goes out once more over the
+    /// new one. A change never goes out twice (it may have reached the server). nil: no second try.
     private func overNewNode(_ r: URLRequest, method: String) async -> (Data, URLResponse)? {
         guard let m = pairing.mesh else { return nil }
-        MeshNet.restart(m, reason: "a request got no answer")
+        if MeshNet.settling {
+            guard method == "GET" else { return nil }
+            try? await Task.sleep(for: .seconds(1.5))
+        } else {
+            MeshNet.restart(m, reason: "a request got no answer")
+        }
         guard method == "GET" else { return nil }
         do { try await ready() } catch { return nil }
         return try? await API.session.data(for: fresh(r))

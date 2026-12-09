@@ -31,6 +31,13 @@ export function parseAuthStatus(out: string): boolean | null {
 }
 
 let authCache: { bin: string; at: number; value: boolean | null } | null = null;
+let authGeneration = 0;
+
+/** A browser sign-in completed, so polling or returning to the app should check the new login immediately. */
+export function invalidateClaudeLogin() {
+  authGeneration += 1;
+  authCache = null;
+}
 
 /**
  * Does Claude Code's own login work right now (Mac mode)? An account name in ~/.claude.json stays after the token has
@@ -39,10 +46,11 @@ let authCache: { bin: string; at: number; value: boolean | null } | null = null;
  */
 export function claudeLoginWorks(bin: string): Promise<boolean | null> {
   if (authCache && authCache.bin === bin && Date.now() - authCache.at < 10_000) return Promise.resolve(authCache.value);
+  const generation = authGeneration;
   return new Promise((resolve) =>
     execFile(bin, ['auth', 'status'], { timeout: 8000 }, (_e, stdout) => {
       const value = parseAuthStatus(String(stdout ?? ''));
-      authCache = { bin, at: Date.now(), value };
+      if (generation === authGeneration) authCache = { bin, at: Date.now(), value };
       resolve(value);
     }),
   );
@@ -67,6 +75,19 @@ export function defaultProvider(person: string | null, providers: Provider[] = l
   if (looksReady(providers.find((p) => p.kind === 'claude') ?? providers[0], person)) return { provider: 'claude' };
   const other = providers.find((p) => p.kind !== 'claude' && looksReady(p, person));
   return other ? { provider: other.id } : { provider: 'claude' };
+}
+
+/**
+ * Where a short question without a task goes (askSmall: the To-dos tidy, the Auto place) when there is no Claude login:
+ * the person's default provider when it is another one and ready, else the first other ready one. null: none (Claude
+ * stays the one to ask, or nothing answers).
+ */
+export function smallAskProvider(person: string | null, providers: Provider[] = listProviders()): { provider: string; model?: string } | null {
+  const use = defaultProvider(person, providers);
+  const p = providers.find((x) => x.id === use.provider);
+  if (p && p.kind !== 'claude' && looksReady(p, person)) return use;
+  const other = providers.find((x) => x.kind !== 'claude' && looksReady(x, person));
+  return other ? { provider: other.id } : null;
 }
 
 /** Is at least one provider ready for this person, and which (names, for the setup check). */

@@ -24,12 +24,14 @@ jobs:
         with:
           node-version: 22
       - name: Testers
+        shell: bash
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8_B64: ${{ secrets.ASC_KEY_P8_B64 }}
-          ASC_BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID }}  # repository variable
+          ASC_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
         run: |
-          printf '%s' "$ASC_KEY_P8_B64" | base64 --decode > "$RUNNER_TEMP/key.p8"
-          ASC_KEY_FILE="$RUNNER_TEMP/key.p8" node scripts/testflight-testers.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-          rm -f "$RUNNER_TEMP/key.p8"
+          key="$(mktemp "$RUNNER_TEMP/testflight-key.XXXXXX")"
+          trap 'rm -- "$key"' EXIT
+          printf '%s' "$ASC_KEY_P8_B64" | base64 --decode > "$key"
+          ASC_KEY_FILE="$key" node scripts/testflight-testers.mjs | tee -a "$GITHUB_STEP_SUMMARY"

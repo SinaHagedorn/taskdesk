@@ -218,6 +218,8 @@ export type RegAccount = {
    * skipped until a turn on it works again or someone checks it again. `reason` is what Claude said. */
   problem?: { reason: string; at: number } | null;
   usage?: RegUsage | null;
+  /** Stop using it at this much use (%) of its 5-hour or weekly window, to keep a reserve; set in ⇧A by its owner or an admin. */
+  cap?: UsageCap | null;
   /** The token came from TASKDESK_ACCOUNT_<LABEL>_TOKEN; the env line stays a fallback until an admin confirms it is removed. */
   importedFromEnv?: boolean;
   /** The admin confirmed the env line is gone: never import or fall back to it again. */
@@ -268,7 +270,41 @@ export const mayManage = (a: RegAccount, person: RegPerson, what: 'sharing' | 't
 /** The name the app shows for an account: its email address once one is known, else its label. */
 export const accountName = (a: { label: string; email: string }) => (a.email.includes('@') ? a.email : a.label);
 
-export const regUsable = (a: RegAccount, now = Date.now()) => !((a.limited ?? 0) > now) && !a.rejected && !a.problem;
+export const regUsable = (a: RegAccount, now = Date.now()) => !((a.limited ?? 0) > now) && !a.rejected && !a.problem && !overCap(a, now);
+
+// ---- Usage caps: an account is not used past a share of its window, so some of it is always left ----
+/** Per window: the most (%) Taskdesk uses; null or missing = up to the limit. */
+export type UsageCap = { fiveHour?: number | null; sevenDay?: number | null };
+const CAP_WINDOWS = ['fiveHour', 'sevenDay'] as const;
+
+/** A cap from the app: whole percents from 1 to 99 per window; empty, 0 or 100 = no cap. Null when no window has one. */
+export function normalizeCap(input: unknown): UsageCap | null {
+  const src = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const out: UsageCap = {};
+  for (const k of CAP_WINDOWS) {
+    const v = src[k];
+    if (v === null || v === undefined || v === '') continue;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 100) throw new Error('A usage cap is a percent from 1 to 99 (empty: no cap).');
+    if (n > 0 && n < 100) out[k] = Math.round(n);
+  }
+  return out.fiveHour || out.sevenDay ? out : null;
+}
+
+/** The window whose use is at or past the account's cap now, with its reset (it is usable again then); null when none.
+ * A window whose reset passed is over. A known use without a reset time counts until the next check says otherwise. */
+export function overCap(a: Pick<RegAccount, 'cap' | 'usage'>, now = Date.now()): { window: 'fiveHour' | 'sevenDay'; pct: number; cap: number; resetsAt: number | null } | null {
+  if (!a.cap || !a.usage) return null;
+  let hit: ReturnType<typeof overCap> = null;
+  for (const k of CAP_WINDOWS) {
+    const cap = a.cap[k];
+    const w = a.usage[k];
+    if (!cap || !w || w.pct < cap || (w.resetsAt !== null && w.resetsAt <= now)) continue;
+    // Both past their caps: the later reset decides when it is usable again.
+    if (!hit || (w.resetsAt ?? Infinity) > (hit.resetsAt ?? Infinity)) hit = { window: k, pct: w.pct, cap, resetsAt: w.resetsAt };
+  }
+  return hit;
+}
 
 /** An account by id, label or email (any case). */
 export function findAccount(reg: Registry, key: string): RegAccount | undefined {

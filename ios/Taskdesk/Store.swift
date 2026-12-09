@@ -98,6 +98,7 @@ final class Store: ObservableObject {
     }
 
     private var timer: Timer?
+    private var network: NSObjectProtocol?
 
     var api: API? { pairing.map { API(pairing: $0) } }
 
@@ -192,6 +193,11 @@ final class Store: ObservableObject {
             Task { @MainActor in await self?.refresh() }
         }
         API.resetConnections()
+        if network == nil {
+            network = NotificationCenter.default.addObserver(forName: MeshNet.changed, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in await self?.afterNetworkChange() }
+            }
+        }
         updating = true
         Task { await loadMe() }
         Task { await refreshAfterOpen() }
@@ -205,6 +211,16 @@ final class Store: ObservableObject {
     func stop() {
         timer?.invalidate()
         timer = nil
+    }
+
+    /// The phone changed networks (MeshNet.changed): load the list at once and a few times more while the new path
+    /// forms, so "offline" and an old list go away within a second or two of the network, not at the next poll.
+    private func afterNetworkChange() async {
+        for wait in [0.3, 1, 1.5, 2, 3] {
+            try? await Task.sleep(for: .seconds(wait))
+            guard timer != nil else { return }
+            if await refresh(), !offline { return }
+        }
     }
 
     /// After the app opens: try again fast until the list is in, so an old list never stays (the timer polls every 4 s).

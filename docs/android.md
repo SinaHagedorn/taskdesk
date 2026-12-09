@@ -1,6 +1,6 @@
 # The Android app
 
-Fully supported: every feature of the iPhone app. Google Play (`dev.taskdesk.mobile`) is coming soon; for now the APK on the [android-preview release](https://github.com/taskdeskdev/taskdesk/releases/tag/android-preview). Install and pair: SETUP.md,
+Fully supported: every feature of the iPhone app. Google Play (`dev.taskdesk.mobile`) is coming soon; until then testers get it through our internal test on Google Play (ask us in an [issue](https://github.com/taskdeskdev/taskdesk/issues)), or build it yourself (below). Install and pair: SETUP.md,
 "6b1. Android app". This page is for people who build, pair or host it.
 
 Maintainers: the plan it was built by, the decisions, the security review and how it is released (signing, Google Play)

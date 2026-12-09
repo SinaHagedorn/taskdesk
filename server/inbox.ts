@@ -252,6 +252,12 @@ function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | nul
   };
 }
 
+const plain = (x: string) => x.toLowerCase().replace(/&amp;/g, '&').replace(/[^\p{L}\p{N}]+/gu, '');
+/** A message Taskdesk recorded when it was sent (`sent-…` id, /sent) that the sync now reads with its real id. Pure. */
+export function isSentCopy(local: InboxMessage, read: InboxMessage): boolean {
+  return !!local.fromMe && local.id.startsWith('sent-') && Math.abs(read.at - local.at) < 15 * 60_000 && !!plain(read.text) && plain(local.text) === plain(read.text);
+}
+
 /**
  * The agent writes what it knows about one conversation: new messages merge with the ones kept (by message id, oldest
  * first), so a sync never loses history. `ext` is the channel's own id of the conversation (mail thread id, Slack
@@ -280,7 +286,10 @@ export function upsertThread(person: string | null, body: Record<string, unknown
     const byId = new Map(t.messages.map((m) => [m.id, m]));
     body.messages.forEach((raw, i) => {
       const m = raw && typeof raw === 'object' ? cleanMessage(raw as Record<string, unknown>, i) : null;
-      if (m) byId.set(m.id, m);
+      if (!m) return;
+      // The channel's own copy of a message recorded at send time without its id (/sent): it replaces that copy.
+      if (m.fromMe && !byId.has(m.id)) for (const [id, x] of byId) if (isSentCopy(x, m)) byId.delete(id);
+      byId.set(m.id, m);
     });
     t.messages = [...byId.values()].sort((a, b) => a.at - b.at).slice(-MAX_MESSAGES);
   }
@@ -381,7 +390,21 @@ export function markSent(person: string | null, id: string, body: Record<string,
   const data = readInbox(person);
   const t = data.threads.find((x) => x.id === id);
   if (!t) throw new Error('No such thread');
-  if (!t.draft) throw new Error('This thread has no draft');
+  if (!t.draft) {
+    // A message the thread's agent sent itself (the person told it to, or the channel's level lets it): it shows at once;
+    // the sync later reads the channel's own copy and keeps one of them (isSentCopy, or the same id).
+    const text = typeof body.text === 'string' ? body.text.slice(0, 20000) : '';
+    if (!text.trim()) throw new Error('This thread has no draft: give the sent message as "text"');
+    const at = Date.now();
+    const id = str(body.messageId, 200) ?? `sent-${at}`;
+    if (!t.messages.some((m) => m.id === id)) t.messages = [...t.messages, { id, from: 'Me', fromMe: true, at, text, url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
+    t.state = body.state !== undefined ? cleanState(body.state) : 'handled';
+    t.waits = undefined;
+    t.lastAt = at;
+    t.updatedAt = at;
+    save(person, data);
+    return t;
+  }
   const error = str(body.error, 500);
   if (error) {
     t.draft.state = 'failed';

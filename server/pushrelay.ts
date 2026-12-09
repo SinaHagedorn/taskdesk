@@ -11,7 +11,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 import { fcmData } from './fcm.ts';
 
-export const DEFAULT_RELAY = 'https://linedesk.ai/api/taskdesk-push/v1';
+export const DEFAULT_RELAY = 'https://push-relay.taskdesk.dev/api/taskdesk-push/v1';
 /** The apps the relay can reach: the iPhone app's bundle id (`topic`) and the Android app's Firebase project (`fcm`).
  *  TASKDESK_PUSH_RELAY_BUNDLE / TASKDESK_PUSH_RELAY_FCM_PROJECT, else what the relay says (GET, cached 12 h). */
 type RelayInfo = { topic: string | null; fcm: string | null };

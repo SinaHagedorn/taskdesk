@@ -38,12 +38,21 @@ const sid = 's-' + unit;
 const msg = (role, content) => ({ type: role, message: { id: 'm-' + Math.random(), type: 'message', role, model: 'x', content, stop_reason: null, usage: {} }, parent_tool_use_id: null, session_id: sid, uuid: 'u-' + Math.random() });
 const result = (subtype) => out({ type: 'result', subtype, is_error: subtype !== 'success', duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: '', session_id: sid, total_cost_usd: 0, usage: {}, uuid: 'r-' + Math.random() });
 const read = (m) => { out({ type: 'user', message: m.message, session_id: sid, parent_tool_use_id: null, uuid: m.uuid, isReplay: true }); ev('read:' + m.message.content); };
-let busy = false, inited = false, timer = null;
+let busy = false, inited = false, timer = null, stepping = false;
 const pending = [];
 const startTurn = (m) => {
   if (!inited) { inited = true; out({ type: 'system', subtype: 'init', session_id: sid, mcp_servers: [], tools: [], model: 'x', cwd: process.cwd(), permissionMode: 'bypassPermissions', apiKeySource: 'none', slash_commands: [], output_style: 'default', uuid: 'i-' + Math.random() }); }
   busy = true;
   read(m);
+  // <unit>.hold: the model has not answered yet (no step taken); an interrupt now is lost, like Claude Code's.
+  if (fs.existsSync(L + '/' + unit + '.hold')) {
+    stepping = true;
+    const t = setInterval(() => { if (fs.existsSync(L + '/' + unit + '.hold')) return; clearInterval(t); stepping = false; step(); }, 50);
+  } else step();
+};
+const step = () => {
+  // <unit>.bg: the session also runs a background shell, which keeps it open after the turn.
+  if (fs.existsSync(L + '/' + unit + '.bg')) out({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'bg-1' }], session_id: sid, uuid: 'b-' + Math.random() });
   out(msg('assistant', [{ type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'sleep' } }]));
   ev('tool-start');
   timer = setInterval(() => {
@@ -67,6 +76,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { cancelled: i >= 0 } } });
   } else if (m.type === 'control_request' && m.request?.subtype === 'interrupt') {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+    if (stepping) { ev('interrupt-lost'); return; }
     clearInterval(timer);
     ev('interrupt');
     busy = false;
@@ -185,5 +195,41 @@ test('cancel a message held behind a send now', async () => {
   await until('B read', () => userEv(t.id, 'B').queued === false);
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(reads(unit, 1).slice(1), ['read:B'], 'C was taken back');
+  stop(t.id);
+});
+
+test('send now right after a turn started waits for its first step, then stops it', async () => {
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  await queueThree(t, unit);
+  // The next session starts but its model has not answered yet.
+  fs.writeFileSync(path.join(log, `${unit}.1.hold`), '');
+  await sendNow(t.id, userEv(t.id, 'A').id);
+  await until('next session reads A', () => reads(unit, 1).length > 0);
+  await until('B queued in the next session', () => events(unit, 1).includes('queued:B'));
+  // Two presses at once: one stop, B and C go together.
+  await Promise.all([sendNow(t.id, userEv(t.id, 'B').id), sendNow(t.id, userEv(t.id, 'C').id)]);
+  assert.equal(userEv(t.id, 'B').sendingNow, true);
+  await wait(300);
+  assert.ok(!events(unit, 1).includes('interrupt') && !events(unit, 1).includes('interrupt-lost'), 'no interrupt before the first step');
+  assert.equal(store.getEvents(t.id).filter((e) => e.kind === 'activity' && /Sent now/.test((e as { text: string }).text)).length, 2, 'one row per stopped step');
+  fs.rmSync(path.join(log, `${unit}.1.hold`));
+  await until('third session reads B and C', () => reads(unit, 2).length > 0);
+  assert.match(reads(unit, 2)[0], / B\s+C$/);
+  await until('B and C read', () => userEv(t.id, 'B').queued === false && userEv(t.id, 'C').queued === false);
+  stop(t.id);
+});
+
+test('send now while background work keeps the session open: the message goes in at once, same session', async () => {
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  fs.writeFileSync(path.join(log, `${unit}.0.bg`), '');
+  await queueThree(t, unit);
+  const at = Date.now();
+  await sendNow(t.id, userEv(t.id, 'A').id);
+  await until('the same session reads A', () => reads(unit, 0).length > 1, 5_000);
+  assert.ok(Date.now() - at < 5_000, 'no wait for the session to end');
+  assert.match(reads(unit, 0)[1], /stopped your current step to send this now.* A$/);
+  assert.equal(events(unit, 1).length, 0, 'no new session');
   stop(t.id);
 });

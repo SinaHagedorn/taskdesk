@@ -80,6 +80,14 @@ const time = (ts: number, now: number) => {
   return d.toLocaleDateString([], { day: "numeric", month: "short" });
 };
 
+/** Inside a thread: the day and always the clock time. */
+const timeFull = (ts: number, now: number) => {
+  const d = new Date(ts);
+  const clock = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const t = time(ts, now);
+  return new Date(now).toDateString() === d.toDateString() ? clock : `${t}, ${clock}`;
+};
+
 const STATE_TAG: Record<string, { cls: string; label: string }> = {
   needs: { cls: "need", label: "Needs you" },
   draft: { cls: "draft", label: "Draft" },
@@ -912,7 +920,7 @@ export function InboxThreadPane(props: {
   const sending = posting || t.draft?.state === "sending";
   const openIds = (ids: string[]) => setOpened((o) => new Set([...o, ...ids]));
   const toWho = (() => {
-    if (target) return `Reply in the thread of ${target.from}'s message · ${time(target.at, now)}`;
+    if (target) return `Reply in the thread of ${target.from}'s message · ${timeFull(target.at, now)}`;
     if (source?.channel === "slack") return "Reply in the thread";
     const last = [...shown].reverse().find((m) => !m.fromMe);
     return last ? `To: ${last.from.replace(/\s*<.*>$/, "")}` : "";
@@ -927,11 +935,11 @@ export function InboxThreadPane(props: {
           <span className="ib-sp" />
           {m.url ? (
             <a className="ib-at" href={m.url} target="_blank" rel="noreferrer">
-              {time(m.at, now)}
+              {timeFull(m.at, now)}
             </a>
           ) : (
             <span className="ib-at" title={new Date(m.at).toLocaleString()}>
-              {time(m.at, now)}
+              {timeFull(m.at, now)}
             </span>
           )}
         </header>
@@ -952,7 +960,7 @@ export function InboxThreadPane(props: {
     <section className="ib-thread" aria-label="Conversation">
       <header className="ib-thread-head">
         <button type="button" className="btn sm ghost ib-back" onClick={props.onBack} data-tip="Back to the Inbox · Esc">
-          <I.back /> Inbox <kbd>Esc</kbd>
+          <I.back /> <span className="ib-btn-label">Inbox</span> <kbd>Esc</kbd>
         </button>
         <span className="ib-sp" />
         {t.url && (
@@ -961,10 +969,10 @@ export function InboxThreadPane(props: {
           </a>
         )}
         <button type="button" className="btn sm ghost" onClick={() => setSnoozing((x) => !x)} data-tip="Snooze · H">
-          <I.clock /> Snooze <kbd>H</kbd>
+          <I.clock /> <span className="ib-btn-label">Snooze</span> <kbd>H</kbd>
         </button>
         <button type="button" className="btn sm ghost" onClick={done} data-tip="Done · E">
-          <I.check /> Done <kbd>E</kbd>
+          <I.check /> <span className="ib-btn-label">Done</span> <kbd>E</kbd>
         </button>
       </header>
       {snoozing && (
@@ -1001,7 +1009,7 @@ export function InboxThreadPane(props: {
               <button key={f.m.id} type="button" className="ib-fold" onClick={() => openIds([f.m.id])}>
                 <b>{f.m.fromMe ? "You" : f.m.from.replace(/\s*<.*>$/, "")}</b>
                 <span className="ib-fold-text">{readable(f.m.text).replace(/\s+/g, " ").slice(0, 200)}</span>
-                <span className="ib-at">{time(f.m.at, now)}</span>
+                <span className="ib-at">{timeFull(f.m.at, now)}</span>
               </button>
             ) : (
               <button key={`more-${f.ids[0]}`} type="button" className="ib-more" onClick={() => setUnfold(true)}>
@@ -1098,7 +1106,9 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
   const [busy, setBusy] = useState(false);
   const model = data.auto?.resolved?.model;
   return (
-    <div className="ib-nosession">
+    <div className="ib-nosession-wrap">
+      <header className="ib-nosession-head">{t?.subject || t?.people.join(", ") || "Conversation"}</header>
+      <div className="ib-nosession">
       <div className="ib-empty-ico">
         <I.message />
       </div>
@@ -1139,6 +1149,7 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
         </button>
       </div>
       {model && <p className="muted ib-model-line">Runs on {niceModel(model)}. Change it in Inbox › Channels and style.</p>}
+      </div>
     </div>
   );
 }

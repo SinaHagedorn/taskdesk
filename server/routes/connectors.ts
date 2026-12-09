@@ -1,3 +1,5 @@
+import { OPENROUTER_CALLBACK } from '../openrouterlogin.ts';
+import { openRouterCallback } from './accounts.ts';
 // Connectors (MCP servers) per folder, and finishing a connector's OAuth sign-in.
 // Multiplayer: everything is the signed-in person's own: their taskdesk (run as their Linux user, kit.ts) for the
 // connectors, keys and gateway logins, and their own folder rules.
@@ -147,6 +149,7 @@ export async function googleSignin(ctx: Ctx, req: http.IncomingMessage, res: htt
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
+    if (url.pathname === OPENROUTER_CALLBACK) return openRouterCallback(ctx, req, res, url);
     if (parts[0] === 'oauth' && parts[1] === 'cb') return oauthCallback(ctx, req, res, url);
     if (parts[0] === 'oauth' && parts[1] === 'google') return googleSignin(ctx, req, res, url);
     if (parts[1] === 'connectors') {

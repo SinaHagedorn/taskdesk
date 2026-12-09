@@ -1,6 +1,8 @@
 // Multiplayer screens (a shared server with people.json): the person's own connectors and keys (their taskdesk on
 // the server), and the Claude accounts with their owners, sharing and the person's own order. Single-user Taskdesk
 // never shows these; it keeps Connectors.tsx and the ⇧A dialog in dialogs.tsx. The Models page (⇧A) is ModelsPage.tsx.
+import { CopySignInLink } from './CopySignInLink.tsx';
+import { reserveLoginTab } from './tourSignIn.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
@@ -84,8 +86,10 @@ export function Sharing({ a, onSaved, onError, onChange }: { a: TeamAccount; onS
 }
 
 /** Add a Claude account (or sign one in again): its email address, then Claude's sign-in page, then the code it shows. No name: accounts show as their email. */
-export function AddAccount({ again, onDone, onCancel }: { again?: TeamAccount; onDone: (message: string) => void; onCancel: () => void }) {
+export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { again?: TeamAccount; openBrowser?: boolean; onDone: (message: string) => void; onCancel: () => void }) {
   const [email, setEmail] = useState('');
+  const loginTab = useRef<Window | null>(null);
+  const opened = useRef(false);
   const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());
   // The fields are read from the page when a button is pressed, not only from React state: an agent's computer use
   // (accessibility "set value") changes the field without an input event, and the buttons must still work.
@@ -113,6 +117,10 @@ export function AddAccount({ again, onDone, onCancel }: { again?: TeamAccount; o
     const value = emailNow().trim();
     if (!isEmail(value)) return setError('Enter the email address of the Claude account.');
     setEmail(value);
+    if (openBrowser) {
+      opened.current = false;
+      loginTab.current = reserveLoginTab();
+    }
     start({ email: value });
   };
   useEffect(() => {
@@ -120,6 +128,16 @@ export function AddAccount({ again, onDone, onCancel }: { again?: TeamAccount; o
   }, [again, start]);
   // The flow runs on the server: ask for its state until it has the link, then until the code went through.
   const state = flow?.state;
+  useEffect(() => {
+    if (!openBrowser || !flow?.url || opened.current) return;
+    opened.current = true;
+    const tab = loginTab.current;
+    if (tab && !tab.closed) tab.location.href = flow.url;
+    else if (!tab && navigator.userAgent.includes('Electron')) window.open(flow.url, '_blank', 'noopener');
+  }, [flow?.url, openBrowser]);
+  useEffect(() => {
+    if (error && !opened.current) loginTab.current?.close();
+  }, [error]);
   useEffect(() => {
     if (!flow || state === 'done' || state === 'failed' || state === 'cancelled' || (state === 'url' && !busy)) return;
     const t = setTimeout(() => api.addAccountStatus(flow.id).then(setFlow).catch((e) => setError((e as Error).message)), 800);
@@ -129,6 +147,7 @@ export function AddAccount({ again, onDone, onCancel }: { again?: TeamAccount; o
     if (state === 'done') onDone(again ? `${again.name} is signed in again.` : `${emailNow().trim().toLowerCase()} added. Everyone's tasks can use it.`);
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   const cancel = () => {
+    loginTab.current?.close();
     if (flow && (state === 'url' || state === 'starting' || state === 'code-sent')) void api.addAccountCancel(flow.id).catch(() => {});
     onCancel();
   };
@@ -193,6 +212,7 @@ export function AddAccount({ again, onDone, onCancel }: { again?: TeamAccount; o
             <a className="btn sm primary" href={flow.url} target="_blank" rel="noreferrer" data-here="">
               Open sign-in page <I.external />
             </a>
+            <CopySignInLink key={flow.url} url={flow.url} />
           </div>
           <div className="team-add-step">
             <span className="team-step-n">2</span>

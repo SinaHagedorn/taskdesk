@@ -141,3 +141,20 @@ test('Change Server…: Cancel loads the server again although no retry waits', 
   assert.equal(c.mayRetry({ loading: false, waiting: false, changing: false }), false);
   assert.equal(c.mayRetry({ loading: true, waiting: true, changing: true }), false);
 });
+
+test('the app’s own service: Linux waits for it and offers a server as the second choice', () => {
+  const linux = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, mac: false, selfService: true });
+  assert.equal(linux.kind, 'starting');
+  assert.equal(linux.ask, false);
+  assert.equal(linux.server2, true);
+  // Without a service of its own the Linux app asks for the address, as before.
+  const client = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, mac: false });
+  assert.equal(client.kind, 'noservice');
+  assert.equal(client.ask, true);
+  assert.equal(client.server2, false);
+  // Change Server… still asks, with its Cancel.
+  const changing = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, mac: true, selfService: true, changing: true });
+  assert.equal(changing.kind, 'noservice');
+  assert.equal(changing.server2, false);
+  assert.match(decodeURIComponent(c.offlinePage(linux)), /Connect to a server instead/);
+});

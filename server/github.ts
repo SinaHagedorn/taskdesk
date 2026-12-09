@@ -9,10 +9,13 @@ import type { Person } from './people.ts';
 import { runAs } from './runas.ts';
 
 /** What the terminal runs: the web sign-in (one-time code) with the scopes agents need (repos, workflows), then git's
- *  credential helper, so `git push` over https uses the same login. The terminal runs on a server without a browser:
- *  `GH_BROWSER=true` makes gh's "open the browser" step succeed silently (instead of failing with xdg-open errors after
- *  Enter); the app opens github.com/login/device in the person's own browser (web/api.ts `githubLogin`). */
-export const GH_LOGIN_COMMAND = 'GH_BROWSER=true gh auth login --hostname github.com --git-protocol https --web --scopes workflow && gh auth setup-git';
+ *  credential helper, so `git push` over https uses the same login. `GH_PROMPT_DISABLED=1`: in a home without a gh
+ *  config, gh would first ask "Authenticate Git with your GitHub credentials? (Y/n)" (and query the terminal), which
+ *  the welcome tour never answers; without prompts it prints the code and "Open this URL to continue in your web
+ *  browser: https://github.com/login/device" and waits for the approval (web/tourSignIn.ts). The terminal runs on a
+ *  server without a browser: `GH_BROWSER=true` makes gh's "open the browser" step succeed silently (instead of failing
+ *  with xdg-open errors); the app opens github.com/login/device in the person's own browser (web/api.ts `githubLogin`). */
+export const GH_LOGIN_COMMAND = 'GH_PROMPT_DISABLED=1 GH_BROWSER=true gh auth login --hostname github.com --git-protocol https --web --scopes workflow && gh auth setup-git';
 
 /** The login name from `gh api user --jq .login` output; null for anything that is not one. */
 export function parseLogin(out: string): string | null {

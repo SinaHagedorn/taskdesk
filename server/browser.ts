@@ -914,6 +914,8 @@ export class LiveView {
   private lastFrame: Frame | null = null;
   private casting = false;
   private manualPause = false;
+  /** The task whose agent the person took the tab from (Take over); its agent hears when they hand it back. */
+  private takenFrom: string | null = null;
   private moving = false;
   private agentWas = false;
   private timer: NodeJS.Timeout | null = null;
@@ -1710,6 +1712,7 @@ export class LiveView {
       this.timer = null;
       // Nobody watches: stop the screencast, keep the tab. Agents go on (a pause by the person ends with the view).
       this.manualPause = false;
+      this.takenFrom = null;
       this.syncPause();
       if (this.cdp && this.session && this.casting) await this.cdp.call('Page.stopScreencast', {}, this.session).catch(() => {});
       if (this.cdp && this.session) {
@@ -2082,7 +2085,10 @@ export class LiveView {
         if (v.parked) {
           v.fit = null;
           // Like leaving: a pause by the person ends when nobody watches.
-          if (![...this.viewers].some((x) => !x.parked)) this.manualPause = false;
+          if (![...this.viewers].some((x) => !x.parked)) {
+            this.manualPause = false;
+            this.takenFrom = null;
+          }
           this.syncPause();
           await this.applyFit();
           if (this.casting && this.session && ![...this.viewers].some((x) => !x.parked)) {
@@ -2096,10 +2102,21 @@ export class LiveView {
         void this.snapshot().catch(() => {});
         return this.pushState();
       }
-      case 'pause':
-        this.manualPause = !!m.on;
+      case 'pause': {
+        // Take over (on) and Hand back (off), the same from every client (web, phone apps). Handing back also tells the
+        // agent the tab was taken from to go on: its browser call may have ended while it waited, or its turn with it.
+        const on = !!m.on;
+        if (on && !this.manualPause) {
+          const fallback = typeof m.task === 'string' ? m.task : this.target ? tabTask(this.profile, this.target).task : undefined;
+          this.takenFrom = agentAction(this.profile)?.task ?? fallback ?? null;
+        }
+        const back = !on && this.manualPause ? this.takenFrom : null;
+        if (!on) this.takenFrom = null;
+        this.manualPause = on;
         this.syncPause();
+        if (back) handBackTo(this.profile, back, typeof m.note === 'string' ? m.note : '');
         return this.pushState();
+      }
       case 'refresh':
         this.lastFrame = null;
         return this.snapshot();
@@ -2226,6 +2243,19 @@ function saveTabTasks() {
   }, 2_000);
   saveTimer.unref();
 }
+/** Who tells a task's agent that the person handed the tab back (runner.ts sets it; browser.ts cannot import it). */
+let handBackHook: ((profile: string, task: string, note: string) => void) | null = null;
+export function onHandBack(fn: (profile: string, task: string, note: string) => void) {
+  handBackHook = fn;
+}
+function handBackTo(profile: string, task: string, note: string) {
+  try {
+    handBackHook?.(profile, task, note);
+  } catch {
+    // a message that cannot go out never breaks the live view
+  }
+}
+
 /** The task whose agent's browser call runs now, per profile (null between calls). */
 const callingTask = new Map<string, string | null>();
 

@@ -88,6 +88,8 @@ ok "menu entry, icon and sign-in start"
 # 3. Update A → B through the app's own updater.
 if [ -n "$B" ]; then
   [ -n "$VB" ] || fail "-B needs -VersionB"
+  # Build B is a new build: on the edge channel until a promotion (electron/updater.cjs, docs/RELEASING.md).
+  export TASKDESK_UPDATE_CHANNEL=edge
   if [ "$B" = github ]; then
     unset TASKDESK_UPDATE_API
   else

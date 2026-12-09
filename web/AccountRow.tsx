@@ -7,7 +7,10 @@ import { LANGUAGES, useT, type Lang } from './i18n.ts';
 import { Avatar } from './Team.tsx';
 import { personColor } from './team.ts';
 
-export const DOCS_URL = 'https://github.com/linedesk/taskdesk/tree/master/docs';
+/** How long the open side menu stays while the pointer is on its way to it. */
+const SUB_DELAY = 300;
+
+export const DOCS_URL = 'https://taskdesk.dev/docs/';
 
 export function AccountRow({ person, name, admin, connected, lang, onLanguage, onSettings, onUsage, onShortcuts, onTour, onReport, onSignOut }: {
   /** The person's id on a shared server; null for a single person (then the avatar shows the name's initial). */
@@ -29,7 +32,19 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
   const [open, setOpen] = useState(false);
   const [sub, setSub] = useState<'language' | 'help' | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  // Hover intent, like macOS menus: while a side menu is open, the way to it may cross the gap or a neighbouring row
+  // (Help's menu opens upward, over Language). So a change away from the open side menu waits a moment and is
+  // dropped once the pointer is back on that side menu or its row.
+  const timer = useRef<number | undefined>(undefined);
+  const hover = (next: 'language' | 'help' | null) => {
+    window.clearTimeout(timer.current);
+    if (next === sub) return;
+    if (sub === null) return setSub(next);
+    timer.current = window.setTimeout(() => setSub(next), SUB_DELAY);
+  };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
+    window.clearTimeout(timer.current);
     if (!open) return setSub(null);
     const off = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && (e.stopImmediatePropagation(), setOpen(false));
@@ -39,7 +54,7 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
   }, [open]);
   const go = (fn: () => void) => () => (setOpen(false), fn());
   const item = (icon: ReactNode, label: string, run: () => void, key?: string) => (
-    <button type="button" role="menuitem" onClick={go(run)} onMouseEnter={() => setSub(null)}>
+    <button type="button" role="menuitem" onClick={go(run)} onMouseEnter={() => hover(null)}>
       <span className="acct-menu-icon">{icon}</span>
       <span className="acct-menu-label">{label}</span>
       {key && <kbd>{key}</kbd>}
@@ -51,12 +66,12 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
         <div className="acct-menu" role="menu">
           {item(<I.gear />, t('Settings'), onSettings, '⌘,')}
           {item(<I.gauge />, t('Usage'), onUsage, '⇧A')}
-          <button type="button" role="menuitem" onClick={go(onShortcuts)} onMouseEnter={() => setSub(null)} data-hint="help">
+          <button type="button" role="menuitem" onClick={go(onShortcuts)} onMouseEnter={() => hover(null)} data-hint="help">
             <span className="acct-menu-icon"><I.keyboard /></span>
             <span className="acct-menu-label">{t('Shortcuts')}</span>
             <kbd>?</kbd>
           </button>
-          <div className="acct-menu-sub" onMouseEnter={() => setSub('language')} onMouseLeave={() => setSub(null)}>
+          <div className="acct-menu-sub" onMouseEnter={() => hover('language')} onMouseLeave={() => hover(null)}>
             <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={sub === 'language'} className={sub === 'language' ? 'on' : ''} onClick={() => setSub('language')}>
               <span className="acct-menu-icon"><I.globe /></span>
               <span className="acct-menu-label">{t('Language')}</span>
@@ -79,7 +94,7 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
               </div>
             )}
           </div>
-          <div className="acct-menu-sub" onMouseEnter={() => setSub('help')} onMouseLeave={() => setSub(null)}>
+          <div className="acct-menu-sub" onMouseEnter={() => hover('help')} onMouseLeave={() => hover(null)}>
             <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={sub === 'help'} className={sub === 'help' ? 'on' : ''} onClick={() => setSub('help')}>
               <span className="acct-menu-icon"><I.question /></span>
               <span className="acct-menu-label">{t('Help')}</span>

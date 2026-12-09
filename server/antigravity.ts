@@ -221,7 +221,7 @@ export type ToolEv = { kind: 'tool'; name: string; summary: string; input: strin
 export type Sink = {
   text: (text: string) => void;
   tool: (callId: string, ev: ToolEv, done: boolean) => void;
-  context: (used: number) => void;
+  context: (used: number, capacity: number) => void;
   title?: (title: string) => void;
 };
 
@@ -324,7 +324,10 @@ export class Updates {
         return;
       }
       case 'usage_update':
-        if (typeof u.used === 'number' && u.used > 0) this.sink.context(u.used);
+        if (typeof u.used === 'number' && Number.isSafeInteger(u.used) && u.used >= 0
+          && typeof u.size === 'number' && Number.isSafeInteger(u.size) && u.size > 0) {
+          this.sink.context(u.used, u.size);
+        }
         return;
       case 'session_info_update':
         if (typeof u.title === 'string' && u.title) this.sink.title?.(u.title);

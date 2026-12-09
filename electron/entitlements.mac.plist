@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The macOS app's entitlements under the hardened runtime (scripts/mac-sign.mjs signs the app, its helpers and every
+  binary of Contents/Resources/service with them). Not sandboxed, so no network or file entitlements.
+  - allow-jit, allow-unsigned-executable-memory: V8 in Electron and in the service's own Node.
+  - disable-library-validation: the service's Node loads native modules (node-pty, sharp) that npm built, signed by
+    their makers or ad hoc, not with our Team ID.
+  - automation.apple-events: Chrome and window tiling over Apple Events (NSAppleEventsUsageDescription).
+  - device.audio-input: dictation (hold fn) records from the microphone (NSMicrophoneUsageDescription).
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+</dict>
+</plist>

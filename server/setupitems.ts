@@ -28,9 +28,12 @@ export type SetupItem = {
   manual: { open?: string; label: string; steps: string[]; terminal?: 'github' };
   /** For the setup agent: what it does, what the person still does, and how it checks. */
   agent: { how: string; you: string; check: string };
+  /** Other words on a server (`itemsFor('server')`): the base item is for a local install (the desktop app's own service). */
+  server?: Partial<Pick<SetupItem, 'title' | 'about' | 'recommended' | 'manual' | 'agent'>>;
 };
 
-/** The checklist, in its order. */
+/** The checklist, in its order: on a local install (the desktop app's own service) the model, GitHub, then the offer
+ *  of a server of the person's own early, then the rest. A server has its own order (SERVER_FIRST). */
 export const SETUP_ITEMS: SetupItem[] = [
   {
     id: 'model',
@@ -44,22 +47,60 @@ export const SETUP_ITEMS: SetupItem[] = [
     },
   },
   {
-    id: 'place',
-    title: 'Where agents run',
+    id: 'github',
+    title: 'GitHub',
     optional: true,
-    about: 'A server (recommended: the full experience, keeps working while this computer sleeps), or this computer.',
+    recommended: true,
+    about: 'Agents clone your repos, push branches and open pull requests as you. It is also how you report a Taskdesk bug or idea best: an agent opens the issue and, when it can, the fix as a pull request.',
+    manual: {
+      terminal: 'github',
+      label: 'Sign in to GitHub',
+      steps: ['Sign in to GitHub opens a terminal here and github.com/login/device in your browser. Type the code the terminal shows on that page.', 'Agents then use that login for git and the GitHub CLI, also for Taskdesk bug reports and fixes (Report a bug, ⇧Q).'],
+    },
+    agent: {
+      how: 'Check `gh auth status`. When it is not signed in, put the sign-in on a command card for the person: `GH_PROMPT_DISABLED=1 GH_BROWSER=true gh auth login --hostname github.com --git-protocol https --web --scopes workflow && gh auth setup-git` (the terminal shows a one-time code; the person types it at github.com/login/device). Never ask for a token in the chat.',
+      you: 'Type a one-time code at github.com/login/device',
+      check: '`gh auth status` shows the login; `GET /api/setup-items`: github done',
+    },
+  },
+  {
+    id: 'place',
+    title: 'Your own server',
+    optional: true,
+    recommended: true,
+    about: 'Taskdesk runs on this computer now. A server of your own keeps your agents working while this computer sleeps, and adds passwords and payments with your approval, protected mail and SMS codes. This computer stays fully usable without one.',
     manual: {
       label: 'Show steps',
       steps: [
-        'Keep this computer, or set up a server: in the desktop app, File › Set Up a New Server… (no SSH: you paste the user data it gives you when you create the machine with any cloud provider, docs/deploy.md).',
-        'At the end of the setup you get a join link (taskdesk://join?…) with a QR code. The desktop app joins with it by itself; on another computer paste it with File › Change Server… (or open the link), on the phone scan the QR code.',
-        'Already have a server? Join it the same way, with a new link from Settings › Taskdesk network on a device that is in, or sudo taskdesk-join on the server.',
+        'Desktop app: File › Set Up a New Server… › Create my server: pick the provider (Hetzner CX33 about €8.49 a month, or a Hostinger KVM 2 you bought), paste its API token, click Create.',
+        'Or Make a setup token there (in a browser: taskdesk.dev/setup/) and paste the user data it shows into a new Ubuntu 24.04 machine (4 vCPU, 8 GB RAM); docs/deploy.md says where for each provider.',
+        'The setup page shows the install step by step (10 to 15 minutes). At the end the desktop app asks to join the server: confirm it.',
+        'A server you already have: over SSH run curl -fsSL https://taskdesk.dev/install.sh | sudo bash, then paste the join code it prints (File › Change Server…).',
       ],
     },
     agent: {
-      how: 'Mac: recommend a server strongly and advise against running the agents on this Mac (far more knobs to turn, they stop when it sleeps, passwords, payments, protected mail and SMS codes need a server); ask once. For a server: the person sets it up from the desktop app (File › Set Up a New Server…, docs/deploy.md "Without SSH": a setup token in user data, any cloud provider, no SSH) and the app joins with the join link at the end; a server they already have gives a new join link (Settings › Taskdesk network there, or `sudo taskdesk-join`). Never ask for root@, an SSH login, a hostname or a Tailscale address for this; the join link is the only thing the desktop app needs. Places over SSH (`POST /api/places`) are extra machines for agents, not the way to a Taskdesk server. Server: nothing to do.',
-      you: 'Choose; for a server: create a machine with the user data the desktop app gives you, then the app joins by itself',
-      check: 'Mac: the desktop app shows the server (`GET /api/setup` there says mode server). Server: nothing to check',
+      how: [
+        'Taskdesk runs on this computer (the desktop app with its local service). Offer a server of the person\'s own: recommended, never required; this computer stays fully usable when they say no. Explain why in two or three short lines: agents keep working while this computer sleeps or is closed; passwords and payment cards with the person\'s approval, protected mail and calendar, SMS codes and the server browser need a server; the phone app reaches it from anywhere. Recommend Hetzner Cloud CX33 (4 vCPU, 8 GB, about €8.49 a month) or Hostinger KVM 2 (2 vCPU, 8 GB, about $9 a month on a 2-year plan, $15 after; bought at Hostinger first). Options: "Set up a server (Recommended)", "I already have a server", "Later", "No, keep this computer". Then walk the person through it, one step per card, and keep them in Taskdesk: give the exact link and the few clicks of their provider only, never a whole guide to read.',
+        '1. Create it from the desktop app (best): open "Create my server" (start page or File › Set Up a New Server… › Create my server; when `api_list` lists a call for it, make that call to open it). The person picks the provider (Hetzner, DigitalOcean, Vultr, Akamai, or a Hostinger VPS they bought), pastes an API token there (never in the chat), picks region and size with the price, and clicks Create. The app makes the machine, shows the install and joins after their yes. Signing up at the provider and paying is the person\'s own step: give the sign-up and token page links of their pick.',
+        '2. Without "Create my server" (an older app, another provider, the browser): the walkthrough of docs/deploy.md. The person opens File › Set Up a New Server… › Make a setup token (in a browser: taskdesk.dev/setup/); it shows the user data with the token inside, made on their device (never ask for it in the chat). One card with the provider\'s link and exact path to the user data field from the table in docs/deploy.md section 1; Ubuntu 24.04, 4 vCPU and 8 GB RAM (2 vCPU and 4 GB at least), a region near them. Hostinger and other VPS without a user data field: the one-line variant the page shows, pasted into the provider\'s browser terminal.',
+        '3. The install takes 10 to 15 minutes: the setup page shows each step, checks 443/tcp and 3478/udp from this computer and says which ports to open in the provider\'s firewall (docs/deploy.md, the firewall table). Go on with the next checklist items meanwhile and come back to this one when the page shows the join code.',
+        '4. Before the join, say plainly what moves over: tasks so far stay on this computer (the desktop app keeps them as private sessions, this computer only); new tasks run on the server. On the server its welcome tour connects the model account, offers to import connectors, keys and memory from this computer, and its own setup session sets up GitHub, repos and the rest.',
+        '5. The join: the desktop app asks "Join <host>?" with the server\'s address; the person confirms. Tick this item right before (note: the provider and the server\'s address), then end this session with report_done: the items still open continue on the server.',
+        '"I already have a server": Ubuntu 24.04 with root SSH. With SSH access you were given, run `curl -fsSL https://taskdesk.dev/install.sh | sudo bash` there yourself; it prints a join code at the end (`sudo taskdesk-join` makes a new one): the person pastes it into File › Change Server…, then steps 4 and 5. Or keep agents here and add the machine as a place to run tasks on over SSH (`POST /api/places`).',
+      ].join('\n     '),
+      you: 'Choose; for a server: an account at the cloud provider and its API token (or the user data), then confirm the join',
+      check: '`GET /api/setup-items`: place done (the desktop app has a server, or a place is online); on the server, its welcome tour opens',
+    },
+    server: {
+      title: 'Where agents run',
+      recommended: false,
+      about: 'A server (recommended: the full experience, keeps working while this computer sleeps), or this computer.',
+      manual: { open: 'places', label: 'Open places', steps: ['Settings › Places (⇧P)', 'Keep this computer, or add a server over SSH. For a server of its own, see docs/deploy.md.'] },
+      agent: {
+        how: 'Server: nothing to do (agents already run on this server).',
+        you: 'Nothing',
+        check: '`GET /api/places`: the place is online',
+      },
     },
   },
   {
@@ -79,23 +120,6 @@ export const SETUP_ITEMS: SetupItem[] = [
       how: 'Windows or Linux (only with a server): give the person the installer link (Windows: github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe; Linux: the AppImage, .deb or .rpm of the release `desktop`); on the first start it takes a join link (taskdesk://join?…) the person makes in Settings › Places › Taskdesk network (C; only they can, never an agent). Only on a server in a tailnet (no Taskdesk network): this server\'s https address with Tailscale on. Mac: the app is ~/Applications/Taskdesk.app (install.sh makes it); if it is missing, run `./scripts/install.sh` in ~/.taskdesk/app, then `open ~/Applications/Taskdesk.app`. Server: while the Mac is paired, run the install on it with `run_on_mac` (clone to ~/Source/taskdesk if missing, then `./scripts/install.sh`); else give the person that command for their Mac\'s terminal. Then the person joins with a join link (C), pasted in the app (File › Change Server…) or with `TASKDESK_JOIN=\'<link>\' ./scripts/install.sh`. Never ask for root@, SSH logins or a hostname. Taskdesk records the first request from the app.',
       you: 'Install the app (Windows, Linux: the installer; Mac: one command) and paste the join link',
       check: '`GET /api/setup-items`: desktop is done (Taskdesk saw a request from the desktop app)',
-    },
-  },
-  {
-    id: 'github',
-    title: 'GitHub',
-    optional: true,
-    recommended: true,
-    about: 'Agents clone your repos, push branches and open pull requests as you. It is also how you report a Taskdesk bug or idea best: an agent opens the issue and, when it can, the fix as a pull request.',
-    manual: {
-      terminal: 'github',
-      label: 'Sign in to GitHub',
-      steps: ['Sign in to GitHub opens a terminal here and github.com/login/device in your browser. Press Enter in the terminal and type the code it shows on that page.', 'Agents then use that login for git and the GitHub CLI, also for Taskdesk bug reports and fixes (Report a bug, ⇧Q).'],
-    },
-    agent: {
-      how: 'Check `gh auth status`. When it is not signed in, put the sign-in on a command card for the person: `GH_BROWSER=true gh auth login --hostname github.com --git-protocol https --web --scopes workflow && gh auth setup-git` (the person presses Enter in the terminal and types the one-time code at github.com/login/device). Never ask for a token in the chat.',
-      you: 'Type a one-time code at github.com/login/device',
-      check: '`gh auth status` shows the login; `GET /api/setup-items`: github done',
     },
   },
   {
@@ -146,6 +170,7 @@ export const SETUP_ITEMS: SetupItem[] = [
       open: 'passwords',
       label: 'Open passwords',
       steps: [
+        'Passwords is off until you have a vault: Open passwords (or Settings › Features › Passwords) turns it on.',
         'Quickest: Settings › Passwords › a Taskdesk vault. Import the export file of your password manager, or add logins one by one, and pick its level: fills at once, asks you, or never for agents. Keep payment cards in a vault that asks you.',
         'Or connect your password manager: in it, a vault (Bitwarden: a folder or collection, KeePassXC: a group) with the logins agents may use. Then Settings › Passwords: pick 1Password, Bitwarden or KeePassXC and add the vault with its read-only credential (1Password: a service-account token, Bitwarden: an API key and the master password, KeePassXC: the .kdbx path and password). It fills at once (free).',
         'Vaults that should ask you each time (and your cards): phone app › Settings › Protected › Website logins. You approve each one with your fingerprint or face.',
@@ -153,7 +178,7 @@ export const SETUP_ITEMS: SetupItem[] = [
       ],
     },
     agent: {
-      how: 'Explain in one card what this gives: agents sign in to websites (login_fill, login_otp) and pay (card_fill) with items from their password manager (Bitwarden or Vaultwarden, 1Password, or a KeePass file); the agent never sees a password or card number. Two tiers, one sentence each: free vaults fill at once; on-request vaults ask the person on the phone or the computer each time (fingerprint or face). Payment cards only in an on-request vault. The quickest start is a Taskdesk vault (the default; docs/passwords.md): Settings › Passwords, import the export file of the person\'s password manager or add logins, and pick the level (fills at once, asks you, never for agents). Or connect the manager the person uses, as a free vault in Settings › Passwords: 1Password (a read-only service account for one vault, 1Password › Developer › Service accounts, developer.1password.com/docs/service-accounts/get-started), Bitwarden or Vaultwarden (the account\'s API key and master password; best a separate account for agents; the vault is a folder or collection) or KeePassXC (a .kdbx on the server, its password, a group). The fields are hidden; never ask for a token or password in the chat. On-request vaults and cards: the phone app (Settings › Protected › Website logins), or the setup command of docs/logins.md "Setup" on a Mac. Sites that sign in with Google, Microsoft or Apple need that provider\'s login: in a vault, or signed in once in the server browser (⇧B). No password manager wanted: manual sign-ins in the server browser (⇧B) need nothing now: say so and mark the item done.',
+      how: 'Explain in one card what this gives: agents sign in to websites (login_fill, login_otp) and pay (card_fill) with items from their password manager (Bitwarden or Vaultwarden, 1Password, or a KeePass file); the agent never sees a password or card number. Two tiers, one sentence each: free vaults fill at once; on-request vaults ask the person on the phone or the computer each time (fingerprint or face). Payment cards only in an on-request vault. Settings › Passwords only shows once the Passwords feature is on (it is off until a vault exists): before you send the person there, turn it on for them (`POST /api/settings` with `{features: {passwords: true}}`). The quickest start is a Taskdesk vault (the default; docs/passwords.md): Settings › Passwords, import the export file of the person\'s password manager or add logins, and pick the level (fills at once, asks you, never for agents). Or connect the manager the person uses, as a free vault in Settings › Passwords: 1Password (a read-only service account for one vault, 1Password › Developer › Service accounts, developer.1password.com/docs/service-accounts/get-started), Bitwarden or Vaultwarden (the account\'s API key and master password; best a separate account for agents; the vault is a folder or collection) or KeePassXC (a .kdbx on the server, its password, a group). The fields are hidden; never ask for a token or password in the chat. On-request vaults and cards: the phone app (Settings › Protected › Website logins), or the setup command of docs/logins.md "Setup" on a Mac. Sites that sign in with Google, Microsoft or Apple need that provider\'s login: in a vault, or signed in once in the server browser (⇧B). No password manager wanted: manual sign-ins in the server browser (⇧B) need nothing now: say so and mark the item done.',
       you: 'Make a vault for agents in your password manager; type its read-only credential into hidden fields',
       check: '`login_list` lists at least one login and `card_list` the cards when there are some (never print a secret)',
     },
@@ -236,14 +261,14 @@ export const SETUP_ITEMS: SetupItem[] = [
       label: 'Show QR code',
       steps: [
         'iPhone: the public beta on TestFlight (testflight.apple.com/join/5MjGPRa6), or build it on a Mac with Xcode (SETUP.md, "iPhone and iPad app"): iPhone on the cable, then pnpm mobile:install in ~/Source/taskdesk.',
-        'Android: Google Play is coming soon; for now the APK on github.com/taskdeskdev/taskdesk/releases/tag/android-preview (docs/android.md).',
+        'Android: Google Play is coming soon; until then the Taskdesk team adds testers to its internal test on Google Play (ask in an issue on github.com/taskdeskdev/taskdesk), or build it yourself (docs/android.md).',
         'On a server with the Taskdesk network: Settings › Places › Taskdesk network › P shows a phone join code; one scan joins and pairs, no Tailscale on the phone. Otherwise Tailscale on the phone, in the same tailnet.',
         'Settings › Phone app (⇧I) shows the pairing QR code: scan it on the app\'s pairing screen, then confirm in the app. On the iPhone the Camera app opens it too; on Android scan it in the app, not with the camera app.',
       ],
     },
     agent: {
-      how: 'Android: the APK on the release android-preview (docs/android.md; Google Play is not live yet). iPhone: the public TestFlight beta (testflight.apple.com/join/5MjGPRa6), else: Check that the Mac has Xcode with the iOS platform and xcodegen (`brew install xcodegen`); install what is missing (through `run_on_mac` on a server). The person plugs the phone in, unlocked, with Developer Mode on; then run `pnpm mobile:install` in their Taskdesk checkout on the Mac (`TASKDESK_TEAM=<their Apple team id>` and `TASKDESK_BUNDLE_ID=<a bundle id of theirs>` when the default one is taken; on a server add `TASKDESK_PAIR=skip`). Then the person opens the pairing QR code with ⇧I, or on a server with the Taskdesk network the phone join code (Settings › Places › Taskdesk network, P), which joins and pairs in one scan (both carry the phone key, so agents never fetch them). Push needs their own APNs key (`scripts/push-key.sh`, they type it).',
-      you: 'Android: install the APK. iPhone: TestFlight, or sign in to Xcode with your Apple ID, plug in the iPhone and allow Developer Mode. Then scan the QR code on the app\'s pairing screen',
+      how: 'Android: Google Play is not live yet; the Taskdesk team adds testers to its internal test on Google Play (the person asks in an issue on github.com/taskdeskdev/taskdesk), or it is built from android/ (docs/android.md). iPhone: the public TestFlight beta (testflight.apple.com/join/5MjGPRa6), else: Check that the Mac has Xcode with the iOS platform and xcodegen (`brew install xcodegen`); install what is missing (through `run_on_mac` on a server). The person plugs the phone in, unlocked, with Developer Mode on; then run `pnpm mobile:install` in their Taskdesk checkout on the Mac (`TASKDESK_TEAM=<their Apple team id>` and `TASKDESK_BUNDLE_ID=<a bundle id of theirs>` when the default one is taken; on a server add `TASKDESK_PAIR=skip`). Then the person opens the pairing QR code with ⇧I, or on a server with the Taskdesk network the phone join code (Settings › Places › Taskdesk network, P), which joins and pairs in one scan (both carry the phone key, so agents never fetch them). Push needs their own APNs key (`scripts/push-key.sh`, they type it).',
+      you: 'Android: join the internal test on Google Play (ask the Taskdesk team). iPhone: TestFlight, or sign in to Xcode with your Apple ID, plug in the iPhone and allow Developer Mode. Then scan the QR code on the app\'s pairing screen',
       check: 'The phone shows up (`GET /api/setup-items`: iphone done) and a test push arrives',
     },
   },
@@ -291,8 +316,10 @@ export const SETUP_ITEMS: SetupItem[] = [
 export const SERVER_FIRST: ItemId[] = ['model', 'github', 'logins', 'iphone'];
 
 export const itemsFor = (platform: Platform, list: SetupItem[] = SETUP_ITEMS) => {
-  const here = list.filter((i) => !i.only || i.only === platform);
-  if (platform !== 'server') return here;
+  const here = list.filter((i) => !i.only || i.only === platform).map(({ server, ...i }): SetupItem => (server && platform === 'server' ? { ...i, ...server } : i));
+  return platform === 'server' ? orderServer(here) : here;
+};
+const orderServer = (here: SetupItem[]) => {
   const rank = (i: SetupItem) => (SERVER_FIRST.includes(i.id) ? SERVER_FIRST.indexOf(i.id) : SERVER_FIRST.length);
   return here.map((i, n) => ({ i, n })).sort((a, b) => rank(a.i) - rank(b.i) || a.n - b.n).map((x) => x.i);
 };
@@ -332,11 +359,7 @@ export const openItems = (items: SetupItem[], statuses: ItemStatus[]) => items.f
 export type Action = 'done' | 'undone' | 'skip' | 'decline' | 'unskip';
 export const ACTIONS: Action[] = ['done', 'undone', 'skip', 'decline', 'unskip'];
 /** A change to the stored part. `by` only for done. */
-/** The one item that cannot wait: without a model account no agent runs, so "later" and "no" do not apply to it. */
-export const MANDATORY: ItemId = 'model';
-
 export function applyAction(s: Stored, id: ItemId, action: Action, by: 'agent' | 'person', note?: string, now = Date.now()): Stored {
-  if (id === MANDATORY && (action === 'skip' || action === 'decline')) return s;
   const skipped = { ...s.skipped };
   const declined = { ...(s.declined ?? {}) };
   const done = { ...s.done };

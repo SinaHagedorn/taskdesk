@@ -2,8 +2,8 @@
   "name": "taskdesk",
   "private": true,
   "type": "module",
-  "version": "0.3.0",
-  "description": "Mac app for background Claude Code agents: one task, one session, works until done or it needs you",
+  "version": "0.3.2",
+  "description": "Cross-platform desktop and mobile apps for background AI agents, supporting multiple AI models and providers.",
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -30,8 +30,9 @@ export function gateDecision(r: GateResult): GateDecision {
 /** A gate that went wrong, for the care failure log (care.ts; pure): a timeout, or an exit other than 0 (run) and 1 /
  *  TASKDESK_SKIP (skip). null: the gate worked. */
 export function gateFailure(r: GateResult): 'gate-timeout' | 'gate-error' | null {
+  if (r.code === SKIP_CODE || new RegExp(`^${SKIP_MARKER}\\b`, 'm').test(r.out)) return null;
   if (r.timedOut) return 'gate-timeout';
-  if (r.code === 0 || r.code === SKIP_CODE || new RegExp(`^${SKIP_MARKER}\\b`, 'm').test(r.out)) return null;
+  if (r.code === 0) return null;
   return 'gate-error';
 }
 

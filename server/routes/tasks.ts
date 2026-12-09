@@ -180,6 +180,9 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
 
 /** What a slash command's result needs to know of a task (slashout.ts). */
 async function slashData(task: Task, name: SlashOutName): Promise<SlashData> {
+  const provided = getProvider(task.provider);
+  const reported = task.reportedContext?.provider === provided.id ? task.reportedContext : undefined;
+  const nativeClaude = engineOf(provided) === 'claude';
   const window = task.contextWindow ?? (task.channel === 'whatsapp' ? CHAT_WINDOW : getSettings(task.owner ?? currentPerson()).fullContext ? FULL_WINDOW : (compactWindow() ?? 400_000));
   const evs = getEvents(task.id);
   const d: SlashData = {
@@ -190,8 +193,9 @@ async function slashData(task: Task, name: SlashOutName): Promise<SlashData> {
     folder: task.cwd,
     sessionId: task.sessionId ?? null,
     account: task.account ?? null,
-    contextUsed: task.contextUsed,
-    window,
+    contextUsed: reported?.used ?? (nativeClaude ? task.contextUsed : undefined),
+    window: reported?.capacity ?? (nativeClaude ? window : 0),
+    reportedWindow: !nativeClaude,
     compactions: evs.filter((e) => e.kind === 'compact' && !e.hidden).map((e) => ({ at: e.at, before: (e as { before: number }).before, after: (e as { after?: number }).after })),
   };
   if (name === 'status' && !task.incognito) {
@@ -1064,7 +1068,7 @@ export function register(router: Router) {
           if (task.incognito) return json(res, 400, { error: 'An incognito task keeps its session to itself.' });
           if (isRunning(task.id)) return json(res, 409, { error: 'The agent is working: clear the conversation when it is done.' });
           if (!task.sessionId) return json(res, 200, { ok: true, already: true });
-          updateTask(task.id, { sessionId: null, lastUuid: null, resumeAt: null, contextUsed: undefined });
+          updateTask(task.id, { sessionId: null, lastUuid: null, resumeAt: null, contextUsed: undefined, reportedContext: undefined });
           activity(task.id, 'provider', 'Conversation cleared: the next message starts a new session', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }

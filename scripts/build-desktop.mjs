@@ -1,20 +1,23 @@
 #!/usr/bin/env node
-// Builds the Taskdesk desktop app for Windows and Linux from the Electron of node_modules, the way install.sh builds
-// the Mac app: Electron's own files, its executable renamed to Taskdesk (on Windows with our icon and version info,
-// rcedit), our electron/ files as its app. The folder runs as it is (unzip it anywhere, start Taskdesk.exe); the
-// installer (Windows) installs it per person and keeps it up to date (electron/updater.cjs); on Linux the AppImage does
-// the same, next to a .deb and an .rpm (scripts/desktop-linux.mjs). The app is only a window
-// on a Taskdesk server; the address comes from the start page or `Taskdesk.exe --server=https://…`.
+// Builds the Taskdesk desktop app from the Electron of node_modules: Electron's own files, its executable renamed to
+// Taskdesk (on Windows with our icon and version info, rcedit), our electron/ files as its app. The macOS and Linux
+// apps also carry the Taskdesk service (scripts/desktop-service.mjs: server, web UI, kit, node_modules and a Node of
+// their own in resources/service) and start it themselves when no server is set (electron/localservice.cjs), so the
+// app is all a person needs. The Windows app stays a window on a Taskdesk server (start page, `--server=https://…`).
+// The installer (Windows) installs it per person and keeps it up to date (electron/updater.cjs); on Linux the AppImage
+// does the same, next to a .deb and an .rpm (scripts/desktop-linux.mjs); on macOS Squirrel.Mac (the signed release).
 //
 //   node scripts/build-desktop.mjs [--out dist-desktop] [--version X.Y.Z] [--smoke] [--zip] [--installer]
 //   node scripts/build-desktop.mjs [--out dist-desktop] [--version X.Y.Z] [--smoke] [--zip] --linux
+//   node scripts/build-desktop.mjs [--out dist-desktop] [--version X.Y.Z] [--smoke] [--zip] [--installer] --mac
 //   node scripts/build-desktop.mjs --fingerprint
 //
 // Run it on the platform it builds for (pnpm installs that platform's Electron). --version sets the app's version
-// (default: package.json's). --zip packs the folder (Taskdesk-<platform>-<arch>.zip, with the tar of Windows 10+ or
-// zip on Linux). --smoke starts the built app once (TASKDESK_SMOKE=1: it draws its first page and quits) and fails
-// when it did not. --installer (Windows) makes the Squirrel installer in <out>/installer: TaskdeskSetup.exe, and the
-// RELEASES file and full .nupkg the updates come from (.github/workflows/desktop-release.yml publishes them).
+// (default: package.json's). --zip packs the folder (Taskdesk-<platform>-<arch>.zip, with the tar of Windows 10+, zip
+// on Linux, ditto on macOS). --smoke starts the built app once (TASKDESK_SMOKE=1: it draws its first page and quits)
+// and fails when it did not; an app with the service starts it (a fresh home, a free port) and waits for its page.
+// --installer (Windows) makes the Squirrel installer in <out>/installer: TaskdeskSetup.exe, and the RELEASES file and
+// full .nupkg the updates come from (.github/workflows/desktop-release.yml publishes them).
 // Code signing (Windows, scripts/windows-sign.mjs): with Azure Artifact Signing (AZURE_SIGNING_*) or a .pfx
 // (WINDOWS_CERT_FILE, WINDOWS_CERT_PASSWORD) every .exe and .dll of the app, Squirrel's own and TaskdeskSetup.exe are
 // signed (signtool, timestamped); without them it is unsigned and SmartScreen warns on the first start.
@@ -22,6 +25,10 @@
 // --require-net fails without Go (the release and CI do), else a build without Go only has no join codes.
 // --linux (Linux): Taskdesk-<arch>.AppImage, taskdesk_<arch>.deb, taskdesk-<arch>.rpm (when rpmbuild is installed)
 // and SHA256SUMS-linux in <out>; --smoke then also starts the AppImage once.
+// --mac (macOS, scripts/desktop-mac.mjs): <out>/Taskdesk-darwin-universal/Taskdesk.app, universal (arm64 + x64) and
+// ad hoc signed; --installer adds an unsigned <out>/Taskdesk.dmg to try it. The release signs and notarizes the app
+// with scripts/mac-sign.mjs (electron/entitlements.mac.plist) and makes its own dmg, zip and RELEASES.json from it.
+// (./scripts/install.sh still builds the Mac app of a checkout, without the service: that Mac runs its own copy.)
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,8 +44,9 @@ const opt = (name) => {
   return i >= 0 ? args[i + 1] : null;
 };
 const platform = process.platform;
-if (platform === 'darwin') {
-  console.error('On a Mac, ./scripts/install.sh builds and installs the app.');
+const MAC_BUILD = args.includes('--mac');
+if (!args.includes('--fingerprint') && (platform === 'darwin') !== MAC_BUILD) {
+  console.error(MAC_BUILD ? 'The Mac app is built on a Mac.' : 'On a Mac: --mac (the app with the service), or ./scripts/install.sh (this checkout\'s app).');
   process.exit(1);
 }
 const exeName = platform === 'win32' ? 'Taskdesk.exe' : 'taskdesk';
@@ -49,8 +57,9 @@ const out = path.join(outRoot, name);
 
 const electronDir = path.dirname(require.resolve('electron/package.json'));
 
-// --fingerprint: one hash of what the app is made of (its electron/ files, icons, this script, the packages' repository
-// files in deploy/linux, Electron's version).
+// --fingerprint: one hash of what the app is made of (its electron/ files, icons, the build scripts, the packages'
+// repository files in deploy/linux, the service it carries (server, web, kit, the lockfile, the pinned Node), the Mac's
+// Swift helpers and entitlements, Electron's version).
 // The release workflow publishes a new version only when it differs from the newest release's.
 if (args.includes('--fingerprint')) {
   const { createHash } = await import('node:crypto');
@@ -59,13 +68,20 @@ if (args.includes('--fingerprint')) {
     ...fs.readdirSync(path.join(root, 'electron')).filter((f) => !/\.test\.cjs$/.test(f) && /\.(cjs|html)$/.test(f)).sort().map((f) => `electron/${f}`),
     'assets/Taskdesk.ico',
     'assets/Taskdesk.png',
+    'assets/Taskdesk.icns',
     'scripts/build-desktop.mjs',
     'scripts/desktop-linux.mjs',
+    'scripts/desktop-mac.mjs',
+    'scripts/desktop-service.mjs',
+    'electron/entitlements.mac.plist',
+    ...fs.readdirSync(path.join(root, 'native')).filter((f) => f.endsWith('.swift')).sort().map((f) => `native/${f}`),
     // What the .deb/.rpm carry of our package repository.
     ...fs.readdirSync(path.join(root, 'deploy', 'linux')).sort().map((f) => `deploy/linux/${f}`),
     'scripts/windows-sign.mjs',
     // The Taskdesk network's helper (Go), built into the app.
     ...meshSources(),
+    // The service the macOS and Linux apps carry.
+    ...(await import('./desktop-service.mjs')).fingerprintFiles(root),
   ];
   for (const f of files) h.update(`${f}\0`).update(fs.readFileSync(path.join(root, f))).update('\0');
   h.update(`electron@${JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8')).version}`);
@@ -81,18 +97,107 @@ function meshSources() {
   return out;
 }
 
-/** Build taskdesk-net for this platform into `dir` (Go from PATH or GO); false when there is no Go. */
-function buildNet(dir) {
+/** Build taskdesk-net for this platform and `arch` into `dir` (Go from PATH or GO); false when there is no Go. */
+function buildNet(dir, arch = process.arch) {
   const go = process.env.GO || 'go';
   if (spawnSync(go, ['version'], { stdio: 'ignore' }).status !== 0) return false;
   const bin = path.join(dir, platform === 'win32' ? 'taskdesk-net.exe' : 'taskdesk-net');
   const r = spawnSync(go, ['build', '-trimpath', '-ldflags=-s -w', '-o', bin, './cmd/taskdesk-net'], {
     cwd: path.join(root, 'mesh'),
     stdio: 'inherit',
-    env: { ...process.env, CGO_ENABLED: '0', GOOS: platform === 'win32' ? 'windows' : platform, GOARCH: process.arch === 'x64' ? 'amd64' : process.arch },
+    env: { ...process.env, CGO_ENABLED: '0', GOOS: platform === 'win32' ? 'windows' : platform, GOARCH: arch === 'x64' ? 'amd64' : arch },
   });
   if (r.status !== 0 || !fs.existsSync(bin)) throw new Error('Building the Taskdesk network helper failed.');
   return true;
+}
+
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const version = opt('--version') || pkg.version;
+if (!/^\d+\.\d+\.\d+$/.test(version)) {
+  console.error(`--version must be X.Y.Z (got ${version}).`);
+  process.exit(1);
+}
+const electronVersion = JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8')).version;
+
+/** Our app into `app` (Electron's resources/app): every file of electron/ except tests (as in install.sh), the icons, and a package.json that names it. */
+function copyApp(app) {
+  fs.mkdirSync(path.join(app, 'electron'), { recursive: true });
+  for (const f of fs.readdirSync(path.join(root, 'electron'))) {
+    if (/\.test\.cjs$/.test(f) || !/\.(cjs|html)$/.test(f)) continue;
+    fs.copyFileSync(path.join(root, 'electron', f), path.join(app, 'electron', f));
+  }
+  fs.mkdirSync(path.join(app, 'assets'), { recursive: true });
+  for (const f of ['Taskdesk.ico', 'Taskdesk.png']) fs.copyFileSync(path.join(root, 'assets', f), path.join(app, 'assets', f));
+  fs.writeFileSync(
+    path.join(app, 'package.json'),
+    // desktopName: the Linux desktop entry the window belongs to (electron/linux.cjs).
+    `${JSON.stringify({ name: 'taskdesk', productName: 'Taskdesk', version, description: 'Taskdesk', author: 'Taskdesk', license: pkg.license, main: 'electron/main.cjs', desktopName: 'taskdesk.desktop' }, null, 2)}\n`,
+  );
+}
+
+/**
+ * The smoke test's environment. An app with the service starts its own on a free port with a fresh home (no person's
+ * data, never the service's sockets), and the test waits for the service's page; without one the start page is enough.
+ */
+async function smokeEnv(withService) {
+  const env = { ...process.env, TASKDESK_SMOKE: '1', TASKDESK_URL: 'http://127.0.0.1:9' };
+  for (const k of ['ELECTRON_RUN_AS_NODE', 'TASKDESK_SOCKET', 'TASKDESK_ADMIN_SOCKET', 'TASKDESK_DATA', 'TASKDESK_PORT']) delete env[k];
+  if (!withService) return { env, done: () => {} };
+  const { createServer } = await import('node:net');
+  const free = () =>
+    new Promise((ok, no) => {
+      const s = createServer().once('error', no);
+      s.listen(0, '127.0.0.1', () => {
+        const { port } = s.address();
+        s.close(() => ok(port));
+      });
+    });
+  const home = fs.mkdtempSync(path.join((await import('node:os')).tmpdir(), 'td-smoke-home-'));
+  Object.assign(env, { HOME: home, TASKDESK_URL: `http://127.0.0.1:${await free()}`, TASKDESK_MOBILE_PORT: String(await free()), TASKDESK_SMOKE_SERVICE: '1' });
+  return { env, done: () => fs.rmSync(home, { recursive: true, force: true }) };
+}
+
+/** Starts the built app (or the AppImage) once in smoke mode; ends the build when its page did not draw. */
+async function smoke(exe, extra, withService, label) {
+  const { env, done } = await smokeEnv(withService);
+  // The service the app started as its child ends with the app (electron/localservice.cjs). 150 s: its first start.
+  // Its own profile folder: on a computer where Taskdesk already runs, the single-instance lock would otherwise hand
+  // the smoke run over to that app, which then quits at once with no output.
+  const profile = withService ? [`--user-data-dir=${path.join(env.HOME, 'profile')}`] : [];
+  const r = spawnSync(exe, [...extra, ...profile], { env, encoding: 'utf8', timeout: withService ? 150_000 : 90_000 });
+  done();
+  process.stdout.write(r.stdout || '');
+  const ok = r.status === 0 && /\[smoke\] ok/.test(r.stdout || '') && (!withService || /\[smoke\] ok: .*page drawn \(\d+ chars, service/.test(r.stdout || ''));
+  if (!ok) {
+    process.stderr.write(r.stderr || '');
+    console.error(`${label} smoke test failed (exit ${r.status ?? r.signal}).`);
+    process.exit(1);
+  }
+}
+
+// macOS: the universal app with the service (scripts/desktop-mac.mjs), then the smoke test, the zip and the dmg.
+if (MAC_BUILD) {
+  const M = await import('./desktop-mac.mjs');
+  let built;
+  try {
+    built = await M.buildMac({ root, electronDir, outRoot, version, copyApp, buildNet, requireNet: args.includes('--require-net') });
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
+  if (args.includes('--smoke')) await smoke(path.join(built.app, 'Contents', 'MacOS', 'Taskdesk'), [], true, 'Mac app');
+  if (args.includes('--zip')) {
+    const zip = path.join(outRoot, `${M.OUT_NAME}.zip`);
+    fs.rmSync(zip, { force: true });
+    const r = spawnSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', built.app, zip], { stdio: 'inherit' });
+    if (r.status !== 0) {
+      console.error('Could not zip the app.');
+      process.exit(1);
+    }
+    console.log(`Packed ${path.relative(root, zip)}`);
+  }
+  if (args.includes('--installer')) console.log(`Disk image (unsigned): ${path.relative(root, M.dmg(built.app, path.join(outRoot, 'Taskdesk.dmg')))}`);
+  process.exit(0);
 }
 
 const dist = path.join(electronDir, 'dist');
@@ -112,13 +217,9 @@ fs.cpSync(dist, out, { recursive: true, verbatimSymlinks: true });
 fs.renameSync(path.join(out, electronExe), path.join(out, exeName));
 fs.rmSync(path.join(out, 'resources', 'default_app.asar'), { force: true });
 
-// 2. Our app: every file of electron/ except tests (as in install.sh), the icons, and a package.json that names it.
+// 2. Our app.
 const app = path.join(out, 'resources', 'app');
-fs.mkdirSync(path.join(app, 'electron'), { recursive: true });
-for (const f of fs.readdirSync(path.join(root, 'electron'))) {
-  if (/\.test\.cjs$/.test(f) || !/\.(cjs|html)$/.test(f)) continue;
-  fs.copyFileSync(path.join(root, 'electron', f), path.join(app, 'electron', f));
-}
+copyApp(app);
 // 2a. The Taskdesk network's helper, next to main.cjs (mesh.cjs finds it there).
 try {
   if (buildNet(path.join(app, 'electron'))) console.log('Built the Taskdesk network helper (taskdesk-net).');
@@ -128,20 +229,19 @@ try {
   console.error(err.message);
   process.exit(1);
 }
-fs.mkdirSync(path.join(app, 'assets'), { recursive: true });
-for (const f of ['Taskdesk.ico', 'Taskdesk.png']) fs.copyFileSync(path.join(root, 'assets', f), path.join(app, 'assets', f));
-const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-const version = opt('--version') || pkg.version;
-if (!/^\d+\.\d+\.\d+$/.test(version)) {
-  console.error(`--version must be X.Y.Z (got ${version}).`);
-  process.exit(1);
+
+// 2a2. Linux: the service the app starts when no server is set (scripts/desktop-service.mjs). Windows: not yet (the
+// Windows app stays a window on a server).
+const WITH_SERVICE = platform === 'linux';
+if (WITH_SERVICE) {
+  const S = await import('./desktop-service.mjs');
+  try {
+    await S.stageService({ dest: path.join(out, 'resources', 'service'), platform, cpus: [process.arch], version, root, node: (dir) => S.fetchNode(dir, platform, process.arch) });
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
 }
-const electronVersion = JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8')).version;
-fs.writeFileSync(
-  path.join(app, 'package.json'),
-  // desktopName: the Linux desktop entry the window belongs to (electron/linux.cjs).
-  `${JSON.stringify({ name: 'taskdesk', productName: 'Taskdesk', version, description: 'Taskdesk', author: 'Taskdesk', license: pkg.license, main: 'electron/main.cjs', desktopName: 'taskdesk.desktop' }, null, 2)}\n`,
-);
 
 // 2b. Windows: our icon and name in the executable (Explorer, the taskbar, Task Manager), instead of Electron's.
 if (platform === 'win32') {
@@ -177,19 +277,9 @@ if (platform === 'win32') {
   }
 }
 
-// 3. Smoke test: the built app starts, draws its first page (the start page: no server here) and quits.
-if (args.includes('--smoke')) {
-  const env = { ...process.env, TASKDESK_SMOKE: '1', TASKDESK_URL: 'http://127.0.0.1:9' };
-  delete env.ELECTRON_RUN_AS_NODE;
-  const extra = platform === 'linux' ? ['--no-sandbox'] : [];
-  const r = spawnSync(path.join(out, exeName), extra, { env, encoding: 'utf8', timeout: 90_000 });
-  process.stdout.write(r.stdout || '');
-  if (r.status !== 0 || !/\[smoke\] ok/.test(r.stdout || '')) {
-    process.stderr.write(r.stderr || '');
-    console.error(`Smoke test failed (exit ${r.status ?? r.signal}).`);
-    process.exit(1);
-  }
-}
+// 3. Smoke test: the built app starts, draws its first page and quits: Windows the start page (no server here), Linux
+// the page of the service it started itself.
+if (args.includes('--smoke')) await smoke(path.join(out, exeName), platform === 'linux' ? ['--no-sandbox'] : [], WITH_SERVICE, 'The app');
 
 // 4. One file to hand on.
 if (args.includes('--zip')) {
@@ -265,17 +355,7 @@ if (args.includes('--linux')) {
   }
   fs.writeFileSync(path.join(outRoot, 'SHA256SUMS-linux'), L.sums(built));
   for (const f of built) console.log(`Package: ${path.relative(root, f)} (${Math.round(fs.statSync(f).size / 2 ** 20)} MB)`);
-  if (args.includes('--smoke')) {
-    const env = { ...process.env, TASKDESK_SMOKE: '1', TASKDESK_URL: 'http://127.0.0.1:9' };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const r = spawnSync(built[0], [], { env, encoding: 'utf8', timeout: 90_000 });
-    process.stdout.write(r.stdout || '');
-    if (r.status !== 0 || !/\[smoke\] ok/.test(r.stdout || '')) {
-      process.stderr.write(r.stderr || '');
-      console.error(`AppImage smoke test failed (exit ${r.status ?? r.signal}).`);
-      process.exit(1);
-    }
-  }
+  if (args.includes('--smoke')) await smoke(built[0], [], WITH_SERVICE, 'AppImage');
 }
 
 signer?.done();

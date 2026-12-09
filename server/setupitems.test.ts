@@ -1,7 +1,7 @@
 // The setup checklist's rules: which items show where, how a state is decided, and what the setup agent gets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MANDATORY, SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, openItems, resolve, resolveOne, type Stored } from './setupitems.ts';
+import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, openItems, resolve, resolveOne, type Stored } from './setupitems.ts';
 
 const empty: Stored = { skipped: {}, done: {} };
 
@@ -46,23 +46,21 @@ test('applyAction keeps the setup task', () => {
   assert.equal(applyAction(s, 'model', 'done', 'agent').task, 't1');
 });
 
-test('the order: model and place first, the desktop app before the rest, notifications last', () => {
-  assert.deepEqual(SETUP_ITEMS.map((i) => i.id), ['model', 'place', 'desktop', 'github', 'folders', 'connectors', 'chrome', 'logins', 'mail', 'cua', 'dictation', 'mac', 'iphone', 'whatsapp', 'awake', 'notify']);
+test('the order on a local install: model, GitHub, then the server offer, the desktop app before the rest, notifications last', () => {
+  assert.deepEqual(SETUP_ITEMS.map((i) => i.id), ['model', 'github', 'place', 'desktop', 'folders', 'connectors', 'chrome', 'logins', 'mail', 'cua', 'dictation', 'mac', 'iphone', 'whatsapp', 'awake', 'notify']);
   assert.ok(SETUP_ITEMS.find((i) => i.id === 'mail')?.optional);
 });
 
 test('on a server: model, GitHub, passwords and the phone first, then the rest in the list order', () => {
   assert.deepEqual(itemsFor('server').map((i) => i.id), ['model', 'github', 'logins', 'iphone', 'place', 'desktop', 'folders', 'connectors', 'mail', 'mac', 'whatsapp', 'notify']);
-  assert.deepEqual(itemsFor('mac').slice(0, 4).map((i) => i.id), ['model', 'place', 'desktop', 'github']);
+  assert.deepEqual(itemsFor('mac').slice(0, 4).map((i) => i.id), ['model', 'github', 'place', 'desktop']);
   assert.ok(SETUP_ITEMS.filter((i) => i.recommended).every((i) => i.optional));
 });
 
-test('the model account is the only mandatory item, and it cannot be put off', () => {
-  assert.deepEqual(SETUP_ITEMS.filter((i) => !i.optional).map((i) => i.id), ['model']);
-  assert.equal(MANDATORY, 'model');
+test('the model account can be left for later, declined, or completed', () => {
   const empty: Stored = { skipped: {}, done: {} };
-  assert.deepEqual(applyAction(empty, 'model', 'skip', 'person'), empty);
-  assert.deepEqual(applyAction(empty, 'model', 'decline', 'agent'), empty);
+  assert.equal(resolveOne('model', undefined, applyAction(empty, 'model', 'skip', 'person')).state, 'skipped');
+  assert.equal(resolveOne('model', undefined, applyAction(empty, 'model', 'decline', 'agent')).state, 'declined');
   assert.equal(applyAction(empty, 'model', 'done', 'agent').done.model?.by, 'agent');
   assert.equal(applyAction(empty, 'whatsapp', 'skip', 'person').skipped.whatsapp !== undefined, true);
 });
@@ -94,7 +92,8 @@ test('setup prompt: one item per card, then more accounts', async () => {
     assert.match(p, /"action": "decline"/);
     assert.match(p, /No, I don't need it/);
     assert.match(p, /more model accounts/);
-    assert.match(p, /model account \(id `model`\) is mandatory\. For it offer neither "Later" nor "No"/);
+    assert.match(p, /recommend Claude Code/);
+    assert.match(p, /Wait for their reply before proposing settings/);
     // report_done takes at most 6 next steps: the open items go into one step, not one each.
     assert.match(p, /at most 6 in all/);
     assert.doesNotMatch(p, /one "Set up <item> later" for each item/);
@@ -111,4 +110,18 @@ test('later and no: marked, and back with unskip', () => {
   assert.equal(resolveOne('whatsapp', undefined, applyAction(later, 'whatsapp', 'unskip', 'person')).state, 'todo');
   assert.equal(resolveOne('whatsapp', { ok: true }, no).state, 'done');
   assert.equal(openItems(SETUP_ITEMS, resolve(SETUP_ITEMS, {}, no)).some((i) => i.id === 'whatsapp'), false);
+});
+
+test('a local install offers a server of its own (recommended, not required); a server keeps its own words', () => {
+  const local = itemsFor('mac').find((i) => i.id === 'place')!;
+  assert.equal(local.title, 'Your own server');
+  assert.ok(local.optional && local.recommended);
+  assert.ok(!('server' in local));
+  // The walkthrough: Create my server first, the setup token and docs/deploy.md as the fallback, what moves over, the join.
+  for (const w of ['Create my server', 'Make a setup token', 'docs/deploy.md', 'Hetzner', 'Hostinger', 'private sessions', 'Join', 'No, keep this computer']) assert.ok(local.agent.how.includes(w), w);
+  const server = itemsFor('server').find((i) => i.id === 'place')!;
+  assert.equal(server.title, 'Where agents run');
+  assert.ok(server.optional && !server.recommended);
+  assert.match(server.agent.how, /nothing to do/);
+  assert.ok(!('server' in server));
 });

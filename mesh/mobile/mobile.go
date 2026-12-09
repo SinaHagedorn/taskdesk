@@ -44,3 +44,17 @@ func Stop() {
 		node = nil
 	}
 }
+
+// NetworkChanged tells the running node that the phone's network changed (the app's network callback: Wi-Fi to
+// mobile data, another Wi-Fi, lost or back). The node keeps running with the same address and secret, binds its
+// sockets anew and finds its paths again; requests go on within about the time the network itself was away.
+// ifName is the interface that now carries the traffic ("en0", "pdp_ip0", "wlan0", "rmnet_data0"; "" when there is
+// none), gateway its gateway (Android; "" when not known). Without a running node it does nothing.
+func NetworkChanged(ifName, gateway string) {
+	mu.Lock()
+	n := node
+	mu.Unlock()
+	if n != nil {
+		n.NetworkChanged(ifName, gateway)
+	}
+}

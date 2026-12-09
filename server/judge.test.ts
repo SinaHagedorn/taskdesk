@@ -55,6 +55,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       return;
     }
     const mode = fs.readFileSync(L + '/judge-mode', 'utf8').trim();
+    if (mode === 'card') setTimeout(() => out(result(JSON.stringify({ action: 'escalate', message: '', reason: 'Sam decides.', card: true }))), 200);
+    if (mode === 'card') setTimeout(() => process.exit(0), 400);
     if (mode === 'slow') setTimeout(() => out(result(JSON.stringify({ action: 'continue', message: 'Go on with the work.', reason: 'not done' }))), 1500);
   }
 }).on('close', () => { if (!judge) process.exit(0); });
@@ -151,6 +153,20 @@ test('Stop while the orchestrator decides wins: no orchestrator turn, the task i
   assert.equal(turns(task.id), 1, 'no orchestrator turn');
   assert.deepEqual(store.getEvents(task.id).filter((e) => e.kind === 'orchestrator'), [], 'no orchestrator note');
   assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'activity' && e.act === 'stop' && e.text === 'Stopped').length, 1);
+});
+
+test('A plain reply that waits for a decision: the agent is sent back once to put it on a card, then the task waits', async () => {
+  fs.writeFileSync(path.join(log, 'judge-mode'), 'card');
+  const task = newTask();
+  void send(task.id, 'ship it when CI is green', 'continue', 'person', undefined, { person: 'sam' });
+  await until('two turns, then the task waits for the person', () => turns(task.id) === 2 && store.getTask(task.id)!.status === 'input' && !isRunning(task.id), 15_000);
+  await wait(1500);
+  assert.equal(turns(task.id), 2, 'sent back only once');
+  const msgs = fs.readFileSync(path.join(log, `${unitForTask(task.id)}.msgs`), 'utf8');
+  assert.equal(msgs.split('waits for Sam').length - 1, 1, 'one card nudge');
+  const notes = store.getEvents(task.id).filter((e) => e.kind === 'orchestrator').map((e) => (e as { action: string }).action);
+  assert.deepEqual(notes, ['continue', 'escalate']);
+  assert.equal(store.getTask(task.id)!.pending, 'reply');
 });
 
 test('A plain answer to a question waits under Needs you at once, no orchestrator and no card', async () => {

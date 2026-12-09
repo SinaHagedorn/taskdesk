@@ -1,0 +1,286 @@
+// The macOS desktop app, made by scripts/build-desktop.mjs --mac on a Mac: a universal (arm64 + x64) Taskdesk.app that
+// carries the Taskdesk service (scripts/desktop-service.mjs), unsigned (ad hoc, so it starts on the Mac that built it).
+// scripts/mac-sign.mjs signs it with Developer ID (hardened runtime, electron/entitlements.mac.plist), notarizes it and
+// makes the release's Taskdesk.dmg, zip and RELEASES.json from the signed app; --installer here only makes an unsigned
+// Taskdesk.dmg to try the build.
+//
+//   <out>/Taskdesk-darwin-universal/Taskdesk.app
+//     Contents/MacOS/Taskdesk                      Electron, renamed (and its helpers: Taskdesk Helper*.app)
+//     Contents/Resources/app/                      our electron/ files, the icons, taskdesk-net and taskdesk-fn
+//     Contents/Resources/service/                  the service: server, web UI, kit, node_modules, Node
+//                                                    (bin/taskdesk-guard, bin/taskdesk-logins: the Touch ID helpers)
+//
+// Universal: both Electron builds (GitHub releases, checked against Electron's own checksums.json) are merged file by
+// file: the same file stays, two Mach-O files become one with lipo, a file only one of them has goes in as it is
+// (`mergePlan`). Our own binaries (Node, taskdesk-net, the Swift helpers) are built or fetched for both arches and
+// joined with lipo. Nothing is written into the app at runtime. No packaging framework, like the Linux packages.
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fetchNode, fetchVerified, stageService } from './desktop-service.mjs';
+
+export const APP_ID = 'dev.taskdesk.app';
+export const OUT_NAME = 'Taskdesk-darwin-universal';
+/** The oldest macOS the app runs on (Electron's own minimum). */
+export const MIN_MACOS = '12.0';
+
+/** Mach-O (thin or fat, either byte order) by its first four bytes. Pure. */
+export function isMachO(head) {
+  if (!head || head.length < 4) return false;
+  return [0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xcafebabf, 0xbebafeca].includes(head.readUInt32BE(0));
+}
+
+/**
+ * How two app trees become one universal tree. `arm` and `x64`: {rel: {kind: 'file'|'link'|'dir', hash?, macho?,
+ * target?}}. Answers {lipo: [rel], add: [rel] (only in x64: copied in), conflicts: [rel]} — the arm64 tree is the base,
+ * so equal files and files only it has need nothing. A conflict is a file both have that differs and is not Mach-O, or a
+ * link that points elsewhere. Pure.
+ */
+export function mergePlan(arm, x64) {
+  const lipo = [];
+  const add = [];
+  const conflicts = [];
+  for (const rel of Object.keys(x64).sort()) {
+    const b = x64[rel];
+    const a = arm[rel];
+    if (!a) {
+      // A whole folder only x64 has goes in once, with what it holds.
+      if (!Object.keys(x64).some((o) => o !== rel && rel.startsWith(`${o}/`) && !arm[o])) add.push(rel);
+      continue;
+    }
+    if (a.kind !== b.kind) conflicts.push(rel);
+    else if (a.kind === 'link') {
+      if (a.target !== b.target) conflicts.push(rel);
+    } else if (a.kind === 'file' && a.hash !== b.hash) {
+      if (a.macho && b.macho) lipo.push(rel);
+      else conflicts.push(rel);
+    }
+  }
+  return { lipo, add, conflicts };
+}
+
+/** What Electron's helper apps are called after the rename: "Electron Helper (GPU).app" → "Taskdesk Helper (GPU).app". Pure. */
+export function helperName(name, product = 'Taskdesk') {
+  const m = /^Electron Helper( \([^)]+\))?(\.app)?$/.exec(name);
+  return m ? `${product} Helper${m[1] || ''}${m[2] || ''}` : null;
+}
+
+/** A helper's bundle id: dev.taskdesk.app.helper, …helper.GPU, …helper.Renderer (as electron-packager names them). Pure. */
+export function helperId(helperApp, appId = APP_ID) {
+  const m = /Helper(?: \(([^)]+)\))?\.app$/.exec(helperApp);
+  return m && m[1] ? `${appId}.helper.${m[1]}` : `${appId}.helper`;
+}
+
+/**
+ * plutil edits of the app's Info.plist: [[key, type, value]] for `plutil -replace key -<type> value`. The bundle
+ * names, id and version (Squirrel.Mac compares CFBundleShortVersionString), taskdesk:// links (join codes, main.cjs
+ * open-url), the texts macOS shows for the microphone (dictation) and Apple Events (Chrome and window tiling), and
+ * the minimum macOS. Pure.
+ */
+export function infoPlistEdits(version) {
+  return [
+    ['CFBundleExecutable', 'string', 'Taskdesk'],
+    ['CFBundleName', 'string', 'Taskdesk'],
+    ['CFBundleDisplayName', 'string', 'Taskdesk'],
+    ['CFBundleIdentifier', 'string', APP_ID],
+    ['CFBundleShortVersionString', 'string', version],
+    ['CFBundleVersion', 'string', version],
+    ['CFBundleIconFile', 'string', 'Taskdesk.icns'],
+    ['LSMinimumSystemVersion', 'string', MIN_MACOS],
+    ['LSApplicationCategoryType', 'string', 'public.app-category.productivity'],
+    ['CFBundleURLTypes', 'json', JSON.stringify([{ CFBundleURLName: 'Taskdesk', CFBundleURLSchemes: ['taskdesk'] }])],
+    ['NSMicrophoneUsageDescription', 'string', 'Taskdesk turns what you say into text when you hold fn (dictation).'],
+    ['NSAppleEventsUsageDescription', 'string', 'Taskdesk opens links in Google Chrome and puts its window next to Chrome.'],
+    ['NSHumanReadableCopyright', 'string', 'MIT License, Taskdesk contributors'],
+  ];
+}
+
+/** The same edits for a helper app's Info.plist. Pure. */
+export function helperPlistEdits(helperApp, version) {
+  const name = helperApp.replace(/\.app$/, '');
+  return [
+    ['CFBundleExecutable', 'string', name],
+    ['CFBundleName', 'string', name],
+    ['CFBundleDisplayName', 'string', name],
+    ['CFBundleIdentifier', 'string', helperId(helperApp)],
+    ['CFBundleShortVersionString', 'string', version],
+    ['CFBundleVersion', 'string', version],
+  ];
+}
+
+const run = (cmd, args, opts = {}) => {
+  const r = spawnSync(cmd, args, { stdio: 'inherit', ...opts });
+  if (r.error || r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed (${r.error?.message || `exit ${r.status}`})`);
+  return r;
+};
+
+function plist(file, edits) {
+  for (const [key, type, value] of edits) run('plutil', ['-replace', key, `-${type}`, value, file]);
+}
+
+/** Every entry below `dir` as mergePlan wants it. */
+function scan(dir) {
+  const out = {};
+  const visit = (rel) => {
+    for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      const p = path.join(dir, r);
+      if (e.isSymbolicLink()) out[r] = { kind: 'link', target: fs.readlinkSync(p) };
+      else if (e.isDirectory()) {
+        out[r] = { kind: 'dir' };
+        visit(r);
+      } else {
+        const buf = fs.readFileSync(p);
+        out[r] = { kind: 'file', hash: createHash('sha256').update(buf).digest('hex'), macho: isMachO(buf.subarray(0, 4)) };
+      }
+    }
+  };
+  visit('');
+  return out;
+}
+
+/** Merge the x64 tree into the arm64 tree `armDir` (in place). */
+export function mergeUniversal(armDir, x64Dir, log = console.log) {
+  const plan = mergePlan(scan(armDir), scan(x64Dir));
+  if (plan.conflicts.length) throw new Error(`The arm64 and x64 Electron differ in files lipo cannot join: ${plan.conflicts.slice(0, 10).join(', ')}`);
+  for (const rel of plan.lipo) {
+    const a = path.join(armDir, rel);
+    const tmp = `${a}.universal`;
+    run('lipo', ['-create', a, path.join(x64Dir, rel), '-output', tmp]);
+    fs.chmodSync(tmp, fs.statSync(a).mode & 0o777);
+    fs.renameSync(tmp, a);
+  }
+  for (const rel of plan.add) fs.cpSync(path.join(x64Dir, rel), path.join(armDir, rel), { recursive: true, verbatimSymlinks: true });
+  log(`Universal: ${plan.lipo.length} binaries joined with lipo, ${plan.add.length} x64-only entries added.`);
+}
+
+/** Electron's own build for darwin-<arch>, checked against the checksums.json of the electron package. */
+async function electronFor(electronDir, arch, dest) {
+  const { version } = JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8'));
+  const name = `electron-v${version}-darwin-${arch}.zip`;
+  const sums = JSON.parse(fs.readFileSync(path.join(electronDir, 'checksums.json'), 'utf8'));
+  if (!/^[0-9a-f]{64}$/.test(sums[name] || '')) throw new Error(`No checksum for ${name} in electron/checksums.json`);
+  const zip = await fetchVerified(`https://github.com/electron/electron/releases/download/v${version}/${name}`, sums[name], name);
+  fs.rmSync(dest, { recursive: true, force: true });
+  fs.mkdirSync(dest, { recursive: true });
+  run('ditto', ['-x', '-k', zip, dest]); // ditto keeps the frameworks' links and modes
+  return path.join(dest, 'Electron.app');
+}
+
+/** Two thin binaries into one universal one at `out`. */
+function lipoJoin(arm, x64, out) {
+  const tmp = `${out}.universal`;
+  run('lipo', ['-create', arm, x64, '-output', tmp]);
+  fs.chmodSync(tmp, 0o755);
+  fs.renameSync(tmp, out);
+}
+
+/** A Swift helper of native/ as a universal binary; false when swiftc is missing (Xcode's command line tools). */
+function swiftUniversal(src, out, log) {
+  if (spawnSync('swiftc', ['--version'], { stdio: 'ignore' }).status !== 0) {
+    log(`No swiftc: ${path.basename(out)} is not in this build.`);
+    return false;
+  }
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-swift-'));
+  try {
+    for (const [t, f] of [['arm64-apple-macos12', 'a'], ['x86_64-apple-macos12', 'x']]) run('swiftc', ['-O', '-target', t, src, '-o', path.join(tmp, f)]);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    lipoJoin(path.join(tmp, 'a'), path.join(tmp, 'x'), out);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  return true;
+}
+
+/**
+ * Builds <outRoot>/Taskdesk-darwin-universal/Taskdesk.app. `copyApp(dir)`: our electron/ files and icons into the
+ * app's Resources/app (build-desktop.mjs, the same files as on Windows and Linux); `buildNet(dir, arch)`: taskdesk-net
+ * for one arch, false without Go.
+ */
+export async function buildMac({ root, electronDir, outRoot, version, copyApp, buildNet, requireNet = false, log = console.log }) {
+  if (process.platform !== 'darwin') throw new Error('The Mac app is built on a Mac (lipo, ditto, plutil, swiftc).');
+  const out = path.join(outRoot, OUT_NAME);
+  const app = path.join(out, 'Taskdesk.app');
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mac-'));
+  try {
+    // 1. Electron, universal.
+    const arm = await electronFor(electronDir, 'arm64', path.join(work, 'arm64'));
+    const x64 = await electronFor(electronDir, 'x64', path.join(work, 'x64'));
+    mergeUniversal(arm, x64, log);
+    fs.rmSync(out, { recursive: true, force: true });
+    fs.mkdirSync(out, { recursive: true });
+    fs.renameSync(arm, app);
+
+    // 2. Named Taskdesk: the executable, the helper apps and their executables, the Info.plists.
+    const C = path.join(app, 'Contents');
+    fs.renameSync(path.join(C, 'MacOS', 'Electron'), path.join(C, 'MacOS', 'Taskdesk'));
+    const fw = path.join(C, 'Frameworks');
+    for (const h of fs.readdirSync(fw)) {
+      const to = helperName(h);
+      if (!to) continue;
+      fs.renameSync(path.join(fw, h), path.join(fw, to));
+      const macos = path.join(fw, to, 'Contents', 'MacOS');
+      fs.renameSync(path.join(macos, h.replace(/\.app$/, '')), path.join(macos, to.replace(/\.app$/, '')));
+      plist(path.join(fw, to, 'Contents', 'Info.plist'), helperPlistEdits(to, version));
+    }
+    plist(path.join(C, 'Info.plist'), infoPlistEdits(version));
+    fs.rmSync(path.join(C, 'Resources', 'electron.icns'), { force: true });
+    fs.copyFileSync(path.join(root, 'assets', 'Taskdesk.icns'), path.join(C, 'Resources', 'Taskdesk.icns'));
+    fs.rmSync(path.join(C, 'Resources', 'default_app.asar'), { force: true });
+
+    // 3. Our app files, the Taskdesk network's helper and the fn key helper (dictation).
+    const appDir = path.join(C, 'Resources', 'app');
+    copyApp(appDir);
+    const net = path.join(appDir, 'electron', 'taskdesk-net');
+    const netTmp = path.join(work, 'net');
+    fs.mkdirSync(path.join(netTmp, 'arm64'), { recursive: true });
+    fs.mkdirSync(path.join(netTmp, 'x64'), { recursive: true });
+    if (buildNet(path.join(netTmp, 'arm64'), 'arm64') && buildNet(path.join(netTmp, 'x64'), 'x64')) {
+      lipoJoin(path.join(netTmp, 'arm64', 'taskdesk-net'), path.join(netTmp, 'x64', 'taskdesk-net'), net);
+      log('Built the Taskdesk network helper (taskdesk-net, universal).');
+    } else if (requireNet) throw new Error('No Go here: the Taskdesk network helper needs it (--require-net).');
+    else log('No Go here: this build has no Taskdesk network helper (join codes do not work).');
+    swiftUniversal(path.join(root, 'native', 'fnkey.swift'), path.join(appDir, 'electron', 'taskdesk-fn'), log);
+
+    // 4. The service, with a universal Node and the Touch ID helpers.
+    const service = path.join(C, 'Resources', 'service');
+    await stageService({
+      dest: service,
+      platform: 'darwin',
+      cpus: ['arm64', 'x64'],
+      version,
+      root,
+      log,
+      node: async (dir) => {
+        await fetchNode(dir, 'darwin', 'arm64');
+        const other = await fetchNode(path.join(work, 'node-x64'), 'darwin', 'x64');
+        lipoJoin(path.join(dir, 'bin', 'node'), path.join(other, 'bin', 'node'), path.join(dir, 'bin', 'node'));
+      },
+    });
+    swiftUniversal(path.join(root, 'native', 'macguard.swift'), path.join(service, 'bin', 'taskdesk-guard'), log);
+    swiftUniversal(path.join(root, 'native', 'loginskey.swift'), path.join(service, 'bin', 'taskdesk-logins'), log);
+
+    // 5. Ad hoc signature: an Apple silicon Mac starts no unsigned code. scripts/mac-sign.mjs signs it for real.
+    run('codesign', ['--force', '--deep', '--sign', '-', app]);
+    log(`Built ${path.relative(root, app)} ${version} (universal, ad hoc signed)`);
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+  return { out, app };
+}
+
+/** An unsigned Taskdesk.dmg of the app (drag to Applications), to try a build; the release makes its own (mac-sign.mjs). */
+export function dmg(app, file) {
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'td-dmg-'));
+  try {
+    run('ditto', [app, path.join(stage, 'Taskdesk.app')]);
+    fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
+    fs.rmSync(file, { force: true });
+    run('hdiutil', ['create', '-volname', 'Taskdesk', '-srcfolder', stage, '-ov', '-format', 'UDZO', file]);
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
+  }
+  return file;
+}

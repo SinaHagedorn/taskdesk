@@ -5,7 +5,7 @@ import { AUTO_MODEL, AUTO_PROVIDER, isAuto } from '../modelroute.ts';
 import os from 'node:os';
 import type { Router } from './router.ts';
 import { serverAccountsHere } from '../privatelogin.ts';
-import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, json, readBody, route } from './router.ts';
+import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, readBody, route } from './router.ts';
 import { providerLimitedUntil, resumeLimited, resumeOnServerAccount } from '../runner.ts';
 import { type Provider, type ProviderStatus, KINDS, addProvider, allModels, getProvider, providerModels, keyCommand, listProviders, providerStatus, removeProvider, updateProvider } from '../providers.ts';
 import {
@@ -17,6 +17,7 @@ import {
   addAccountCode,
   addAccountStatus,
   checkAccountAgain,
+  setAccountCap,
   confirmEnvRemoved,
   listAccountsFor,
   removeAccountMp,
@@ -38,12 +39,17 @@ import {
 } from '../accounts.ts';
 import type { Ctx } from '../ctx.ts';
 import type http from 'node:http';
+/** Anthropic's installer for Claude Code (into ~/.local/bin), the command scripts/install.sh names. */
+export const CLAUDE_INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash';
 import { getPerson, isMultiplayer } from '../people.ts';
 import { deleteProviderKey, writeProviderKey } from '../tokenstore.ts';
 import { setLocalKey } from '../providers.ts';
 import { openTerminal } from '../terminal.ts';
+import { invalidateClaudeLogin } from '../modelready.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
+import { forwardedHost } from '../identity.ts';
+import { exchangeOpenRouterCode, openRouterLogin, takeOpenRouterLogin } from '../openrouterlogin.ts';
 
 const mp = () => isServer() && isMultiplayer();
 /** The provider list is one file for everyone (providers.json): on a shared server only an admin, as a person (not
@@ -92,6 +98,11 @@ async function multiplayer(ctx: Ctx, req: http.IncomingMessage, res: http.Server
       confirmEnvRemoved(ctx, parts[2]);
       return json(res, 200, { ok: true });
     }
+    if (parts[2] && parts[3] === 'cap') {
+      // A higher cap (or none) can make the account usable again: tasks that wait for one go on.
+      const cap = setAccountCap(ctx, parts[2], body);
+      return json(res, 200, { ok: true, cap, resumed: resumeOnServerAccount() });
+    }
     if (parts[2] && parts[3] === 'check') {
       // The account is tried again: tasks that wait for an account go on (the next turn shows whether it works).
       checkAccountAgain(ctx, parts[2]);
@@ -122,6 +133,36 @@ export async function modelFor(p: Provider, given: unknown): Promise<string | nu
   if (p.kind === 'openrouter') return openModel('best');
   if (p.kind === 'codex' || p.kind === 'antigravity') return p.models[0] ?? '';
   return p.models.find(Boolean) ?? (await providerModels(p))[0]?.id ?? null;
+}
+
+function openRouterResult(res: http.ServerResponse, status: number, message: string): true {
+  res.writeHead(status, {
+    'content-type': 'text/plain; charset=utf-8',
+    'cache-control': 'no-store',
+    'referrer-policy': 'no-referrer',
+  });
+  res.end(message);
+  return true;
+}
+
+export async function openRouterCallback(ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<true> {
+  const code = url.searchParams.get('code');
+  const host = forwardedHost(req);
+  if (req.method !== 'GET' || ctx.via || (mp() && ctx.actor.kind !== 'person') || !host || !code || code.length > 4096) {
+    return openRouterResult(res, 400, 'OpenRouter sign-in did not finish. Return to Taskdesk to try again.');
+  }
+  const flow = takeOpenRouterLogin(ctx.person, host.toLowerCase(), url.searchParams.get('state'));
+  if (!flow) return openRouterResult(res, 403, 'This sign-in has expired or belongs to another device or account. Start again in Taskdesk.');
+  const provider = listProviders().find((p) => p.id === flow.provider);
+  if (!provider?.key || provider.kind !== 'openrouter') return openRouterResult(res, 404, 'OpenRouter is no longer configured in Taskdesk.');
+  try {
+    const key = await exchangeOpenRouterCode(code, flow.verifier);
+    if (mp() && ctx.person) writeProviderKey(ctx.person, provider.key, key);
+    else setLocalKey(provider.key, key);
+    return openRouterResult(res, 200, 'OpenRouter is connected. You can close this tab and return to Taskdesk.');
+  } catch {
+    return openRouterResult(res, 400, 'Taskdesk could not connect OpenRouter. Return to Taskdesk to try again or use an API key.');
+  }
 }
 
 export function register(router: Router) {
@@ -164,11 +205,21 @@ export function register(router: Router) {
         return json(res, 400, { error: (e as Error).message });
       }
     }
+    // The welcome tour's "Install Claude Code" (computer, not a server): Anthropic's own installer in a terminal of the
+    // app, into the person's ~/.local/bin, as scripts/install.sh tells; the desktop app's service has that on its PATH.
+    if (parts[1] === 'accounts' && parts[2] === 'install-claude' && method === 'POST') {
+      if (DEMO || isServer()) return json(res, 400, { error: 'Claude Code is installed on the server by its admin.' });
+      return json(res, 200, { terminalId: openTerminal({ cwd: os.homedir(), command: CLAUDE_INSTALL }) });
+    }
     if (parts[1] === 'accounts' && parts[2] === 'login' && method === 'POST') {
       if (DEMO) return json(res, 400, { error: 'Account sign-in is not available in demo mode.' });
       const body = await readBody(req);
       try {
-        return json(res, 200, { terminalId: openTerminal({ cwd: os.homedir(), command: accountLoginCommand(String(body.email ?? '')) }) });
+        return json(res, 200, { terminalId: openTerminal({
+          cwd: os.homedir(),
+          command: accountLoginCommand(String(body.email ?? ''), body.method),
+          onExit: (code) => { if (code === 0) invalidateClaudeLogin(); },
+        }) });
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });
       }
@@ -213,6 +264,18 @@ export function register(router: Router) {
     if (parts[1] === 'providers' && parts[2] && method === 'POST') {
       const p = listProviders().find((x) => x.id === parts[2]);
       if (!p || p.id === 'claude') return json(res, 404, { error: 'No such provider' });
+      if (parts[3] === 'authorize' && parts.length === 4 && p.kind === 'openrouter') {
+        if (DEMO || ctx.via || (mp() && ctx.actor.kind !== 'person') || (!mp() && !caps.keychain)) {
+          return json(res, 403, { error: 'Browser sign-in is unavailable here. Use an OpenRouter API key.' });
+        }
+        const origin = req.headers.origin;
+        const host = forwardedHost(req)?.toLowerCase();
+        if (!origin || !host || !allowedOrigin(origin) || new URL(origin).host !== host
+          || (isServer() && !origin.startsWith('https://'))) {
+          return json(res, 400, { error: 'OpenRouter needs a browser address that can receive the sign-in. Use an API key from this connection.' });
+        }
+        return json(res, 200, { url: openRouterLogin(ctx.person, p.id, origin) });
+      }
       // Multiplayer: each person's own key, typed in the app and kept in the token store; never sent back.
       if (parts[3] === 'key' && mp()) {
         if (!p.key) return json(res, 400, { error: 'This provider has no key name.' });

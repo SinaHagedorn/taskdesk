@@ -85,14 +85,16 @@ export function releaseDate(tag, sha) {
   return r?.published_at || r?.created_at || commitOf(sha)?.date || null
 }
 
-/** The phone builds on a commit: the newest iPhone and Android build whose tag is on or before it. */
+/** The builds on a commit: the newest iPhone, Android and desktop build whose tag is on or before it. */
 export async function buildsOn(sha, tags) {
-  const { ios, android } = buildTags(tags)
+  const { ios, android, desktop } = buildTags(tags)
   const i = await pickBuild(ios, (s) => contains(s, sha))
   const a = await pickBuild(android, (s) => contains(s, sha))
+  const d = await pickBuild(desktop, (s) => contains(s, sha))
   return {
     ios: i ? { build: i.build, tag: i.name, sha: i.sha } : null,
     android: a ? { versionName: a.versionName, versionCode: a.versionCode, tag: a.name, sha: a.sha } : null,
+    desktop: d ? { version: d.version, tag: d.name, sha: d.sha } : null,
   }
 }
 
@@ -143,6 +145,8 @@ export async function planBeta({ commit } = {}) {
   const builds = await buildsOn(target.sha, tags)
   if (!builds.ios) warnings.push('No iPhone build (ios-b* tag) on or before this commit: the iPhone step skips.')
   if (!builds.android) warnings.push('No Android build (android-v* tag) on or before this commit: the Android step skips.')
+  if (!builds.desktop) warnings.push('No desktop build (desktop-v* tag) on or before this commit: the desktop step skips.')
+  else if (builds.desktop.sha !== target.sha) warnings.push(`The desktop build ${builds.desktop.tag} is from ${builds.desktop.sha.slice(0, 8)}, before this commit: a later change did not change the app, or its build is still running (then name a later commit next time).`)
   return {
     to: 'beta', sha: target.sha, subject: target.subject, date: target.date, ci: target.ci, version, tag, prerelease: true,
     since: last?.tag ?? newestStable(names)?.tag ?? null, commits, notes: notesFromCommits(commits.map((c) => c.subject)), ...builds, warnings,
@@ -197,6 +201,8 @@ export function planText(p, dryRun) {
     : 'iPhone: no build on this commit, skipped.')
   out.push(p.android ? `Android: ${p.android.versionName} (versionCode ${p.android.versionCode}) → Play track ${p.to === 'beta' ? 'beta (open testing)' : 'production'}`
     : 'Android: no build on this commit, skipped.')
+  out.push(p.desktop ? `Desktop app: ${p.desktop.tag} → the ${p.to} channel (desktop-${p.to})${p.to === 'stable' ? ', the download links and the apt/dnf repositories' : ''}`
+    : 'Desktop app: no build on this commit, skipped.')
   if (p.to === 'stable') out.push(`Then a branch with CHANGELOG "Unreleased" → "${p.version}" and package.json → the next patch version, for a pull request.`)
   for (const w of p.warnings ?? []) out.push(`Warning: ${w}`)
   out.push('', `Notes (${p.commits.length} commit(s) since ${p.since ?? 'the start'}):`, p.notes)

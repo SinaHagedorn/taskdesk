@@ -487,6 +487,16 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
     await send(stuck.id, 'still limited', 'continue', 'person', undefined, { person: 'sam' });
     assert.equal(store.getTask(stuck.id)!.pending, 'limit');
     assert.equal(store.getTask(stuck.id)!.provider, undefined);
+
+    // Once a flat-rate fallback provider becomes available, resumeOnFallback moves the waiting task onto it.
+    fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+      { id: 'codex-fb', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] },
+    ]));
+    const { resumeOnFallback } = await import('./runner.ts');
+    const resumed = await resumeOnFallback();
+    assert.equal(resumed, 1);
+    assert.equal(store.getTask(stuck.id)!.provider, 'codex-fb');
+    assert.deepEqual(store.getTask(stuck.id)!.limitFrom, { provider: 'claude', model: 'opus' });
   } finally {
     fs.rmSync(path.join(data, 'providers.json'), { force: true });
     delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;

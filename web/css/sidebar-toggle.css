@@ -18,3 +18,7 @@
 }
 /* To-dos beside the task (with-split) has its own columns: the hidden sidebar takes no room there too. */
 .app.side-off.with-split { grid-template-columns: 0 minmax(380px, var(--chat-col, 1fr)) minmax(420px, var(--side-col, 1fr)); }
+/* The app's name with its icon, right of the sidebar toggle and back/forward (frame-nav: 3 × 28px + gaps). */
+.side-brand { margin-left: 100px; margin-right: auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); pointer-events: none; }
+.side-brand .side-logo { flex: none; width: 16px; height: 16px; color: var(--ink); }
+.side-brand > span { overflow: hidden; text-overflow: ellipsis; }

@@ -109,7 +109,7 @@ How it works and what it keeps:
   `/etc/taskdesk/claim`, with its creation time in `/etc/taskdesk/claim-created`, and never logs it.
 - The server seals its progress with a key derived from the token (HKDF-SHA256, AES-256-GCM;
   [electron/setupclaim.cjs](../electron/setupclaim.cjs) is the format) and puts it on the Taskdesk team's setup relay
-  ([setup-relay/](../setup-relay/README.md), `https://linedesk.ai/api/taskdesk-setup/v1`); your page reads and opens it.
+  ([setup-relay/](../setup-relay/README.md), `https://setup-relay.taskdesk.dev/api/taskdesk-setup/v1`); your page reads and opens it.
   The relay sees only the token's id and the sealed blob, keeps the newest one only, and deletes it after 48 hours.
   What is in it: the steps, the server's public address and network name, a guess of its provider, the log's last lines
   when a step fails (keys and codes removed), and the join code.

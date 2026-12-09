@@ -27,7 +27,7 @@ import { createECDH, createHash, randomBytes, randomInt } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
 import { type Sealed, aadFor, isSealed, open, seal } from './sealed.ts';
 import { type Manager, decodeToken, encodeToken, managerFor } from './pwmanagers.ts';
-import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, hostOf, slugOf } from './onepass.ts';
+import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, hostOf, parseTotp, slugOf, totpCode, totpLeft } from './onepass.ts';
 import { byName, macKeyOf, phoneKeyOf, putVault, removeVault as removeLoginVault, renameVault as renameLoginVault, setIndex, tokenHashOf, vaultsOf as loginVaultsOf } from './sitelogins.ts';
 import { readLoginToken as readVaultToken } from './tokenstore.ts';
 import type { ImportedItem } from './pwimport.ts';
@@ -394,6 +394,15 @@ export function revealItem(person: string, slug: unknown, id: unknown, token?: s
     if (s !== undefined) out[f] = f === 'card' || f === 'passkey' ? JSON.parse(s) : s;
   }
   return out as ReturnType<typeof revealItem>;
+}
+
+/** The current one-time code of a login with a code secret (never the secret itself): the code, the seconds it is still
+ *  valid and the period, so the app counts down and asks again when it runs out. Same rules as revealItem. */
+export function itemCode(person: string, slug: unknown, id: unknown, now = Date.now(), token?: string): { code: string; left: number; period: number } {
+  const otp = revealItem(person, slug, id, token).otp;
+  if (!otp) throw new Error('This item has no one-time code.');
+  const t = parseTotp(otp);
+  return { code: totpCode(t, now), left: totpLeft(t, now), period: t.period };
 }
 
 /** The private key of a vault: from the token given, else (free vaults) the service-only store. */

@@ -9,11 +9,18 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-gate-'));
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 fs.mkdirSync(process.env.TASKDESK_DATA, { recursive: true });
 
-const { gateDecision, runGate, isQuietEnd, workflowEnd, quietNote, doneBackToWorkflows, quietLineToHide } = await import('./schedgate.ts');
+const { gateDecision, runGate, gateFailure, isQuietEnd, workflowEnd, quietNote, doneBackToWorkflows, quietLineToHide } = await import('./schedgate.ts');
 const store = await import('./store.ts');
 const { tick } = await import('./runner.ts');
 
 const r = (code: number | null, out = '', err = '', timedOut = false) => ({ code, out, err, timedOut });
+
+test('gate skip marker takes precedence over timeout', () => {
+  assert.equal(
+    gateFailure(r(null, 'TASKDESK_SKIP nothing', '', true)),
+    null
+  );
+});
 
 test('exit 1 or a TASKDESK_SKIP line skips; exit 0 runs with the output; other exits run with a note', () => {
   assert.deepEqual(gateDecision(r(1)), { run: false });

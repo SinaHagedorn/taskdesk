@@ -27,6 +27,10 @@ export const caps = {
   chromeLocal: !server,
 };
 
+/** The service runs from the desktop app (macOS, Linux; electron/localservice.cjs sets TASKDESK_DESKTOP to the app's
+ *  version): it updates with the app, there is no ~/.taskdesk/app checkout or update job. */
+export const desktopService = () => !server && !!process.env.TASKDESK_DESKTOP;
+
 /** The name of the machine the service runs on, as the UI and the agents see it. */
 export const hubName = () => (server ? os.hostname() : 'This Mac');
 

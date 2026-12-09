@@ -35,11 +35,12 @@ async function plan() {
   output('ios_build', p.ios?.build)
   output('android_name', p.android?.versionName)
   output('android_code', p.android?.versionCode)
+  output('desktop_tag', p.desktop?.tag)
 }
 
 function release() {
   const p = JSON.parse(readFileSync(planFile, 'utf8'))
-  const notes = `${p.notes}\n\n${p.to === 'beta' ? `Beta of ${p.version}` : `Stable from ${p.beta}`}. iPhone build: ${p.ios?.build ?? '-'}. Android: ${p.android ? `${p.android.versionName} (${p.android.versionCode})` : '-'}.`
+  const notes = `${p.notes}\n\n${p.to === 'beta' ? `Beta of ${p.version}` : `Stable from ${p.beta}`}. iPhone build: ${p.ios?.build ?? '-'}. Android: ${p.android ? `${p.android.versionName} (${p.android.versionCode})` : '-'}. Desktop app: ${p.desktop?.tag ?? '-'}.`
   const notesFile = join(process.env.RUNNER_TEMP || '/tmp', 'notes.md')
   writeFileSync(notesFile, notes)
   const existing = (() => { try { return JSON.parse(run('gh', ['release', 'view', p.tag, '--repo', REPO, '--json', 'tagName'])) } catch { return null } })()

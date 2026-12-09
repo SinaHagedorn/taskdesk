@@ -52,8 +52,8 @@ test('toolEvent maps shell, edits, the plan and MCP tools; the taskdesk tools ar
 test('Updates: text collects into one message per step, tools and context go to the sink', () => {
   const seen: string[] = [];
   const tools: [string, ToolEv, boolean][] = [];
-  let ctx = 0;
-  const u = new Updates({ text: (t) => seen.push(t), tool: (id, ev, done) => tools.push([id, ev, done]), context: (n) => (ctx = n) });
+  const context: [number, number][] = [];
+  const u = new Updates({ text: (t) => seen.push(t), tool: (id, ev, done) => tools.push([id, ev, done]), context: (used, capacity) => context.push([used, capacity]) });
   u.on({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Looking ' } });
   u.on({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'now.' } });
   u.on({ sessionUpdate: 'tool_call', toolCallId: 't1', name: 'run_command', kind: 'execute', status: 'in_progress', rawInput: { CommandLine: 'ls' } });
@@ -65,7 +65,10 @@ test('Updates: text collects into one message per step, tools and context go to 
   assert.deepEqual(seen, ['Looking now.', 'Done.']);
   assert.equal(u.last, 'Done.');
   assert.deepEqual(tools.map(([id, , done]) => [id, done]), [['t1', false], ['t1', true]]);
-  assert.equal(ctx, 1234);
+  assert.deepEqual(context, [[1234, 1048576]]);
+  u.on({ sessionUpdate: 'usage_update', used: 0, size: 1048576 });
+  u.on({ sessionUpdate: 'usage_update', used: 10, size: 0 });
+  assert.deepEqual(context, [[1234, 1048576], [0, 1048576]]);
 });
 
 /** A fake `agy acp`: answers initialize, session/new, session/prompt (with updates and a permission request first). */

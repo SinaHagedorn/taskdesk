@@ -86,17 +86,46 @@ final class MeshNetTests: XCTestCase {
         XCTAssertEqual(a.lastPathComponent, "a.example.com")
         XCTAssertTrue(["iphone", "ipad"].contains(MeshNet.hostname))
     }
-    /// A change of the phone's network (Wi-Fi to mobile data) ends a running node, so it does not hang on the path
-    /// that is gone; the first report is only remembered, the same network twice changes nothing.
-    func testNetworkChangeStartsTheNodeAgain() {
+    /// A change of the phone's network (Wi-Fi to mobile data) is told to the running node, which keeps running with
+    /// the same port and secret; the first report is only remembered, the same network twice changes nothing, a lost
+    /// network is told as "" (the node waits), and the app is asked to load at once once there is a network again.
+    func testNetworkChangeIsToldToTheRunningNode() {
         MeshNet.resetWatchForTests(front: false)
+        var told: [String] = []
+        let keep = MeshNet.tell
+        MeshNet.tell = { told.append($0) }
+        defer { MeshNet.tell = keep }
         let server = MeshServer(control: "https://mesh.example.com", target: "taskdesk:5272")
         let node = MeshNet.Endpoint(listen: "127.0.0.1:50123", secret: String(repeating: "cd", count: 32), ip: "")
         MeshNet.setCurrentForTests(node, server: server)
-        MeshNet.networkChanged(to: "satisfied|en0/wifi|192.168.1.1", usable: true)
-        MeshNet.networkChanged(to: "satisfied|en0/wifi|192.168.1.1", usable: true)
+        let reload = expectation(forNotification: MeshNet.changed, object: nil)
+        MeshNet.networkChanged(to: "satisfied|en0/wifi|192.168.1.1", usable: true, primary: "en0")
+        MeshNet.networkChanged(to: "satisfied|en0/wifi|192.168.1.1", usable: true, primary: "en0")
+        XCTAssertEqual(told, [])
+        XCTAssertFalse(MeshNet.settling)
+        MeshNet.networkChanged(to: "unsatisfied||", usable: false)
+        MeshNet.networkChanged(to: "satisfied|pdp_ip0/cellular|", usable: true, primary: "pdp_ip0")
+        XCTAssertEqual(told, ["", "pdp_ip0"])
+        XCTAssertEqual(MeshNet.current, node, "the node keeps running")
+        XCTAssertTrue(MeshNet.settling)
+        wait(for: [reload], timeout: 2)
+    }
+
+    /// Right after a network change a request without an answer does not start the node again: it is finding its
+    /// new path. A forced start still goes.
+    func testNoStartAgainWhileTheNodeSettles() {
+        MeshNet.resetWatchForTests(front: false)
+        let keep = MeshNet.tell
+        MeshNet.tell = { _ in }
+        defer { MeshNet.tell = keep }
+        let server = MeshServer(control: "https://mesh.example.com", target: "taskdesk:5272")
+        let node = MeshNet.Endpoint(listen: "127.0.0.1:50123", secret: String(repeating: "cd", count: 32), ip: "")
+        MeshNet.setCurrentForTests(node, server: server)
+        MeshNet.networkChanged(to: "satisfied|en0/wifi|192.168.1.1", usable: true, primary: "en0")
+        MeshNet.networkChanged(to: "satisfied|pdp_ip0/cellular|", usable: true, primary: "pdp_ip0")
+        MeshNet.restart(server, reason: "test")
         XCTAssertEqual(MeshNet.current, node)
-        MeshNet.networkChanged(to: "satisfied|pdp_ip0/cellular|", usable: true)
+        MeshNet.restart(server, reason: "test", force: true)
         XCTAssertNil(MeshNet.current)
     }
 

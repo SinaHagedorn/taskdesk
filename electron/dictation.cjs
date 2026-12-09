@@ -130,10 +130,15 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       hasShadow: false,
       skipTaskbar: true,
       alwaysOnTop: true,
+      // macOS: a non-activating panel floats over full-screen apps and on every Space by itself.
+      ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
       webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false, preload: path.join(__dirname, 'overlay-preload.cjs') },
     });
     overlay.setAlwaysOnTop(true, 'screen-saver');
-    overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    // skipTransformProcessType: without it, visibleOnFullScreen makes Electron hide the Dock icon for good (the whole
+    // app turns into a UIElement): Taskdesk's window stayed on screen, but it had no Dock dot, never owned the menu
+    // bar and a click into it left the other app in front.
+    overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     overlay.setIgnoreMouseEvents(true);
     overlay.loadFile(path.join(__dirname, 'overlay.html'));
     overlay.webContents.on('console-message', (e) => log('overlay:', e.message ?? e));

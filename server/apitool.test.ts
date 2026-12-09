@@ -10,6 +10,11 @@ test('the app calls are read from web/api.ts', () => {
   const add = calls.find((c) => c.name === 'addAccount');
   assert.deepEqual(add && { method: add.method, path: add.path }, { method: 'POST', path: '/api/accounts/add' });
   assert.ok(calls.some((c) => c.name === 'addAccountCode' && c.path.includes('/code')));
+  // Calls without a type argument (`call('POST', …)`) count too: the scheduled-job calls are written that way.
+  assert.ok(calls.some((c) => c.name === 'unscheduleJob' && c.path.includes('/unschedule')));
+  assert.ok(calls.filter((c) => c.path.includes('sched')).length > 0);
+  // A type argument with parentheses in it (`call<import('./team.ts').Me>(…)`) does not hide the call.
+  assert.ok(calls.some((c) => c.name === 'me' && c.path === '/api/me'));
 });
 
 test('one line of api.ts gives name, method, path and arguments', () => {
@@ -18,6 +23,11 @@ test('one line of api.ts gives name, method, path and arguments', () => {
     { name: 'rename', args: 'id: string, title: string', method: 'POST', path: '/api/tasks/${id}/rename' },
     { name: 'tasks', args: '', method: 'GET', path: '/api/tasks' },
   ]);
+});
+
+test('a call without a type argument is read too', () => {
+  const src = "  pauseJob: (id: string, jobId: string) => call('POST', `/api/tasks/${id}/pause-job`, { jobId }),";
+  assert.deepEqual(appApiCalls(src), [{ name: 'pauseJob', args: 'id: string, jobId: string', method: 'POST', path: '/api/tasks/${id}/pause-job' }]);
 });
 
 test('the api tool registers every route module of the HTTP server (except the person-only ones)', () => {

@@ -68,7 +68,7 @@ test('addWebSub: checks the keys, one entry per endpoint, the last subscriber ow
   const b = browser();
   assert.throws(() => addWebSub({ endpoint: 'https://example.com/push', keys: b.keys }, null), /not supported/);
   assert.throws(() => addWebSub({ endpoint: FCM, keys: { ...b.keys, auth: 'short' } }, null), /auth/);
-  assert.throws(() => addWebSub({ endpoint: FCM, keys: { ...b.keys, p256dh: b64url(randomBytes(65)) } }, null), /p256dh/);
+  assert.throws(() => addWebSub({ endpoint: FCM, keys: { ...b.keys, p256dh: b64url(Buffer.alloc(65, 0xff)) } }, null), /p256dh/);
   addWebSub({ endpoint: FCM, keys: b.keys, name: 'Chrome on Android' }, 'alice');
   addWebSub({ endpoint: FCM, keys: b.keys }, 'bob');
   assert.deepEqual(webSubscriptions().map((s) => [s.endpoint, s.person]), [[FCM, 'bob']]);

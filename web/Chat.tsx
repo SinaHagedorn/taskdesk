@@ -31,7 +31,7 @@ import { linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { ModelLabel, providerCan, useModels } from "./Models.tsx";
-import { creditBalance, creditFallbacks } from "./defaultModel.ts";
+import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, SiteLoginRequests } from "./Mac.tsx";
 import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
@@ -1278,7 +1278,7 @@ export function CopyBtn({ text, tip = "Copy" }: { text: string; tip?: string }) 
 type UserEv = Ev<"user">;
 const isPersonMsg = (e: ChatEvent): e is UserEv => e.kind === "user" && e.by === "person" && !e.hidden;
 /** A message I can rewind to: Claude Code knows it (it has a uuid and the agent read it), and the task is mine. */
-export const canRewind = (task: Task, e: ChatEvent): e is UserEv => isPersonMsg(e) && !!e.uuid && !e.queued && isMine(task);
+export const canRewind = (task: Task, e: ChatEvent): e is UserEv => isPersonMsg(e) && !e.hidden && !e.queued && isMine(task) && (!!e.uuid || (!!e.codexPosition?.turnId && e.codexPosition.threadId === task.sessionId));
 
 /** The text of a person's message without the attachment list. */
 const bodyOf = (text: string) => splitPicks(splitAttachments(text).body).body || text;
@@ -1468,6 +1468,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
 export function Chat(props: {
   task: Task;
   events: ChatEvent[] | undefined;
+  setupSession?: boolean;
   stream: string;
   info: GitInfo | null;
   panelOpen: boolean;
@@ -1527,10 +1528,10 @@ export function Chat(props: {
   useEffect(() => {
     setSwitchingTo(null);
   }, [task.id, task.pending, task.provider]);
-  const creditOffers = useMemo(
-    () => (task.pending === "limit" && task.status === "input" && !task.incognito && !task.limitLogin && canDo(task, "model") ? creditFallbacks(providers, task.provider) : []),
-    [task, providers],
-  );
+  const canSwitchModel = task.pending === "limit" && task.status === "input" && !task.incognito && !task.limitLogin && canDo(task, "model");
+  const freeOffers = useMemo(() => (canSwitchModel ? freeFallbacks(providers, task.provider) : []), [canSwitchModel, providers, task.provider]);
+  const creditOffers = useMemo(() => (canSwitchModel ? creditFallbacks(providers, task.provider) : []), [canSwitchModel, providers, task.provider]);
+  const fallbackOffers = freeOffers.length > 0 ? freeOffers : creditOffers;
   const currentProviderName = useMemo(
     () => providers.find((p) => p.id === (task.provider || "claude"))?.name ?? (task.provider || "Claude"),
     [providers, task.provider],
@@ -1588,11 +1589,14 @@ export function Chat(props: {
     }
   }, [quote, task.id]);
 
+  // `now` stands still while the task is idle: take a fresh one as soon as a turn starts (or the turn changes), so
+  // the first frames do not count from a stale time ("Mulling it over -9s").
   useEffect(() => {
     if (!task.busy) return;
+    setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
-  }, [task.busy]);
+  }, [task.busy, task.turnStartedAt]);
 
   // One stream: every event shows in the chat where it happened, also the person's questions and the agent's answers.
   const items = useMemo(() => toItems(events ?? []), [events]);
@@ -2087,7 +2091,7 @@ export function Chat(props: {
             <span>
               {task.status === "working"
                 ? (() => {
-                    const w = workingText(`${task.id}:${task.turnStartedAt ?? 0}`, now - (task.turnStartedAt ?? now), nowLine(task)?.text);
+                    const w = workingText(`${task.id}:${task.turnStartedAt ?? 0}`, Math.max(0, now - (task.turnStartedAt ?? now)), nowLine(task)?.text);
                     return (
                       <span key={w.slot} className={`work-text${w.info ? " info" : ""}`} title={w.info ? w.text : undefined}>
                         {w.text}
@@ -2102,7 +2106,7 @@ export function Chat(props: {
             </span>
             {task.turnStartedAt && (
               <span className="muted">
-                {duration(now - task.turnStartedAt)}
+                {duration(Math.max(0, now - task.turnStartedAt))}
               </span>
             )}
             <button
@@ -2131,7 +2135,7 @@ export function Chat(props: {
     </>
   );
   const withMark = (it: Item): ReactNode =>
-    itemKey(it) === markKey ? (
+    !props.setupSession && itemKey(it) === markKey ? (
       <Fragment key={`new-${itemKey(it)}`}>
         <div className="new-mark" role="separator" aria-label="New since you last looked">
           <span>New</span>
@@ -2154,6 +2158,7 @@ export function Chat(props: {
   switch (ev.kind) {
     case "user":
       if (picks.has(ev.id) && !ev.queued && !ev.local) return null;
+      if (props.setupSession && ev.by === "system" && ev.text.startsWith("Setup with ")) return null;
       if (ev.by === "system")
         return (
           <div key={ev.id} className="sysline">
@@ -2259,7 +2264,7 @@ export function Chat(props: {
     case "done":
       return ev.id === dock.done?.id ? null : <DoneCard key={ev.id} ev={ev} answer={dones[ev.id]} />;
     case "orchestrator":
-      return <OrchestratorNote key={ev.id} ev={ev} />;
+      return props.setupSession ? null : <OrchestratorNote key={ev.id} ev={ev} />;
     case "activity":
       return <ActivityRow key={ev.id} ev={ev} onOpenTask={props.onOpenTask} taskId={task.id} />;
     case "compact":
@@ -2580,14 +2585,14 @@ export function Chat(props: {
                 {task.limitLogin
                   ? "The Claude login expired. Sign in again (or switch the account), then reply to go on."
                   : creditOffers.length > 0
-                    ? "Usage limit reached and no free fallback is available. Continue with a credit-based provider or switch account."
+                    ? "Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account."
                     : task.provider && task.provider !== "claude"
                       ? `${currentProviderName} hit its usage limit. Switch the account or provider and the task goes on.`
                       : "The Claude account hit its usage limit. Switch the account and the task goes on."}
               </span>
               <div className="limit-banner-acts">
-                {creditOffers.map((p, i) => {
-                  const bal = creditBalance(p.status);
+                {fallbackOffers.map((p, i) => {
+                  const bal = creditOffers.length > 0 ? creditBalance(p.status) : null;
                   return (
                     <button
                       key={p.id}
@@ -2608,7 +2613,7 @@ export function Chat(props: {
                 })}
                 <button
                   type="button"
-                  className={creditOffers.length > 0 ? "btn" : "btn primary"}
+                  className={fallbackOffers.length > 0 ? "btn" : "btn primary"}
                   disabled={switchingTo !== null}
                   onClick={props.onSwitchAccount}
                 >

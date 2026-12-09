@@ -1,0 +1,204 @@
+name: Desktop channel
+
+# Puts a desktop build (a release desktop-v<version> of desktop-release.yml) on the beta or stable channel, the same
+# channels as the service (docs/RELEASING.md, "Channels and promotion"). promote.yml calls it with the newest desktop
+# build on or before the promoted commit; by hand (Actions › Desktop channel) it can set a channel to any build.
+#   - Both channels: the pointer release desktop-<channel> (a pre-release without files) names the build in its body
+#     (<!-- desktop: desktop-v<version> -->); the installed apps on that channel update to it (electron/updater.cjs).
+#     The build's own release notes get a line with the channel and the service release.
+#   - stable also: the fixed download links (the release `desktop`, under the same file names) and the apt and dnf
+#     repositories (the apt index on `desktop`, the dnf repodata through the website) get that build; then clean
+#     Ubuntu and Fedora containers install it from them. So downloads and package managers are on stable.
+# Builds that are not promoted stay on edge: every installed app on edge takes every build.
+on:
+  workflow_call:
+    inputs:
+      channel:
+        type: string
+        required: true
+      tag:
+        description: 'The desktop build, desktop-v<version>'
+        type: string
+        required: true
+      service:
+        description: 'The service release it belongs to (vX.Y.Z or vX.Y.Z-beta.N), for the notes'
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Channel'
+        type: choice
+        options: [beta, stable]
+        required: true
+      tag:
+        description: 'The desktop build, desktop-v<version>'
+        required: true
+      service:
+        description: 'The service release it belongs to (vX.Y.Z or vX.Y.Z-beta.N), for the notes'
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-channel-${{ inputs.channel }}
+  cancel-in-progress: false
+
+jobs:
+  point:
+    if: github.repository == 'taskdeskdev/taskdesk'
+    name: Point ${{ inputs.channel }} at ${{ inputs.tag }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      previous: ${{ steps.point.outputs.previous }}
+      version: ${{ steps.point.outputs.version }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+      CHANNEL: ${{ inputs.channel }}
+      TAG: ${{ inputs.tag }}
+      SERVICE: ${{ inputs.service }}
+    steps:
+      - id: point
+        run: |
+          case "$CHANNEL" in beta|stable) ;; *) echo "channel must be beta or stable"; exit 1 ;; esac
+          [[ "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag must be desktop-v<version>, not $TAG"; exit 1; }
+          body="$(gh release view "$TAG" -R "$R" --json body,isDraft --jq 'if .isDraft then error("draft") else .body end')" || { echo "$TAG is no published release"; exit 1; }
+          sha="$(gh api "repos/$R/commits/$TAG" --jq .sha)"
+          v="${TAG#desktop-v}"
+          pointer="desktop-$CHANNEL"
+          prev="$(gh release view "$pointer" -R "$R" --json body --jq .body 2>/dev/null | sed -n 's/.*<!-- desktop: \(desktop-v[0-9.]*\) -->.*/\1/p' | head -1 || true)"
+          echo "previous=$prev" >> "$GITHUB_OUTPUT"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          label="$CHANNEL"; [ -n "$SERVICE" ] && label="$CHANNEL, $SERVICE"
+          notes="$(printf 'The desktop build on the %s channel: [%s](https://github.com/%s/releases/tag/%s)%s. Installed apps on %s update to it (Settings › Care › Channel). Not a download: the files are on %s.\n\n<!-- desktop: %s -->\n' \
+            "$CHANNEL" "$TAG" "$R" "$TAG" "${SERVICE:+ (Taskdesk $SERVICE)}" "$CHANNEL" "$TAG" "$TAG")"
+          if gh release view "$pointer" -R "$R" >/dev/null 2>&1; then
+            gh release edit "$pointer" -R "$R" --title "Taskdesk desktop ($CHANNEL)" --notes "$notes" --prerelease --latest=false
+          else
+            gh release create "$pointer" -R "$R" --target "$sha" --title "Taskdesk desktop ($CHANNEL)" --notes "$notes" --prerelease --latest=false
+          fi
+          # The build's own notes say which channels it is on (one line per channel, the newest promotion wins).
+          clean="$(printf '%s\n' "$body" | grep -v "^Channel $CHANNEL:" || true)"
+          gh release edit "$TAG" -R "$R" --notes "$(printf '%s\nChannel %s: %s\n' "$clean" "$CHANNEL" "${SERVICE:-yes}")"
+          echo "$pointer → $TAG ($label), before: ${prev:-none}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # stable: the fixed download links and the package repositories get the build.
+  downloads:
+    needs: point
+    if: inputs.channel == 'stable'
+    name: Downloads and package repositories
+    runs-on: ubuntu-24.04
+    environment: desktop-release
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: src
+      - name: Signing tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq rpm createrepo-c=0.17.3-2ubuntu3 >/dev/null
+      - name: Signing key
+        env:
+          LINUX_SIGNING_KEY: ${{ secrets.LINUX_SIGNING_KEY }}
+        run: |
+          [ -n "$LINUX_SIGNING_KEY" ] || { echo "The secret LINUX_SIGNING_KEY of the environment desktop-release is missing."; exit 1; }
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          printf '%s\n' "$LINUX_SIGNING_KEY" | gpg --batch --quiet --import
+          key="$(node --input-type=module -e "console.log((await import('./src/scripts/desktop-linux.mjs')).REPO_KEY)")"
+          have="$(gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr/{print $10; exit}')"
+          [ "$have" = "$key" ] || { echo "The secret key is $have, the packages trust $key (deploy/linux/taskdesk.asc)."; exit 1; }
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          echo "LINUX_KEY=$key" >> "$GITHUB_ENV"
+      - name: The build's files
+        run: |
+          mkdir out && cd out
+          gh release download "$TAG" -R "$R" --pattern 'Taskdesk*' --pattern 'taskdesk*' --pattern 'SHA256SUMS*'
+          sha256sum -c SHA256SUMS --ignore-missing --strict
+          ls -la
+      - name: Fixed download links and repositories
+        run: |
+          cd out
+          L=../src/scripts/linux-repo.mjs
+          # The .rpm files of the release are signed already (desktop-release.yml); the indexes point into $TAG.
+          node $L apt --key "$LINUX_KEY" --tag "$TAG" --out apt taskdesk_amd64.deb taskdesk_arm64.deb
+          node $L rpm --key "$LINUX_KEY" --baseurl "https://github.com/$R/releases/download/$TAG/" --out rpm taskdesk-x86_64.rpm taskdesk-aarch64.rpm
+          tar -czf rpm-repodata.tar.gz -C rpm repodata
+          cp ../src/deploy/linux/taskdesk.asc taskdesk.asc
+          v="${TAG#desktop-v}"
+          title="Taskdesk desktop (stable)"
+          dnotes="$(printf 'The Taskdesk desktop app on the stable channel: %s (%s). macOS: Taskdesk.dmg. Windows: TaskdeskSetup.exe. Linux: Taskdesk-x86_64.AppImage (or -aarch64), taskdesk_amd64.deb, taskdesk-x86_64.rpm (also arm64). The apps update themselves on the channel set in Settings › Care; every build: the releases desktop-v…' "$v" "$TAG")"
+          if ! gh release view desktop -R "$R" >/dev/null 2>&1; then
+            gh release create desktop -R "$R" --target "$(gh api "repos/$R/commits/$TAG" --jq .sha)" --latest=false --title "$title" --notes "$dnotes"
+          else
+            gh release edit desktop -R "$R" --title "$title" --notes "$dnotes"
+          fi
+          files=(TaskdeskSetup.exe Taskdesk-win32-x64.zip Taskdesk-x86_64.AppImage Taskdesk-aarch64.AppImage taskdesk_amd64.deb taskdesk_arm64.deb taskdesk-x86_64.rpm taskdesk-aarch64.rpm SHA256SUMS SHA256SUMS.asc)
+          [ -f Taskdesk.dmg ] && files+=(Taskdesk.dmg)
+          for f in "${files[@]}"; do [ -f "$f" ] || { echo "missing $f in $TAG"; exit 1; }; done
+          gh release upload desktop -R "$R" "${files[@]}" taskdesk.asc rpm-repodata.tar.gz --clobber
+          # apt's index last, InRelease at the very end: its Filename lines point into $TAG.
+          gh release upload desktop -R "$R" apt/Packages.gz apt/Packages apt/Release apt/Release.gpg --clobber
+          gh release upload desktop -R "$R" apt/InRelease --clobber
+          echo "Downloads and the apt index on desktop: $TAG" >> "$GITHUB_STEP_SUMMARY"
+      - name: Download links answer
+        run: |
+          for f in TaskdeskSetup.exe Taskdesk-x86_64.AppImage taskdesk_amd64.deb taskdesk-x86_64.rpm Taskdesk.dmg; do
+            echo "$f: $(curl -fsSIL "https://github.com/$R/releases/download/desktop/$f" | grep -i '^content-length' | tail -1)"
+          done
+
+  # The package repositories as people use them: clean Ubuntu and Fedora containers install (or update the previous
+  # stable build's package) from the real apt and dnf repositories.
+  repositories:
+    needs: [point, downloads]
+    name: Package repositories (apt, dnf)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Wait for the dnf repodata on the website
+        env:
+          SITE_DISPATCH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+        run: |
+          v='${{ needs.point.outputs.version }}'
+          # The website (repository taskdeskdev/website; a fork sets the variable SITE_URL to its own and SITE_REPO to
+          # its repository) checks every 10 minutes for new repodata on the release desktop, but GitHub runs such
+          # schedules late or not at all for hours. With the secret WEBSITE_DISPATCH_TOKEN (a fine-grained token with
+          # Contents: read and write on the website repository only) the job asks for its deploy right away, and again
+          # every 10 minutes while it waits; without it, it only waits.
+          site_repo='${{ vars.SITE_REPO || 'taskdeskdev/website' }}'
+          dispatch() {
+            [ -n "$SITE_DISPATCH_TOKEN" ] || return 0
+            curl -fsS -X POST -H "Authorization: Bearer $SITE_DISPATCH_TOKEN" -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/$site_repo/dispatches" -d '{"event_type":"release"}' \
+              && echo "Asked $site_repo for a deploy" || echo "::warning::Could not ask $site_repo for a deploy"
+          }
+          [ -n "$SITE_DISPATCH_TOKEN" ] || echo "No WEBSITE_DISPATCH_TOKEN: waiting for the website's own schedule"
+          pages="${{ vars.SITE_URL || 'https://taskdesk.dev' }}/rpm"
+          for i in $(seq 1 90); do
+            if [ $(( (i - 1) % 20 )) -eq 0 ]; then dispatch; fi
+            primary="$(curl -fsSL "$pages/repodata/repomd.xml" 2>/dev/null | grep -o 'repodata/[^"]*-primary.xml.gz' | head -1 || true)"
+            if [ -n "$primary" ] && curl -fsSL "$pages/$primary" | gzip -dc | grep -q "ver=\"$v\""; then echo "Pages has $v"; exit 0; fi
+            sleep 30
+          done
+          echo "The repodata on $pages did not reach $v in 45 min (the deploy of $site_repo? Start it there with Run workflow, then re-run this job)"; exit 1
+      - name: apt on Ubuntu and dnf on Fedora
+        run: |
+          prev='${{ needs.point.outputs.previous }}'
+          v='${{ needs.point.outputs.version }}'
+          # Only an older stable build can be updated from (a stable set back by hand to an older build has none).
+          if [ -n "$prev" ]; then
+            pv="${prev#desktop-v}"
+            if [ "$pv" = "$v" ] || [ "$(printf '%s\n%s\n' "$pv" "$v" | sort -V | tail -1)" = "$pv" ]; then prev=''; fi
+          fi
+          SITE_URL='${{ vars.SITE_URL || 'https://taskdesk.dev' }}' scripts/linux-repo-check.sh live -VersionB "$v" ${prev:+-Previous "$prev"}

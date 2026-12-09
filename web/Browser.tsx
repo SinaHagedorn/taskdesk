@@ -98,14 +98,11 @@ export function ServerBrowser({
   const [dlSeen, setDlSeen] = useState<Set<string>>(new Set());
   const [dlSent, setDlSent] = useState<Set<string>>(new Set());
   stepViewRef.current = stepView;
-  const takenFrom = useRef<string | null>(null);
-  const handBack = async () => {
-    send({ t: 'pause', on: false });
-    const note = handNote.trim();
-    const to = takenFrom.current ?? taskId;
+  // Hand back: the server ends the pause and tells the agent the tab was taken from to go on (with the note), the same
+  // for the phone apps' button (server/browser.ts, case 'pause').
+  const handBack = () => {
+    send({ t: 'pause', on: false, note: handNote.trim() });
     setHandNote('');
-    takenFrom.current = null;
-    if (to) await api.reply(to, `I took over the server browser for a moment and handed it back${note ? `: ${/[.!?]$/.test(note) ? note : `${note}.`}` : '.'} Go on from the page as it is now.`, 'continue').catch((e: Error) => setError(e.message));
   };
   /** The last hovered point while picking: page coordinates and where on the stage (for ↵). */
   const hoverAt = useRef<{ page: { x: number; y: number }; stage: { x: number; y: number } } | null>(null);
@@ -918,8 +915,7 @@ export function ServerBrowser({
                 type="button"
                 className="bp-activity-btn"
                 onClick={() => {
-                  takenFrom.current = state.agentAction?.task ?? taskId;
-                  send({ t: 'pause', on: true });
+                  send({ t: 'pause', on: true, ...(taskId ? { task: taskId } : {}) });
                   stage.current?.focus({ preventScroll: true });
                 }}
                 data-tip="Take over: the agents wait, the tab is yours until you hand it back"
@@ -1085,11 +1081,11 @@ export function ServerBrowser({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    void handBack();
+                    handBack();
                   }
                 }}
               />
-              <button type="button" className="btn sm primary" onClick={() => void handBack()} data-tip="The agents go on; your note goes to the agent's task">
+              <button type="button" className="btn sm primary" onClick={handBack} data-tip="The agents go on; your note goes to the agent's task">
                 Hand back
               </button>
             </div>

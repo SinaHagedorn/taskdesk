@@ -14,3 +14,10 @@ export function isUnread(t: Seeable, who: string): boolean {
   const news = t.viewAt ?? t.updatedAt ?? 0;
   return news > (seen ?? UNREAD_FROM);
 }
+
+/** Whether a sidebar row shows bold. The open task's row stays plain while its news shows (opening it reads it), but
+ *  one the person marked unread right there (row menu) turns bold at once, or the click would seem to do nothing. */
+export function boldRow(t: Seeable, who: string, selected: boolean): boolean {
+  if (!isUnread(t, who)) return false;
+  return !selected || t.seen?.[who] === -1;
+}
