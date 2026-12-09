@@ -24,3 +24,19 @@ test('sessions and terminals never get the service sockets', () => {
     Object.assign(process.env, saved);
   }
 });
+
+test("a Mac without Apple's Command Line Tools: the git wrappers' folder stays before /usr/bin for sessions and terminals", () => {
+  const saved = process.env.PATH;
+  try {
+    const shims = '/Users/x/.taskdesk/bin-shims';
+    // As server/cltshim.ts leaves it at the service's start (the desktop app's PATH, kit/lib/cltshim.mjs pathWithShims).
+    process.env.PATH = `/app/runtime/bin:/Users/x/.local/bin:/opt/homebrew/bin:/usr/local/bin:${shims}:/usr/bin:/bin`;
+    const parts = cleanEnv().PATH.split(':');
+    assert.ok(parts.includes(shims));
+    assert.ok(parts.indexOf(shims) < parts.indexOf('/usr/bin'));
+    // A git of the person's own (Homebrew) is still found first.
+    assert.ok(parts.indexOf('/opt/homebrew/bin') < parts.indexOf(shims));
+  } finally {
+    process.env.PATH = saved;
+  }
+});

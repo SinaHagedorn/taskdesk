@@ -39,6 +39,10 @@ import { doctorLine as leftoversLine, leftoversCommand } from '../lib/leftovers.
 import { doctorLine as partnerLine, partnerCommand } from '../lib/partner.mjs'
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net'
 import { ensureCompat, migrate, migrateQuietly } from '../lib/migrate.mjs'
+import { useCltShims } from '../lib/cltshim.mjs'
+
+// A Mac without Apple's Command Line Tools: git through the service's wrapper, never Apple's install dialog.
+useCltShims()
 
 // Node gives each address only 250 ms to connect before it tries the next one; on a slow network (a phone hotspot)
 // every attempt runs out and fetch fails although curl gets through. A longer attempt keeps fast networks fast.

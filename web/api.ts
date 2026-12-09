@@ -397,7 +397,7 @@ export type OnboardingState = {
   note?: string;
 };
 /** GET /api/install (server/installer.ts): what Taskdesk needs on this computer and how far its install is. */
-export type InstallItem = { id: 'claude' | 'gh' | 'cua'; title: string; about: string; state: 'present' | 'missing' | 'waiting' | 'running' | 'done' | 'failed'; error?: string };
+export type InstallItem = { id: 'claude' | 'gh' | 'cua' | 'clt'; title: string; about: string; state: 'present' | 'missing' | 'waiting' | 'running' | 'done' | 'failed'; error?: string; optional?: boolean };
 export type InstallStatus = { items: InstallItem[]; running: boolean; progress: number; now: string; log: string; ready: boolean };
 export type SetupChecklist = { platform: 'mac' | 'server'; items: SetupItemView[]; open: number; agentTask: string | null; setupTask?: string | null };
 

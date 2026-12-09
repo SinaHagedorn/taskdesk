@@ -33,7 +33,7 @@ import { claudeConfigured } from '../accounts.ts';
 import { broadcast, createTask, getTask, type Task } from '../store.ts';
 import { STEP_ACTIONS, cleanSteps, computerOn, defaultSteps, isStepId, loadTour, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
 import { invalidateClaudeLogin, modelsReady } from '../modelready.ts';
-import { demoStatus, installStatus, startInstall, type InstallId } from '../installer.ts';
+import { INSTALL_IDS, demoStatus, installStatus, startInstall, type InstallId } from '../installer.ts';
 import { claudeBin } from '../runner.ts';
 import { isAdmin } from '../authz.ts';
 import { featuresOf } from '../../web/features.ts';
@@ -319,7 +319,7 @@ export function register(router: Router) {
   });
   // "Install what Taskdesk needs" (installer.ts): Claude Code, the GitHub CLI and on a Mac Cua Driver, on this computer.
   //   GET  /api/install   { items: [{id, title, about, state, error?}], running, progress, now, log, ready }
-  //   POST /api/install   { only?: ["claude"] }  starts what is missing (failed ones again); answers the status
+  //   POST /api/install   { only?: ["claude"] }  starts what is missing (failed ones again; the optional "clt" only by name); answers the status
   router.add(async (_ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'install' || parts.length !== 2) return false;
@@ -331,7 +331,7 @@ export function register(router: Router) {
     if (method === 'GET') return json(res, 200, installStatus());
     if (method === 'POST') {
       const body = await readBody(req);
-      const only = Array.isArray(body.only) ? body.only.filter((x): x is InstallId => x === 'claude' || x === 'gh' || x === 'cua') : undefined;
+      const only = Array.isArray(body.only) ? body.only.filter((x): x is InstallId => INSTALL_IDS.includes(x)) : undefined;
       const st = startInstall({ kit: kitCommand(), only, onChange: () => { invalidateClaudeLogin(); broadcast({ type: 'setup-items' }); } });
       return json(res, 200, st);
     }

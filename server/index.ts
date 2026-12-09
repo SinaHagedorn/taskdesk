@@ -9,6 +9,8 @@
 // Multiplayer (people.json, see people.ts): every request of a person must come over the unix socket with the
 // Tailscale login (identity.ts); anything else gets 403. Only /mcp stays on 127.0.0.1, with a token per task (authz.ts).
 // What a person may do to a task is in authz.ts.
+// First: on a Mac without Apple's Command Line Tools, no module may reach /usr/bin/git (its install dialog).
+import './cltshim.ts';
 import { startOpenModelRefresh } from './openmodels.ts';
 import { handleMacUpgrade } from './macchannel.ts';
 import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridge.ts';

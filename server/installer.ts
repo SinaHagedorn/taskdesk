@@ -6,21 +6,28 @@
 //     ~/.taskdesk/bin (TOOLS_DIR in env.ts, on the PATH of every session, terminal and `gh` call through cleanEnv).
 //   - Cua Driver (macOS only, computer use): its official installer, as scripts/install.sh and scripts/cua-maintain.sh
 //     run it (CuaDriver.app + ~/.local/bin/cua-driver), then its connector (`taskdesk add cua-driver`).
+//   - Apple's Command Line Tools (macOS only, optional, only on the person's own click): git for the agents. Apple's
+//     own installer (`xcode-select --install` opens its dialog), then we wait until `xcode-select -p` works. Until
+//     then git answers "not available yet" instead of opening that dialog by itself (kit/lib/cltshim.mjs). Claude Code
+//     and tasks work without it, so it never blocks the tour and the main Install button leaves it out.
 // Each item runs as a plain child process; its output goes into a log the tour shows only behind "Details". An item
 // already there is ticked at once. Not on a server (its admin installs what it needs). The pure parts are tested in
 // installer.test.ts; GET/POST /api/install in routes/setup.ts.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { TOOLS_DIR, cleanEnv } from './env.ts';
 import { resolveClaude } from './claudebin.ts';
+import { cltPresent } from '../kit/lib/cltshim.mjs';
 
-export type InstallId = 'claude' | 'gh' | 'cua';
+export type InstallId = 'claude' | 'gh' | 'cua' | 'clt';
+export const INSTALL_IDS: InstallId[] = ['claude', 'gh', 'cua', 'clt'];
 /** present: there before this run; waiting: in this run, not started yet; done: this run installed it. */
 export type InstallState = 'present' | 'missing' | 'waiting' | 'running' | 'done' | 'failed';
-export type InstallItem = { id: InstallId; title: string; about: string; state: InstallState; error?: string };
+/** `optional`: only on its own click (POST with `only`), never part of `ready`. */
+export type InstallItem = { id: InstallId; title: string; about: string; state: InstallState; error?: string; optional?: boolean };
 
 /** The GitHub CLI release Taskdesk installs: pinned (out for 3 days or more, the repo's supply-chain rule), with the
  *  SHA-256 of each archive from the release's own gh_<version>_checksums.txt. A new version: change both together. */
@@ -53,22 +60,36 @@ const TEXT: Record<InstallId, { title: string; about: string }> = {
   claude: { title: 'Claude Code', about: 'The agent that does the work in each task. Anthropic’s own installer.' },
   gh: { title: 'GitHub CLI', about: 'Lets agents clone, push and open pull requests once you sign in to GitHub.' },
   cua: { title: 'Cua Driver', about: 'Lets agents use apps on this Mac in the background, without your mouse.' },
+  clt: {
+    title: 'Apple’s Command Line Tools',
+    about: 'Optional: git for agents that work on code; tasks run without it. Apple’s own installer opens in a window of its own (a download of about 1 GB, 5 to 15 minutes).',
+  },
 };
 
-/** The items of this computer, in install order. Cua Driver only on macOS (it is a Mac app here; Windows has its own). */
-export const itemsFor = (platform: string): InstallId[] => (platform === 'darwin' ? ['claude', 'gh', 'cua'] : ['claude', 'gh']);
+/** Items only the person's own click installs. */
+export const OPTIONAL: ReadonlySet<InstallId> = new Set(['clt']);
+
+/** The items of this computer, in install order. Cua Driver and Apple's Command Line Tools only on macOS (Cua is a
+ *  Mac app here, Windows has its own; the tools' /usr/bin stubs exist only on macOS). */
+export const itemsFor = (platform: string): InstallId[] => (platform === 'darwin' ? ['claude', 'gh', 'cua', 'clt'] : ['claude', 'gh']);
+
+/** The items that count for progress, the "now" line and `ready`: the needed ones, and an optional one only while it
+ *  is part of a run (waiting, running, done or failed). Pure. */
+export const counted = <T extends Pick<InstallItem, 'state' | 'optional'>>(items: T[]): T[] => items.filter((i) => !i.optional || (i.state !== 'present' && i.state !== 'missing'));
 
 /** How far the install is, 0..1: present and done items count; a running one counts half. Pure. */
-export function progressOf(items: Pick<InstallItem, 'state'>[]): number {
+export function progressOf(items0: Pick<InstallItem, 'state' | 'optional'>[]): number {
+  const items = counted(items0);
   if (!items.length) return 1;
   const n = items.reduce((s, i) => s + (i.state === 'present' || i.state === 'done' ? 1 : i.state === 'running' ? 0.5 : 0), 0);
   return Math.round((n / items.length) * 100) / 100;
 }
 
 /** One line for the person: what happens now. Pure. */
-export function nowLine(items: InstallItem[]): string {
+export function nowLine(items0: InstallItem[]): string {
+  const items = counted(items0);
   const run = items.find((i) => i.state === 'running');
-  if (run) return `Installing ${run.title}…`;
+  if (run) return run.id === 'clt' ? `Waiting for Apple’s installer: finish it in its own window.` : `Installing ${run.title}…`;
   const failed = items.filter((i) => i.state === 'failed');
   if (failed.length) return `${failed.map((i) => i.title).join(' and ')} did not install.`;
   if (items.some((i) => i.state === 'missing')) return `${items.filter((i) => i.state === 'missing').length} of ${items.length} still to install.`;
@@ -101,7 +122,9 @@ export const cuaPath = (): string | null => {
   const bin = [path.join(home(), '.local/bin/cua-driver'), '/usr/local/bin/cua-driver', '/opt/homebrew/bin/cua-driver'].find(exe);
   return bin && fs.existsSync('/Applications/CuaDriver.app') ? bin : null;
 };
-const present: Record<InstallId, () => string | null> = { claude: claudePath, gh: ghPath, cua: cuaPath };
+/** Apple's Command Line Tools: `xcode-select -p` works (never one of the /usr/bin stubs, which would open the dialog). */
+export const cltPath = (): string | null => (process.platform === 'darwin' && cltPresent() ? '/usr/bin/xcode-select' : null);
+const present: Record<InstallId, () => string | null> = { claude: claudePath, gh: ghPath, cua: cuaPath, clt: cltPath };
 
 // ---- running -------------------------------------------------------------------------------------------------------
 
@@ -118,10 +141,12 @@ export function installStatus(platform: string = process.platform) {
     const st = run?.states[id];
     const there = !!present[id]();
     const state: InstallState = st === 'running' || st === 'waiting' || st === 'failed' || st === 'done' ? (st === 'failed' && there ? 'done' : st) : there ? 'present' : 'missing';
-    return { id, ...TEXT[id], state, ...(state === 'failed' && run?.errors[id] ? { error: run.errors[id] } : {}) };
+    return { id, ...TEXT[id], state, ...(OPTIONAL.has(id) ? { optional: true } : {}), ...(state === 'failed' && run?.errors[id] ? { error: run.errors[id] } : {}) };
   });
-  return { items, running: !!run?.running, progress: progressOf(items), now: nowLine(items), log: run?.log ?? '', ready: items.every((i) => i.state === 'present' || i.state === 'done') };
+  return { items, running: !!run?.running, progress: progressOf(items), now: nowLine(items), log: run?.log ?? '', ready: isReady(items) };
 }
+/** Every needed item is there (optional ones never hold the tour up). Pure. */
+export const isReady = (items: Pick<InstallItem, 'state' | 'optional'>[]) => items.every((i) => i.optional || i.state === 'present' || i.state === 'done');
 export type InstallStatus = ReturnType<typeof installStatus>;
 
 /** A program's run (argv, no shell): its output into the log, resolves with the exit code (null: it could not start). */
@@ -208,6 +233,43 @@ export async function installGh(opts: { platform?: string; arch?: string; dir?: 
   }
 }
 
+/** Apple's installer app that `xcode-select --install` opens (its process, while its window is open). */
+export const CLT_INSTALLER = 'Install Command Line Developer Tools';
+const cltInstallerOpen = () => {
+  try {
+    return spawnSync('/usr/bin/pgrep', ['-f', CLT_INSTALLER], { stdio: 'ignore', timeout: 5000 }).status === 0;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Waits until Apple's Command Line Tools are there. Fails when Apple's installer window was open and closed again
+ * without them (Cancel, or an error in it), or after `timeoutMs`. Each check `everyMs` apart. Testable: all I/O is
+ * passed in.
+ */
+export async function waitForClt(opts: { present: () => boolean; installerOpen: () => boolean; sleep?: (ms: number) => Promise<void>; everyMs?: number; timeoutMs?: number; now?: () => number }): Promise<void> {
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const every = opts.everyMs ?? 3000;
+  const now = opts.now ?? Date.now;
+  const end = now() + (opts.timeoutMs ?? 60 * 60_000);
+  let seen = false;
+  let goneFor = 0;
+  for (;;) {
+    if (opts.present()) return;
+    if (opts.installerOpen()) {
+      seen = true;
+      goneFor = 0;
+    } else if (seen && ++goneFor >= 3) {
+      // Closed: one more look, the tools may have landed just as the window went away.
+      if (opts.present()) return;
+      throw new Error('Apple’s installer was closed before the tools were installed. Start it again when you want git for agents.');
+    }
+    if (now() >= end) throw new Error('Apple’s installer has not finished yet. Check its window, then try again.');
+    await sleep(every);
+  }
+}
+
 /** The steps per item; each throws with a reason for the person. `kit`: the taskdesk command (for Cua's connector). */
 const steps: Record<InstallId, (kit: string) => Promise<void>> = {
   claude: async () => {
@@ -223,7 +285,21 @@ const steps: Record<InstallId, (kit: string) => Promise<void>> = {
     // The connector: a failure here is not the driver's (the setup checklist offers it again).
     await execArgv([kit, 'add', 'cua-driver']);
   },
+  clt: async () => {
+    // Opens Apple's own dialog (the person asked for it with this item); it returns at once and the install runs in
+    // Apple's window, so we wait for the tools to be there.
+    const code = await execArgv(['/usr/bin/xcode-select', '--install']);
+    if (code === null) throw new Error('Apple’s installer could not be started.');
+    if (cltPresent()) return;
+    log('Apple’s installer is open in its own window: Install, then Agree. This waits until it is done.\n');
+    await waitForClt({ present: () => cltPresent(), installerOpen: cltInstallerOpen });
+    log('Apple’s Command Line Tools are installed.\n');
+  },
 };
+
+/** What a start installs: the missing items of this computer, optional ones only when `only` names them. Pure. */
+export const todoOf = (platform: string, only: InstallId[] | undefined, isThere: (id: InstallId) => boolean): InstallId[] =>
+  itemsFor(platform).filter((id) => (only ? only.includes(id) : !OPTIONAL.has(id)) && !isThere(id));
 
 /**
  * Starts installing what is missing (also items that failed before), one after the other. A run in progress is kept
@@ -232,7 +308,7 @@ const steps: Record<InstallId, (kit: string) => Promise<void>> = {
 export function startInstall(opts: { kit: string; onChange?: () => void; platform?: string; only?: InstallId[] } = { kit: 'taskdesk' }) {
   if (run?.running) return installStatus(opts.platform);
   const platform = opts.platform ?? process.platform;
-  const todo = itemsFor(platform).filter((id) => (!opts.only || opts.only.includes(id)) && !present[id]());
+  const todo = todoOf(platform, opts.only, (id) => !!present[id]());
   run = { states: Object.fromEntries(todo.map((id) => [id, 'waiting'])), errors: {}, log: '', running: todo.length > 0, startedAt: Date.now() };
   if (!todo.length) return installStatus(platform);
   void (async () => {

@@ -23,8 +23,8 @@ test('a pinned gh build for every computer the desktop app carries the service o
     assert.ok(x.file.includes(inst.GH.version));
   }
   assert.equal(inst.ghAsset('win32', 'x64'), null);
-  // Cua Driver only on a Mac.
-  assert.deepEqual(inst.itemsFor('darwin'), ['claude', 'gh', 'cua']);
+  // Cua Driver and Apple's Command Line Tools only on a Mac.
+  assert.deepEqual(inst.itemsFor('darwin'), ['claude', 'gh', 'cua', 'clt']);
   assert.deepEqual(inst.itemsFor('linux'), ['claude', 'gh']);
 });
 
@@ -103,4 +103,63 @@ test('an install script is downloaded whole, then run with its arguments; a fail
   const empty = (async () => new Response('  \n')) as unknown as typeof fetch;
   assert.equal(await inst.runScript({ url: 'https://example.com/install.sh', args: [] }, { fetchImpl: empty }), null);
   assert.equal(fs.existsSync(out), false);
+});
+
+test("Apple's Command Line Tools: optional, never part of ready or progress until the person starts them", () => {
+  assert.ok(inst.OPTIONAL.has('clt'));
+  assert.deepEqual(inst.INSTALL_IDS, ['claude', 'gh', 'cua', 'clt']);
+  const it = (id: import('./installer.ts').InstallId, state: import('./installer.ts').InstallState) => ({ id, title: id === 'clt' ? 'Apple’s Command Line Tools' : id, about: '', state, ...(inst.OPTIONAL.has(id) ? { optional: true } : {}) });
+  // Missing and not asked for: the tour is ready without it, the bar is full and the line says so.
+  const idle = [it('claude', 'present'), it('gh', 'done'), it('cua', 'present'), it('clt', 'missing')];
+  assert.equal(inst.isReady(idle), true);
+  assert.equal(inst.progressOf(idle), 1);
+  assert.equal(inst.nowLine(idle), 'Everything is installed.');
+  assert.deepEqual(inst.counted(idle).map((i) => i.id), ['claude', 'gh', 'cua']);
+  // Started on its own click: it counts while it runs and says where to finish it; ready stays true.
+  const running = [it('claude', 'present'), it('clt', 'running')];
+  assert.equal(inst.progressOf(running), 0.75);
+  assert.equal(inst.nowLine(running), 'Waiting for Apple’s installer: finish it in its own window.');
+  assert.equal(inst.isReady(running), true);
+  assert.equal(inst.nowLine([it('claude', 'present'), it('clt', 'failed')]), 'Apple’s Command Line Tools did not install.');
+  // A needed item still missing keeps ready false, whatever the optional one does.
+  assert.equal(inst.isReady([it('claude', 'missing'), it('clt', 'done')]), false);
+});
+
+test("the main Install leaves Apple's tools out; the item says it is optional", () => {
+  const none = () => false;
+  assert.deepEqual(inst.todoOf('darwin', undefined, none), ['claude', 'gh', 'cua']);
+  assert.deepEqual(inst.todoOf('darwin', ['clt'], none), ['clt']);
+  assert.deepEqual(inst.todoOf('darwin', ['clt'], (id) => id === 'clt'), []);
+  assert.deepEqual(inst.todoOf('linux', ['clt'], none), []);
+  assert.deepEqual(inst.todoOf('darwin', undefined, (id) => id !== 'gh'), ['gh']);
+  inst.resetInstall();
+  const clt = inst.installStatus('darwin').items.find((i) => i.id === 'clt')!;
+  assert.equal(clt.optional, true);
+  // Not a Mac here: never "present" (xcode-select is only asked on macOS).
+  assert.equal(clt.state, 'missing');
+  assert.match(clt.about, /^Optional: git for agents/);
+  assert.equal(inst.installStatus('darwin').items.filter((i) => i.optional).length, 1);
+});
+
+test("waiting for Apple's installer: done once the tools are there, failed once its window closed without them", async () => {
+  const sleep = async () => {};
+  const seq = (xs: boolean[]) => {
+    let i = 0;
+    return () => xs[Math.min(i++, xs.length - 1)];
+  };
+  const after = (n: number) => {
+    let k = 0;
+    return () => ++k > n;
+  };
+  // Lands after a few checks.
+  await inst.waitForClt({ present: after(3), installerOpen: () => true, sleep });
+  // The window was open, then closed for three checks in a row, the tools never came: Cancel.
+  await assert.rejects(inst.waitForClt({ present: () => false, installerOpen: seq([true, true, false]), sleep }), /closed before the tools were installed/);
+  // A short gap (one check) is not a close.
+  await inst.waitForClt({ present: after(4), installerOpen: seq([true, false, true]), sleep });
+  // Closed just as the tools landed: still a success.
+  await inst.waitForClt({ present: after(4), installerOpen: seq([true, false]), sleep });
+  // Never seen (its window under another name) and never done: the time limit ends it.
+  let t = 0;
+  await assert.rejects(inst.waitForClt({ present: () => false, installerOpen: () => false, sleep, now: () => (t += 1000), timeoutMs: 5000 }), /has not finished yet/);
 });

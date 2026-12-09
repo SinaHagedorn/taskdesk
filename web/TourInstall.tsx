@@ -1,7 +1,8 @@
 // "Install what Taskdesk needs" (the welcome tour's install step, server/installer.ts): one calm list instead of a
 // terminal. Each item shows a spinner while it installs and a tick when it is there; items already there are ticked at
 // once. A progress bar and one line say what happens now; the installers' own output stays behind "Details". An item
-// that failed says why, with Retry. A fresh computer has nothing installed: without this step the tester did not know
+// that failed says why, with Retry. An optional item (Apple's Command Line Tools on a Mac) has its own Install (G) in
+// its row and never holds the step up. A fresh computer has nothing installed: without this step the tester did not know
 // Claude Code was being installed, and the sign-in failed because it was not there yet.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type InstallItem, type InstallStatus } from './api.ts';
@@ -16,7 +17,8 @@ export function InstallList({ only, onStatus, onReady, autoStart = false, enterS
   const [err, setErr] = useState<string | null>(null);
   const [asked, setAsked] = useState(false);
   const shown = st ? { ...st, items: st.items.filter((i) => !only || only.includes(i.id)) } : null;
-  const ready = !!shown && shown.items.every((i) => i.state === 'present' || i.state === 'done');
+  // Optional items (Apple's Command Line Tools) never hold the tour up: only their own button installs them.
+  const ready = !!shown && shown.items.every((i) => i.optional || i.state === 'present' || i.state === 'done');
 
   const look = useCallback(() => {
     api.installStatus().then((s) => {
@@ -46,6 +48,13 @@ export function InstallList({ only, onStatus, onReady, autoStart = false, enterS
     setErr(null);
     api.install(only).then(setSt).catch((e) => setErr((e as Error).message));
   }, [only]);
+  // One optional item, on its own click (G), once the needed ones are there (its run can take Apple's installer 15
+  // minutes, and one run at a time): the server installs it only when named.
+  const extra = shown?.items.find((i) => i.optional && (i.state === 'missing' || i.state === 'failed')) ?? null;
+  const startExtra = useCallback((id: InstallItem['id']) => {
+    setErr(null);
+    api.install([id]).then(setSt).catch((e) => setErr((e as Error).message));
+  }, []);
   useEffect(() => {
     if (autoStart && shown && !ready && !shown.running && !asked) start();
   }, [autoStart, shown, ready, asked, start]);
@@ -55,6 +64,12 @@ export function InstallList({ only, onStatus, onReady, autoStart = false, enterS
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement | null)?.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
+      if (k === 'g' && !e.shiftKey && extra && ready && shown && !shown.running) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        startExtra(extra.id);
+        return;
+      }
       if ((k === 'i' || k === 'r' || (enterStarts && k === 'enter' && !e.shiftKey)) && shown && !ready) {
         e.preventDefault();
         // Before the tour's own handler on the same window (it would go on to the next screen).
@@ -64,12 +79,14 @@ export function InstallList({ only, onStatus, onReady, autoStart = false, enterS
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [shown, ready, start, enterStarts]);
+  }, [shown, ready, start, enterStarts, extra, startExtra]);
 
   if (!shown) return err ? <p className="tm-note" role="alert">{err}</p> : <p className="muted">Checking this computer…</p>;
-  const failed = shown.items.some((i) => i.state === 'failed');
-  const missing = shown.items.filter((i) => i.state === 'missing' || i.state === 'failed').length;
-  const pct = Math.round(progressOf(shown.items) * 100);
+  const needed = counted(shown.items);
+  const failed = needed.some((i) => i.state === 'failed');
+  const missing = needed.filter((i) => i.state === 'missing' || i.state === 'failed').length;
+  const pct = Math.round(progressOf(needed) * 100);
+  const apple = needed.find((i) => i.id === 'clt' && i.state === 'running');
   return (
     <div className="ti">
       <ul className="tour-checks" aria-label="What Taskdesk needs">
@@ -82,6 +99,11 @@ export function InstallList({ only, onStatus, onReady, autoStart = false, enterS
               <b>{i.title}</b>
               <span>{lineOf(i)}</span>
             </span>
+            {i.optional && (i.state === 'missing' || i.state === 'failed') && ready && !shown.running && (
+              <Button size="sm" className="tour-check-act" kbd="G" onClick={() => startExtra(i.id)} tip="Opens Apple’s own installer in its window (G)">
+                {i.state === 'failed' ? 'Try again' : 'Install'}
+              </Button>
+            )}
           </li>
         ))}
       </ul>
@@ -89,12 +111,12 @@ export function InstallList({ only, onStatus, onReady, autoStart = false, enterS
         <div className="coach-bar">
           <div style={{ width: `${pct}%` }} />
         </div>
-        <p className="tm-note" role="status">{ready ? 'Everything is installed.' : shown.running ? `${nowOf(shown.items)} This takes a minute or two.` : failed ? 'Something did not install. Check the internet connection, then try again.' : `${missing} of ${shown.items.length} to install. Nothing needs an admin password.`}</p>
+        <p className="tm-note" role="status">{apple ? 'Waiting for Apple’s installer: finish it in its own window. This takes 5 to 15 minutes.' : ready ? 'Everything is installed.' : shown.running ? `${nowOf(needed)} This takes a minute or two.` : failed ? 'Something did not install. Check the internet connection, then try again.' : `${missing} of ${needed.length} to install. Nothing needs an admin password.`}</p>
       </div>
       {!ready && !shown.running && (
         <div className="tm-actions">
           <Button variant="primary" kbd={enterStarts ? '↵' : failed ? 'R' : 'I'} onClick={start} tip={failed ? 'Try again (R)' : 'Install what is missing (I)'}>
-            {failed ? 'Retry' : missing === shown.items.length ? 'Install' : 'Install the rest'}
+            {failed ? 'Retry' : missing === needed.length ? 'Install' : 'Install the rest'}
           </Button>
         </div>
       )}
@@ -113,12 +135,15 @@ const markOf = (i: InstallItem) => (i.state === 'present' || i.state === 'done' 
 function lineOf(i: InstallItem): string {
   if (i.state === 'present') return 'Already on this computer';
   if (i.state === 'done') return 'Installed';
-  if (i.state === 'running') return 'Installing now…';
+  if (i.state === 'running') return i.id === 'clt' ? 'In Apple’s installer window…' : 'Installing now…';
   if (i.state === 'waiting') return 'Next in line';
   if (i.state === 'failed') return i.error || 'Did not install.';
   return i.about;
 }
-/** The same rule as the server's progressOf (server/installer.ts), for the items shown. */
+/** The same rule as the server's `counted` (server/installer.ts): the needed items, and an optional one only while it is
+ *  part of a run. */
+const counted = (items: InstallItem[]) => items.filter((i) => !i.optional || (i.state !== 'present' && i.state !== 'missing'));
+/** The same rule as the server's progressOf (server/installer.ts), for the items counted. */
 function progressOf(items: InstallItem[]): number {
   if (!items.length) return 1;
   return items.reduce((s, i) => s + (i.state === 'present' || i.state === 'done' ? 1 : i.state === 'running' ? 0.5 : 0), 0) / items.length;
