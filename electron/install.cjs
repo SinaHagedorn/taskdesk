@@ -49,16 +49,29 @@ function parseHdiutilInfo(text) {
 const OUR_IMAGE = /(^|\/)Taskdesk(-[a-z0-9]+)?( \(\d+\))?\.dmg$/i;
 
 /**
- * The volume to eject after the move, or null. The app ran from /Volumes/<name>/Taskdesk.app: that volume. Translocated
+ * The volume to eject after the move, or null. The app ran from /Volumes/<name>/Taskdesk.app: that volume, when it is a
+ * mounted Taskdesk image (never a real disk or a share). Translocated
  * (Gatekeeper runs it from a random folder and the path says nothing of the image): the one mounted Taskdesk image that
  * holds a Taskdesk.app (`hasApp(mount)`), only when exactly one does. Never anything outside /Volumes.
  */
 function volumeToEject({ bundle, images = [], hasApp = () => false }) {
   const direct = String(bundle || '').match(/^(\/Volumes\/[^/]+)\/[^/]+\.app$/);
-  if (direct) return direct[1];
+  // Only a mounted Taskdesk disk image: never an external disk or a network share under /Volumes.
+  if (direct) return images.some((i) => OUR_IMAGE.test(i.image) && i.mounts.includes(direct[1])) ? direct[1] : null;
   if (!/\/AppTranslocation\//.test(String(bundle || ''))) return null;
   const ours = images.filter((i) => OUR_IMAGE.test(i.image)).flatMap((i) => i.mounts).filter((m) => /^\/Volumes\/[^/]+$/.test(m) && hasApp(m));
   return ours.length === 1 ? ours[0] : null;
+}
+
+/**
+ * The key "Not now" is remembered under, or null: not remembered at all for a copy on a disk image or translocated by
+ * Gatekeeper (a later version mounts or translocates at the same path), only for this launch; elsewhere (Downloads)
+ * for this copy and this version, so a newer download at the same path asks again.
+ */
+function laterKey({ bundle, version }) {
+  const b = String(bundle || '');
+  if (!b || b.startsWith('/Volumes/') || /\/AppTranslocation\//.test(b)) return null;
+  return `${b}@${version || ''}`;
 }
 
 /** A volume path we may detach: exactly /Volumes/<name>, no `..`. */
@@ -158,4 +171,4 @@ function installPage(state) {
 /** The window's size and look (a small fixed window like a macOS installer's first screen). */
 const WINDOW = { width: 440, height: 400 };
 
-module.exports = { INSTALL_URL, LATER_URL, WINDOW, shouldOffer, bundleOf, parseHdiutilInfo, volumeToEject, safeVolume, conflictQuestion, installState, installPage };
+module.exports = { INSTALL_URL, LATER_URL, WINDOW, shouldOffer, bundleOf, parseHdiutilInfo, volumeToEject, laterKey, safeVolume, conflictQuestion, installState, installPage };

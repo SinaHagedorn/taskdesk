@@ -44,8 +44,12 @@ test('hdiutil info: images and their mount points', () => {
 
 test('the volume to eject: the image the app ran from, never anything else', () => {
   const images = i.parseHdiutilInfo(INFO);
-  assert.equal(i.volumeToEject({ bundle: '/Volumes/Taskdesk/Taskdesk.app' }), '/Volumes/Taskdesk');
-  assert.equal(i.volumeToEject({ bundle: '/Volumes/Taskdesk 1/Taskdesk.app' }), '/Volumes/Taskdesk 1');
+  assert.equal(i.volumeToEject({ bundle: '/Volumes/Taskdesk/Taskdesk.app', images }), '/Volumes/Taskdesk');
+  const second = [...images, { image: '/Users/alice/Downloads/Taskdesk (1).dmg', mounts: ['/Volumes/Taskdesk 1'] }];
+  assert.equal(i.volumeToEject({ bundle: '/Volumes/Taskdesk 1/Taskdesk.app', images: second }), '/Volumes/Taskdesk 1');
+  assert.equal(i.volumeToEject({ bundle: '/Volumes/Taskdesk/Taskdesk.app' }), null, 'not a mounted image: keep');
+  assert.equal(i.volumeToEject({ bundle: '/Volumes/Backup/Taskdesk.app', images }), null, 'external disk: never ejected');
+  assert.equal(i.volumeToEject({ bundle: '/Volumes/Other Thing/Taskdesk.app', images }), null, 'another image: never ejected');
   assert.equal(i.volumeToEject({ bundle: '/Users/alice/Downloads/Taskdesk.app' }), null, 'Downloads: nothing to eject');
   const translocated = '/private/var/folders/xy/T/AppTranslocation/1234-ABCD/d/Taskdesk.app';
   assert.equal(i.volumeToEject({ bundle: translocated, images, hasApp: (m) => m === '/Volumes/Taskdesk' }), '/Volumes/Taskdesk');
@@ -85,4 +89,13 @@ test('install page: a data URL that goes to the install and later addresses', ()
   // The state goes in as JSON with < escaped, so no text can end the script.
   const evil = decodeURIComponent(i.installPage({ ...i.installState(), title: '</script><b>' }));
   assert.ok(!evil.includes('</script><b>'));
+});
+
+test('"Not now" is never remembered for a disk image or a translocated copy, else per path and version', () => {
+  assert.equal(i.laterKey({ bundle: '/Volumes/Taskdesk/Taskdesk.app', version: '1.2.0' }), null);
+  assert.equal(i.laterKey({ bundle: '/private/var/folders/xy/T/AppTranslocation/1234/d/Taskdesk.app', version: '1.2.0' }), null);
+  assert.equal(i.laterKey({ bundle: null, version: '1.2.0' }), null);
+  const a = i.laterKey({ bundle: '/Users/alice/Downloads/Taskdesk.app', version: '1.2.0' });
+  assert.equal(a, '/Users/alice/Downloads/Taskdesk.app@1.2.0');
+  assert.notEqual(i.laterKey({ bundle: '/Users/alice/Downloads/Taskdesk.app', version: '1.3.0' }), a, 'a newer version asks again');
 });

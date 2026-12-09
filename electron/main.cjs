@@ -1633,13 +1633,14 @@ if (LINUX && process.env.TASKDESK_UPDATE_TEST === '1') {
 let installWin = null;
 function offerInstall() {
   const here = install.bundleOf(process.execPath);
+  const later = install.laterKey({ bundle: here, version: app.getVersion() });
   const offer = install.shouldOffer({
     mac: MAC,
     bundle: BUNDLE,
     packaged: app.isPackaged,
     smoke: process.env.TASKDESK_SMOKE === '1',
     inApplications: MAC && app.isInApplicationsFolder(),
-    declined: !!here && readPrefs().installLater === here,
+    declined: !!later && readPrefs().installLater === later,
   });
   if (!offer) return Promise.resolve(false);
   return new Promise((resolve) => {
@@ -1663,9 +1664,10 @@ function offerInstall() {
     installWin.webContents.on('will-navigate', (e, url) => {
       e.preventDefault();
       if (url === install.LATER_URL) {
-        // "Not now": go on from here, and do not ask again for this copy. The main window opens before this one
+        // "Not now": go on from here, and do not ask again for this copy and version (on a disk image or translocated:
+        // only this launch, as a newer version comes to the same path). The main window opens before this one
         // closes, so the app does not quit with its last window.
-        if (here) setPref('installLater', here);
+        if (later) setPref('installLater', later);
         resolve(false);
         setTimeout(() => installWin?.destroy(), 0);
         return;
@@ -1891,6 +1893,9 @@ process.on('exit', () => {
     meshNode?.child.kill('SIGTERM');
   } catch {}
   local?.stop(); // a child service ends with the app (launchd's job keeps running)
+  try {
+    allowProc?.kill('SIGTERM'); // the drag helper's panel goes with the app, also on app.exit() (restart, join)
+  } catch {}
 });
 // The GPU process restarted (sleep, display change): the window repaints, else it can stay white.
 app.on('child-process-gone', (_e, details) => {

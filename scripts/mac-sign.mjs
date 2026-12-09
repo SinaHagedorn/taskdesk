@@ -357,7 +357,9 @@ function main() {
     let dmg = null;
     if (names.dmg) {
       dmg = path.join(out, names.dmg);
-      makeDmg(app, dmg, tmp, ROOT);
+      const { laidOut } = makeDmg(app, dmg, tmp, ROOT);
+      // In the job summary, so a release whose image fell back to the plain layout is seen (it still ships).
+      if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${names.dmg}: ${laidOut ? 'window layout OK (dmgbuild)' : '**plain image: the dmgbuild layout failed, see the warning in the log**'}\n`);
       run('codesign', ['--force', '--sign', kc.identity, '--keychain', kc.keychain, '--timestamp', dmg]);
       notarize(dmg, cfg.asc, tmp);
       run('xcrun', ['stapler', 'staple', dmg]);
