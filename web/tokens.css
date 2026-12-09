@@ -21,6 +21,7 @@
   --ring: #a1a1aa;
   --ink-rgb: 9 9 11;
   --code-bg: #18181b; --code-ink: #f4f4f5;
+  --pill-bg: #1c1917; --pill-ink: #fafaf8;
   --control-h-sm: 32px; --control-h: 36px;
   --radius-2xs: 4px; --radius-xs: 6px; --radius-sm: 8px; --radius-md: 8px; --radius-lg: 10px; --radius-bubble: 12px;
   --fs-2xs: 11px; --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-base: 15px; --fs-lg: 16px; --fs-xl: 18px; --fs-2xl: 22px; --fs-3xl: 26px; --fs-4xl: 34px;

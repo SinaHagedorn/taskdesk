@@ -66,7 +66,7 @@ test('broken storage never throws', () => {
 test('every hint has its buttons in the UI', async () => {
   const fs = await import('node:fs');
   const read = (f: string) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
-  const all = ['App.tsx', 'AccountRow.tsx', 'Chat.tsx', 'Dock.tsx', 'Voice.tsx'].map(read).join('\n');
+  const all = ['App.tsx', 'AccountRow.tsx', 'Chat.tsx', 'Dock.tsx', 'Toast.tsx', 'Voice.tsx'].map(read).join('\n');
   const used = [...all.matchAll(/data-hint=(?:"(\w+)"|\{[^}]*"(\w+)"[^}]*\})/g)].map((m) => m[1] ?? m[2]);
   for (const id of Object.keys(HINTS)) assert.ok(used.includes(id), `no button with data-hint="${id}"`);
   for (const id of used) assert.ok(isHintId(id), `unknown data-hint "${id}"`);

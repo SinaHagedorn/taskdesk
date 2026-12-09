@@ -294,6 +294,15 @@ export function settingsRows(sections: { id: SettingsId; label: string }[], ctx:
   return rows;
 }
 
+/** Where a hit is, under its label: "Section › Block", each name once. A block named like its section ("Features ›
+ *  Features") or like the row itself says nothing twice; a section hit says "Section". */
+export function hitWhere(h: Pick<SettingsHit, "isSection" | "sectionLabel" | "group" | "label">): string {
+  if (h.isSection) return "Section";
+  const parts: string[] = [];
+  for (const x of [h.sectionLabel, h.group]) if (x && x !== h.label && x !== parts[parts.length - 1]) parts.push(x);
+  return parts.join(" › ");
+}
+
 /** The rows that fit what was typed, best first: every typed word must fit the label, its block, its section or its
  *  other words. A label that starts with the query wins, then words at a word's start, then inside a word, then typos. */
 export function searchSettings(q: string, rows: Row[], limit = 40): SettingsHit[] {

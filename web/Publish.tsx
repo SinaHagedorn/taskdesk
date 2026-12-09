@@ -69,7 +69,7 @@ export function PublishButton({ taskId, title, event }: { taskId: string; title:
             <>
               <p>Publishing makes this page public. Anyone with the link can open it.</p>
               <Button size="sm" variant="primary" disabled={busy} onClick={publish}>
-                {busy ? "Publishing…" : "Publish"}
+                {busy ? "Making it public…" : "Make public"}
               </Button>
             </>
           ) : sure ? (
@@ -97,7 +97,7 @@ export function PublishButton({ taskId, title, event }: { taskId: string; title:
                 </Button>
               ) : (
                 <Button size="sm" variant="primary" disabled={busy} onClick={publish}>
-                  {busy ? "Publishing…" : "Publish this version"}
+                  {busy ? "Making it public…" : "Make this version public"}
                 </Button>
               )}
               <div className="wdg-pub-row">

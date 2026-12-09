@@ -614,9 +614,10 @@ struct AddVaultSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(nil) } }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy { ProgressView() } else if found.isEmpty {
-                        Button("Check") { Task { await check() } }.disabled(!token.hasPrefix("ops_"))
+                        // Trimmed like check() and add() read it: a pasted token with a space in front stayed greyed out.
+                        Button("Check") { Task { await check() } }.disabled(!token.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("ops_"))
                     } else {
-                        Button("Add") { Task { await add() } }.disabled(pick.isEmpty || (free && !readOnly.hasPrefix("ops_")))
+                        Button("Add") { Task { await add() } }.disabled(pick.isEmpty || (free && !readOnly.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("ops_")))
                     }
                 }
             }
@@ -637,7 +638,8 @@ struct AddVaultSheet: View {
     }
 
     private func add() async {
-        guard let api = store.api, let mine = LoginsKey.existing() else { return }
+        guard let api = store.api else { return }
+        guard let mine = LoginsKey.existing() else { error = "This phone has no key for website logins yet. Set it up on the Protected page first."; return }
         busy = true
         defer { busy = false }
         let t = token.trimmingCharacters(in: .whitespacesAndNewlines)

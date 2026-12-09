@@ -11,6 +11,11 @@
 //   svg-inline      an <svg> outside web/icons.tsx and the brand logo files
 //   dialog-raw      role="dialog" outside the shared parts (web/ui.tsx, web/ui/)
 //   btn-class       a hand-written className="btn …" or "icon-btn" instead of <Button>/<IconButton> (web/ui.tsx)
+//   button-raw      a <button> with a class of its own (not btn/icon-btn): a one-off button beside the shared ones
+//   part-class      a hand-written class of a shared part that has a component (today: "badge" → <Badge>)
+//   css-unset       `all: unset` in CSS: a control rebuilt from nothing instead of a shared part
+//   selector-dup    a CSS selector given a rule again in another place (outside @media/@supports): one definition each
+//   styles-rule     a rule in web/styles.css: new CSS goes into its own file in web/css/ (the count only falls)
 //   token-unknown   var(--name) of a custom property no file defines (a typo or a token that never existed)
 //
 // Today's findings are counted per file and rule in design/lint-baseline.json. The check fails when a count goes
@@ -34,7 +39,12 @@ export const EXEMPT = {
   'svg-inline': [/^web\/icons\.tsx$/, /^web\/Logo\.tsx$/, /^web\/pwapps\.tsx$/],
   'dialog-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/],
   'btn-class': [/^web\/ui\.tsx$/, /^web\/ui\//],
+  'button-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/],
+  'part-class': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/DesignGallery\.tsx$/],
 }
+
+/** Rules that only count (one finding per CSS rule): left out of --list unless --all. */
+const QUIET = new Set(['styles-rule'])
 
 const HEX = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b/
 const CSS_FN_COLOR = /\b(?:rgba?|hsla?)\(\s*(?!var\()[0-9.]/
@@ -74,6 +84,26 @@ function rootLines(lines) {
   return inside
 }
 
+/** The CSS rules of a file at the top level (not inside @media, @supports, @keyframes or :root): [{ sel, line }],
+ *  one entry per selector of a selector list (`list`: it was part of one), whitespace folded. */
+export function topRules(lines) {
+  const out = []
+  let depth = 0, sel = '', start = -1
+  lines.forEach((line, i) => {
+    for (const ch of line + '\n') {
+      if (ch === '{') {
+        const t = sel.trim()
+        if (depth === 0 && t && !t.startsWith('@') && !/(^|,)\s*:root\s*$/.test(t))
+          for (const one of t.split(',')) out.push({ sel: one.trim().replace(/\s+/g, ' '), line: start < 0 ? i : start, list: t.includes(',') })
+        depth++; sel = ''; start = -1
+      } else if (ch === '}') { depth = Math.max(0, depth - 1); sel = ''; start = -1 }
+      else if (ch === ';') { sel = ''; start = -1 }
+      else { if (start < 0 && ch.trim()) start = i; sel += ch }
+    }
+  })
+  return out
+}
+
 /** Findings of one file: [{ rule, line, text }]. `file` is the repo-relative path with forward slashes. */
 export function lintText(file, text, defined = null) {
   const ext = path.extname(file)
@@ -100,18 +130,49 @@ export function lintText(file, text, defined = null) {
       if (rad && /(?<![\w-])(?!0px)[1-9]\d*(?:\.\d+)?px/.test(rad[1]) && !/^\s*(?:999|9999)px\s*$/.test(rad[1])) hit('radius-raw', i)
       const z = /(?:^|[;{\s])z-index\s*:\s*(-?\d+)/.exec(l)
       if (z && Math.abs(Number(z[1])) >= 10) hit('z-index-raw', i)
+      if (/(?:^|[;{\s])all\s*:\s*unset/.test(l)) hit('css-unset', i)
     } else if (kind === 'tsx') {
       if (HEX.test(l.replace(/href=["'][^"']*["']|#\/[\w/-]+|url\(#[^)]*\)/g, '')) || CSS_FN_COLOR.test(l)) hit('color-raw', i)
       if (/style=\{\{/.test(l) && INLINE_STYLE.test(l.slice(l.indexOf('style={{')))) hit('inline-style', i)
       if (/<svg[\s>]/.test(l)) hit('svg-inline', i)
       if (/role=["']dialog["']/.test(l)) hit('dialog-raw', i)
       if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?(?:btn|icon-btn)(?=[\s"'`$])/.test(l)) hit('btn-class', i)
+      if (/<button\b/.test(l)) {
+        // The tag may run over several lines: read up to its end (a `>` that is not part of `=>`).
+        let tag = l.slice(l.search(/<button\b/))
+        for (let k = i + 1; k < Math.min(lines.length, i + 12) && !/(?<!=)>/.test(tag.replace(/<button/, '')); k++) tag += ' ' + lines[k]
+        const cls = /className=(\{[^}]*\}|["'][^"']*["'])/.exec(tag)
+        if (cls && !/(?:^|[\s"'`{])(?:btn|icon-btn)(?=[\s"'`$}])/.test(cls[1])) hit('button-raw', i)
+      }
+      if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?badge(?=[\s"'`$])/.test(l)) hit('part-class', i)
     } else if (kind === 'swift') {
       if (SWIFT_COLOR.test(l)) hit('color-raw', i)
     } else if (kind === 'kt') {
       if (KT_COLOR.test(l)) hit('color-raw', i)
     }
   })
+  if (file === 'web/styles.css') {
+    const seen = new Set()
+    for (const r of topRules(lines)) if (!seen.has(r.line)) { seen.add(r.line); hit('styles-rule', r.line) }
+  }
+  return out
+}
+
+/** selector-dup across the CSS files: every rule of a selector after its first one (files in name order, styles.css
+ *  first). Returns [{ file, rule, line, text }]. */
+export function duplicateSelectors(texts) {
+  const files = Object.keys(texts).filter(f => f.endsWith('.css')).sort((a, b) => (a === 'web/styles.css' ? -1 : b === 'web/styles.css' ? 1 : a.localeCompare(b)))
+  const first = new Map(), out = []
+  for (const f of files) {
+    const raw = texts[f].split('\n')
+    const lines = stripComments(texts[f], 'css').split('\n')
+    for (const r of topRules(lines)) {
+      if (r.list) continue // a shared rule for several selectors (.a, .b { … }) is fine CSS
+      if (!first.has(r.sel)) { first.set(r.sel, `${f}:${r.line + 1}`); continue }
+      if (allowed(raw, r.line)) continue
+      out.push({ file: f, rule: 'selector-dup', line: r.line + 1, text: `${r.sel} (first at ${first.get(r.sel)})` })
+    }
+  }
   return out
 }
 
@@ -149,12 +210,9 @@ export function countAll(root = ROOT) {
   const texts = Object.fromEntries(files.map(f => [f, fs.readFileSync(path.join(root, f), 'utf8')]))
   const webTs = fs.readdirSync(path.join(root, 'web')).filter(n => n.endsWith('.ts')).map(n => fs.readFileSync(path.join(root, 'web', n), 'utf8'))
   const defined = definedProps([...Object.values(texts), ...webTs])
-  for (const f of files) {
-    for (const x of lintText(f, texts[f], defined)) {
-      findings.push({ file: f, ...x })
-      ;(counts[f] ??= {})[x.rule] = (counts[f][x.rule] ?? 0) + 1
-    }
-  }
+  const add = (f, x) => { findings.push({ file: f, ...x }); (counts[f] ??= {})[x.rule] = (counts[f][x.rule] ?? 0) + 1 }
+  for (const f of files) for (const x of lintText(f, texts[f], defined)) add(f, x)
+  for (const x of duplicateSelectors(texts)) add(x.file, { rule: x.rule, line: x.line, text: x.text })
   return { counts, findings }
 }
 
@@ -179,7 +237,8 @@ function main(argv) {
   const { counts, findings } = countAll()
   const bpath = path.join(ROOT, BASELINE)
   if (argv.includes('--list')) {
-    for (const x of findings) console.log(`${x.file}:${x.line}  ${x.rule}  ${x.text}`)
+    const all = argv.includes('--all')
+    for (const x of findings) if (all || !QUIET.has(x.rule)) console.log(`${x.file}:${x.line}  ${x.rule}  ${x.text}`)
     console.log(`\n${findings.length} findings`)
     return 0
   }
@@ -196,7 +255,8 @@ function main(argv) {
     console.error('design-lint: new design drift. Use the tokens and shared parts (docs/ui.md):\n')
     for (const u of up) {
       console.error(`  ${u.file}  ${u.rule}: ${u.was} → ${u.now}`)
-      for (const x of findings.filter(x => x.file === u.file && x.rule === u.rule)) console.error(`      ${x.line}: ${x.text}`)
+      if (u.rule === 'styles-rule') console.error('      New CSS goes into a file of its own in web/css/ (docs/design-system.md), not into web/styles.css.')
+      else for (const x of findings.filter(x => x.file === u.file && x.rule === u.rule)) console.error(`      ${x.line}: ${x.text}`)
     }
     console.error('\nA value that must stay: add `design-lint: allow <reason>` on its line.')
   }

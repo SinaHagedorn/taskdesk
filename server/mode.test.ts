@@ -67,7 +67,7 @@ test('server mode: one token from the environment, no Keychain, no secrets in th
   assert.equal(r.mode, 'server');
   assert.equal(r.hub, os.hostname());
   assert.deepEqual(r.hosts, ['td.example.ts.net', 'other.example']);
-  assert.deepEqual(r.caps, { keychain: false, electron: false, awake: false, dictation: false, chromeLocal: false });
+  assert.deepEqual(r.caps, { keychain: false, electron: false, awake: false, dictation: true, chromeLocal: false });
   assert.deepEqual(r.leaked, []);
   assert.equal(r.path[1], '/usr/local/bin');
   assert.deepEqual(r.login, { CLAUDE_CODE_OAUTH_TOKEN: 'sk-test-token' });
@@ -89,9 +89,11 @@ test('server mode without a token shows the account as expired', () => {
   assert.equal(r.cli, null);
 });
 
-test('server mode: dictation only with TASKDESK_DICTATION=1', () => {
-  const r = inMode({ TASKDESK_MODE: 'server', TASKDESK_DICTATION: '1' }, `const m = await import('./mode.ts'); console.log(JSON.stringify(m.caps.dictation));`);
-  assert.equal(r, true);
+test('server mode: local speech to text on by default, off with TASKDESK_DICTATION=0', () => {
+  const probeDictation = `const m = await import('./mode.ts'); console.log(JSON.stringify(m.caps.dictation));`;
+  assert.equal(inMode({ TASKDESK_MODE: 'server' }, probeDictation), true);
+  assert.equal(inMode({ TASKDESK_MODE: 'server', TASKDESK_DICTATION: '1' }, probeDictation), true);
+  assert.equal(inMode({ TASKDESK_MODE: 'server', TASKDESK_DICTATION: '0' }, probeDictation), false);
 });
 
 const multi = `

@@ -1053,7 +1053,7 @@ struct TaskDetailView: View {
                 // the send button when there is something to send. Files alone: both, so they can go without a word.
                 let noText = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 // Voice input off (Settings › Behavior, the person's own): no mic, only the send button.
-                let mic = store.me?.voice != false && (voice.phase == .locked || (noText && !sending && !dictation.busy))
+                let mic = store.me?.micShown != false && (voice.phase == .locked || (noText && !sending && !dictation.busy))
                 if mic {
                     // While recording it is ↑: the voice message goes at once (sendVoice).
                     VoiceMicButton(voice: voice, dictation: dictation, prepare: { focused = false; dictation.prefix = draft }, send: sendVoice, stop: editVoice)
