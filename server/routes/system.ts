@@ -12,7 +12,8 @@ import { modelFor } from './accounts.ts';
 import { claudeBin } from '../runner.ts';
 import { recentFolders, subfolders } from '../folderpick.ts';
 import { getProvider, listProviders } from '../providers.ts';
-import { binInstalled, modelsReady } from '../modelready.ts';
+import { modelsReady } from '../modelready.ts';
+import { claudeInstalled } from '../claudebin.ts';
 import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
 import { createTask, getEvents, getTask, listTasks } from '../store.ts';
 import { readRoutes, routeOutcomes } from '../routelog.ts';
@@ -152,7 +153,7 @@ export function setupBase(ctx: Ctx) {
       profiles: caps.chromeLocal ? [{ name: 'Work', email: 'alex@example.com', extension: true }] : [],
       folders: 12, connections: DEMO_CONNECTIONS, kit: false, walkthrough: true, root: ROOT, mode: MODE, hub: hubName(), private: privateMode(), incognito: false, whatsapp: false, caps: capsFor(ctx),
     };
-  const claude = binInstalled(claudeBin());
+  const claude = claudeInstalled();
   const profiles = chromeProfiles();
   return {
     name: ctxPerson(ctx)?.name ?? userName(),

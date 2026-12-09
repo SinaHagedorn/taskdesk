@@ -72,7 +72,7 @@ export function Onboarding({
   // The import screen is only known once the setup info is in, so resume against the list that has it.
   const store = typeof localStorage === 'undefined' ? null : localStorage;
   // The desktop app's first start opens on the 'where' question, unless a restart resumes a later screen.
-  const [screen, setScreen] = useState<Screen>(() => (firstRun ? resumeScreen<Screen>(askWhere ? ['where', ...withImport(FIRST_RUN)] : withImport(FIRST_RUN), store) : SCREENS[0]));
+  const [screen, setScreen] = useState<Screen>(() => (firstRun ? resumeScreen<Screen>(askWhere ? ['where', ...withImport(FIRST_RUN)] : withImport(FIRST_RUN), store, ['where']) : SCREENS[0]));
   useEffect(() => {
     if (firstRun) keepScreen(screen, store);
   }, [firstRun, screen, store]);
@@ -482,7 +482,8 @@ export function Onboarding({
           </section>
         )}
 
-        {screen === 'install' && (
+        {/* Only once the setup info is in: on a server the install step goes away (no flash, no /api/install call). */}
+        {screen === 'install' && setup && setup.mode !== 'server' && (
           <section className="tour-card">
             <Mascot say={mascotLine} />
             <p className="tour-eyebrow">This computer</p>

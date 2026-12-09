@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { TOOLS_DIR, cleanEnv } from './env.ts';
-import { claudeForSetup } from './tokenstore.ts';
+import { resolveClaude } from './claudebin.ts';
 
 export type InstallId = 'claude' | 'gh' | 'cua';
 /** present: there before this run; waiting: in this run, not started yet; done: this run installed it. */
@@ -41,9 +41,13 @@ export function ghAsset(platform: string, arch: string): { file: string; sha256:
   return a ? { ...a, url: ghUrl(a.file) } : null;
 }
 
-export const CLAUDE_INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash';
-/** Cua Driver's official installer, as install.sh runs it: no connector test, no PATH edits (we add the connector). */
-export const CUA_INSTALL = 'set -o pipefail; curl -fsSL https://cua.ai/driver/install.sh | /bin/bash -s -- --no-connect --no-test --no-modify-path';
+/** The vendors' official install scripts. Each is downloaded whole first and only then run (as scripts/install.sh does
+ *  for Cua), so a dropped connection never runs half a script. */
+export const CLAUDE_INSTALL = { url: 'https://claude.ai/install.sh', args: [] as string[] };
+/** Cua Driver's, as install.sh runs it: no connector test, no PATH edits (we add the connector). */
+export const CUA_INSTALL = { url: 'https://cua.ai/driver/install.sh', args: ['--no-connect', '--no-test', '--no-modify-path'] };
+/** How a script run shows in the log. */
+export const scriptLine = (s: { url: string; args: string[] }) => `$ bash <(curl -fsSL ${s.url})${s.args.length ? ` ${s.args.join(' ')}` : ''}`;
 
 const TEXT: Record<InstallId, { title: string; about: string }> = {
   claude: { title: 'Claude Code', about: 'The agent that does the work in each task. Anthropic’s own installer.' },
@@ -87,7 +91,7 @@ const exe = (p: string) => {
   }
 };
 export const claudePath = (): string | null => {
-  const p = claudeForSetup();
+  const p = resolveClaude();
   return p && exe(p) ? p : null;
 };
 /** gh: ours first, then the usual places (a Homebrew or system gh counts too). */
@@ -120,13 +124,15 @@ export function installStatus(platform: string = process.platform) {
 }
 export type InstallStatus = ReturnType<typeof installStatus>;
 
-/** A command's run: its output into the log, resolves with the exit code (null: it could not start). */
-function sh(command: string, env: Record<string, string> = cleanEnv(), timeoutMs = 15 * 60_000): Promise<number | null> {
+/** A program's run (argv, no shell): its output into the log, resolves with the exit code (null: it could not start). */
+function execArgv(argv: string[], opts: { env?: Record<string, string>; timeoutMs?: number; shown?: string } = {}): Promise<number | null> {
+  const env = opts.env ?? cleanEnv();
+  const timeoutMs = opts.timeoutMs ?? 15 * 60_000;
   return new Promise((resolve) => {
-    log(`$ ${command}\n`);
+    log(`${opts.shown ?? `$ ${argv.join(' ')}`}\n`);
     let child;
     try {
-      child = spawn('/bin/bash', ['-c', command], { cwd: home(), env, stdio: ['ignore', 'pipe', 'pipe'] });
+      child = spawn(argv[0], argv.slice(1), { cwd: home(), env, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
       log(`${(e as Error).message}\n`);
       return resolve(null);
@@ -143,6 +149,31 @@ function sh(command: string, env: Record<string, string> = cleanEnv(), timeoutMs
 }
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** Downloads a vendor's install script whole into a private temp folder, then runs it with bash. Exit code or null. */
+export async function runScript(script: { url: string; args: string[] }, opts: { fetchImpl?: Fetch; timeoutMs?: number } = {}): Promise<number | null> {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-install-'));
+  try {
+    const res = await (opts.fetchImpl ?? fetch)(script.url, { redirect: 'follow', signal: AbortSignal.timeout(2 * 60_000) });
+    if (!res.ok) {
+      log(`The download of ${script.url} failed (HTTP ${res.status}).\n`);
+      return null;
+    }
+    const body = await res.text();
+    if (!body.trim()) {
+      log(`The download of ${script.url} was empty.\n`);
+      return null;
+    }
+    const file = path.join(tmp, 'install.sh');
+    fs.writeFileSync(file, body, { mode: 0o700 });
+    return await execArgv(['/bin/bash', file, ...script.args], { timeoutMs: opts.timeoutMs, shown: scriptLine(script) });
+  } catch (e) {
+    log(`${(e as Error).message}\n`);
+    return null;
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
 
 /** Downloads the pinned gh, checks its SHA-256, unpacks it and puts `gh` into `dir`. Throws with a plain reason. */
 export async function installGh(opts: { platform?: string; arch?: string; dir?: string; fetchImpl?: Fetch; asset?: { file: string; sha256: string; url: string } | null } = {}): Promise<string> {
@@ -161,7 +192,7 @@ export async function installGh(opts: { platform?: string; arch?: string; dir?: 
     log(`Checksum OK (${sum.slice(0, 16)}…)\n`);
     const out = path.join(tmp, 'x');
     fs.mkdirSync(out);
-    const code = asset.file.endsWith('.zip') ? await sh(`/usr/bin/unzip -q ${JSON.stringify(file)} -d ${JSON.stringify(out)}`) : await sh(`tar -xzf ${JSON.stringify(file)} -C ${JSON.stringify(out)}`);
+    const code = asset.file.endsWith('.zip') ? await execArgv(['/usr/bin/unzip', '-q', file, '-d', out]) : await execArgv(['tar', '-xzf', file, '-C', out]);
     if (code !== 0) throw new Error('The download could not be unpacked.');
     const bin = fs.readdirSync(out).map((d) => path.join(out, d, 'bin', 'gh')).find((p) => fs.existsSync(p));
     if (!bin) throw new Error('The download has no gh in it.');
@@ -180,17 +211,17 @@ export async function installGh(opts: { platform?: string; arch?: string; dir?: 
 /** The steps per item; each throws with a reason for the person. `kit`: the taskdesk command (for Cua's connector). */
 const steps: Record<InstallId, (kit: string) => Promise<void>> = {
   claude: async () => {
-    const code = await sh(CLAUDE_INSTALL);
-    if (code !== 0 || !claudePath()) throw new Error(code === null ? 'The installer could not start.' : 'Anthropic’s installer did not finish. Check the internet connection and try again.');
+    const code = await runScript(CLAUDE_INSTALL);
+    if (code !== 0 || !claudePath()) throw new Error(code === null ? 'The installer could not be downloaded or started. Check the internet connection and try again.' : 'Anthropic’s installer did not finish. Check the internet connection and try again.');
   },
   gh: async () => {
     await installGh();
   },
   cua: async (kit) => {
-    const code = await sh(CUA_INSTALL, cleanEnv(), 10 * 60_000);
+    const code = await runScript(CUA_INSTALL, { timeoutMs: 10 * 60_000 });
     if (code !== 0 || !cuaPath()) throw new Error('The Cua Driver installer did not finish. Try again; computer use stays off until then.');
     // The connector: a failure here is not the driver's (the setup checklist offers it again).
-    await sh(`${JSON.stringify(kit)} add cua-driver`);
+    await execArgv([kit, 'add', 'cua-driver']);
   },
 };
 
@@ -241,7 +272,7 @@ export function demoStatus(startedAt: number | null, now = Date.now()) {
     }
     return { id, ...TEXT[id], state };
   });
-  const lines = ['$ curl -fsSL https://claude.ai/install.sh | bash', 'Setting up Claude Code...', '✔ Claude Code successfully installed!', `Downloading ${ghUrl(GH.assets['darwin-arm64'].file)}`, 'Checksum OK', 'Installed ~/.taskdesk/bin/gh', `$ ${CUA_INSTALL}`, 'Installing CuaDriver.app…'];
+  const lines = [scriptLine(CLAUDE_INSTALL), 'Setting up Claude Code...', '✔ Claude Code successfully installed!', `Downloading ${ghUrl(GH.assets['darwin-arm64'].file)}`, 'Checksum OK', 'Installed ~/.taskdesk/bin/gh', scriptLine(CUA_INSTALL), 'Installing CuaDriver.app…'];
   const shown = startedAt === null ? 0 : Math.min(lines.length, Math.floor((now - startedAt) / 1500) + 1);
   return { items, running: items.some((i) => i.state === 'running' || i.state === 'waiting'), progress: progressOf(items), now: nowLine(items), log: lines.slice(0, shown).join('\n'), ready: items.every((i) => i.state === 'done') };
 }

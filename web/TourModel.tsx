@@ -251,7 +251,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
           {needsInstall === 'claude' ? (
             <>
               <p className="tm-note">Claude Code is not on this computer yet. Install it first; the sign-in opens once it is there.</p>
-              <InstallList only={['claude']} onStatus={(st) => st.ready && onConnected()} />
+              <InstallList only={['claude']} onReady={onConnected} />
             </>
           ) : (
             <>

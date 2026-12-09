@@ -16,6 +16,7 @@ import { caps, hubName, isServer } from './mode.ts';
 import { type Person, getPerson, isMultiplayer, listPeople } from './people.ts';
 import type { Ctx } from './ctx.ts';
 import { listTasks } from './store.ts';
+import { claudeInstalled } from './claudebin.ts';
 import { type SetupView, cancelSetupFlow, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
 import { keychainDelete, keychainRead, keychainWrite } from '../kit/lib/secrets.mjs';
 import {
@@ -555,14 +556,15 @@ export function accountLoginCommand(email: string, method: unknown = 'subscripti
   const hint = e ? ` --email ${shellQuote(e)}` : '';
   // Every sign-in runs Claude Code: without it, it could only end in "Login did not finish" (a fresh computer).
   const cli = claudeForSetup();
-  if (!cli || !fs.existsSync(cli)) throw new Error('Claude Code is not installed on this computer yet. Install it first (the welcome tour’s “Install what Taskdesk needs”), then sign in.');
-  if (method === 'subscription') return `${shellQuote(KIT)} account add${hint}`;
+  if (!cli || !claudeInstalled()) throw new Error('Claude Code is not installed on this computer yet. Install it first (the welcome tour’s “Install what Taskdesk needs”), then sign in.');
+  // The kit's sign-in runs this same Claude Code (TASKDESK_CLAUDE, `claudeCli` in kit/lib/accounts.mjs): also one
+  // from nvm, volta, bun or mise that only the PATH lookup found.
+  if (method === 'subscription') return `TASKDESK_CLAUDE=${shellQuote(cli)} ${shellQuote(KIT)} account add${hint}`;
   // Console (API billing) and SSO: Claude Code's own sign-in with that flag (`claude auth login --help`), by the
   // installed binary's full path, so it runs also when the terminal's PATH lacks it (just installed by the tour).
   const flag = method === 'console' ? '--console' : method === 'sso' ? '--sso' : null;
   if (!flag) throw new Error('Choose a Claude sign-in method.');
-  const bin = claudeForSetup();
-  return `${bin ? shellQuote(bin) : 'claude'} auth login ${flag}${hint}`;
+  return `${shellQuote(cli)} auth login ${flag}${hint}`;
 }
 
 /** Switches the CLI login (never the desktop app) and, if asked, Claude in Chrome. The person picked the account in the app. */

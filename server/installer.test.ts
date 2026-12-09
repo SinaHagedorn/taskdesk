@@ -90,3 +90,17 @@ test('demo: a made-up run that ends with everything installed', () => {
   assert.equal(end.ready, true);
   assert.equal(end.progress, 1);
 });
+
+test('an install script is downloaded whole, then run with its arguments; a failed download runs nothing', async () => {
+  const out = path.join(dir, 'script-ran');
+  const body = `#!/bin/bash\necho "$@" > ${JSON.stringify(out)}\n`;
+  const ok = (async () => new Response(body)) as unknown as typeof fetch;
+  assert.equal(await inst.runScript({ url: 'https://example.com/install.sh', args: ['--no-test', 'a b'] }, { fetchImpl: ok }), 0);
+  assert.equal(fs.readFileSync(out, 'utf8').trim(), '--no-test a b');
+  fs.rmSync(out);
+  const gone = (async () => new Response('x', { status: 404 })) as unknown as typeof fetch;
+  assert.equal(await inst.runScript({ url: 'https://example.com/install.sh', args: [] }, { fetchImpl: gone }), null);
+  const empty = (async () => new Response('  \n')) as unknown as typeof fetch;
+  assert.equal(await inst.runScript({ url: 'https://example.com/install.sh', args: [] }, { fetchImpl: empty }), null);
+  assert.equal(fs.existsSync(out), false);
+});

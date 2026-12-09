@@ -3,14 +3,15 @@
 // once. A progress bar and one line say what happens now; the installers' own output stays behind "Details". An item
 // that failed says why, with Retry. A fresh computer has nothing installed: without this step the tester did not know
 // Claude Code was being installed, and the sign-in failed because it was not there yet.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type InstallItem, type InstallStatus } from './api.ts';
 import { I } from './icons.tsx';
 import { Button, Spinner } from './ui/parts.tsx';
 
 /** `only`: just these items (the model step installs Claude Code alone). `onStatus`: every status, for the tour.
+ *  `onReady`: once, when the items shown turn ready (never again on every poll).
  *  `enterStarts`: Enter installs too (the install step, where Install is the screen's main action). */
-export function InstallList({ only, onStatus, autoStart = false, enterStarts = false }: { only?: InstallItem['id'][]; onStatus?: (s: InstallStatus) => void; autoStart?: boolean; enterStarts?: boolean }) {
+export function InstallList({ only, onStatus, onReady, autoStart = false, enterStarts = false }: { only?: InstallItem['id'][]; onStatus?: (s: InstallStatus) => void; onReady?: () => void; autoStart?: boolean; enterStarts?: boolean }) {
   const [st, setSt] = useState<InstallStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [asked, setAsked] = useState(false);
@@ -33,6 +34,12 @@ export function InstallList({ only, onStatus, autoStart = false, enterStarts = f
     if (shown) onStatus?.(shown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [st]);
+  const wasReady = useRef(false);
+  useEffect(() => {
+    if (ready && !wasReady.current) onReady?.();
+    wasReady.current = ready;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
 
   const start = useCallback(() => {
     setAsked(true);

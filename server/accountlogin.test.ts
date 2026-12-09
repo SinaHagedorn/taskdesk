@@ -23,6 +23,8 @@ test('console and SSO run Claude Code\'s own sign-in with their flag, by the ins
 test('the subscription sign-in stays taskdesk account add', () => {
   assert.match(accountLoginCommand('', 'subscription'), /taskdesk'? account add$/);
   assert.match(accountLoginCommand('ann@example.com'), /taskdesk'? account add --email 'ann@example.com'$/);
+  // The kit's sign-in runs the same Claude Code the resolver found (also one only on the PATH: nvm, volta, bun).
+  assert.ok(accountLoginCommand('', 'subscription').startsWith(`TASKDESK_CLAUDE='${fake}' `));
 });
 
 test('an unknown method or a bad email is refused', () => {

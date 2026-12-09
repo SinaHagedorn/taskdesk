@@ -18,6 +18,7 @@ const approval = require('./approval.cjs');
 const launchd = require('./launchd.cjs');
 const perms = require('./permissions.cjs');
 const platform = require('./platform.cjs');
+const { externalAllowed } = require('./links.cjs');
 const updater = require('./updater.cjs');
 const computerAgent = require('./computeragent.cjs');
 const cuaDriver = require('./cuadriver.cjs');
@@ -144,8 +145,13 @@ function spawnDetached(cmd, args) {
  * Every link the app's pages open (target=_blank, window.open, a sign-in page): the person's default browser, on every
  * platform. It once went into Google Chrome by name (`open -na "Google Chrome"`, Chrome's path elsewhere): on a fresh
  * computer without Chrome, or a Chrome that was never started, "Open sign-in page" for Claude and GitHub did nothing.
+ * Only http, https and mailto reach the system (`externalAllowed`, links.cjs); any other scheme is dropped.
  */
 function openInBrowser(url) {
+  if (!externalAllowed(url)) {
+    console.log('[link] not opened, scheme not allowed:', String(url).slice(0, 40));
+    return;
+  }
   shell.openExternal(url).catch((err) => console.log('[link] could not open', url, err.message));
 }
 

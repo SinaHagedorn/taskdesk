@@ -17,7 +17,8 @@ export function cleanEnv(extra: Record<string, string> = {}): Record<string, str
   const home = os.homedir();
   env.PATH = isServer()
     ? [`${home}/.local/bin`, '/usr/local/bin', '/usr/bin', '/bin', env.PATH ?? ''].filter(Boolean).join(':')
-    : [`${home}/.local/bin`, TOOLS_DIR(), '/opt/homebrew/bin', '/usr/local/bin', env.PATH ?? '/usr/bin:/bin'].join(':');
+    : // Taskdesk's own tools (the pinned gh) last: only a fallback when the person has none of their own.
+      [`${home}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin', env.PATH ?? '/usr/bin:/bin', TOOLS_DIR()].join(':');
   return { ...env, ...extra };
 }
 

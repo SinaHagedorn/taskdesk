@@ -39,3 +39,16 @@ test('broken storage never breaks the tour', () => {
   forgetScreen(bad);
   assert.equal(resumeScreen(SCREENS, bad), 'hello');
 });
+
+test('an older tour\'s saved screen resumes past the opening screens', () => {
+  const m = new Map<string, string>();
+  const store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+  const screens = ['where', 'install', 'model'] as const;
+  assert.equal(resumeScreen(screens, store, ['where']), 'where');
+  m.set(TOUR_SCREEN_KEY, 'github');
+  assert.equal(resumeScreen(screens, store, ['where']), 'install');
+  m.set(TOUR_SCREEN_KEY, 'model');
+  assert.equal(resumeScreen(screens, store, ['where']), 'model');
+  m.set(TOUR_SCREEN_KEY, 'hello');
+  assert.equal(resumeScreen(screens, store), 'where');
+});

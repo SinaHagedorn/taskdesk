@@ -94,9 +94,11 @@ import {
 } from './store.ts';
 import { joinVoice, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
+import { resolveClaude } from './claudebin.ts';
 import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
 
-export const claudeBin = () => process.env.TASKDESK_CLAUDE ?? findClaude();
+/** Claude Code for the sessions: the one shared resolver (claudebin.ts), else the name on the PATH. */
+export const claudeBin = () => resolveClaude() ?? 'claude';
 const MAX_AUTO_TURNS = 8;
 /** How long the orchestrator may think about one stop; after that the person decides (a hung judge never leaves a task in Working). */
 const JUDGE_TIMEOUT_MS = Number(process.env.TASKDESK_JUDGE_TIMEOUT_MS) || 3 * 60_000;
@@ -107,13 +109,6 @@ const stoppedAt = new Map<string, number>();
 /** Who stopped a task (activity.ts), for its "Stopped" row. */
 const stoppedBy = new Map<string, ActBy>();
 
-function findClaude(): string {
-  const dirs = isServer() ? [path.join(os.homedir(), '.local/bin'), '/usr/local/bin', '/usr/bin'] : [path.join(os.homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin'];
-  for (const p of dirs.map((d) => path.join(d, 'claude'))) {
-    if (fs.existsSync(p)) return p;
-  }
-  return 'claude';
-}
 
 type Mode = 'wait' | 'continue';
 type TurnOutcome = {
