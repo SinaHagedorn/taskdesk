@@ -116,6 +116,7 @@ import { withFace } from "./botface.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { HireBot, type BuildExtra } from "./HireBot.tsx";
+import { Button } from "./ui.tsx";
 import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
@@ -6295,9 +6296,9 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
         <SetRow label="One track" tip="Server, desktop app and phone app belong on the same channel. Switching the channel here moves the server and this desktop app together; the phone app is switched in its store">
           <span className="badge warn">{trackWarning(s.channel, desktop)}</span>
           {s.channel && onMatch && (
-            <button type="button" className="btn sm" onClick={() => onMatch(s.channel!)}>
+            <Button size="sm" onClick={() => onMatch(s.channel!)}>
               Match the server ({channelName(s.channel)})
-            </button>
+            </Button>
           )}
         </SetRow>
       )}
