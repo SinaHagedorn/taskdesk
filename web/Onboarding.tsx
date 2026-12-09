@@ -44,8 +44,8 @@ const COMPUTER: { on: boolean; key: string; title: string; about: string; rec?: 
 // A server is what we recommend (agents keep working while this computer sleeps, the phone reaches them): both server
 // answers carry the "Recommended" badge.
 const WHERE: { id: 'join' | 'new' | 'here'; key: string; title: string; about: string; rec?: boolean }[] = [
-  { id: 'join', key: '1', rec: true, title: 'On my Taskdesk server', about: 'You already set one up. Paste the join code its setup gave you, and Taskdesk opens on the server. Its own setup goes on there.' },
-  { id: 'new', key: '2', rec: true, title: 'On a new server', about: 'Rent a server at a cloud provider and paste one block into it. Taskdesk follows the install and joins it by itself. No SSH needed.' },
+  { id: 'new', key: '1', rec: true, title: 'On a new server', about: 'Rent a server at a cloud provider and paste one block into it. Taskdesk follows the install and joins it by itself. No SSH needed.' },
+  { id: 'join', key: '2', title: 'On my Taskdesk server', about: 'You already set one up. Paste the join code its setup gave you, and Taskdesk opens on the server. Its own setup goes on there.' },
   { id: 'here', key: '3', title: 'On this computer', about: 'Agents run here while this computer is on. You can still join a server later with File › Change Server.' },
 ];
 const TOUR: Screen[] = canAllowMac() ? ['computer', 'access', 'practice', 'ready'] : ['practice', 'ready'];
