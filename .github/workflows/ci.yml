@@ -28,14 +28,17 @@ jobs:
       pull-requests: read
     outputs:
       desktop: ${{ steps.files.outputs.desktop }}
+      native: ${{ steps.files.outputs.native }}
     steps:
       - id: files
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           DESKTOP: '^(electron/|assets/|mesh/|deploy/linux/|scripts/(build-desktop|desktop-|windows-|linux-|mesh-|install-headscale)|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.nvmrc$|\.github/workflows/ci\.yml$)'
+          # The Mac's Swift helpers and what their self tests read.
+          NATIVE: '^(native/|electron/allowpanel\.cases\.json$|\.github/workflows/ci\.yml$)'
         run: |
-          if [ -z "$PR" ]; then echo "desktop=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ -z "$PR" ]; then echo "desktop=true" >> "$GITHUB_OUTPUT"; echo "native=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           files="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename, (.[].previous_filename // empty)')"
           echo "$files"
           # GitHub lists at most 3000 files of a PR: a bigger one runs everything.
@@ -43,6 +46,11 @@ jobs:
             echo "desktop=true" >> "$GITHUB_OUTPUT"
           else
             echo "desktop=false" >> "$GITHUB_OUTPUT"; echo "No desktop app file changed: the desktop app jobs skip."
+          fi
+          if [ "$(printf '%s\n' "$files" | wc -l)" -ge 3000 ] || printf '%s\n' "$files" | grep -qE "$NATIVE"; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native=false" >> "$GITHUB_OUTPUT"
           fi
 
   check:
@@ -93,6 +101,30 @@ jobs:
         run: for f in scripts/*.sh; do bash -n "$f"; done && shellcheck -S warning scripts/*.sh
       - name: Start the service in server mode and check its guards
         run: ./scripts/smoke-server.sh
+
+  native:
+    # "Swift helpers (macOS)": every native/*.swift compiles (the helpers the Mac app and install.sh build: fn key,
+    # Mac guard, website logins key, the permissions' drag helper), and the drag helper runs the cases it shares with
+    # electron/allowpanel.cjs (--selftest). No signing, no app: about a minute. GitHub's own macOS runner (free for a
+    # public repository).
+    name: Swift helpers (macOS)
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Compile every helper
+        run: |
+          swiftc --version
+          mkdir -p "$RUNNER_TEMP/native"
+          for f in native/*.swift; do
+            echo "::group::$f"
+            swiftc -O "$f" -o "$RUNNER_TEMP/native/$(basename "$f" .swift)"
+            echo "::endgroup::"
+          done
+      - name: Drag helper self test (shared cases)
+        run: "\"$RUNNER_TEMP/native/allowpanel\" --selftest electron/allowpanel.cases.json"
 
   windows:
     name: Desktop app (Windows)

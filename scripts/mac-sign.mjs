@@ -12,8 +12,10 @@
 //    the app last): hardened runtime, the entitlements on executables and bundles, a secure timestamp.
 // 3. Notarization of the app (zip, `xcrun notarytool submit --wait` with the App Store Connect API key: ASC_KEY_P8_B64,
 //    ASC_KEY_ID, ASC_ISSUER_ID), then `xcrun stapler staple` on it.
-// 4. Taskdesk-<arch>.dmg (hdiutil, the stapled app and a link to /Applications), signed, notarized and stapled too.
-//    Not for `universal`: that app only exists as the bridge for installed apps of the earlier universal releases.
+// 4. Taskdesk-<arch>.dmg (the stapled app and a link to /Applications), signed, notarized and stapled too. Its Finder
+//    window is laid out (DMG_LAYOUT: "Drag Taskdesk into Applications" on assets/dmg/background.png and @2x, the app
+//    left, the folder right, a fixed window) by dmgbuild (makeDmg). Not for `universal`: that app only exists as the
+//    bridge for installed apps of the earlier universal releases.
 // 5. Taskdesk-darwin-<arch>.zip (the stapled app, `ditto`) and its feed RELEASES-darwin-<arch>.json: the update of the
 //    installed app (Electron's autoUpdater on macOS, Squirrel.Mac, `serverType: 'json'`) reads the feed of the release
 //    and downloads the zip it names; Squirrel.Mac only installs a zip signed by the same Developer ID. `universal`
@@ -29,6 +31,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
  * The files of one architecture's release. The earlier universal releases published Taskdesk-darwin-universal.zip and
@@ -141,6 +145,44 @@ export function macFeed({ version, url, notes = '', date = new Date() }) {
   return { currentRelease: version, releases: [{ version, updateTo: update }] };
 }
 
+/**
+ * The disk image's Finder window: 660×400 pt (the background art's size), the app at the left, the Applications link at
+ * the right, under the title and the arrow of assets/dmg/background.svg. Icon positions are their centres.
+ *
+ * Why dmgbuild: Finder keeps a folder's layout in a .DS_Store whose background is an alias record of the volume it
+ * lives on (volume name, creation date, file ids). The usual way, AppleScript telling Finder to arrange the window,
+ * needs a logged-in GUI session and Automation rights and times out on CI runners; a .DS_Store committed as a file
+ * would carry the alias of another volume. dmgbuild writes the .DS_Store itself (ds_store, mac_alias) for the volume it
+ * just made, with no Finder and no GUI, and joins background.png and background@2x.png into one HiDPI TIFF with
+ * tiffutil. It is pinned with hashes (scripts/dmg-requirements.txt) and installed into a throwaway venv per run.
+ */
+export const DMG_LAYOUT = {
+  window: { x: 200, y: 120, width: 660, height: 400 },
+  iconSize: 112,
+  textSize: 13,
+  app: { x: 165, y: 220 },
+  applications: { x: 495, y: 220 },
+};
+
+/** dmgbuild's settings (its appdmg-style JSON) for the image of `app`. Pure. */
+export function dmgSpec({ app, background, icon, layout = DMG_LAYOUT }) {
+  const name = path.basename(app);
+  return {
+    title: 'Taskdesk',
+    icon,
+    background,
+    'icon-size': layout.iconSize,
+    'text-size': layout.textSize,
+    window: { position: { x: layout.window.x, y: layout.window.y }, size: { width: layout.window.width, height: layout.window.height } },
+    format: 'UDZO',
+    filesystem: 'HFS+',
+    contents: [
+      { x: layout.app.x, y: layout.app.y, type: 'file', path: app, name },
+      { x: layout.applications.x, y: layout.applications.y, type: 'link', path: '/Applications', name: 'Applications' },
+    ],
+  };
+}
+
 /** `spctl --assess` said the code is accepted and comes from a notarized Developer ID. */
 export function spctlAccepted(text) {
   return /: accepted/.test(text) && /source=Notarized Developer ID/.test(text);
@@ -217,6 +259,37 @@ function makeKeychain(cfg, tmp) {
   }
 }
 
+/**
+ * The disk image of `app` at `dmg`, laid out by dmgbuild (DMG_LAYOUT). When dmgbuild cannot run (no Python 3.11+, pip
+ * cannot reach PyPI), the image is made as before, plain (the app and the Applications link, Finder's default view):
+ * people can still install from it, so the release does not stop for the layout; the job says so as a warning.
+ */
+function makeDmg(app, dmg, tmp, root) {
+  fs.rmSync(dmg, { force: true });
+  try {
+    const venv = path.join(tmp, 'dmgbuild');
+    run('python3', ['-m', 'venv', venv], { quiet: true });
+    const py = path.join(venv, 'bin', 'python');
+    run(py, ['-c', 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'], { quiet: true });
+    run(py, ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '--require-hashes', '--only-binary', ':all:', '--no-deps', '-r', path.join(root, 'scripts', 'dmg-requirements.txt')], { quiet: true });
+    const settings = path.join(tmp, 'dmg.json');
+    const spec = dmgSpec({ app, background: path.join(root, 'assets', 'dmg', 'background.png'), icon: path.join(root, 'assets', 'Taskdesk.icns') });
+    fs.writeFileSync(settings, JSON.stringify(spec, null, 2));
+    run(py, ['-m', 'dmgbuild', '-s', settings, spec.title, dmg]);
+    return { laidOut: true };
+  } catch (err) {
+    console.log(`::warning::The disk image's window layout failed (${err.message}); making it plain.`);
+    const stage = path.join(tmp, 'dmg');
+    fs.rmSync(stage, { recursive: true, force: true });
+    fs.mkdirSync(stage);
+    run('ditto', [app, path.join(stage, path.basename(app))]);
+    fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
+    fs.rmSync(dmg, { force: true });
+    run('hdiutil', ['create', '-volname', 'Taskdesk', '-srcfolder', stage, '-fs', 'HFS+', '-format', 'UDZO', '-ov', dmg]);
+    return { laidOut: false };
+  }
+}
+
 function notarize(file, asc, tmp) {
   const key = path.join(tmp, 'asc.p8');
   if (!fs.existsSync(key)) fs.writeFileSync(key, Buffer.from(asc.p8b64, 'base64'), { mode: 0o600 });
@@ -283,13 +356,8 @@ function main() {
     // 4. The dmg around the stapled app (not for the universal bridge).
     let dmg = null;
     if (names.dmg) {
-      const stage = path.join(tmp, 'dmg');
-      fs.mkdirSync(stage);
-      run('ditto', [app, path.join(stage, path.basename(app))]);
-      fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
       dmg = path.join(out, names.dmg);
-      fs.rmSync(dmg, { force: true });
-      run('hdiutil', ['create', '-volname', 'Taskdesk', '-srcfolder', stage, '-fs', 'HFS+', '-format', 'UDZO', '-ov', dmg]);
+      makeDmg(app, dmg, tmp, ROOT);
       run('codesign', ['--force', '--sign', kc.identity, '--keychain', kc.keychain, '--timestamp', dmg]);
       notarize(dmg, cfg.asc, tmp);
       run('xcrun', ['stapler', 'staple', dmg]);

@@ -8,7 +8,8 @@
 //
 //   <out>/Taskdesk-darwin-<arch>/Taskdesk.app     (arch: arm64, x64 or universal)
 //     Contents/MacOS/Taskdesk                      Electron, renamed (and its helpers: Taskdesk Helper*.app)
-//     Contents/Resources/app/                      our electron/ files, the icons, taskdesk-net and taskdesk-fn
+//     Contents/Resources/app/                      our electron/ files, the icons, taskdesk-net, taskdesk-fn and
+//                                                    taskdesk-allow (the drag helper next to System Settings)
 //     Contents/Resources/service/                  the service: server, web UI, kit, node_modules, Node
 //                                                    (bin/taskdesk-guard, bin/taskdesk-logins: the Touch ID helpers)
 //
@@ -252,7 +253,7 @@ export async function buildMac({ root, electronDir, outRoot, version, arch = hos
     fs.copyFileSync(path.join(root, 'assets', 'Taskdesk.icns'), path.join(C, 'Resources', 'Taskdesk.icns'));
     fs.rmSync(path.join(C, 'Resources', 'default_app.asar'), { force: true });
 
-    // 3. Our app files, the Taskdesk network's helper and the fn key helper (dictation).
+    // 3. Our app files, the Taskdesk network's helper, the fn key helper (dictation) and the permissions' drag helper.
     const appDir = path.join(C, 'Resources', 'app');
     copyApp(appDir);
     const net = path.join(appDir, 'electron', 'taskdesk-net');
@@ -264,6 +265,8 @@ export async function buildMac({ root, electronDir, outRoot, version, arch = hos
     } else if (requireNet) throw new Error('No Go here: the Taskdesk network helper needs it (--require-net).');
     else log('No Go here: this build has no Taskdesk network helper (join codes do not work).');
     swiftBuild(path.join(root, 'native', 'fnkey.swift'), path.join(appDir, 'electron', 'taskdesk-fn'), cpus, log);
+    // The drag helper next to System Settings (permissions; electron/allowpanel.cjs).
+    swiftBuild(path.join(root, 'native', 'allowpanel.swift'), path.join(appDir, 'electron', 'taskdesk-allow'), cpus, log);
 
     // 4. The service, with Node for the arch (universal: joined) and the Touch ID helpers.
     const service = path.join(C, 'Resources', 'service');

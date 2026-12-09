@@ -264,7 +264,7 @@ GO_BIN="$(command -v go 2>/dev/null || true)"
 [ -n "$GO_BIN" ] || GO_BIN="$( (ROOT="$PWD"; . ./scripts/mesh-go.sh; mesh_go_bin >&2; echo "$GO") 2>/dev/null || true)"
 HAS_GO=0
 [ -n "$GO_BIN" ] && HAS_GO=1
-APP_STAMP="recipe 4 | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift assets/Taskdesk.icns node_modules/electron/package.json | shasum | cut -c1-40)"
+APP_STAMP="recipe 4 | ${SIGN_ID:-adhoc} | go $HAS_GO | $(cat "${APP_FILES[@]}" "${MESH_FILES[@]}" native/fnkey.swift native/allowpanel.swift assets/Taskdesk.icns node_modules/electron/package.json | shasum | cut -c1-40)"
 STAMP_FILE="$APP/Contents/Resources/app/.build"
 if [ -d "$APP" ] && [ "${FORCE_APP:-0}" != 1 ] && [ "$(cat "$STAMP_FILE" 2>/dev/null)" = "$APP_STAMP" ]; then
   ok "App: unchanged, stays open ($APP)"
@@ -279,6 +279,9 @@ else
   cp "${APP_FILES[@]}" "$STAGE/Contents/Resources/app/"
   # fn key helper for dictation (needs the Xcode command line tools).
   swiftc -O native/fnkey.swift -o "$STAGE/Contents/Resources/app/taskdesk-fn" 2>/dev/null || echo "Dictation: swiftc missing, fn key off"
+  # The drag helper next to System Settings for the permissions (electron/allowpanel.cjs); without it the Allow buttons
+  # open the pane alone.
+  swiftc -O native/allowpanel.swift -o "$STAGE/Contents/Resources/app/taskdesk-allow" 2>/dev/null || echo "Permissions: swiftc missing, no drag helper"
   # The Taskdesk network's helper: join a server with a join code, without Tailscale.
   if [ "$HAS_GO" = 1 ]; then
     (cd mesh && CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags='-s -w' -o "$STAGE/Contents/Resources/app/taskdesk-net" ./cmd/taskdesk-net) || echo "Taskdesk network: the helper did not build, join codes off"
@@ -294,6 +297,7 @@ else
   /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" -c "Add :CFBundleURLTypes:0 dict" -c "Add :CFBundleURLTypes:0:CFBundleURLName string Taskdesk" \
     -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string taskdesk" "$P" 2>/dev/null || true
   [ -n "$SIGN_ID" ] && codesign --force --sign "$SIGN_ID" -i dev.taskdesk.fn "$STAGE/Contents/Resources/app/taskdesk-fn" 2>/dev/null || true
+  [ -n "$SIGN_ID" ] && [ -f "$STAGE/Contents/Resources/app/taskdesk-allow" ] && { codesign --force --sign "$SIGN_ID" -i dev.taskdesk.allow "$STAGE/Contents/Resources/app/taskdesk-allow" 2>/dev/null || true; }
   [ -f "$STAGE/Contents/Resources/app/taskdesk-net" ] && { codesign --force --sign "${SIGN_ID:--}" -i dev.taskdesk.net "$STAGE/Contents/Resources/app/taskdesk-net" 2>/dev/null || true; }
   codesign --force --deep --sign "${SIGN_ID:--}" "$STAGE" 2>/dev/null || codesign --force --deep --sign - "$STAGE" 2>/dev/null || true
   # From ad hoc to a stable signature: the old permission entries match no build any more but still show as on, so

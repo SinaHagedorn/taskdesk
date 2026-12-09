@@ -76,6 +76,11 @@ if (args.includes('--fingerprint')) {
     'scripts/desktop-mac.mjs',
     'scripts/desktop-service.mjs',
     'electron/entitlements.mac.plist',
+    // The disk image: its window's art and how mac-sign.mjs lays it out.
+    'assets/dmg/background.png',
+    'assets/dmg/background@2x.png',
+    'scripts/mac-sign.mjs',
+    'scripts/dmg-requirements.txt',
     ...fs.readdirSync(path.join(root, 'native')).filter((f) => f.endsWith('.swift')).sort().map((f) => `native/${f}`),
     // What the .deb/.rpm carry of our package repository.
     ...fs.readdirSync(path.join(root, 'deploy', 'linux')).sort().map((f) => `deploy/linux/${f}`),

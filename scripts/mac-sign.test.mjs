@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { signConfig, parseIdentities, isMachO, signOrder, codesignArgs, isLibrary, signatureProblems, parseNotary, notaryArgs, macFeed, spctlAccepted, codeIn, macNames, LEGACY_UNIVERSAL_UNTIL } from './mac-sign.mjs';
+import { signConfig, parseIdentities, isMachO, signOrder, codesignArgs, isLibrary, signatureProblems, parseNotary, notaryArgs, macFeed, spctlAccepted, codeIn, macNames, LEGACY_UNIVERSAL_UNTIL, DMG_LAYOUT, dmgSpec } from './mac-sign.mjs';
 
 const full = { MAC_CSC_P12_B64: 'cDEy', MAC_CSC_PASSWORD: 'pw', ASC_KEY_P8_B64: 'cDg=', ASC_KEY_ID: 'KEYID', ASC_ISSUER_ID: 'issuer' };
 
@@ -137,4 +137,30 @@ test('the universal bridge has a removal date three months out and the release w
   assert.match(LEGACY_UNIVERSAL_UNTIL, /^\d{4}-\d{2}-\d{2}$/);
   const wf = fs.readFileSync(new URL('../.github/workflows/desktop-release.yml', import.meta.url), 'utf8');
   assert.ok(wf.includes(LEGACY_UNIVERSAL_UNTIL), 'desktop-release.yml must say when the universal bridge goes');
+});
+
+test('dmg layout: the app left, the Applications link right, the window as big as the background art', () => {
+  const spec = dmgSpec({ app: '/tmp/x/Taskdesk.app', background: '/r/assets/dmg/background.png', icon: '/r/assets/Taskdesk.icns' });
+  assert.equal(spec.title, 'Taskdesk');
+  assert.equal(spec.format, 'UDZO');
+  assert.deepEqual(spec.contents, [
+    { x: 165, y: 220, type: 'file', path: '/tmp/x/Taskdesk.app', name: 'Taskdesk.app' },
+    { x: 495, y: 220, type: 'link', path: '/Applications', name: 'Applications' },
+  ]);
+  assert.deepEqual(spec.window.size, { width: 660, height: 400 });
+  // The art is made for exactly this window: 1x and @2x of the same size.
+  const png = (f) => {
+    const b = fs.readFileSync(new URL(`../assets/dmg/${f}`, import.meta.url));
+    return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  };
+  assert.deepEqual(png('background.png'), { w: DMG_LAYOUT.window.width, h: DMG_LAYOUT.window.height });
+  assert.deepEqual(png('background@2x.png'), { w: DMG_LAYOUT.window.width * 2, h: DMG_LAYOUT.window.height * 2 });
+  const svg = fs.readFileSync(new URL('../assets/dmg/background.svg', import.meta.url), 'utf8');
+  assert.match(svg, /Drag Taskdesk into Applications/);
+  assert.match(svg, /width="660" height="400"/);
+});
+
+test('dmgbuild is pinned with hashes', () => {
+  const req = fs.readFileSync(new URL('./dmg-requirements.txt', import.meta.url), 'utf8');
+  for (const pkg of ['dmgbuild', 'ds-store', 'mac-alias']) assert.match(req, new RegExp(`^${pkg}==\\d+\\.\\d+\\.\\d+ \\\\\\n\\s+--hash=sha256:[0-9a-f]{64}$`, 'm'), pkg);
 });

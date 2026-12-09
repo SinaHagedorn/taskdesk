@@ -1,0 +1,161 @@
+// "Install Taskdesk" (macOS): the app started outside /Applications (from the disk image, Downloads, or translocated by
+// Gatekeeper) shows one calm window instead of a system dialog: the logo, "Install Taskdesk", what it does, the button
+// "Install and open" (↵). The button moves the app into /Applications (Electron's moveToApplicationsFolder), which
+// relaunches it from there; the new app then ejects the disk image it came from. A person who drags the app into
+// Applications by hand never sees it. Pure parts here (no Electron), tested in install.test.cjs; main.cjs runs them.
+
+/** The page navigates here when the person presses Install and open (or ↵); main.cjs catches it. */
+const INSTALL_URL = 'taskdesk-install://now';
+/** …and here for "Not now" (Esc): the app goes on from where it is, as before. */
+const LATER_URL = 'taskdesk-install://later';
+
+/** Whether to show the window: a packaged Mac app with its own service bundle, outside /Applications, not the CI smoke
+ *  test, not a run the person chose to keep where it is ("Not now"). */
+function shouldOffer({ mac, bundle, packaged, smoke, inApplications, declined }) {
+  return Boolean(mac && bundle && packaged && !smoke && !inApplications && !declined);
+}
+
+/** The app bundle's path from the executable's (…/Taskdesk.app/Contents/MacOS/Taskdesk). */
+function bundleOf(execPath) {
+  const m = String(execPath || '').match(/^(.*?\.app)\/Contents\/MacOS\/[^/]+$/);
+  return m ? m[1] : null;
+}
+
+/**
+ * The mounted volumes of `hdiutil info` (plain text): [{image, mounts: [mount points]}]. One block per image starts with
+ * a line of `=`; the partition lines end with their mount point (a path under /Volumes).
+ */
+function parseHdiutilInfo(text) {
+  const out = [];
+  let cur = null;
+  for (const line of String(text || '').split('\n')) {
+    if (/^=+$/.test(line.trim())) {
+      cur = null;
+      continue;
+    }
+    const img = line.match(/^image-path\s*:\s*(.+)$/);
+    if (img) {
+      cur = { image: img[1].trim(), mounts: [] };
+      out.push(cur);
+      continue;
+    }
+    const dev = line.match(/^\/dev\/disk\S+\s.*?\t(\/Volumes\/.+?)\s*$/) || line.match(/^\/dev\/disk\S+\s+\S+\s+(\/Volumes\/.+?)\s*$/);
+    if (cur && dev) cur.mounts.push(dev[1]);
+  }
+  return out;
+}
+
+/** A disk image file that is ours by its name: Taskdesk.dmg, Taskdesk-arm64.dmg, Taskdesk-x64 (1).dmg … */
+const OUR_IMAGE = /(^|\/)Taskdesk(-[a-z0-9]+)?( \(\d+\))?\.dmg$/i;
+
+/**
+ * The volume to eject after the move, or null. The app ran from /Volumes/<name>/Taskdesk.app: that volume. Translocated
+ * (Gatekeeper runs it from a random folder and the path says nothing of the image): the one mounted Taskdesk image that
+ * holds a Taskdesk.app (`hasApp(mount)`), only when exactly one does. Never anything outside /Volumes.
+ */
+function volumeToEject({ bundle, images = [], hasApp = () => false }) {
+  const direct = String(bundle || '').match(/^(\/Volumes\/[^/]+)\/[^/]+\.app$/);
+  if (direct) return direct[1];
+  if (!/\/AppTranslocation\//.test(String(bundle || ''))) return null;
+  const ours = images.filter((i) => OUR_IMAGE.test(i.image)).flatMap((i) => i.mounts).filter((m) => /^\/Volumes\/[^/]+$/.test(m) && hasApp(m));
+  return ours.length === 1 ? ours[0] : null;
+}
+
+/** A volume path we may detach: exactly /Volumes/<name>, no `..`. */
+function safeVolume(v) {
+  return typeof v === 'string' && /^\/Volumes\/[^/]+$/.test(v) && !v.includes('..') ? v : null;
+}
+
+/** What to ask when a Taskdesk is already in /Applications (Electron's conflict types). True: go on without asking. */
+function conflictQuestion(type) {
+  if (type === 'existsAndRunning')
+    return {
+      message: 'Taskdesk is already open',
+      detail: 'Quit it and install the new one?',
+      buttons: ['Quit and install', 'Cancel'],
+    };
+  return true; // an older copy that is not running: replaced
+}
+
+/** The window's state as the page shows it. `phase`: ask, installing, failed. */
+function installState({ phase = 'ask', error = '' } = {}) {
+  if (phase === 'installing') return { phase, title: 'Installing Taskdesk…', body: 'Taskdesk opens again from your Applications folder in a moment.', button: null };
+  if (phase === 'failed')
+    return {
+      phase,
+      title: 'Taskdesk could not be installed',
+      body: `${error ? `${error} ` : ''}Drag Taskdesk into your Applications folder instead, then open it from there.`,
+      button: 'Try again',
+    };
+  return { phase: 'ask', title: 'Install Taskdesk', body: 'Taskdesk goes into your Applications folder, starts at login and updates itself.', button: 'Install and open' };
+}
+
+/** The install page as a data: URL, in the look of the start page (connect.cjs). It updates through window.tdState. */
+function installPage(state) {
+  const json = JSON.stringify(state).replace(/</g, '\\u003c');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Install Taskdesk</title><style>
+  :root { --bg:#fafaf8; --ink:#2b2724; --muted:#857d76; --line:#e7e3de; --accent:#d97757; --btn:#2b2724; --btnink:#fafaf8; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1d1b1a; --ink:#ece8e3; --muted:#9a928b; --line:#36322f; --btn:#ece8e3; --btnink:#1d1b1a; } }
+  * { box-sizing:border-box }
+  [hidden] { display:none !important }
+  html,body { height:100%; margin:0 }
+  body { font:14px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif; background:var(--bg); color:var(--ink);
+    display:grid; place-items:center; -webkit-app-region:drag; user-select:none }
+  .card { width:min(360px,86vw); text-align:center; opacity:0; animation:in .35s ease-out .1s forwards }
+  @keyframes in { from { opacity:0; transform:translateY(6px) } to { opacity:1; transform:none } }
+  .orb { position:relative; width:84px; height:84px; margin:0 auto 22px; color:var(--accent) }
+  .orb .dot { position:absolute; inset:30px; border-radius:50%; background:currentColor }
+  .orb .ring { position:absolute; inset:30px; border-radius:50%; border:2px solid currentColor; opacity:0; animation:ring 2.4s cubic-bezier(.2,.6,.3,1) infinite }
+  .orb .ring:nth-child(2) { animation-delay:.8s } .orb .ring:nth-child(3) { animation-delay:1.6s }
+  @keyframes ring { 0% { inset:30px; opacity:.55 } 100% { inset:0; opacity:0 } }
+  body:not([data-phase=installing]) .ring { animation-play-state:paused; opacity:.18 }
+  body:not([data-phase=installing]) .ring:nth-child(1) { inset:20px } body:not([data-phase=installing]) .ring:nth-child(2) { inset:10px; opacity:.1 } body:not([data-phase=installing]) .ring:nth-child(3) { inset:0; opacity:.05 }
+  h1 { font-size:17px; font-weight:600; margin:0 0 6px }
+  p { margin:0; color:var(--muted) }
+  button { -webkit-app-region:no-drag; margin-top:20px; font:inherit; font-weight:550; padding:8px 20px; border-radius:8px; border:0; background:var(--btn); color:var(--btnink); cursor:pointer }
+  button:hover { opacity:.88 } button:active { transform:scale(.98) }
+  button kbd { font:11px ui-monospace,Menlo,monospace; opacity:.6; margin-left:8px }
+  .note { margin-top:12px; font-size:12px; color:var(--muted); opacity:.85 }
+  .later { -webkit-app-region:no-drag; margin-top:18px; font-size:12px; color:var(--muted); background:none; border:0; padding:2px 6px; font-weight:400 }
+  .later:hover { color:var(--ink); opacity:1 }
+  .later kbd { font-size:10.5px }
+  .spin { display:inline-block; width:10px; height:10px; margin-right:6px; vertical-align:-1px; border:1.5px solid currentColor; border-right-color:transparent; border-radius:50%; animation:spin .8s linear infinite }
+  @keyframes spin { to { transform:rotate(360deg) } }
+  .busy { margin-top:20px; font-size:12.5px; color:var(--muted) }
+  @media (prefers-reduced-motion: reduce) { .ring, .spin { animation:none !important } }
+</style></head><body>
+<div class="card" role="dialog" aria-labelledby="t" aria-describedby="b">
+  <div class="orb" aria-hidden="true"><div class="ring"></div><div class="ring"></div><div class="ring"></div><div class="dot"></div></div>
+  <h1 id="t"></h1><p id="b"></p>
+  <button id="go" type="button"><span id="gl"></span><kbd>↵</kbd></button>
+  <p class="note" id="n">Your Mac may ask for your password.</p>
+  <div class="busy" id="w" hidden><span class="spin"></span>Moving to Applications…</div>
+  <div><button id="l" class="later" type="button" title="Open Taskdesk from here this time">Not now<kbd>esc</kbd></button></div>
+</div>
+<script>
+  let s = ${json};
+  const $ = (id) => document.getElementById(id);
+  function render() {
+    document.body.dataset.phase = s.phase;
+    $('t').textContent = s.title; $('b').textContent = s.body;
+    $('go').hidden = !s.button; $('gl').textContent = s.button || '';
+    $('n').hidden = s.phase !== 'ask';
+    $('w').hidden = s.phase !== 'installing';
+    $('l').hidden = s.phase === 'installing';
+  }
+  window.tdState = (next) => { s = next; render(); };
+  const go = () => { if (s.button) location.href = ${JSON.stringify(INSTALL_URL)}; };
+  const later = () => { if (s.phase !== 'installing') location.href = ${JSON.stringify(LATER_URL)}; };
+  $('go').onclick = go;
+  $('l').onclick = later;
+  addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } if (e.key === 'Escape') later(); });
+  render();
+  $('go').focus();
+</script></body></html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}
+
+/** The window's size and look (a small fixed window like a macOS installer's first screen). */
+const WINDOW = { width: 440, height: 400 };
+
+module.exports = { INSTALL_URL, LATER_URL, WINDOW, shouldOffer, bundleOf, parseHdiutilInfo, volumeToEject, safeVolume, conflictQuestion, installState, installPage };
