@@ -249,6 +249,13 @@ struct TaskListView: View {
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
     }
 
+    /// Undo's or Next's task from the note after a decision (the list's bar or the open task's pill).
+    private func openFromFlash(_ id: String) {
+        guard store.task(id) != nil else { return }
+        section = .input
+        open(id)
+    }
+
     private func open(_ id: String) {
         tab = .tasks
         selected = id
@@ -274,18 +281,19 @@ struct TaskListView: View {
         .navigationSplitViewStyle(.balanced)
         .animation(.snappy, value: beside)
         // After a decision that left a task (archive, reminder, a sent answer), with Undo where it can be taken back.
-        // In the list at the bottom; over an open task at the top, so the reply box stays free.
-        .overlay(alignment: taskOpen ? .top : .bottom) {
-            if let f = store.flash {
+        // In the list at the bottom. An open task shows it itself, as a small pill in its title line (TaskDetailView's
+        // topic bar), so it never lies over the top bar's buttons or a card's options.
+        .overlay(alignment: .bottom) {
+            if let f = store.flash, !taskOpen {
                 FlashBar(flash: f, undo: {
                     store.flash = nil
                     f.undo?()
-                    if let id = f.reopen { section = .input; open(id) }
+                    if let id = f.reopen { openFromFlash(id) }
                 }, next: {
                     store.flash = nil
-                    if let id = f.next, store.task(id) != nil { section = .input; open(id) }
+                    if let id = f.next { openFromFlash(id) }
                 })
-                .padding(taskOpen ? .top : .bottom, taskOpen ? 4 : 16).padding(.horizontal, 16)
+                .padding(.bottom, 16).padding(.horizontal, 16)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -383,7 +391,7 @@ struct TaskListView: View {
     }
 
     private func detail(_ id: String) -> some View {
-        TaskDetailView(taskId: id, close: { beside = nil; selected = split ? neighbour(of: id) : nil }, next: { openNext(after: id) }).id(id)
+        TaskDetailView(taskId: id, close: { beside = nil; selected = split ? neighbour(of: id) : nil }, next: { openNext(after: id) }, openTask: { openFromFlash($0) }).id(id)
     }
 
     /// "Open the next task" is on (Settings): after answering a task the next one in Needs input opens (the newest other one), else back to the list.
@@ -1196,25 +1204,27 @@ struct FlashBar: View {
     let flash: Store.Flash
     let undo: () -> Void
     var next: () -> Void = {}
+    /// The small pill in an open task's title line (one line, smaller type), instead of the list's bar.
+    var compact = false
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: flash.icon).font(.footnote)
-            Text(flash.text).font(.subheadline).lineLimit(2)
+        HStack(spacing: compact ? 8 : 12) {
+            Image(systemName: flash.icon).font(compact ? .caption2.weight(.bold) : .footnote)
+            Text(flash.text).font(compact ? .footnote : .subheadline).lineLimit(compact ? 1 : 2)
             if flash.undo != nil {
-                Divider().frame(height: 18).overlay(Color.white.opacity(0.3))
-                Button("Undo") { undo() }.font(.subheadline.weight(.semibold))
+                Divider().frame(height: compact ? 14 : 18).overlay(Color.white.opacity(0.3))
+                Button("Undo") { undo() }.font((compact ? Font.footnote : .subheadline).weight(.semibold))
             }
             if flash.next != nil {
                 Button { next() } label: {
                     HStack(spacing: 4) { Text("Next"); Image(systemName: "arrow.right").font(.caption.weight(.bold)) }
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Color(red: 0.11, green: 0.1, blue: 0.09))
-                        .padding(.horizontal, 12).padding(.vertical, 5).background(Capsule().fill(.white))
+                        .font((compact ? Font.footnote : .subheadline).weight(.semibold)).foregroundStyle(Color(red: 0.11, green: 0.1, blue: 0.09))
+                        .padding(.horizontal, compact ? 9 : 12).padding(.vertical, compact ? 3 : 5).background(Capsule().fill(.white))
                 }
                 .buttonStyle(.plain).accessibilityLabel("Next task that needs you")
             }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 16).padding(.vertical, 11)
+        .padding(.horizontal, compact ? 12 : 16).padding(.vertical, compact ? 4 : 11)
         .background(Capsule().fill(Color(red: 0.11, green: 0.1, blue: 0.09)))
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.2), radius: 10, y: 4)

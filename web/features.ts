@@ -35,3 +35,11 @@ export function featuresOf(v: unknown): FeatureSettings {
   for (const { id } of FEATURES) if (typeof o[id] === 'boolean') out[id] = o[id] as boolean;
   return out;
 }
+
+/** Settings › Passwords on a server: always listed, also while the feature is off (before the first vault), so there
+ *  is always a way to make the first vault; opening it turns the feature on (App.tsx). "Off" shows next to it until
+ *  then. Never on a computer's own service: Taskdesk's vaults live on a server (routes/passwords.ts). */
+export function passwordsEntry(server: boolean, on: boolean): { state?: string } | null {
+  if (!server) return null;
+  return on ? {} : { state: 'Off' };
+}

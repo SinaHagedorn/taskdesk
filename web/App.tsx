@@ -88,7 +88,7 @@ import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
 import { autoHideMs, ended, serverFeed, type UpdateFeed } from "./updateprogress.ts";
 import { UpdatePanel } from "./UpdateProgress.tsx";
 import { AppsBox, appsToShow } from "./AppsBox.tsx";
-import { FEATURES, featureOn, type Feature, type FeatureSettings } from "./features.ts";
+import { FEATURES, featureOn, passwordsEntry, type Feature, type FeatureSettings } from "./features.ts";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { MessengerPage } from "./Messenger.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
@@ -588,8 +588,10 @@ export function App() {
     setFeatureSet((cur) => ({ ...cur, [f]: on }));
     void api.saveSettings({ features: { [f]: on } }).catch(() => {});
   };
-  // Passwords is off until a vault exists, so its page is not in Settings yet: whoever goes there (the setup
-  // checklist's "Open passwords", a link, an agent's "Settings › Passwords") turns it on instead of landing on General.
+  // Passwords is off until a vault exists, but its page is always listed on a server (passwordsEntry, "Off"), else the
+  // first vault could never be made: whoever goes there (Settings, the setup checklist's "Open passwords", a link, ⌘K,
+  // an agent's "Settings › Passwords") turns it on instead of landing on General.
+  const pwEntry = passwordsEntry(server, passwordsOn);
   const routeSection = route.page === "settings" ? route.section : null;
   useEffect(() => {
     if (server && featuresLoaded && routeSection === "passwords" && !passwordsOn) setFeature("passwords", true);
@@ -632,7 +634,7 @@ export function App() {
   autoNextRef.current = autoNext;
   // "Bring Taskdesk to the front" (the person's own setting, on by default): the Mac app comes forward when a task
   // newly lands in Needs you.
-  const [bringToFront, setBringToFront] = useState(true);
+  const [bringToFront, setBringToFront] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
   const [showBots, setShowBots] = useState(true);
   const who: Who = onlyMine ? "mine" : whoPick;
@@ -706,7 +708,7 @@ export function App() {
         setFeaturesLoaded(true);
         setGitSeen(s.gitSeen === true);
         setFullContext(s.fullContext === true);
-        setBringToFront(s.bringToFront !== false);
+        setBringToFront(s.bringToFront === true);
         setVoiceOn(s.voice !== false);
         setShowBots(s.bots !== false);
         // The UI language is the person's own (server); localStorage only makes the first paint right.
@@ -3409,7 +3411,7 @@ export function App() {
         keys: "K",
         run: () => move(-1),
       },
-      ...(passwordsOn
+      ...(server
         ? [
             {
               id: "passwords",
@@ -4567,7 +4569,7 @@ export function App() {
           { id: "folders" as const, label: "Per folder", group: "Access", parent: "logins" as const },
         ]
       : [{ id: "connectors" as const, label: devOn ? "Connectors per folder" : "Connectors", group: "Access", keys: "⇧M" }]),
-    ...(passwordsOn ? [{ id: "passwords" as const, label: "Passwords", group: "Access" }] : []),
+    ...(pwEntry ? [{ id: "passwords" as const, label: "Passwords", group: "Access", ...pwEntry }] : []),
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Access", keys: "⇧B" }] : []),
     ...(server ? [{ id: "mac" as const, label: "Your computer", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
     ...(server ? [{ id: "import" as const, label: "Import from your computer", group: "Devices", parent: "mac" as const, keys: "⇧D, I" }] : []),

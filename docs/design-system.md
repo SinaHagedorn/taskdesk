@@ -50,6 +50,7 @@ problem fails; a fixed one asks you to lower the baseline (`--update`), so it ca
 
 ## Open points
 
-- The phone apps still use the warm stone palette, the web the zinc one (13 named differences in
-  `design/tokens.json`). Bringing them together is a product decision.
+- The phone apps use the web's zinc colors. Their page background is the web's `--sidebar` tone, so white cards
+  stand off it. The one named difference left is the amber of priority tasks (`prio`, `prio-soft`): darker on the
+  phones, because there the ⚡ and the time left are small text.
 - What is left in the baselines is the backlog: fix it file by file and lower the baseline in the same PR.

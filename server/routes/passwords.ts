@@ -11,7 +11,7 @@
 //   POST /api/passwords/reveal              { slug, id }: the secrets of a free vault's item
 //   POST /api/passwords/code                { slug, id }: the current one-time code of a free vault's login (not its secret)
 //   POST /api/passwords/preview             { fileName, data (base64), format? }: what an import would read
-//   POST /api/passwords/import              { slug, fileName, data (base64), format? }
+//   POST /api/passwords/import              { slug, fileName, data (base64), format? } or { slug, macPath, mac?, format?, deleteAfter? }
 //   preview and import also take { macPath, mac? } instead of fileName + data: the export file on the person's paired
 //   computer, read by Taskdesk over the computer channel, so an agent imports a file there without its secrets ever
 //   passing through its own context (no run_on_mac `cat`, no file picker).
@@ -31,9 +31,12 @@ import { broadcast } from '../store.ts';
 import { computerPlatform, execOnMac, macAutoRuns, resolveMac } from '../macchannel.ts';
 import { phoneKeyOf, vaultsOf } from '../sitelogins.ts';
 import { FORMATS, type ImportFormat, parseImport } from '../pwimport.ts';
-import { copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, overviewOf, putItem, renameVault, restoreItem, revealItem, itemCode, setLevel, stopSync, syncDue } from '../pwstore.ts';
+import { copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, overviewOf, putItem, renameVault, restoreItem, revealItem, itemCode, setLevel, stopSync, storedVaults, syncDue } from '../pwstore.ts';
 
-const AGENT_OK = new Set(['item', 'import', 'preview', 'generate']);
+// What an agent may do here (the setup agent makes the person's first vault, only while there is none, and imports into it, after the person said
+// yes on its card). It only adds: a vault, items, an import. Deleting, renaming, a lower level, revealing and copying
+// stay the person's (and changing an item is login_change, which keeps the old values).
+const AGENT_OK = new Set(['vault', 'item', 'import', 'preview', 'generate']);
 
 function personOf(ctx: Ctx): string | null {
   if (!isMultiplayer()) return '';
@@ -65,6 +68,18 @@ export async function readMacFile(person: string | null, taskId: string, macPath
   const r = await execOnMac(person, { script, cwd: '~', taskId, label: `read ${p} for a password import`, timeoutMs: 120_000, maxBytes: MAX_FILE, mac: m.id });
   if (r.code !== 0) throw new Error(`Could not read ${p} on the computer: ${r.err.trim().split('\n').pop() || `exit ${r.code}`}.`);
   return { name: p.split('/').pop() || 'export', data: r.out };
+}
+
+/** After a full import (`deleteAfter: true`): the plaintext export file goes to the computer's Trash (macOS ~/.Trash,
+ *  Linux `gio trash`), so no readable copy of the passwords stays on its disk. Returns why not, or null when it went. */
+async function trashMacFile(person: string | null, taskId: string, macPath: string, mac?: unknown): Promise<string | null> {
+  const m = resolveMac(person, typeof mac === 'string' ? mac : null);
+  if (!m.ok || !m.online) return 'the computer is not connected';
+  const p = macPath.trim();
+  const file = p.startsWith('~/') ? `"$HOME"/${sq(p.slice(2))}` : sq(p);
+  const script = `f=${file}; [ -f "$f" ] || exit 2; if [ -d "$HOME/.Trash" ]; then mv -- "$f" "$HOME/.Trash/$(date +%s)-$(basename -- "$f")"; elif command -v gio >/dev/null 2>&1; then gio trash -- "$f"; else exit 4; fi`;
+  const r = await execOnMac(person, { script, cwd: '~', taskId, label: `move ${p} to the Trash after the password import`, timeoutMs: 60_000, maxBytes: 4096, mac: m.id });
+  return r.code === 0 ? null : r.code === 4 ? 'no Trash on that computer' : `exit ${r.code}`;
 }
 
 const fileOf = async (ctx: Ctx, p: string, body: Record<string, unknown>) => {
@@ -115,6 +130,8 @@ export function register(router: Router) {
       if ((what === 'reveal' || what === 'code') && isMultiplayer() && fromThisMachine(req)) return json(res, 403, { error: 'Passwords are shown in the app only.' });
       switch (what) {
         case 'vault': {
+          // An agent makes only the person's first vault (the setup agent, after a yes on its card); more are the person's.
+          if (byAgent(ctx) && storedVaults(p).length > 0) return json(res, 403, { error: `There is a vault already (${storedVaults(p).map((v) => v.name).join(', ')}): import into it, or the person makes another one in Settings › Passwords.` });
           const v = createVault(p, { name: body.name, level: body.level });
           changed(p);
           return json(res, 200, { vault: { slug: v.slug, name: v.name, level: v.level } });
@@ -167,7 +184,20 @@ export function register(router: Router) {
           const done = importItems(p, body.slug, r.items, r.format, byAgent(ctx)); // an agent's import only adds
           console.log(`[passwords] ${p || 'single'}: imported ${done.added} new, ${done.updated} updated from ${r.format} into ${String(body.slug)}`);
           changed(p);
-          return json(res, 200, { ...done, skipped: r.skipped, format: r.format });
+          // The export is the whole password list in plain text: after a full import it goes to the computer's Trash.
+          let trashed: boolean | undefined;
+          let trashNote: string | undefined;
+          if (body.deleteAfter === true && typeof body.macPath === 'string') {
+            if (done.failed === 0 && done.added + done.updated > 0) {
+              const why = await trashMacFile(isMultiplayer() ? p : null, ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via ?? 'passwords', body.macPath, body.mac).catch((e) => (e as Error).message);
+              trashed = why === null;
+              trashNote = why === null ? `${body.macPath} is in the Trash now.` : `${body.macPath} stays (${why}): delete it by hand.`;
+            } else {
+              trashed = false;
+              trashNote = `${body.macPath} stays: the import was not complete.`;
+            }
+          }
+          return json(res, 200, { ...done, skipped: r.skipped, format: r.format, ...(trashed !== undefined ? { trashed, trashNote } : {}) });
         }
         case 'copy': {
           const r = await copyConnected(p, body.from, body.to, body.sync === true);

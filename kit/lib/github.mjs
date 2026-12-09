@@ -1,7 +1,7 @@
 // GitHub sign-in through Taskdesk's own GitHub App ("Taskdesk Agents", github.com/apps/taskdesk-agents) instead of the
 // GitHub CLI's OAuth app. The CLI's login always asks for `repo` (every repository the person can reach), `read:org`
 // and `gist`; a GitHub App's user token only reaches the repositories the person picks when they install the app, and
-// only with the app's permissions (contents, pull requests, issues, workflows: write; actions, checks, statuses: read).
+// only with the app's permissions (contents, pull requests, issues, workflows, actions, statuses: write; checks: read; repository creation; starring; no administration).
 //
 //   taskdesk github login     device code sign-in (prints the code and github.com/login/device), then the repo choice
 //   taskdesk github refresh   renews the token when it ends within the hour (Taskdesk runs it every 30 minutes) and

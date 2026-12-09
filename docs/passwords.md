@@ -67,8 +67,11 @@ versions; the oldest always stays, so many changes in a row never push out the o
   password is made on the server), edit (history kept; never the website or the title of a saved login, so an agent
   cannot send a password to another site, and never an empty field), delete (to the archive), move (only out of a free vault and
   never into a less protected one). The task shows an activity row for each change.
-- Through the `api` tool an agent may add items, import a file (only adds: an item already there stays as it is) and
-  generate a password. It can never read a secret:
+- Through the `api` tool an agent may make the person's first vault (`POST /api/passwords/vault`, only while there is
+  none; the setup agent does it at the level the person picked on its card, and turns the Passwords feature on
+  first), add items, import a file (only adds: an
+  item already there stays as it is) and generate a password. Renaming or deleting a vault and a lower level stay the
+  person's. It can never read a secret:
   revealing an item is the person's own click in the app only (refused for agents and for requests from the server
   itself in multiplayer).
 
@@ -86,7 +89,11 @@ An export file on the person's paired computer imports without a file picker: `p
 `web/api.ts`, so an agent's `api` tool has them). Taskdesk reads the file over the computer channel (`execOnMac`,
 at most 30 MB, Mac guard rules apply; a Mac or Linux computer, never Taskdesk's own `~/.taskdesk` files) and parses it on
 the server; its content never passes through the agent's chat. An agent may do it only where the person lets the
-computer run commands without asking (as `run_on_mac` without a card).
+computer run commands without asking (as `run_on_mac` without a card). An export file holds the passwords in plain
+text, so it should not stay on that disk: with `deleteAfter: true` the import moves the file to the computer's Trash
+once it is complete (nothing failed, something added or updated; macOS `~/.Trash`, Linux `gio trash`) and answers
+`trashed` and `trashNote`; the setup agent always sets it and says so in one line, and asks the person to delete the
+file when it stayed. The setup agent also asks for an export of only the logins agents need, not the whole manager.
 
 ## Copying in a connected vault
 
