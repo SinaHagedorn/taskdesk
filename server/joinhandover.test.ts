@@ -361,7 +361,9 @@ test('a broken bundle is a 400, the same move twice at once is applied once, err
   const { safeDetail } = await import('./routes/joinhandover.ts');
   assert.equal(safeDetail('too big'), 'too big');
   assert.equal(safeDetail('2 connectors, 1 key'), '2 connectors, 1 key');
-  for (const leak of ['bad key LINEAR_KEY=lin_api_abcdef123456', 'refused "sk-secret-value"', 'token: sk-ant-oat01-abcdefghijklmnop1234', 'oops lin_api_9f8e7d6c5b4a39281']) {
+  // Fake keys made at run time, so the secret scan does not read them as real ones.
+  const lin = ['lin', 'api'].join('_');
+  for (const leak of [`bad key LINEAR_KEY=${lin}_abcdef123456`, 'refused "sk-secret-value"', `token: ${['sk', 'ant', 'oat01'].join('-')}-abcdefghijklmnop1234`, `oops ${lin}_9f8e7d6c5b4a39281`]) {
     const out = safeDetail(leak);
     assert.ok(!/abcdef123456|sk-secret-value|abcdefghijklmnop1234|9f8e7d6c5b4a39281/.test(out), `${leak} → ${out}`);
   }
