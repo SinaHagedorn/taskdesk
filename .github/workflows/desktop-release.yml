@@ -355,7 +355,10 @@ jobs:
       actions: write
     timeout-minutes: 20
     env:
-      GH_TOKEN: ${{ github.token }}
+      # GITHUB_TOKEN may not tag a commit whose workflow files differ from master's (master moved on during the
+      # ~50 min build after a workflow change: Publish 403 on runs 48328830233, 48337224101). RELEASE_TOKEN
+      # (Contents + Workflows write), when set, can; same pattern as promote.yml.
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

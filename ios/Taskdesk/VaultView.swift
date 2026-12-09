@@ -25,6 +25,9 @@ struct VaultView: View {
     /// The sign-in waits until the add sheet is gone: iOS does not show the provider's page while a sheet closes.
     @State private var pendingAdd: (provider: VaultProvider, write: Bool, label: String)?
     private let timer = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
+    /// Reload only while this page is on screen: under Passwords (pushed from here) the 3 s reload kept re-drawing
+    /// the navigation stack the person was tapping in.
+    @State private var onScreen = false
 
     var body: some View {
         List {
@@ -89,7 +92,9 @@ struct VaultView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task { await load() }
-        .onReceive(timer) { _ in Task { await load(quiet: true) } }
+        .onAppear { onScreen = true }
+        .onDisappear { onScreen = false }
+        .onReceive(timer) { _ in if onScreen { Task { await load(quiet: true) } } }
         .confirmationDialog("Remove \(confirmRemove?.email ?? "")?", isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }), titleVisibility: .visible) {
             Button("Remove", role: .destructive) { if let a = confirmRemove { Task { await remove(a) } } }
         } message: { Text("The sign-in is deleted from this phone and agents can no longer ask for it. To revoke it at the provider too, remove Taskdesk in the account's app permissions.") }

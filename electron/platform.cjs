@@ -41,6 +41,17 @@ function accel(spec, platform = process.platform) {
  * The server address from the command line (`Taskdesk.exe --server=https://…`), else null. The Windows app has no
  * install script that writes server.json, so this (or the field on the start page) sets it once; it is then saved.
  */
+/**
+ * A key as the menu names it in a label (keys the page handles get no accelerator, see `item` in main.cjs): the Mac's
+ * symbols there (⇧A, ⌘K, ⇧D, C), words elsewhere (Shift+A, Ctrl+K), so every label of one menu reads the same way.
+ */
+function keyLabel(spec, platform = process.platform) {
+  if (!spec) return spec;
+  if (platform !== 'darwin') return accel(spec, platform);
+  const sym = { Cmd: '⌘', Shift: '⇧', Alt: '⌥', Ctrl: '⌃', Enter: '↵' };
+  return spec.replace(/\b(Cmd|Shift|Alt|Ctrl)\+/g, (_, k) => sym[k]).replace(/\bEnter\b/g, sym.Enter);
+}
+
 function serverArg(argv) {
   for (const a of argv || []) {
     const m = /^--server=(.+)$/.exec(String(a));
@@ -57,4 +68,4 @@ function powershellArgs(script) {
   return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
 }
 
-module.exports = { chromeCandidates, findChrome, chromeAppArgs, accel, serverArg, PASTE_SCRIPT, powershellArgs };
+module.exports = { chromeCandidates, findChrome, chromeAppArgs, accel, keyLabel, serverArg, PASTE_SCRIPT, powershellArgs };

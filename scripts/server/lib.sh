@@ -103,6 +103,9 @@ set_env() {
   chmod 600 "$file"
 }
 
+# apt-get update that survives a package mirror in the middle of a sync (apt-update.sh next to this file).
+APT_UPDATE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/apt-update.sh"
+
 apt_install() {
   if dry; then printf '    would install: %s\n' "$*"; return 0; fi
   apt-get install -y -qq --no-install-recommends "$@" >/dev/null
@@ -141,7 +144,7 @@ metadata_guard() {
     ok "cloud metadata: open to every user (METADATA_GUARD=0)"
     return 0
   fi
-  have nft || { [ -n "${_APT_UPDATED:-}" ] || run apt-get update -qq; apt_install nftables; }
+  have nft || { [ -n "${_APT_UPDATED:-}" ] || run "$APT_UPDATE"; apt_install nftables; }
   install_copy "$deploy/taskdesk-metadata-guard.nft" /etc/taskdesk/metadata-guard.nft 0644
   install_copy "$deploy/taskdesk-metadata-guard.service" /etc/systemd/system/taskdesk-metadata-guard.service
   if dry; then return 0; fi

@@ -42,7 +42,7 @@ test('TSX: inline svg, dialog, fixed inline styles and hex colors', () => {
     'const h = <button className={`icon-btn ${on ? "on" : ""}`} />',
     'const k = <button className="btn-row" />',
   ].join('\n')
-  assert.deepEqual(rules('web/X.tsx', tsx), ['svg-inline', 'dialog-raw', 'inline-style', 'color-raw', 'btn-class', 'btn-class'])
+  assert.deepEqual(rules('web/X.tsx', tsx), ['svg-inline', 'dialog-raw', 'inline-style', 'color-raw', 'btn-class', 'btn-class', 'button-raw'])
   assert.deepEqual(rules('web/ui/parts.tsx', 'const g = <button className="btn primary" />'), [])
 })
 
@@ -75,4 +75,34 @@ test('Reads web, iOS and Android files', () => {
   assert.ok(files.some(f => f.startsWith('ios/') && f.endsWith('.swift')))
   assert.ok(files.some(f => f.startsWith('android/') && f.endsWith('.kt')))
   assert.ok(!files.some(f => /\.test\./.test(f)))
+})
+
+test('TSX: a <button> with a class of its own is button-raw (also over several lines); btn and icon-btn are not', () => {
+  const tsx = [
+    'const a = <button type="button" className="apps-act" onClick={go}>x</button>',
+    'const b = <button',
+    '  type="button"',
+    '  className={on ? "on" : ""}',
+    '  onClick={() => pick(1)}',
+    '>x</button>',
+    'const c = <button type="button" onClick={go}>plain</button>',
+    'const d = <button type="button" className="btn sm" onClick={go}>x</button>',
+    'const e = <span className="badge ok">Live</span>',
+  ].join('\n')
+  assert.deepEqual(rules('web/x.tsx', tsx), ['button-raw', 'button-raw', 'btn-class', 'part-class'])
+  assert.deepEqual(rules('web/ui/parts.tsx', tsx), [])
+})
+
+test('CSS: all: unset, and every rule of web/styles.css counts as a styles-rule', () => {
+  assert.deepEqual(rules('web/css/x.css', '.a { all: unset; cursor: pointer; }'), ['css-unset'])
+  assert.deepEqual(rules('web/styles.css', '.a { color: var(--ink); }\n@media (x) { .a { color: var(--ink); } }\n.b, .c { color: var(--ink); }'), ['styles-rule', 'styles-rule'])
+})
+
+test('selector-dup: a selector ruled again elsewhere; @media, selector lists and allow lines are fine', async () => {
+  const { duplicateSelectors } = await import('./design-lint.mjs')
+  const texts = {
+    'web/styles.css': '.a { color: red; }\n.b, .a { margin: 0; }\n@media (max-width: 9px) { .a { color: blue; } }\n',
+    'web/css/x.css': '.a { padding: 0; }\n.c { padding: 0; }\n/* design-lint: allow reason */\n.c { margin: 0; }\n',
+  }
+  assert.deepEqual(duplicateSelectors(texts).map(x => `${x.file}:${x.line}`), ['web/css/x.css:1'])
 })

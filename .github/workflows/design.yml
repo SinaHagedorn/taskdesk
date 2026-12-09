@@ -1,7 +1,7 @@
 name: Design audit
 
 # The runtime half of the design consistency check (docs/ui.md "Design audit"): builds the web UI, starts a test
-# instance with demo data, opens every main page in headless Chrome (desktop and phone width, light and dark) and
+# instance with demo data, opens every main page and dialog in headless Chrome (desktop, 760 px and phone width, light and dark) and
 #  - runs axe-core (WCAG 2.2 AA) and the token checks (colors, sizes, radii that are no token, sideways overflow)
 #    against design/audit-baseline.json: counts may only go down;
 #  - takes a screenshot of each and compares it with the newest screenshots from master: the job summary lists the
