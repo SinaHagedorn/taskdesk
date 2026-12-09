@@ -87,7 +87,7 @@ import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
 import { autoHideMs, ended, serverFeed, type UpdateFeed } from "./updateprogress.ts";
 import { UpdatePanel } from "./UpdateProgress.tsx";
 import { AppsBox, appsToShow } from "./AppsBox.tsx";
-import { FEATURES, featureOn, type Feature, type FeatureSettings } from "./features.ts";
+import { FEATURES, featureOfSection, featureOn, type Feature, type FeatureSettings } from "./features.ts";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { MessengerPage } from "./Messenger.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
@@ -558,16 +558,18 @@ export function App() {
   const [featuresLoaded, setFeaturesLoaded] = useState(false);
   // A task of the person ran in a git folder (settings `gitSeen`): Developer shows by itself.
   const [gitSeen, setGitSeen] = useState(false);
-  const [pwCount, setPwCount] = useState(0);
+  // Passwords shows on every server that has them, from the start: the first vault is made on that page, so waiting
+  // for one would hide the only way to make it.
+  const [pwAvailable, setPwAvailable] = useState(false);
   useEffect(() => {
     if (!server || privateSide) return;
-    api.passwords().then((p) => setPwCount(p.available ? p.vaults.length + p.connected.length : 0), () => {});
+    api.passwords().then((p) => setPwAvailable(!!p.available), () => {});
   }, [server, privateSide]);
   const featureUse = {
     developer: gitSeen,
     inbox: !!inbox && (inbox.threads.length > 0 || inbox.sources.length > 0),
     assistant: !!wa?.linked || [tg, sl, dc, em].some((c) => c?.linked) || tasksAll.some((t) => t.channel === "whatsapp"),
-    passwords: pwCount > 0,
+    passwords: pwAvailable,
     computerUse: true, // on until the person says no (computerUseOn)
   };
   const featOn = (f: Feature) => featureOn(f, featureSet, featureUse);
@@ -584,12 +586,16 @@ export function App() {
     setFeatureSet((cur) => ({ ...cur, [f]: on }));
     void api.saveSettings({ features: { [f]: on } }).catch(() => {});
   };
-  // Passwords is off until a vault exists, so its page is not in Settings yet: whoever goes there (the setup
-  // checklist's "Open passwords", a link, an agent's "Settings › Passwords") turns it on instead of landing on General.
+  // A module that is off has no page in the lists, so whoever goes there (the setup checklist, a link, ⌘K, a key, an
+  // agent's "Settings › WhatsApp") turns it on instead of landing on General: an off module is never a dead end.
   const routeSection = route.page === "settings" ? route.section : null;
+  const routeFeature = route.page === "inbox" ? ("inbox" as const) : routeSection ? featureOfSection(routeSection) : null;
+  const routeFeatureOn = routeFeature ? featOn(routeFeature) : true;
   useEffect(() => {
-    if (server && featuresLoaded && routeSection === "passwords" && !passwordsOn) setFeature("passwords", true);
-  }, [server, featuresLoaded, routeSection, passwordsOn]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!featuresLoaded || !routeFeature || routeFeatureOn) return;
+    if (routeFeature === "passwords" && !server) return;
+    setFeature(routeFeature, true);
+  }, [server, featuresLoaded, routeFeature, routeFeatureOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // Multiplayer (people.json on a shared server): who I am and the other people. Single-user: nothing changes.
   const [me, setMeState] = useState<Me | null>(null);
   useEffect(() => {
@@ -2982,7 +2988,6 @@ export function App() {
         label: "Inbox: mail and chats",
         group: "Tasks",
         keys: "G M",
-        when: inboxOn,
         run: () => showInbox(),
       },
       {
@@ -3795,7 +3800,7 @@ export function App() {
         group: "Taskdesk",
         keys: "⇧ H",
         hint: wa?.linked ? waStateText(wa).text : "Talk to your agent from WhatsApp",
-        when: waOn && assistantOn,
+        when: waOn,
         run: () => setSettings("whatsapp"),
       },
       {
@@ -3804,7 +3809,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: tg?.linked ? "Your agent's Telegram bot" : "Talk to your agent from Telegram",
-        when: !!tg && assistantOn,
+        when: !!tg,
         run: () => setSettings("telegram"),
       },
       {
@@ -3813,7 +3818,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: sl?.linked ? "Your agent's Slack app" : "Talk to your agent from Slack",
-        when: !!sl && assistantOn,
+        when: !!sl,
         run: () => setSettings("slack"),
       },
       {
@@ -3822,7 +3827,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: dc?.linked ? "Your agent's Discord bot" : "Talk to your agent from Discord",
-        when: !!dc && assistantOn,
+        when: !!dc,
         run: () => setSettings("discord"),
       },
       {
@@ -3831,7 +3836,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: em?.linked ? "Your agent's mailbox" : "Talk to your agent by email",
-        when: !!em && assistantOn,
+        when: !!em,
         run: () => setSettings("email"),
       },
       {
@@ -4281,7 +4286,7 @@ export function App() {
           showTodos();
           return;
         }
-        if (k === "m" && inboxOn) {
+        if (k === "m") {
           e.preventDefault();
           showInbox();
           return;
@@ -4317,7 +4322,7 @@ export function App() {
       else if (sk === "D" && server) act(() => setMacOpen(true));
       else if (sk === "I" && has("iphone", caps)) act(() => setPairOpen(true));
       else if (sk === "Q") act(() => void openReport({ task: task?.id ?? null }));
-      else if (sk === "H" && waOn && assistantOn) act(() => setSettings("whatsapp"));
+      else if (sk === "H" && waOn) act(() => setSettings("whatsapp"));
       else if (sk === "S") act(() => openSetupTask());
       else if (sk === "N" && botsShown) act(() => setHire({}));
       else if (sk === "G" && botsShown && task?.bot && !botsBoard) act(() => setBotEdit(task.id));
@@ -4646,7 +4651,7 @@ export function App() {
                 <SetSwitch
                   key={f.id}
                   label={f.label}
-                  tip={`${f.about}. ${typeof featureSet[f.id] === "boolean" ? "Set by you" : featureUse[f.id] ? (f.id === "developer" ? "On by itself: a task ran in a git folder" : f.id === "computerUse" ? "On until you turn it off" : "On by itself: in use") : f.id === "developer" ? "Off until a task runs in a git folder" : "Off until you use it"}`}
+                  tip={`${f.about}. ${typeof featureSet[f.id] === "boolean" ? "Set by you" : featureUse[f.id] ? (f.id === "developer" ? "On by itself: a task ran in a git folder" : f.id === "computerUse" ? "On until you turn it off" : f.id === "passwords" ? "On: this server has passwords" : "On by itself: in use") : f.id === "developer" ? "Off until a task runs in a git folder" : "Off: turn it on here, or open it from ⌘K or the setup list"}`}
                   on={featOn(f.id)}
                   onChange={(on) => setFeature(f.id, on)}
                 />
@@ -5801,9 +5806,12 @@ export function App() {
             if (what === "github") void startTerm("GitHub: sign in", () => api.githubLogin(star), true);
           }}
           onOpenSection={(id) => {
-            if (id === "passwords" && server && !passwordsOn) {
-              setFeature("passwords", true);
-              setSettings("passwords");
+            // A section of a module that is off (Passwords, a messenger): opening it turns the module on.
+            const f = featureOfSection(id);
+            const offered = id === "passwords" ? server : id === "whatsapp" ? waOn : id === "telegram" ? !!tg : id === "slack" ? !!sl : id === "discord" ? !!dc : id === "email" ? !!em : true;
+            if (f && offered && !featOn(f)) {
+              setFeature(f, true);
+              setSettings(id as SettingsId);
               return true;
             }
             if (!settingsSections.some((x) => x.id === id) && !(id === "connectors" && mp)) return false;
