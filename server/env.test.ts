@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanEnv } from './env.ts';
+import { isServer } from './mode.ts';
 
 test('sessions and terminals never get the service sockets', () => {
   const saved = { ...process.env };
@@ -25,7 +26,7 @@ test('sessions and terminals never get the service sockets', () => {
   }
 });
 
-test("a Mac without Apple's Command Line Tools: the git wrappers' folder stays before /usr/bin for sessions and terminals", () => {
+test("a Mac without Apple's Command Line Tools: the git wrappers' folder stays before /usr/bin for sessions and terminals", { skip: isServer() && 'a Mac only path (a server puts /usr/bin first)' }, () => {
   const saved = process.env.PATH;
   try {
     const shims = '/Users/x/.taskdesk/bin-shims';
