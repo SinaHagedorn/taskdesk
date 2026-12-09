@@ -12,3 +12,5 @@ e5a7b3ad2ca54b5b02439638626a212a9a5105b8:electron/setupclaim.cases.json:generic-
 e5a7b3ad2ca54b5b02439638626a212a9a5105b8:electron/setupclaim.cases.json:generic-api-key:50
 9bf75c88c1a29809af74346414869cab98d75c22:electron/setupclaim.cases.json:generic-api-key:5
 9bf75c88c1a29809af74346414869cab98d75c22:electron/setupclaim.cases.json:generic-api-key:50
+# The fake keys in server/joinhandover.test.ts's masking test (made at run time since the next commit).
+04625495d6208bb55fb8ecac0b846c29236ab71e:server/joinhandover.test.ts:generic-api-key:364
