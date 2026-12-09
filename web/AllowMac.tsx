@@ -73,9 +73,9 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
       label: 'Computer use (Cua Driver)',
       why: 'Agents click and type in apps in the background, never with your mouse. Cua Driver needs Accessibility (press buttons, type) and Screen Recording (see the app).',
       on: !cua.installed ? false : both,
-      act: cua.installed ? () => void cuaGrant().then(setCua).catch(() => {}) : undefined,
-      actLabel: 'Allow…',
-      note: !cua.installed ? 'Not installed yet: run ./scripts/install.sh again.' : both ? undefined : `Still off: ${[cua.accessibility ? '' : 'Accessibility', cua.screenRecording ? '' : 'Screen Recording'].filter(Boolean).join(' and ')}. The Allow window shows each switch.`,
+      act: cua.installed ? () => void cuaGrant().then(setCua).catch(() => {}) : () => void api.install(['cua']).catch(() => {}),
+      actLabel: cua.installed ? 'Allow…' : 'Install',
+      note: !cua.installed ? 'Not on this computer yet: Install puts Cua Driver here (about a minute), then Allow… asks for its two switches.' : both ? undefined : `Still off: ${[cua.accessibility ? '' : 'Accessibility', cua.screenRecording ? '' : 'Screen Recording'].filter(Boolean).join(' and ')}. The Allow window shows each switch.`,
     });
   }
 
