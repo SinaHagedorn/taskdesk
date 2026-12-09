@@ -517,7 +517,7 @@ export function WebPushRow() {
   );
 }
 
-/** The name agents use for you (single user; with several people it comes from the team list). */
+/** The name agents use for you: each person's own (on a shared server it is saved in the team list, people.json). */
 export function NameField({ onSaved }: { onSaved: (m: string) => void }) {
   const [name, setName] = useState<string | null>(null);
   const [saved, setSaved] = useState("");

@@ -1,0 +1,127 @@
+// The security hardening of a server (server mode), asked for in the app or by the setup session (the setup item
+// `security`, joinhandover.ts), done by root. The service runs as the unprivileged user `taskdesk` and never gets
+// root, so it works like the server updates (serverupdate.ts): the two sides talk through files only.
+//
+// - the request, written here into <data>/security/request (the service's own folder): one plain word, `check`,
+//   `apply`, `apply-close-ssh` or `undo`. A path unit (deploy/taskdesk-security.path) starts
+//   deploy/taskdesk-security.service, which runs scripts/server/secure.sh --from-request as root; it reads the word,
+//   checks it against its own list and deletes the file.
+// - the state, written by secure.sh into /var/lib/taskdesk-security/status.json (root-owned, readable here): what
+//   runs, what the last run did, the firewall, automatic updates, fail2ban, how SSH is reached, and every port that
+//   listens with whether the internet reaches it (scripts/server/secure.mjs `audit`).
+//
+// secure.sh never locks the person out: it closes public SSH only when a private way in works (Tailscale SSH, or
+// sshd on the tailnet/Taskdesk network address with a device of the admin online there), keeps a backup of the
+// firewall rules, and a timer puts public SSH back after 10 minutes unless its own check afterwards passed. `undo`
+// opens public SSH again at any time.
+import fs from 'node:fs';
+import path from 'node:path';
+import { DATA_DIR } from './store.ts';
+
+export const SECURITY_STATUS = process.env.TASKDESK_SECURITY_STATUS ?? '/var/lib/taskdesk-security/status.json';
+export const SECURITY_DIR = path.join(DATA_DIR, 'security');
+
+export const SECURITY_ACTIONS = ['check', 'apply', 'apply-close-ssh', 'undo'] as const;
+export type SecurityAction = (typeof SECURITY_ACTIONS)[number];
+type RunState = 'running' | 'done' | 'failed' | 'reverted';
+const RUN_STATES: RunState[] = ['running', 'done', 'failed', 'reverted'];
+
+export type PortRow = { proto: 'tcp' | 'udp'; port: number; addr: string; exposure: 'open' | 'blocked' | 'private'; what?: string };
+export type ServerSecurity = {
+  /** The root side is set up on this server (install-server.sh has run since it existed). */
+  installed: boolean;
+  state?: RunState;
+  action?: SecurityAction;
+  /** When the last run started or ended, ms. */
+  at?: number;
+  message?: string;
+  network?: 'mesh' | 'tailscale' | 'none';
+  firewall?: boolean;
+  updates?: boolean;
+  fail2ban?: boolean;
+  /** How SSH is reached: from the internet (key only), only over the private network, or not at all. */
+  ssh?: 'public' | 'private' | 'none';
+  /** Public SSH comes back by itself then (ms), unless the check after closing it passed. */
+  revertAt?: number;
+  /** The run hardened this server at least once. */
+  hardened?: boolean;
+  ports?: PortRow[];
+  /** A request waits to be picked up. */
+  pending?: SecurityAction;
+};
+
+const isAction = (v: unknown): v is SecurityAction => SECURITY_ACTIONS.includes(v as SecurityAction);
+
+/** The status file as secure.sh writes it; anything odd in it is left out, never trusted as is. Pure. */
+export function parseSecurity(text: string | null): ServerSecurity {
+  if (text === null) return { installed: false };
+  let raw: Record<string, unknown>;
+  try {
+    raw = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return { installed: true };
+  }
+  const str = (v: unknown, max = 600) => (typeof v === 'string' && v ? v.slice(0, max) : undefined);
+  const ms = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v * (v < 1e12 ? 1000 : 1) : undefined);
+  const bool = (v: unknown) => (typeof v === 'boolean' ? v : undefined);
+  const out: ServerSecurity = { installed: true };
+  if (RUN_STATES.includes(raw.state as RunState)) out.state = raw.state as RunState;
+  if (isAction(raw.action)) out.action = raw.action;
+  const at = ms(raw.at);
+  if (at) out.at = at;
+  const message = str(raw.message);
+  if (message) out.message = message;
+  if (raw.network === 'mesh' || raw.network === 'tailscale' || raw.network === 'none') out.network = raw.network;
+  for (const k of ['firewall', 'updates', 'fail2ban', 'hardened'] as const) {
+    const b = bool(raw[k]);
+    if (b !== undefined) out[k] = b;
+  }
+  if (raw.ssh === 'public' || raw.ssh === 'private' || raw.ssh === 'none') out.ssh = raw.ssh;
+  const revert = ms(raw.revertAt);
+  if (revert) out.revertAt = revert;
+  if (Array.isArray(raw.ports)) {
+    out.ports = raw.ports
+      .slice(0, 200)
+      .map((p) => p as Record<string, unknown>)
+      .filter((p) => p && (p.proto === 'tcp' || p.proto === 'udp') && Number.isInteger(p.port) && (p.port as number) > 0 && (p.port as number) < 65536 && ['open', 'blocked', 'private'].includes(p.exposure as string))
+      .map((p) => ({ proto: p.proto as 'tcp' | 'udp', port: p.port as number, addr: str(p.addr, 64) ?? '*', exposure: p.exposure as PortRow['exposure'], ...(str(p.what, 64) ? { what: str(p.what, 64) } : {}) }));
+  }
+  return out;
+}
+
+function readText(file: string): string | null {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+export function serverSecurity(dir = SECURITY_DIR, status = SECURITY_STATUS): ServerSecurity {
+  const s = parseSecurity(readText(status));
+  const pending = readText(path.join(dir, 'request'))?.trim();
+  if (isAction(pending)) s.pending = pending;
+  return s;
+}
+
+/** A request body → the word for the root side, or an error text. `closeSsh` only with apply. Pure. */
+export function securityRequest(body: Record<string, unknown>): SecurityAction | string {
+  const a = body.action;
+  if (a !== 'check' && a !== 'apply' && a !== 'undo') return 'action must be check, apply or undo';
+  if (body.closeSsh !== undefined && typeof body.closeSsh !== 'boolean') return 'closeSsh must be true or false';
+  if (body.closeSsh === true && a !== 'apply') return 'closeSsh goes with apply only';
+  return a === 'apply' && body.closeSsh === true ? 'apply-close-ssh' : a;
+}
+
+/** Leaves the request for the root side (the path unit starts it at once). */
+export function requestSecurity(action: SecurityAction, dir = SECURITY_DIR): void {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o750 });
+  const tmp = path.join(dir, `.request.${process.pid}.tmp`);
+  fs.writeFileSync(tmp, `${action}\n`, { mode: 0o640 });
+  fs.renameSync(tmp, path.join(dir, 'request'));
+}
+
+/** The setup item `security`: done once a run hardened this server and nothing reaches it from outside that should not. */
+export function securityDone(s: ServerSecurity): boolean {
+  return !!s.hardened && s.firewall === true && s.updates === true;
+}

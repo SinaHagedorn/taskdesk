@@ -651,6 +651,28 @@ else
   fi
 fi
 
+step "Security hardening from the app"
+# The setup item "Server security" (and POST /api/server-security) leaves a plain word in $DATA/security/request; the
+# path unit starts scripts/server/secure.sh as root from the root-owned deploy checkout (like the updates above), which
+# runs harden.sh, closes public SSH only when a private way in works, and writes /var/lib/taskdesk-security/status.json.
+if ! systemd_up; then
+  info "no systemd: run sudo $ROOT/scripts/server/secure.sh apply by hand"
+elif [ -n "${UPD_DIR:-}" ]; then
+  install -d -m 0755 -o root -g root /var/lib/taskdesk-security
+  install -d -m 0750 -o "$USER_NAME" -g "$USER_NAME" "$DATA/security"
+  sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-security.service" >/etc/systemd/system/taskdesk-security.service
+  sed "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-security.path" >/etc/systemd/system/taskdesk-security.path
+  chmod 0644 /etc/systemd/system/taskdesk-security.service /etc/systemd/system/taskdesk-security.path
+  systemctl daemon-reload
+  systemctl enable --now taskdesk-security.path >/dev/null 2>&1 \
+    && ok "security hardening can be started from the app (setup item Server security)" \
+    || warn "could not start taskdesk-security.path: systemctl status taskdesk-security.path"
+  # The app shows the state from the first look on.
+  [ -f /var/lib/taskdesk-security/status.json ] || "$UPD_DIR/scripts/server/secure.sh" check >/dev/null 2>&1 || true
+else
+  info "no root-owned deploy checkout: the app cannot start the hardening; run sudo $ROOT/scripts/server/secure.sh apply by hand"
+fi
+
 if [ "${WITH_AUTO_REBOOT:-0}" = 1 ]; then
   step "Automatic reboots (WITH_AUTO_REBOOT=1)"
   "$APP/scripts/server/auto-reboot.sh" 2>&1 | sed 's/^/  /' || warn "scripts/server/auto-reboot.sh failed (see above)"

@@ -1869,6 +1869,15 @@ export function App() {
           // A to-do reminder is due (server/todos.ts); the phones get a push.
           flashRef.current(`${msg.title}: ${msg.body}`);
           window.dispatchEvent(new Event(TODOS_EVENT));
+        } else if (msg.type === "me") {
+          // A name changed (the welcome tour, Settings › General, the move from the computer): the corner follows at once.
+          api
+            .me()
+            .then((m) => {
+              setMe(m);
+              setMeState(m);
+            })
+            .catch(() => {});
         } else if (msg.type === "setup-items") {
           // The setup checklist changed: a mark, a skip, or the setup agent ticked an item (routes/setup.ts).
           window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
@@ -4584,7 +4593,7 @@ export function App() {
           <>
             <SetTitle title="General" />
             <SetGroup>
-              {!mp && amAdmin() && <NameField onSaved={flash} />}
+              {(mp || amAdmin()) && <NameField onSaved={flash} />}
               {mp && me && (
                 <SetRow label="Signed in as">
                   <Avatar person={me.person} size={16} /> {me.name}

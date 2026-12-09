@@ -158,6 +158,7 @@ async function api(): Promise<Router> {
     import('./routes/memory.ts'),
     import('./routes/care.ts'),
     import('./routes/computerimport.ts'),
+    import('./routes/joinhandover.ts'),
   ]);
   for (const m of mods) m.register(r);
   router = r;

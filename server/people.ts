@@ -159,3 +159,36 @@ export function personByLogin(login: string): Person | undefined {
 export function reloadPeople(): void {
   state = load();
 }
+
+/**
+ * A person's own name, changed in the app (the welcome tour's first step, Settings › General, the move from their
+ * computer): written into people.json, the one place a shared server keeps it, so the sidebar, owner names and the
+ * agents follow at once. A git name that was the old name follows too. Everything else in the file stays as it was
+ * (other people, fields, mode). Returns the person as read again, or null (unknown person, a name that is not one line).
+ */
+export function renamePerson(id: PersonId, name: string): Person | null {
+  const next = String(name ?? '').trim().slice(0, 40);
+  if (!line(next) || !getPerson(id)) return null;
+  let data: { people?: unknown[] } & Record<string, unknown>;
+  try {
+    data = JSON.parse(fs.readFileSync(PEOPLE_FILE, 'utf8'));
+  } catch {
+    return null;
+  }
+  const entry = (Array.isArray(data.people) ? data.people : []).find((p) => isObj(p) && p.id === id) as Record<string, unknown> | undefined;
+  if (!entry) return null;
+  if (entry.name === next) return getPerson(id) ?? null;
+  const old = typeof entry.name === 'string' ? entry.name.trim() : '';
+  entry.name = next;
+  if (isObj(entry.git) && typeof entry.git.name === 'string' && entry.git.name.trim() === old) entry.git.name = next;
+  let mode = 0o640;
+  try {
+    mode = fs.statSync(PEOPLE_FILE).mode & 0o777;
+  } catch {}
+  const tmp = `${PEOPLE_FILE}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode });
+  fs.chmodSync(tmp, mode);
+  fs.renameSync(tmp, PEOPLE_FILE);
+  reloadPeople();
+  return getPerson(id) ?? null;
+}

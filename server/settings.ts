@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DATA_DIR } from './store.ts';
-import { getPerson, isMultiplayer } from './people.ts';
+import { getPerson, isMultiplayer, renamePerson } from './people.ts';
 import { routeModeOf, type RouteMode } from './modelroute.ts';
 import { fallbackOf, type FallbackSettings } from './fallback.ts';
 import { botsOn } from './bots.ts';
@@ -176,6 +176,30 @@ export function saveSettings(patch: Partial<Settings>, person: string | null = c
   fs.renameSync(`${file}.tmp`, file);
   cache.set(person ?? '', next);
   return next;
+}
+
+/**
+ * The person changes their own name (the welcome tour, Settings › General, the move from their computer). On a shared
+ * server the name lives in people.json (people.ts `renamePerson`), else in settings.json. Null: not a usable name.
+ * (It used to save into settings.json on a shared server too, where people.json's name always won: the change was lost.)
+ */
+export function setOwnName(name: string, person: string | null = currentPerson()): Settings | null {
+  const n = String(name ?? '').trim().slice(0, 40);
+  if (!n || /[\u0000-\u001f\u007f]/.test(n)) return null;
+  if (person && isMultiplayer()) {
+    if (!renamePerson(person, n)) return null;
+    cache.delete(person);
+    return saveSettings({}, person);
+  }
+  return saveSettings({ name: n }, person);
+}
+
+/** Saves settings that came from elsewhere (the move from the person's computer, joinhandover.ts) as they are, then
+ *  reads them again through the same checks as a settings file from disk (each field cleaned in getSettings). */
+export function adoptSettings(patch: Record<string, unknown>, person: string | null = currentPerson()): Settings {
+  saveSettings(patch as Partial<Settings>, person);
+  cache.delete(person ?? '');
+  return getSettings(person);
 }
 
 /** The name the agents and the orchestrator use for the person (in multiplayer: the person in scope, or the one given). */

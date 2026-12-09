@@ -1,0 +1,12 @@
+# The server's security hardening asked for in the app (setup item "Server security"): the service (unprivileged)
+# leaves @DATA@/security/request (server/serversecurity.ts) and this starts deploy/taskdesk-security.service at once,
+# which reads the word and removes the file. Installed by scripts/install-server.sh.
+[Unit]
+Description=Taskdesk security hardening asked for in the app
+
+[Path]
+PathExists=@DATA@/security/request
+Unit=taskdesk-security.service
+
+[Install]
+WantedBy=multi-user.target

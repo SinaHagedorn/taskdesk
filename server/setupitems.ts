@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 
-export type ItemId = 'model' | 'import' | 'github' | 'place' | 'desktop' | 'folders' | 'connectors' | 'chrome' | 'logins' | 'mail' | 'cua' | 'dictation' | 'mac' | 'iphone' | 'whatsapp' | 'awake' | 'notify';
+export type ItemId = 'model' | 'security' | 'import' | 'github' | 'place' | 'desktop' | 'folders' | 'connectors' | 'chrome' | 'logins' | 'mail' | 'cua' | 'dictation' | 'mac' | 'iphone' | 'whatsapp' | 'awake' | 'notify';
 export type ItemState = 'done' | 'todo' | 'skipped' | 'declined' | 'na';
 export type DoneBy = 'agent' | 'person' | 'detected';
 export type Platform = 'mac' | 'server';
@@ -44,6 +44,30 @@ export const SETUP_ITEMS: SetupItem[] = [
       how: 'Check `GET /api/setup` (login) and `GET /api/providers`. With no account: a Claude login needs the person (`claude setup-token` in the embedded terminal, or the Accounts page); another provider\'s key goes into the key store only (`taskdesk secret set <NAME>`, hidden input), then add the provider with its defaults (`POST /api/providers` with only `kind`); a custom endpoint or another address needs an admin on a shared server.',
       you: 'Sign in to the provider (Claude, ChatGPT, Google), or type an API key into a hidden prompt',
       check: '`GET /api/providers`: the provider\'s status is ok; one short test turn answers',
+    },
+  },
+  {
+    id: 'security',
+    title: 'Server security',
+    optional: true,
+    recommended: true,
+    only: 'server',
+    about: 'Lock the server down: a firewall that lets in only what Taskdesk needs, SSH only over your private network where that works, automatic security updates, and a check of every open port.',
+    manual: {
+      label: 'Show steps',
+      steps: [
+        'Ask the setup session to harden the server, or as root: sudo /opt/taskdesk-deploy/scripts/server/secure.sh apply',
+        'It reports every port that is still open to the internet. Undo any time: sudo /opt/taskdesk-deploy/scripts/server/secure.sh undo',
+      ],
+    },
+    agent: {
+      how: [
+        'Offer it on one `ask_user` card, "Harden the server (Recommended)" first, then Later and No. In two short lines: a firewall that lets in only what Taskdesk needs (on the Taskdesk network: its relay 443/tcp, 3478/udp, 41642/udp; on Tailscale: nothing but Tailscale), every other way in only over the private network, automatic security updates, fail2ban while SSH stays public, and a check of the open ports afterwards. It never locks anyone out: it closes public SSH only when SSH over the private network works, and puts it back by itself if the check after that fails.',
+        '`GET /api/server-security` first: `network` says which network the server uses. On Tailscale: send `closeSsh: true` with the recommended option (SSH only over the tailnet); the run checks first that SSH over the tailnet works and else leaves public SSH open (keys only, fail2ban) and says why. On the Taskdesk network the desktop app reaches the server through Taskdesk, not SSH, and that network has no SSH path of its own: public SSH stays (keys only, fail2ban); say so in the card, offer no option to close it.',
+        'Do it: `POST /api/server-security {action: "apply"}` (an admin\'s session; it runs as root through the server\'s own job, no sudo needed). Then read `GET /api/server-security` every 20 s until `state` is done or failed (a few minutes: it installs packages). Report in a few short lines: what it set up, how SSH is reached now, and each port in `ports` with `exposure: open` (what listens there). Failed: say why from `message` in one line and offer to try again or Later. Undo on request: `{action: "undo"}`.',
+      ].join('\n     '),
+      you: 'Choose; nothing else',
+      check: '`GET /api/server-security`: hardened, firewall and updates on; `GET /api/setup-items`: security done',
     },
   },
   {
@@ -84,8 +108,8 @@ export const SETUP_ITEMS: SetupItem[] = [
         '1. Create it from the desktop app (best): open "Create my server" (start page or File › Set Up a New Server… › Create my server; when `api_list` lists a call for it, make that call to open it). The person picks the provider (Hetzner, DigitalOcean, Vultr, Akamai, or a Hostinger VPS they bought), pastes an API token there (never in the chat), picks region and size with the price, and clicks Create. The app makes the machine, shows the install and joins after their yes. Signing up at the provider and paying is the person\'s own step: give the sign-up and token page links of their pick.',
         '2. Without "Create my server" (an older app, another provider, the browser): the walkthrough of docs/deploy.md. The person opens File › Set Up a New Server… › Make a setup token (in a browser: taskdesk.dev/setup/); it shows the user data with the token inside, made on their device (never ask for it in the chat). One card with the provider\'s link and exact path to the user data field from the table in docs/deploy.md section 1; Ubuntu 24.04, 4 vCPU and 8 GB RAM (2 vCPU and 4 GB at least), a region near them. Hostinger and other VPS without a user data field: the one-line variant the page shows, pasted into the provider\'s browser terminal.',
         '3. The install takes 10 to 15 minutes: the setup page shows each step, checks 443/tcp and 3478/udp from this computer and says which ports to open in the provider\'s firewall (docs/deploy.md, the firewall table). Go on with the next checklist items meanwhile and come back to this one when the page shows the join code.',
-        '4. Before the join, say plainly what moves over: tasks so far stay on this computer (the desktop app keeps them as private sessions, this computer only); new tasks run on the server. On the server its welcome tour connects the model account, offers to import connectors, keys and memory from this computer, and its own setup session sets up GitHub, repos and the rest.',
-        '5. The join: the desktop app asks "Join <host>?" with the server\'s address; the person confirms. Tick this item right before (note: the provider and the server\'s address), then end this session with report_done: the items still open continue on the server.',
+        '4. Before the join, say plainly what moves over: the desktop app moves the setup to the server by itself at the join (server/joinhandover.ts): the name and settings, the welcome tour (done there, not asked again), the checklist, connectors with their keys, memory and CLAUDE.md, and this setup session itself, which goes on there with this chat. Claude and GitHub sign in once more on the server (their logins belong to this computer). Other tasks so far stay on this computer (the desktop app keeps them as private sessions, this computer only); new tasks run on the server.',
+        '5. The join: the desktop app asks "Join <host>?" with the server\'s address; the person confirms. Tick this item right before (note: the provider and the server\'s address), then stop here without report_done: this session goes on on the server. If the app could not move it (an older server), the server\'s Import from your computer brings the rest over.',
         '"I already have a server": Ubuntu 24.04 with root SSH. With SSH access you were given, run `curl -fsSL https://taskdesk.dev/install.sh | sudo bash` there yourself; it prints a join code at the end (`sudo taskdesk-join` makes a new one): the person pastes it into File › Change Server…, then steps 4 and 5. Or keep agents here and add the machine as a place to run tasks on over SSH (`POST /api/places`).',
       ].join('\n     '),
       you: 'Choose; for a server: an account at the cloud provider and its API token (or the user data), then confirm the join',
@@ -335,9 +359,9 @@ export const SETUP_ITEMS: SetupItem[] = [
   },
 ];
 
-/** The order on a server: what a fresh server needs first (a model, GitHub, the password manager, the phone), then
+/** The order on a server: what a fresh server needs first (a model, GitHub, its security, the password manager, the phone), then
  *  the rest in the list's order. */
-export const SERVER_FIRST: ItemId[] = ['model', 'github', 'logins', 'iphone'];
+export const SERVER_FIRST: ItemId[] = ['model', 'github', 'security', 'logins', 'iphone'];
 
 export const itemsFor = (platform: Platform, list: SetupItem[] = SETUP_ITEMS) => {
   const here = list.filter((i) => !i.only || i.only === platform).map(({ server, ...i }): SetupItem => (server && platform === 'server' ? { ...i, ...server } : i));

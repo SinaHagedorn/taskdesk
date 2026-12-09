@@ -17,6 +17,7 @@ import { getProvider, listProviders } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
 import { parseServerAccounts } from '../serveraccounts.ts';
 import { listPlaces } from '../places.ts';
+import { securityDone, serverSecurity } from '../serversecurity.ts';
 import { linkedServer } from '../private.ts';
 import { macGuardShown, macStatus } from '../macchannel.ts';
 import { phoneSeen, phonesOf } from '../push.ts';
@@ -24,7 +25,7 @@ import { summary, whatsappAvailable } from '../whatsapp.ts';
 import { hasVaults } from '../sitelogins.ts';
 import { accountsOf } from '../vault.ts';
 import { isMultiplayer } from '../people.ts';
-import { getSettings, saveSettings, userName } from '../settings.ts';
+import { getSettings, saveSettings, setOwnName, userName } from '../settings.ts';
 import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
 import { claudeConfigured } from '../accounts.ts';
@@ -107,6 +108,8 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
   out.github = gh ? { ok: true, detail: gh } : { ok: false };
   if (platform === 'server') {
     out.logins = hasVaults(isMultiplayer() ? (person ?? '') : '') ? { ok: true, detail: '1Password connected' } : { ok: false };
+    const sec = serverSecurity();
+    out.security = !sec.installed ? { ok: false, na: 'Comes with the next server update' } : securityDone(sec) ? { ok: true, detail: `Firewall on, SSH ${sec.ssh === 'private' ? 'only over the private network' : sec.ssh === 'public' ? 'public with keys only' : 'off'}` } : { ok: false };
     out.mac = macStatus(person).online ? { ok: true, detail: 'Online' } : macGuardShown(person) ? { ok: true, detail: 'Paired, offline now' } : { ok: false };
   } else {
     out.chrome = s.chrome ? (s.connections.some((c) => /chrome-devtools/i.test(c)) ? { ok: true, detail: 'Chrome and its connector' } : { ok: false, detail: 'Connector not added (taskdesk add chrome-devtools)' }) : { ok: false, detail: 'Google Chrome is not installed' };
@@ -177,6 +180,31 @@ async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task:
   return { task };
 }
 
+/**
+ * The setup session moved over from the person's computer (joinhandover.ts): a task with the server's setup brief for
+ * the open items, the chat so far copied in by `copy` before its first turn, `lead` in front of the brief. It goes on
+ * at once (without a ready model it waits like at a usage limit and goes on once one is added).
+ */
+export async function startMovedSetup(ctx: Ctx, o: { title: string; lead: string; copy: (taskId: string) => void }): Promise<Task> {
+  const items = itemsFor(platform);
+  const states = resolve(items, await detect(ctx), loadStored(ctx.person));
+  const todo = openItems(items, states);
+  const use = defaultProvider(ctx.person);
+  const model = (await modelFor(getProvider(use.provider), use.model)) ?? '';
+  const name = ctxPerson(ctx)?.name ?? userName();
+  const task = createTask({
+    prompt: setupAgentPrompt({ platform, items: todo, name }),
+    cwd: homeOf(ctx), provider: use.provider, model, place: 'mac',
+    title: o.title,
+    ...origin(ctx),
+  });
+  o.copy(task.id);
+  saveStored(ctx.person, { ...loadStored(ctx.person), task: task.id });
+  void send(task.id, `${o.lead}\n\n${task.prompt}`, 'continue', 'system', undefined, { person: ctx.person ?? null });
+  broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) });
+  return task;
+}
+
 // The welcome tour on the server (server/onboarding.ts): the app and an outside agent drive the same tour.
 //   GET  /api/onboarding   { steps: [{id, title, state: open|done|skipped, by?, at?, value?, how}], current, finished, then?, task? }
 //   POST /api/onboarding   { step, action: done|skip|reopen, value?, by?: 'agent' }  |  { action: 'finish', then?: 'agent'|'none' }
@@ -207,8 +235,11 @@ async function stepEffect(ctx: Ctx, step: StepId, action: StepAction, value: unk
       if (action !== 'done' || value === undefined) return value;
       const name = typeof value === 'string' ? value.trim().slice(0, 40) : '';
       if (!name) throw new Refused('value: the first name, a non-empty string.', 400);
-      // As POST /api/settings: on a shared server the name is the admin's; a person's own name comes from people.json.
-      if (isAdmin(ctx)) saveSettings({ name });
+      // As POST /api/settings: each person's own name (on a shared server in people.json), shown at once everywhere.
+      if (isMultiplayer() ? !!ctxPerson(ctx) : isAdmin(ctx)) {
+        setOwnName(name, ctx.person);
+        broadcast({ type: 'me', ...(ctx.person ? { person: ctx.person } : {}) });
+      }
       return name;
     }
     case 'use': {

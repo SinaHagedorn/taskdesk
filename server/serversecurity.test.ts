@@ -1,0 +1,78 @@
+// The server's security hardening from the app (serversecurity.ts, /api/server-security in routes/update.ts): the
+// service only leaves a plain word for root and reads root's status file.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-security-'));
+const data = path.join(dir, 'data');
+fs.mkdirSync(path.join(data, 'events'), { recursive: true });
+process.env.TASKDESK_DATA = data;
+process.env.HOME = dir;
+process.env.TASKDESK_MODE = 'server';
+process.env.TASKDESK_MOBILE = '0';
+process.env.TASKDESK_BROWSER = 'off';
+process.env.TASKDESK_RETRO = 'off';
+process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
+const STATUS = path.join(dir, 'status.json');
+process.env.TASKDESK_SECURITY_STATUS = STATUS;
+const person = (id: string, admin: boolean) => ({ id, name: id, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin, git: { name: id, email: `${id}@example.com` }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' });
+fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann', true), person('bob', false)] }));
+
+const s = await import('./serversecurity.ts');
+const { callApi } = await import('./tools.ts');
+const ctx = (p: string) => ({ person: p, actor: { kind: 'person' as const, person: p } });
+const agentOf = (p: string) => ({ person: p, actor: { kind: 'agent' as const, taskId: 't1', person: p } });
+
+test('parseSecurity: missing = not installed; odd values left out; seconds become ms', () => {
+  assert.deepEqual(s.parseSecurity(null), { installed: false });
+  assert.deepEqual(s.parseSecurity('not json'), { installed: true });
+  const p = s.parseSecurity(JSON.stringify({ state: 'weird', action: 'rm -rf', at: 1700000000, network: 'mesh', firewall: 'yes', updates: true, ssh: 'public', revertAt: 1700000600000, ports: [{ proto: 'tcp', port: 22, addr: '0.0.0.0', exposure: 'open', what: 'sshd' }, { proto: 'icmp', port: 1, exposure: 'open' }, { proto: 'udp', port: 70000, exposure: 'open' }] }));
+  assert.equal(p.state, undefined);
+  assert.equal(p.action, undefined);
+  assert.equal(p.at, 1700000000000);
+  assert.equal(p.firewall, undefined);
+  assert.equal(p.updates, true);
+  assert.equal(p.revertAt, 1700000600000);
+  assert.deepEqual(p.ports, [{ proto: 'tcp', port: 22, addr: '0.0.0.0', exposure: 'open', what: 'sshd' }]);
+});
+
+test('securityRequest and securityDone', () => {
+  assert.equal(s.securityRequest({ action: 'apply' }), 'apply');
+  assert.equal(s.securityRequest({ action: 'apply', closeSsh: true }), 'apply-close-ssh');
+  assert.equal(s.securityRequest({ action: 'check' }), 'check');
+  assert.equal(s.securityRequest({ action: 'undo' }), 'undo');
+  assert.match(s.securityRequest({ action: 'apply-close-ssh' }), /action must be/);
+  assert.match(s.securityRequest({ action: 'undo', closeSsh: true }), /apply only/);
+  assert.match(s.securityRequest({ action: 'apply', closeSsh: 'yes' }), /true or false/);
+  assert.equal(s.securityDone({ installed: true, hardened: true, firewall: true, updates: true }), true);
+  assert.equal(s.securityDone({ installed: true, hardened: true, firewall: false, updates: true }), false);
+});
+
+test('the route: admins only, never without the root side, the request is one word in the data folder', async () => {
+  assert.deepEqual((await callApi(ctx('ann'), 'GET', '/api/server-security')).body, { installed: false });
+  assert.equal((await callApi(ctx('ann'), 'POST', '/api/server-security', { action: 'apply' })).status, 409, 'not installed: nothing to start it');
+  fs.writeFileSync(STATUS, JSON.stringify({ state: 'done', action: 'check', network: 'mesh', firewall: false }));
+  assert.equal((await callApi(ctx('bob'), 'POST', '/api/server-security', { action: 'apply' })).status, 403);
+  assert.equal((await callApi(ctx('bob'), 'GET', '/api/server-security')).status, 403);
+  assert.equal((await callApi(ctx('ann'), 'POST', '/api/server-security', { action: 'nuke' })).status, 400);
+  const r = await callApi(agentOf('ann'), 'POST', '/api/server-security', { action: 'apply', closeSsh: true });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(fs.readFileSync(path.join(data, 'security', 'request'), 'utf8'), 'apply-close-ssh\n');
+  assert.equal((r.body as { pending: string }).pending, 'apply-close-ssh');
+  assert.deepEqual(fs.readdirSync(path.join(data, 'security')), ['request'], 'no temp file left');
+});
+
+test('the setup item: n/a without the root side, open until hardened, done after', async () => {
+  fs.rmSync(STATUS, { force: true });
+  const items = async () => ((await callApi(ctx('ann'), 'GET', '/api/setup-items')).body as { items: { id: string; state: string }[] }).items.find((i) => i.id === 'security');
+  const a = await items();
+  assert.ok(a, 'the item shows on a server');
+  fs.writeFileSync(STATUS, JSON.stringify({ state: 'done', firewall: false }));
+  const b = await items();
+  assert.notEqual(b!.state, 'done');
+  fs.writeFileSync(STATUS, JSON.stringify({ state: 'done', hardened: true, firewall: true, updates: true }));
+  assert.equal((await items())!.state, 'done');
+});

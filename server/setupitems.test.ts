@@ -53,13 +53,13 @@ test('applyAction keeps the setup task', () => {
   assert.equal(applyAction(s, 'model', 'done', 'agent').task, 't1');
 });
 
-test('the order on a local install: model, GitHub, then the server offer, the desktop app before the rest, notifications last', () => {
-  assert.deepEqual(SETUP_ITEMS.map((i) => i.id), ['model', 'github', 'place', 'desktop', 'folders', 'import', 'connectors', 'chrome', 'logins', 'mail', 'cua', 'dictation', 'mac', 'iphone', 'whatsapp', 'awake', 'notify']);
+test('the order on a local install: model, GitHub, then the server offer (security is server only), the desktop app before the rest, notifications last', () => {
+  assert.deepEqual(SETUP_ITEMS.map((i) => i.id), ['model', 'security', 'github', 'place', 'desktop', 'folders', 'import', 'connectors', 'chrome', 'logins', 'mail', 'cua', 'dictation', 'mac', 'iphone', 'whatsapp', 'awake', 'notify']);
   assert.ok(SETUP_ITEMS.find((i) => i.id === 'mail')?.optional);
 });
 
-test('on a server: model, GitHub, passwords and the phone first, then the rest in the list order', () => {
-  assert.deepEqual(itemsFor('server').map((i) => i.id), ['model', 'github', 'logins', 'iphone', 'place', 'desktop', 'folders', 'import', 'connectors', 'mail', 'mac', 'whatsapp', 'notify']);
+test('on a server: model, GitHub, its security, passwords and the phone first, then the rest in the list order', () => {
+  assert.deepEqual(itemsFor('server').map((i) => i.id), ['model', 'github', 'security', 'logins', 'iphone', 'place', 'desktop', 'folders', 'import', 'connectors', 'mail', 'mac', 'whatsapp', 'notify']);
   assert.deepEqual(itemsFor('mac').slice(0, 4).map((i) => i.id), ['model', 'github', 'place', 'desktop']);
   assert.ok(SETUP_ITEMS.filter((i) => i.recommended).every((i) => i.optional));
 });

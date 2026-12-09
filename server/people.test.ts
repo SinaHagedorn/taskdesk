@@ -208,3 +208,24 @@ test('publicPeople gives the app names, colours and admin only (no logins, Linux
   write(null);
   assert.deepEqual(people.publicPeople(), []);
 });
+
+test('renamePerson writes the new name into people.json, keeps the rest and follows the git name', () => {
+  write({ people: [{ ...ana, name: 'Admin', git: { name: 'Admin', email: 'ana@example.com' } }, ben], extra: 1 });
+  fs.chmodSync(file, 0o640);
+  const p = people.renamePerson('ana', '  Sina  ');
+  assert.equal(p?.name, 'Sina');
+  assert.equal(people.getPerson('ana')?.git.name, 'Sina');
+  assert.equal(people.getPerson('ben')?.name, 'Ben');
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(raw.extra, 1);
+  assert.equal(raw.people[0].name, 'Sina');
+  assert.equal(fs.statSync(file).mode & 0o777, 0o640);
+  // A git name of its own stays; unknown people and empty names change nothing.
+  write({ people: [{ ...ana, git: { name: 'Ana Dev', email: 'ana@example.com' } }] });
+  assert.equal(people.renamePerson('ana', 'Anna')?.git.name, 'Ana Dev');
+  assert.equal(people.renamePerson('nobody', 'X'), null);
+  assert.equal(people.renamePerson('ana', '  '), null);
+  assert.equal(people.renamePerson('ana', 'a\nb'), null);
+  assert.equal(people.getPerson('ana')?.name, 'Anna');
+  write(null);
+});

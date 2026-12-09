@@ -1,0 +1,106 @@
+// The port audit and status of the server's security hardening (scripts/server/secure.mjs), and the root script's
+// request handling (scripts/server/secure.sh), without root: only the pure parts and the script's text.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { audit, parseSs, parseUfw, statusOf, updatesOn } from './server/secure.mjs';
+import { parseSecurity } from '../server/serversecurity.ts';
+
+const SS = `tcp   LISTEN 0      4096         0.0.0.0:22         0.0.0.0:*    users:(("sshd",pid=812,fd=3))
+tcp   LISTEN 0      4096            [::]:22            [::]:*    users:(("sshd",pid=812,fd=4))
+tcp   LISTEN 0      511        127.0.0.1:5270       0.0.0.0:*    users:(("node",pid=900,fd=20))
+tcp   LISTEN 0      4096       100.64.0.12:44123     0.0.0.0:*    users:(("tailscaled",pid=77,fd=9))
+tcp   LISTEN 0      4096               *:443              *:*    users:(("headscale",pid=55,fd=7))
+udp   UNCONN 0      0                  *:3478             *:*    users:(("headscale",pid=55,fd=8))
+udp   UNCONN 0      0      127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=5,fd=13))
+udp   UNCONN 0      0     [fe80::1%eth0]:546          [::]:*
+tcp   LISTEN 0      128          0.0.0.0:6379       0.0.0.0:*    users:(("redis-server",pid=4,fd=6))`;
+
+const UFW = `Status: active
+
+To                         Action      From
+--                         ------      ----
+22/tcp                     ALLOW       Anywhere                   # ssh
+443/tcp                    ALLOW       Anywhere                   # Taskdesk network (Headscale)
+3478/udp                   ALLOW       Anywhere
+60000:61000/udp            ALLOW       Anywhere
+Anywhere on tailscale0     ALLOW       Anywhere                   # tailnet
+22/tcp (v6)                ALLOW       Anywhere (v6)              # ssh
+5000/tcp                   DENY        Anywhere
+`;
+
+test('parseSs reads protocol, address, port and program; brackets and %interface go', () => {
+  const s = parseSs(SS);
+  assert.equal(s.length, 9);
+  assert.deepEqual(s[0], { proto: 'tcp', addr: '0.0.0.0', port: 22, what: 'sshd' });
+  assert.deepEqual(s[1], { proto: 'tcp', addr: '::', port: 22, what: 'sshd' });
+  assert.deepEqual(s[6], { proto: 'udp', addr: '127.0.0.53', port: 53, what: 'systemd-resolve' });
+  assert.deepEqual(s[7], { proto: 'udp', addr: 'fe80::1', port: 546 });
+});
+
+test('parseUfw: active, ALLOW rules from anywhere, ranges, interfaces; DENY ignored', () => {
+  const u = parseUfw(UFW);
+  assert.equal(u.active, true);
+  assert.deepEqual(u.allow, [
+    { proto: 'tcp', from: 22, to: 22, iface: null },
+    { proto: 'tcp', from: 443, to: 443, iface: null },
+    { proto: 'udp', from: 3478, to: 3478, iface: null },
+    { proto: 'udp', from: 60000, to: 61000, iface: null },
+    { proto: null, from: 1, to: 65535, iface: 'tailscale0' },
+    { proto: 'tcp', from: 22, to: 22, iface: null },
+  ]);
+  assert.equal(parseUfw('Status: inactive').active, false);
+});
+
+test('audit: open, blocked and private, one row per port, open first', () => {
+  const rows = audit(parseSs(SS), parseUfw(UFW));
+  const by = Object.fromEntries(rows.map((r) => [`${r.port}/${r.proto}`, r.exposure]));
+  assert.equal(by['22/tcp'], 'open');
+  assert.equal(by['443/tcp'], 'open');
+  assert.equal(by['3478/udp'], 'open');
+  assert.equal(by['6379/tcp'], 'private'); // the tailscale0 rule is the only one that matches: private network only
+  assert.equal(by['5270/tcp'], 'private');
+  assert.equal(by['44123/tcp'], 'private');
+  assert.equal(by['53/udp'], 'private');
+  assert.equal(rows.filter((r) => r.port === 22).length, 1);
+  assert.deepEqual(rows.slice(0, 3).map((r) => r.exposure), ['open', 'open', 'open']);
+  // Without the tailnet rule, redis on all addresses is blocked; with the firewall off it is open.
+  const noTail = parseUfw(UFW.replace(/^Anywhere on tailscale0.*$/m, ''));
+  assert.equal(audit(parseSs(SS), noTail).find((r) => r.port === 6379).exposure, 'blocked');
+  assert.equal(audit(parseSs(SS), { active: false, allow: [] }).find((r) => r.port === 6379).exposure, 'open');
+});
+
+test('status file: what secure.sh writes is what the service reads', () => {
+  const read = { sockets: parseSs(SS), ufw: parseUfw(UFW), updates: updatesOn('APT::Periodic::Unattended-Upgrade "1";'), fail2ban: true };
+  const st = statusOf({ state: 'done', action: 'apply', message: 'Firewall on', network: 'mesh', ssh: 'public', 'revert-at': '0', hardened: '1' }, read);
+  const back = parseSecurity(JSON.stringify(st));
+  assert.equal(back.installed, true);
+  assert.equal(back.state, 'done');
+  assert.equal(back.action, 'apply');
+  assert.equal(back.network, 'mesh');
+  assert.equal(back.ssh, 'public');
+  assert.equal(back.firewall, true);
+  assert.equal(back.updates, true);
+  assert.equal(back.fail2ban, true);
+  assert.equal(back.hardened, true);
+  assert.equal(back.revertAt, undefined);
+  assert.equal(back.ports.length, st.ports.length);
+  assert.equal(updatesOn('APT::Periodic::Unattended-Upgrade "0";'), false);
+});
+
+test('secure.sh: only the known words, never follows a link, closes SSH only on Tailscale after the check, with a timer back', () => {
+  const sh = fs.readFileSync(new URL('./server/secure.sh', import.meta.url), 'utf8');
+  assert.match(sh, /ACTIONS="check apply apply-close-ssh undo"/);
+  assert.match(sh, /\[ ! -L "\$REQ" \]/);
+  assert.match(sh, /head -c 32 "\$REQ" \| tr -dc 'a-z-'/);
+  // close: private way in first, the revert timer armed before harden.sh --lockdown, disarmed only after the check.
+  const close = sh.slice(sh.indexOf('tailscale)'), sh.indexOf('mesh) msg='));
+  const order = ['private_way_in ||', 'arm_revert', 'harden.sh" --lockdown', 'if private_way_in'].map((k) => close.indexOf(k)).concat(close.lastIndexOf('disarm_revert'));
+  assert.ok(order.every((n, i) => n >= 0 && (i === 0 || n > order[i - 1])), `order ${order}`);
+  assert.match(sh, /on-active=10min/);
+  assert.match(sh, /backup_firewall\n/);
+  const unit = fs.readFileSync(new URL('../deploy/taskdesk-security.service', import.meta.url), 'utf8');
+  assert.match(unit, /ExecStart=@CHECKOUT@\/scripts\/server\/secure\.sh --from-request @DATA@/);
+  const path = fs.readFileSync(new URL('../deploy/taskdesk-security.path', import.meta.url), 'utf8');
+  assert.match(path, /PathExists=@DATA@\/security\/request/);
+});
