@@ -42,7 +42,7 @@ struct NewTaskView: View {
                             }
                             if dictation.busy && voice.phase == .idle {
                                 ProgressView().frame(width: 34, height: 34)
-                            } else if store.me?.voice != false {
+                            } else if store.me?.micShown != false {
                                 VoiceMicButton(voice: voice, dictation: dictation, prepare: { focused = false; dictation.prefix = prompt },
                                                send: sendVoice, stop: editVoice)
                                 .composerSlot()

@@ -62,7 +62,7 @@ locked_down() { [ -f "$LOCKED" ]; }
 # ---- ufw ------------------------------------------------------------------------------------------------------------
 firewall() {
   [ "${FIREWALL:-1}" = 1 ] || { warn "firewall skipped (FIREWALL=0)"; return 0; }
-  have ufw || { [ -n "${_APT_UPDATED:-}" ] || run apt-get update -qq; apt_install ufw; }
+  have ufw || { [ -n "${_APT_UPDATED:-}" ] || run "$APT_UPDATE"; apt_install ufw; }
   run ufw --force default deny incoming >/dev/null
   run ufw --force default allow outgoing >/dev/null
   run ufw --force default deny routed >/dev/null
@@ -157,7 +157,7 @@ fi
 # ---- apply ----------------------------------------------------------------------------------------------------------
 step "Packages and automatic updates"
 if [ -n "${TZ_NAME:-}" ]; then run timedatectl set-timezone "$TZ_NAME"; ok "time zone $TZ_NAME"; fi
-run apt-get update -qq
+run "$APT_UPDATE"
 _APT_UPDATED=1
 apt_install ca-certificates curl gnupg unattended-upgrades needrestart sudo jq ufw fail2ban
 write_file /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'

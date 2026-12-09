@@ -85,10 +85,12 @@ const SERVER_OPENROUTER = () => !caps.keychain && VOICE_STT !== 'off' && !!proce
 const CLOUD_LLM = process.env.TASKDESK_CLEANUP_MODEL || 'gpt-4.1-mini';
 const cloudFirst = () => (!!CLOUD_KEY() || SERVER_OPENROUTER()) && !caps.keychain; // server mode (no Keychain): the CPU is slow
 
-export function dictationStatus() {
-  // Server mode: off unless TASKDESK_DICTATION=1 (no microphone and no fn key there) or a cloud key is set.
+/** Whether speech to text works for `person`: whisper.cpp and its model are here (install-server.sh builds them by
+ *  default), or a cloud key: the server's OpenAI or OpenRouter key, or the person's own OpenRouter key (⇧A). When it is
+ *  false every app hides its mic (caps.dictation, GET /api/dictate). */
+export function dictationStatus(person?: string | null) {
   const local = caps.dictation && !!BIN && fs.existsSync(MODEL);
-  const cloud = !!CLOUD_KEY() || SERVER_OPENROUTER();
+  const cloud = !!CLOUD_KEY() || SERVER_OPENROUTER() || (person !== undefined && !!openRouterKey(person));
   return {
     engine: !cloudFirst() ? 'whisper.cpp large-v3-turbo' : CLOUD_KEY() ? `OpenAI ${CLOUD_STT}` : `OpenRouter ${VOICE_STT}`,
     installed: local || cloud,
@@ -320,7 +322,7 @@ export async function transcribe(wav: Buffer, language = 'auto', opts: { person?
       console.error(`[dictate] cloud failed, using whisper.cpp: ${(e as Error).message}`);
     }
   }
-  if (!caps.dictation) throw new Error('Dictation is off in server mode (TASKDESK_DICTATION=1 or TASKDESK_SECRET_OPENAI_KEY turns it on).');
+  if (!caps.dictation) throw new Error('Local speech to text is off here (TASKDESK_DICTATION=0); a cloud key (TASKDESK_SECRET_OPENAI_KEY, or OpenRouter) turns speech to text on.');
   return localTranscribe(wav, language);
 }
 

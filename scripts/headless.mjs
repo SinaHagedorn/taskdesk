@@ -92,6 +92,16 @@ export async function newPage(browser, { width = 1280, height = 900, scale = 1, 
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
       return r.result.value
     },
+    /** A real key press (CDP input): key as KeyboardEvent.key, mods any of alt, ctrl, meta, shift. */
+    async key(key, mods = []) {
+      const modifiers = (mods.includes('alt') ? 1 : 0) | (mods.includes('ctrl') ? 2 : 0) | (mods.includes('meta') ? 4 : 0) | (mods.includes('shift') ? 8 : 0)
+      const text = key.length === 1 && !mods.some(m => m === 'meta' || m === 'ctrl') ? key : undefined
+      const code = key.length === 1 && /[a-z]/i.test(key) ? `Key${key.toUpperCase()}` : key
+      await s('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, modifiers, ...(text ? { text } : {}) })
+      await s('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers })
+    },
+    /** Types text into the focused element. */
+    async type(text) { await s('Input.insertText', { text }) },
     async addScript(source) { await s('Runtime.evaluate', { expression: source }) },
     async screenshot(file, { full = false } = {}) {
       let clip

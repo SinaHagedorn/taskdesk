@@ -34,7 +34,7 @@ export function UpdatePanel({ feed, startedAt, onClose, onRetry }: { feed: Updat
           </li>
         ))}
       </ol>
-      <div className="up-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v.percent)}>
+      <div className="up-bar" role="progressbar" aria-label="Update progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v.percent)}>
         <div className={`up-fill${v.moving ? " moving" : ""}`} style={{ width: `${v.percent}%` }} />
       </div>
       <div className="up-line">

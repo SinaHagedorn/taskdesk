@@ -88,6 +88,7 @@ import type { BugReportRow, ServerUpdate, UpdateChannel, VersionInfo } from "./a
 import { CHANNEL_CHOICES, channelName, failureState, kindLabel, nightlyLine, REPORT_CHOICES, updateLine, type CareReports, type CareStatus } from "./care.ts";
 import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
 import { autoHideMs, ended, serverFeed, type UpdateFeed } from "./updateprogress.ts";
+import { Toast, type ToastState } from "./Toast.tsx";
 import { UpdatePanel } from "./UpdateProgress.tsx";
 import { AppsBox, appsToShow } from "./AppsBox.tsx";
 import { FEATURES, featureOn, passwordsEntry, type Feature, type FeatureSettings } from "./features.ts";
@@ -746,7 +747,7 @@ export function App() {
   const [phoneTab, setPhoneTab] = useState<"tasks" | "todos">("tasks");
   const models = useModels();
   // A short note at the bottom; `undo`: it gets an Undo button (the same as Z) and stays a little longer.
-  const [toast, setToast] = useState<{ text: string; undo?: boolean; next?: string; open?: string } | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
   // The open task after a decision: its chat stays, its row leaves the tab it no longer belongs to (until another task opens).
   const [leftId, setLeftId] = useState<string | null>(null);
   const toastRef = useRef(toast);
@@ -6042,26 +6043,7 @@ export function App() {
           setPhoneChat(true);
         }}
       />
-      {toast && (
-        <div className="toast" role="status">
-          {toast.text}
-          {toast.undo && (
-            <button type="button" className="toast-undo" onClick={() => { setToast(null); void undo(); }} data-tip="Undo · Z" data-hint="undo">
-              Undo <kbd>Z</kbd>
-            </button>
-          )}
-          {toast.open && (
-            <button type="button" className="toast-btn go" onClick={toastOpen} data-tip="Open that task">
-              Open it
-            </button>
-          )}
-          {toast.next && (
-            <button type="button" className="toast-btn go" onClick={toastNext} data-tip="Next task that needs you · →" data-hint="next">
-              Next task <kbd>→</kbd>
-            </button>
-          )}
-        </div>
-      )}
+      {toast && <Toast toast={toast} onUndo={() => { setToast(null); void undo(); }} onOpen={toastOpen} onNext={toastNext} />}
       {updFeed && !updHidden && !(updateReady && updFeed.phase !== "failed") && (
         <UpdatePanel
           feed={updFeed}

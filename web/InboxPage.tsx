@@ -305,8 +305,8 @@ export function InboxList(props: {
           ))}
         </nav>
         <span className="ib-sp" />
-        <button type="button" className={`btn sm ${view === "channels" ? "on" : ""}`} onClick={() => setView(view === "channels" ? "inbox" : "channels")}>
-          <I.gear /> Channels and style
+        <button type="button" className={`btn sm ib-chan ${view === "channels" ? "on" : ""}`} aria-label="Channels and style" data-tip="Channels and style" onClick={() => setView(view === "channels" ? "inbox" : "channels")}>
+          <I.gear /> <span className="ib-chan-label">Channels and style</span>
         </button>
       </header>
       {view !== "channels" && sources.length > 1 && (

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { decodePng, encodePng, comparePng } from './pngdiff.mjs'
-import { countFindings, compareCounts, tokenNames, PAGES, VIEWS } from './design-audit.mjs'
+import { countFindings, compareCounts, tokenNames, PAGES, STATES, VIEWS } from './design-audit.mjs'
 
 const img = (w, h, fill) => ({ width: w, height: h, data: Buffer.alloc(w * h * 4, 0).fill(Buffer.from(fill)) })
 
@@ -40,5 +40,12 @@ test('the audit knows the tokens, pages and views', () => {
   const t = tokenNames()
   assert.ok(t.colors.includes('ink') && t.fontSizes.includes('fs-md') && t.radii.includes('radius-sm'))
   assert.equal(PAGES[0][0], 'design')
-  assert.deepEqual(VIEWS.map(v => v.width), [1280, 1280, 420, 420])
+  assert.deepEqual(VIEWS.map(v => v.width), [1280, 1280, 760, 420, 420])
+  // States have unique ids, distinct from the pages, and steps the runner knows.
+  const ids = [...PAGES, ...STATES].map(([id]) => id)
+  assert.equal(new Set(ids).size, ids.length)
+  for (const [, hash, steps] of STATES) {
+    assert.ok(hash.startsWith('#/'))
+    for (const st of steps) assert.ok(st.key || st.click || st.type, JSON.stringify(st))
+  }
 })

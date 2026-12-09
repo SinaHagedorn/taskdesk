@@ -1,5 +1,5 @@
 // Where this service runs: on the person's Mac (the default) or on a Linux server (TASKDESK_MODE=server).
-// Server mode has no Keychain, no Electron app, no keep awake, no local Chrome and (by default) no dictation.
+// Server mode has no Keychain, no Electron app, no keep awake and no local Chrome.
 // Everything Mac-only checks the flags below, so the Mac behaves exactly as before when TASKDESK_MODE is not set.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,8 +21,9 @@ export const caps = {
   electron: !server,
   /** Keep awake with pmset while tasks work. */
   awake: !server,
-  /** Local dictation with whisper.cpp. On a server only with TASKDESK_DICTATION=1. */
-  dictation: !server || process.env.TASKDESK_DICTATION === '1',
+  /** Local speech to text with whisper.cpp (dictate.ts still needs whisper-server and the model). On by default, also on
+   *  a server, where install-server.sh builds it; TASKDESK_DICTATION=0 turns it off there. */
+  dictation: !server || process.env.TASKDESK_DICTATION !== '0',
   /** The person's Chrome next to the app (Claude in Chrome, the chrome-devtools relay). */
   chromeLocal: !server,
 };

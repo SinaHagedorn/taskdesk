@@ -128,7 +128,7 @@ export function capsFor(ctx: Ctx) {
     linkedServer: isServer() ? null : linkedServer(),
     mobileListening: mobileListening(),
     pushConfigured: pushConfigured() || relayUrl() !== null, // the public phone app can always go through the push relay
-    dictationInstalled: dictationStatus().installed,
+    dictationInstalled: dictationStatus(ctx.person).installed,
     voice: getSettings().voice,
     loginVaults: isServer() && hasVaults(mp ? (p?.id ?? '') : ''),
     vaultProviders: isServer() ? vaultProviders().length : 0,
@@ -276,7 +276,7 @@ export function register(router: Router) {
         if (size > 30 * 1024 * 1024) return json(res, 413, { error: 'The recording is too long.' });
         chunks.push(chunk as Buffer);
       }
-      if (!dictationStatus().installed) return json(res, 503, { error: 'Speech to text is not set up on this Taskdesk.' });
+      if (!dictationStatus(ctx.person).installed) return json(res, 503, { error: 'Speech to text is not set up on this Taskdesk.' });
       if (!getSettings().voice) return json(res, 403, { error: 'Voice input is off (Settings › Behavior).' });
       try {
         return json(res, 200, saveVoice(Buffer.concat(chunks), ctx.person, url.searchParams.get('lang') ?? 'auto'));
@@ -288,7 +288,7 @@ export function register(router: Router) {
       // `installed` is false while the person turned voice input off: every client then hides its mic and keys
       // (web/Voice.tsx, the Mac app's hold-fn, the iPhone); `off` says why.
       if (method === 'GET') {
-        const s = dictationStatus();
+        const s = dictationStatus(ctx.person);
         const off = !getSettings().voice;
         return json(res, 200, { ...s, installed: s.installed && !off, off });
       }

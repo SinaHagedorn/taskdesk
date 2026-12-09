@@ -39,3 +39,9 @@
   .dg-row { flex-direction: column; align-items: flex-start; gap: var(--space-1); }
   .dg-sample { width: 100%; max-width: 100%; }
 }
+
+/* Notices in place: the floating parts shown in the flow of the page (they keep their own look and widths). */
+.dg-live { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4); }
+.dg-live > .toast, .dg-live > .update-panel { position: static; transform: none; animation: none; }
+.dg-live > .toast { flex: 0 1 auto; }
+.dg-rail { box-sizing: border-box; width: 300px; max-width: 100%; }

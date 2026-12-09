@@ -20,7 +20,7 @@ export function appsToShow(list: SetupChecklist | null, inDesktopApp: boolean): 
   return (['desktop', 'iphone'] as const).filter((id) => open(id) && !(id === 'desktop' && inDesktopApp));
 }
 
-const LABEL = { desktop: 'desktop app', iphone: 'phone app' } as const;
+const LABEL = { desktop: 'Desktop app', iphone: 'Phone app' } as const;
 
 type Props = { head: string | null; onOpen: () => void; rows: AppRow[]; onClose: () => void; onPair: () => void; onInstall: () => void };
 

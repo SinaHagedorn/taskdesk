@@ -1,5 +1,7 @@
 /* A row whose control does not fit beside its label (narrow window, phone width) moves the control to a line of its
-   own instead of squeezing the label to nothing and drawing over it. The label keeps at least 8em. */
+   own instead of squeezing the label to nothing and drawing over it. The label keeps at least 8em, and asks for its
+   whole text first (flex-basis auto), so a long label with a long value puts the value below rather than wrapping the
+   label into three short lines. */
 .set-row { flex-wrap: wrap; row-gap: var(--space-2); }
-.set-row > .set-label { min-width: min(8em, 100%); }
+.set-row > .set-label, .mrow-main > .set-label { flex: 1 1 auto; min-width: min(8em, 100%); }
 .set-row > .set-value { margin-left: auto; max-width: 100%; }
