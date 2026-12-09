@@ -3866,3 +3866,18 @@ a.ib-at:hover { text-decoration: underline; }
 .tm-alternatives[open] summary { margin-bottom: 8px; }
 .tm-actions a.btn { text-decoration: none; }
 .sign-in-link-field { flex-basis: 100%; min-width: 0; width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+
+/* Settings › Behavior › Sound: the sounds as chips that wrap (web/SoundPick.tsx). */
+.set-row.sound-row { align-items: flex-start; padding-top: 10px; padding-bottom: 10px; }
+.sound-row .set-label { padding-top: 4px; flex: none; }
+.sound-pick { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: 1; min-width: 0; }
+.sound-chip { display: inline-flex; align-items: center; height: 28px; border-radius: var(--radius-md); background: var(--surface-hover); color: var(--ink-muted); font-size: var(--fs-sm); max-width: 220px; }
+.sound-chip > button, button.sound-chip { display: inline-flex; align-items: center; gap: 5px; height: 100%; padding: 0 11px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: var(--radius-md); min-width: 0; }
+button.sound-chip { padding: 0 11px; }
+.sound-chip:hover { color: var(--ink); background: var(--surface-strong); }
+.sound-chip.on { background: var(--ink); color: var(--surface); }
+.sound-chip svg { width: 12px; height: 12px; flex: none; }
+.sound-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sound-chip .sound-x { padding: 0 9px 0 2px; opacity: 0.7; }
+.sound-chip .sound-x:hover { opacity: 1; }
+.sound-add { box-shadow: inset 0 0 0 1px var(--line); background: none; }

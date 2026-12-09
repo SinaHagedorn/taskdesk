@@ -1,0 +1,203 @@
+// The sound when a task newly lands in Needs you (Settings › Behavior › "Sound when a task needs you", this device, on
+// by default). Built-in sounds are made with Web Audio (no sound files in the repo); shared sounds are audio files
+// anyone on this Taskdesk added once (server/sounds.ts), so everyone here can pick them. Which sound plays is this
+// device's choice. The desktop app may play any time (Electron needs no click first); a browser only after the person
+// clicked or typed in the page once, so the context is made, or resumed, at the first gesture.
+import { plainApi, type SharedSound } from "./api.ts";
+
+export const SOUND_OFF_KEY = "needsYouSoundOff";
+const PICK_KEY = "needsYouSound";
+/** Largest shared sound file (bytes), as the server allows (server/sounds.ts). */
+export const OWN_MAX = 1_000_000;
+
+export type SoundChoice = { id: string; name: string; own: boolean; mine?: boolean; removable?: boolean };
+
+type Tone = { freq: number; at: number; dur: number; type?: OscillatorType; to?: number; vol?: number };
+
+// Each built-in: tones with a quick attack and a soft decay (`to`: the pitch it glides to).
+const BUILTIN: { id: string; name: string; tones: Tone[] }[] = [
+  {
+    id: "chime",
+    name: "Chime",
+    tones: [
+      { freq: 659.25, at: 0, dur: 0.6 },
+      { freq: 880, at: 0.12, dur: 0.6 },
+    ],
+  },
+  { id: "pop", name: "Pop", tones: [{ freq: 880, to: 330, at: 0, dur: 0.12, vol: 0.35 }] },
+  {
+    id: "ding",
+    name: "Ding",
+    tones: [
+      { freq: 1318.5, at: 0, dur: 1.1, type: "triangle" },
+      { freq: 2637, at: 0, dur: 0.5, vol: 0.05 },
+    ],
+  },
+  {
+    id: "marimba",
+    name: "Marimba",
+    tones: [
+      { freq: 523.25, at: 0, dur: 0.3 },
+      { freq: 2093, at: 0, dur: 0.08, vol: 0.06 },
+      { freq: 783.99, at: 0.14, dur: 0.35 },
+      { freq: 3136, at: 0.14, dur: 0.08, vol: 0.06 },
+    ],
+  },
+  {
+    id: "arpeggio",
+    name: "Arpeggio",
+    tones: [
+      { freq: 523.25, at: 0, dur: 0.35, type: "triangle" },
+      { freq: 659.25, at: 0.09, dur: 0.35, type: "triangle" },
+      { freq: 783.99, at: 0.18, dur: 0.35, type: "triangle" },
+      { freq: 1046.5, at: 0.27, dur: 0.6, type: "triangle" },
+    ],
+  },
+  {
+    id: "knock",
+    name: "Knock",
+    tones: [
+      { freq: 220, to: 120, at: 0, dur: 0.09, vol: 0.5 },
+      { freq: 220, to: 120, at: 0.16, dur: 0.09, vol: 0.5 },
+    ],
+  },
+];
+
+let ctx: AudioContext | null = null;
+
+function context(): AudioContext | null {
+  if (typeof AudioContext === "undefined") return null;
+  if (!ctx) {
+    try {
+      ctx = new AudioContext();
+    } catch {
+      return null;
+    }
+  }
+  if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+  return ctx;
+}
+
+// A browser lets audio start only after a gesture: wake the context on the first one, so a later sound plays.
+if (typeof window !== "undefined") {
+  const wake = () => {
+    if (context()?.state === "running") for (const k of ["pointerdown", "keydown"]) window.removeEventListener(k, wake, true);
+  };
+  for (const k of ["pointerdown", "keydown"]) window.addEventListener(k, wake, true);
+}
+
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+let shared: SharedSound[] = [];
+
+/** Load the shared sounds of this Taskdesk (Settings shows them; the picked one plays from the server). */
+export async function loadSharedSounds(): Promise<SharedSound[]> {
+  try {
+    shared = await plainApi.sounds();
+  } catch {
+    // an older service without shared sounds: only the built-ins
+  }
+  return shared;
+}
+
+/** Every sound to pick from: the built-ins, then the shared ones. */
+export function soundChoices(): SoundChoice[] {
+  return [...BUILTIN.map((b) => ({ id: b.id, name: b.name, own: false })), ...shared.map((s) => ({ id: s.id, name: s.name, own: true, mine: s.mine, removable: s.removable }))];
+}
+
+/** The picked sound: a built-in, or a shared one (its list may not be loaded yet); else the chime. */
+export function pickedSound(): string {
+  const id = storage()?.getItem(PICK_KEY) ?? "";
+  return BUILTIN.some((b) => b.id === id) || /^s-[a-z0-9]+$/.test(id) ? id : "chime";
+}
+
+export function pickSound(id: string) {
+  storage()?.setItem(PICK_KEY, id);
+}
+
+/** Share a sound file with everyone on this Taskdesk; it becomes this device's pick. Throws with a reason to show. */
+export async function addOwnSound(file: File): Promise<SharedSound> {
+  if (file.size > OWN_MAX) throw new Error(`That file is ${Math.round(file.size / 1000)} KB; a sound can be at most ${OWN_MAX / 1000} KB.`);
+  // Only what this browser can play.
+  const c = context();
+  if (c) {
+    try {
+      await c.decodeAudioData(await file.arrayBuffer());
+    } catch {
+      throw new Error("That file is not a sound this app can play (try MP3, WAV or M4A).");
+    }
+  }
+  const sound = await plainApi.addSound(file);
+  shared = [...shared, sound];
+  pickSound(sound.id);
+  return sound;
+}
+
+export async function removeOwnSound(id: string) {
+  await plainApi.removeSound(id);
+  shared = shared.filter((s) => s.id !== id);
+  buffers.delete(id);
+  if (storage()?.getItem(PICK_KEY) === id) pickSound("chime");
+}
+
+const buffers = new Map<string, Promise<AudioBuffer>>();
+
+function playTones(c: AudioContext, tones: Tone[]) {
+  const t0 = c.currentTime + 0.02;
+  for (const t of tones) {
+    const osc = c.createOscillator();
+    const gain = c.createGain();
+    osc.type = t.type ?? "sine";
+    const start = t0 + t.at;
+    osc.frequency.setValueAtTime(t.freq, start);
+    if (t.to) osc.frequency.exponentialRampToValueAtTime(t.to, start + t.dur);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(t.vol ?? 0.25, start + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + t.dur);
+    osc.connect(gain).connect(c.destination);
+    osc.start(start);
+    osc.stop(start + t.dur + 0.05);
+  }
+}
+
+/** Play one sound now (a preview in Settings, or the Needs you sound). */
+export function playSound(id: string) {
+  const c = context();
+  if (!c) return;
+  const b = BUILTIN.find((x) => x.id === id);
+  if (b) return playTones(c, b.tones);
+  let buf = buffers.get(id);
+  if (!buf) {
+    buf = plainApi.soundBytes(id).then((bytes) => c.decodeAudioData(bytes));
+    buffers.set(id, buf);
+  }
+  void buf.then(
+    (audio) => {
+      const src = c.createBufferSource();
+      src.buffer = audio;
+      src.connect(c.destination);
+      src.start();
+    },
+    // Gone (removed by its owner) or unreadable: the chime instead, and try again next time.
+    () => {
+      buffers.delete(id);
+      playTones(c, BUILTIN[0].tones);
+    },
+  );
+}
+
+let last = 0;
+
+/** The Needs you sound: the picked one, at most once every 2 s, so a burst of tasks gives one sound. */
+export function chime() {
+  const now = Date.now();
+  if (now - last < 2000) return;
+  last = now;
+  playSound(pickedSound());
+}

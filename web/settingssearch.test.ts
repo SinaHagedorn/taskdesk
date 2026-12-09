@@ -28,6 +28,7 @@ const first = (q: string) => searchSettings(q, rows)[0];
 test("a row's own words find it first", () => {
   assert.equal(first("voice")?.label, "Voice input");
   assert.equal(first("shortcut hints")?.label, "Shortcut hints");
+  assert.equal(first("sound")?.label, "Sound when a task needs you");
   assert.equal(first("channel")?.label, "Channel");
   assert.equal(first("update auto")?.label, "Update automatically");
 });

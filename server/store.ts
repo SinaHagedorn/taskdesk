@@ -53,6 +53,8 @@ export type Task = {
   listed?: boolean;
   /** The task "Fix it" on the disk/memory/CPU notice started (routes/system.ts): the notice opens it instead of starting another. */
   systemFix?: boolean;
+  /** The nightly care task (retro.ts): its idle row stays out of Needs you and Working (web/view.ts quietAway); an open card or a failure still shows. It stays in Scheduled and Settings › Care. */
+  quiet?: boolean;
   /** Where the agent runs (places.ts); missing = this Mac. */
   place?: string;
   /** The person's own context window for this task (tokens, e.g. 1M): the session compacts only near it. Missing = the
@@ -419,7 +421,7 @@ export const isTaskId = (id: unknown): id is string => typeof id === 'string' &&
 
 type TaskOrigin = Pick<Task, 'owner' | 'createdBy' | 'account' | 'accountPin' | 'parentTaskId' | 'mailHop'>;
 
-export function createTask(input: { id?: string; prompt: string; cwd: string; model: string; provider?: string; place?: string; title?: string; incognito?: boolean; channel?: 'whatsapp' | 'inbox'; route?: Route; systemFix?: boolean; sideOf?: string } & TaskOrigin): Task {
+export function createTask(input: { id?: string; prompt: string; cwd: string; model: string; provider?: string; place?: string; title?: string; incognito?: boolean; channel?: 'whatsapp' | 'inbox'; route?: Route; systemFix?: boolean; quiet?: boolean; sideOf?: string } & TaskOrigin): Task {
   const now = Date.now();
   const task: Task = {
     // The app may pick the id itself (it shows the task before the service has it); never one that is taken.
@@ -446,6 +448,7 @@ export function createTask(input: { id?: string; prompt: string; cwd: string; mo
   if (input.route) task.route = input.route;
   if (input.channel) task.channel = input.channel;
   if (input.systemFix) task.systemFix = true;
+  if (input.quiet) task.quiet = true;
   if (input.sideOf) task.sideOf = input.sideOf;
   // Multiplayer fields only when given: a single-user task stays exactly as before.
   for (const key of ['owner', 'createdBy', 'account', 'accountPin', 'parentTaskId', 'mailHop'] as const) {

@@ -95,12 +95,15 @@ export async function githubLoginNow(person: Person | undefined): Promise<string
 
 /** The app's user tokens last 8 hours: renew them before they end (`taskdesk github refresh`, a no-op for a login
  *  without the app's token file, e.g. an older `gh auth login`). Every 30 minutes and at start, as each person. */
+/** On a server only GitHub logins through the app stay (`--only-app`); a person's own computer keeps its own login. */
+export const refreshArgs = (server = isServer()): string[] => ['github', 'refresh', '--quiet', ...(server ? ['--only-app'] : [])];
+
 async function refreshOne(person: Person | undefined): Promise<void> {
   try {
     const out = person
-      ? await kitText(person, ['github', 'refresh', '--quiet'])
+      ? await kitText(person, refreshArgs())
       : await new Promise<string>((resolve, reject) =>
-          execFile(process.execPath, [path.join(kitDir(), 'bin', 'taskdesk'), 'github', 'refresh', '--quiet'], { env: cleanEnv(), timeout: 60_000 }, (err, stdout) => (err && err.code !== 2 ? reject(err) : resolve(String(stdout)))));
+          execFile(process.execPath, [path.join(kitDir(), 'bin', 'taskdesk'), ...refreshArgs()], { env: cleanEnv(), timeout: 60_000 }, (err, stdout) => (err && err.code !== 2 ? reject(err) : resolve(String(stdout)))));
     if (/renewed|ended/.test(out)) forgetGithubLogin(person);
   } catch (e) {
     console.error(`[github] refresh${person ? ` for ${person.id}` : ''}: ${(e as Error).message.slice(0, 200)}`);

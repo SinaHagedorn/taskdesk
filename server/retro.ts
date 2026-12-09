@@ -63,19 +63,20 @@ export function ensureRetro(): string[] {
         homeFix(getTask(entry.taskId), person);
         promptFix(getTask(entry.taskId), owner ?? null);
         renameOld(getTask(entry.taskId));
+        quietFix(getTask(entry.taskId));
       }
       continue;
     }
     // A retro the person scheduled by hand before this existed: take it over.
     const own = listTasks().find((t) => (t.owner ?? undefined) === owner && hasRetroJob(t));
-    if (own) { homeFix(own, person); renameOld(own); state[id] = { taskId: own.id }; continue; }
+    if (own) { homeFix(own, person); renameOld(own); quietFix(own); state[id] = { taskId: own.id }; continue; }
     const name = person?.name ?? userName();
     const cwd = person ? personHome(person) : os.homedir();
     // On Claude (Opus); on an install without Claude on the person's default provider.
     const use = defaultProvider(owner ?? null);
     const p = getProvider(use.provider);
     const model = use.model ?? (p.kind === 'claude' ? 'opus' : (p.models.find(Boolean) ?? ''));
-    const task = createTask({ prompt: retroIntro(name), cwd, model, provider: p.id, title: NIGHTLY_TITLE, ...(owner ? { owner, createdBy: { kind: 'person', person: owner } } : {}) });
+    const task = createTask({ prompt: retroIntro(name), cwd, model, provider: p.id, title: NIGHTLY_TITLE, quiet: true, ...(owner ? { owner, createdBy: { kind: 'person', person: owner } } : {}) });
     const next = nextCron(RETRO_CRON, Date.now()) ?? Date.now() + 864e5;
     updateTask(task.id, { status: 'input', pending: 'done', workflow: { jobs: [{ id: randomUUID().slice(0, 8), cron: RETRO_CRON, prompt: retroRunPrompt(owner ?? null, retroKit()), nextRunAt: next }] } });
     addEvent(task.id, { kind: 'done', summary: task.prompt, links: [] });
@@ -125,6 +126,11 @@ function homeFix(task: Task | undefined, person: { linuxUser: string } | undefin
 /** The nightly retro became nightly care (docs/care.md): a task Taskdesk named "Nightly retro" gets the new name. */
 function renameOld(task: Task | undefined) {
   if (task && task.title === OLD_TITLE) updateTask(task.id, { title: NIGHTLY_TITLE });
+}
+
+/** The nightly care task of an install from before `quiet` gets the flag (its idle row stays out of the task lists). */
+function quietFix(task: Task | undefined) {
+  if (task && !task.quiet) updateTask(task.id, { quiet: true });
 }
 
 /** The person's own nightly job(s) in their nightly care task: retro jobs that run for them (not a colleague's). */

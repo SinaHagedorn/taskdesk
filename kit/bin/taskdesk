@@ -96,8 +96,8 @@ Keys (macOS Keychain, service "taskdesk"; on Linux ~/.config/taskdesk/secrets.js
 GitHub (Taskdesk's GitHub App: only the repositories you pick, lib/github.mjs)
   github login [--wait]      sign in with a one-time code (enough for bug reports), hand the token to gh and git;
                              agents code only in repositories you pick on GitHub (--wait: wait for that choice)
-  github refresh [--quiet]   renew the 8-hour token when it ends within the hour (--force: now); signs out
-                             any gh login that did not come through the app (the only way allowed)
+  github refresh [--quiet] [--only-app]  renew the 8-hour token when it ends within the hour (--force: now);
+                             --only-app (a server, every 30 minutes): signs out any gh login not made through the app
   github status              who is signed in, until when, and the repositories Taskdesk can use
 
 Accounts
@@ -486,7 +486,7 @@ async function main() {
     case 'github': {
       // GitHub sign-in through Taskdesk's GitHub App (lib/github.mjs): only the repositories the person picks.
       const [sub] = positional()
-      return githubCommand(sub, { quiet: flag('--quiet'), force: flag('--force'), wait: flag('--wait') })
+      return githubCommand(sub, { quiet: flag('--quiet'), force: flag('--force'), wait: flag('--wait'), onlyApp: flag('--only-app') })
     }
     case 'max-age': {
       // A Google account connector signed in for at most <days> (lib/signin.mjs): then the kit forgets the sign-in.

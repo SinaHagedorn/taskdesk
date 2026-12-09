@@ -70,6 +70,7 @@ export type Feature =
   | 'incognito' // ⇧⌘U incognito tasks
   | 'logins' // ⇧L connector logins: multiplayer
   | 'passwords' // Settings › Passwords (N, I): a server
+  | 'memory' // ⇧J Memory: on a phone, where desktop ⇧J opens the to-dos
   | 'mesh'; // Settings › Places › Taskdesk network (C, P): the server runs it
 
 export function has(f: Feature, c: Caps): boolean {
@@ -94,6 +95,8 @@ export function has(f: Feature, c: Caps): boolean {
       return c.multiplayer;
     case 'passwords':
       return c.server;
+    case 'memory':
+      return c.mobile;
     case 'mesh':
       return c.mesh === true;
   }
@@ -112,6 +115,7 @@ const HELP_KEYS: Record<string, Feature> = {
   '⇧V': 'browser',
   '⌃⌥R': 'voice',
   '⇧U': 'update',
+  '⇧J  (Memory, on a phone)': 'memory',
   'N  (Passwords)': 'passwords',
   'I  (Passwords)': 'passwords',
   'R  (Passwords, a vault open)': 'passwords',

@@ -12,7 +12,7 @@
 // relay, end to end encrypted with a key only the phone and this server know (pushrelay.ts, push-relay/README.md).
 // The same for the public Android app (Google Play) without the Firebase key of its project (fcm.ts).
 // Browsers get the same notifications through Web Push (webpush.ts), for people who use only the web UI.
-import { viewOf, type View, needsPerson, type PeopleTask } from '../web/view.ts';
+import { viewOf, type View, needsPerson, quietAway, type PeopleTask } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
 import fs from 'node:fs';
 import http2 from 'node:http2';
@@ -445,7 +445,7 @@ async function sendViaRelay(d: Device, relay: NonNullable<Device['relay']>, payl
 /** The badge: the tasks in Needs input of this person (single-user: all). */
 function badgeFor(person: string | null): number {
   const now = Date.now();
-  return listTasks().filter((t) => viewOf(t, now) === 'input' && (person === null || needsPerson(t, person))).length;
+  return listTasks().filter((t) => viewOf(t, now) === 'input' && !quietAway(t, 'input') && (person === null || needsPerson(t, person))).length;
 }
 
 /** The browsers (Web Push, webpush.ts) of the person a task belongs to: the same rule as the phones. */
@@ -597,6 +597,8 @@ export function startPush() {
         if (now.channel === 'whatsapp' && chatLive(now.owner ?? null)) return;
         // An Inbox conversation's session (inbox.ts): the Inbox shows its draft; no notification per session.
         if (now.channel === 'inbox') return;
+        // The nightly care task (retro.ts): only an open card or a failure is worth a notification.
+        if (quietAway(now, 'input')) return;
         notifyTask(now, from).catch((e) => console.error(`[push] ${(e as Error).message}`));
       }, 2000).unref(),
     );

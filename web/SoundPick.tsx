@@ -1,0 +1,78 @@
+// Settings › Behavior: which sound plays when a task needs you. A click on a sound picks it and plays it (this
+// device); "Add a sound…" shares an audio file (MP3, WAV, M4A, …) with everyone on this Taskdesk; × removes a sound
+// you added.
+import { useEffect, useRef, useState } from "react";
+import { t as tr } from "./i18n.ts";
+import { I } from "./icons.tsx";
+import { addOwnSound, loadSharedSounds, pickedSound, pickSound, playSound, removeOwnSound, soundChoices } from "./sound.ts";
+
+export function SoundPick({ flash }: { flash: (text: string) => void }) {
+  const [, redraw] = useState(0);
+  const file = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    void loadSharedSounds().then(() => redraw((n) => n + 1));
+  }, []);
+  const picked = pickedSound();
+  const choices = soundChoices();
+  const pick = (id: string) => {
+    pickSound(id);
+    playSound(id);
+    redraw((n) => n + 1);
+  };
+  const add = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      const s = await addOwnSound(f);
+      playSound(s.id);
+      flash(`“${s.name}” plays when a task needs you, and everyone on this Taskdesk can pick it now.`);
+    } catch (e) {
+      flash((e as Error).message);
+    }
+    redraw((n) => n + 1);
+  };
+  return (
+    <div className="mrow set-row sound-row">
+      <span className="set-label">{tr("Sound")}</span>
+      <span className="sound-pick" role="radiogroup" aria-label={tr("Sound")}>
+        {choices.map((c) => (
+          <span key={c.id} className={`sound-chip ${c.id === picked ? "on" : ""}`}>
+            <button type="button" role="radio" aria-checked={c.id === picked} onClick={() => pick(c.id)} data-tip={c.own ? (c.mine ? tr("Pick and play · you shared it") : tr("Pick and play · shared on this Taskdesk")) : tr("Pick and play")}>
+              {c.id === picked && <I.check />}
+              <span className="sound-name">{c.name}</span>
+            </button>
+            {c.removable && (
+              <button
+                type="button"
+                className="sound-x"
+                aria-label={`${tr("Remove")} ${c.name}`}
+                data-tip={tr("Remove this sound for everyone")}
+                onClick={() => {
+                  void removeOwnSound(c.id).then(
+                    () => redraw((n) => n + 1),
+                    (e) => flash((e as Error).message),
+                  );
+                }}
+              >
+                <I.close />
+              </button>
+            )}
+          </span>
+        ))}
+        <button type="button" className="sound-chip sound-add" onClick={() => file.current?.click()} data-tip={tr("An MP3, WAV or M4A up to 1 MB; everyone on this Taskdesk can pick it")}>
+          <I.plus />
+          {tr("Add a sound…")}
+        </button>
+        <input
+          ref={file}
+          type="file"
+          accept="audio/*"
+          hidden
+          onChange={(e) => {
+            void add(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+      </span>
+    </div>
+  );
+}

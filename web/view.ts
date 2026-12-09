@@ -50,6 +50,14 @@ export function viewOf(t: ViewTask, now = Date.now()): View {
 export const botAway = (t: ViewTask & { bot?: unknown }, view: View, botsOn: boolean) =>
   botsOn && !!t.bot && view === 'workflows' && !needsYou(t);
 
+/**
+ * The nightly care task (`quiet`, server retro.ts) is not listed in Needs you or Working while it has nothing for the
+ * person: its report and its run stay in its chat, Scheduled and Settings › Care. An open card, an error, a usage
+ * limit or a stop shows like any task's. The web lists it again while a search runs.
+ */
+export const quietAway = (t: ViewTask & { quiet?: boolean }, view: View) =>
+  !!t.quiet && (view === 'input' || view === 'working') && !t.asking && !['ask', 'error', 'limit', 'stopped'].includes(t.pending ?? '');
+
 /** The people side of a task (multiplayer): its owner, and for a Bot its team, manager and who it asks. */
 export type PeopleTask = { owner?: string; followers?: string[]; bot?: { team?: string[]; manager?: string | null; notify?: 'manager' | 'team' } | null };
 

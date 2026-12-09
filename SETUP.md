@@ -403,7 +403,7 @@ It installs git, ffmpeg, Node 22.18+, pnpm, Claude Code, gh, Docker CE, Playwrig
 2. **Person:** a token per Claude account (below), or one as `CLAUDE_CODE_OAUTH_TOKEN=`. Never paste a token into a chat.
 3. `TASKDESK_PUBLIC_HOSTS=<machine>.<tailnet>.ts.net` in the same file, then `sudo systemctl restart taskdesk`.
 4. `sudo tailscale serve --bg --https=443 unix:/run/taskdesk/http.sock` (the socket `TASKDESK_SOCKET` that install-server.sh sets; serve then passes the Tailscale login of each request, which Taskdesk needs to tell people apart). A tailnet ACL should let only the person's devices reach the server.
-5. **Person:** `sudo -u taskdesk -H /opt/taskdesk/kit/bin/taskdesk github login` (Taskdesk's GitHub App: a one-time code, then pick the repos the agents may change; it is the only GitHub login Taskdesk keeps, any other `gh` login is signed out).
+5. **Person:** `sudo -u taskdesk -H /opt/taskdesk/kit/bin/taskdesk github login` (Taskdesk's GitHub App: a one-time code, then pick the repos the agents may change; it is the only GitHub login Taskdesk keeps on a server, any other `gh` login there is signed out; a person's own computer keeps its own login).
 6. **Person:** `⇧B` in Taskdesk and sign in to the sites the agents need (below).
 7. Optional: the scripts in "Optional server scripts" below (hardening, limits, reboots, backups, browser exits), and "Several people" for a team.
 

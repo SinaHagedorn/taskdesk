@@ -24,6 +24,7 @@ import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
 import { jsonCached, requestUrl } from './routes/router.ts';
 import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, registerPhone, removeDevice } from './push.ts';
+import { quietAway, viewOf } from '../web/view.ts';
 import { accountsOf, addAccount, approve, deny, end, fail as failGrant, grantsOf, providers, removeAccount, retry as retryGrant } from './vault.ts';
 import { readableConnectorError } from './vaulterrors.ts';
 import { kitJson, kitText } from './kit.ts';
@@ -567,7 +568,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         // The list (tasklist.ts): slim, gzipped, with an ETag (an unchanged list is a 304 without a body);
         // `?archived=none` without the archive, which comes in pages from /api/tasks/archive.
         const listed = (t: Task) => { const s = slimTask(t); const preview = previewOf(t); return preview ? { ...s, preview } : s; };
-        if (url.pathname === '/api/tasks' && method === 'GET') return void jsonCached(req, res, listOf(shownTasks(), url).map(listed));
+        if (url.pathname === '/api/tasks' && method === 'GET') return void jsonCached(req, res, listOf(shownTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed));
         if (url.pathname === '/api/tasks/archive' && method === 'GET') {
           const page = archivePage(shownTasks(), archiveQuery(url));
           return void jsonCached(req, res, { tasks: page.tasks.map(listed), next: page.next });

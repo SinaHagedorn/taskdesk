@@ -130,6 +130,8 @@ export type Task = {
   parentTaskId?: string | null;
   /** A side chat (web/sidechats.ts): the main task it belongs to; it shows as a tab of that task, not in the lists. */
   sideOf?: string | null;
+  /** The nightly care task: its idle row stays out of Needs you and Working (web/view.ts quietAway). */
+  quiet?: boolean;
   /** How many agent mails led to this task. */
   mailHop?: number;
 };
@@ -335,6 +337,24 @@ async function voice(wav: Blob): Promise<{ id: string; seconds: number }> {
   return data as { id: string; seconds: number };
 }
 
+/** A sound everyone on this Taskdesk can pick for "Sound when a task needs you" (server/sounds.ts). */
+export type SharedSound = { id: string; name: string; by?: string; at: number; mine: boolean; /** the one who added it, or an admin */ removable?: boolean };
+
+async function addSound(file: File): Promise<SharedSound> {
+  if (viewOnly) throw new Error(VIEW_ONLY);
+  const res = await fetch(`/api/sounds?name=${encodeURIComponent(file.name || 'sound')}`, { method: 'POST', headers: { 'x-taskdesk': '1', 'content-type': 'application/octet-stream' }, body: file });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error ?? `HTTP ${res.status}`);
+  return { ...(data as SharedSound), mine: true, removable: true };
+}
+
+/** A shared sound's audio, to decode and play. */
+async function soundBytes(id: string): Promise<ArrayBuffer> {
+  const res = await fetch(`/api/sounds/${encodeURIComponent(id)}`, { headers: { 'x-taskdesk': '1' } });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.arrayBuffer();
+}
+
 async function upload(file: File): Promise<Upload> {
   if (viewOnly) throw new Error(VIEW_ONLY);
   const res = await fetch(`/api/upload?name=${encodeURIComponent(file.name || 'pasted.png')}`, { method: 'POST', headers: { 'x-taskdesk': '1' }, body: file });
@@ -384,6 +404,11 @@ export type SetupChecklist = { platform: 'mac' | 'server'; items: SetupItemView[
 const rawApi = {
   upload,
   voice,
+  /** Shared sounds for "Sound when a task needs you": list, add, the audio, remove. */
+  sounds: () => call<SharedSound[]>('GET', '/api/sounds'),
+  addSound,
+  soundBytes,
+  removeSound: (id: string) => call('DELETE', `/api/sounds/${encodeURIComponent(id)}`),
   /** Whether this Taskdesk has speech to text (voice messages need it). */
   speech: () => call<{ installed: boolean }>('GET', '/api/dictate'),
   replyVoice: (id: string, text: string, mode: 'wait' | 'continue', askId: string | undefined, voice: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, voice }),
