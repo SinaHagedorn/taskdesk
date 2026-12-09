@@ -156,6 +156,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   kitAdd: { what: "Added a connector", why: "Remove it in Connectors." },
   kitRemove: { what: "Removed a connector", why: "Add it again in Connectors." },
   kitLogin: { what: "Signed in a connector", why: SECRET },
+  install: { what: "Installed what Taskdesk needs", why: "Installed programs stay on this computer: agents need them." },
   setKey: { what: "Saved a key", why: SECRET },
   deleteKey: { what: "Deleted a key", why: SECRET },
   replaceSecret: { what: "Replaced a key", why: SECRET },

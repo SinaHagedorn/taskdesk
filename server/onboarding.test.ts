@@ -20,6 +20,9 @@ const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 const { getSettings } = await import('./settings.ts');
 const { loadStored } = await import('./setupitems.ts');
+// CI runs the suite in server mode too (TASKDESK_MODE=server): there the tour has no install step.
+const server = (await import('./mode.ts')).isServer();
+const firstStep = server ? 'model' : 'install';
 
 type View = { steps: { id: string; state: string; by?: string; value?: unknown; how: string }[]; current: string | null; finished: boolean; note?: string; then?: string };
 const agent: import('./ctx.ts').Ctx = { ...LOCAL_CTX, via: 'task-1' };
@@ -61,13 +64,15 @@ test('marks: the current step is the first open one; computer off skips the perm
 
 test('an agent skips every step and finishes the tour through the API alone', async () => {
   const first = await get();
-  assert.equal(first.current, 'install');
-  assert.deepEqual(first.steps.map((s) => s.id), ['install', 'model']);
+  assert.equal(first.current, firstStep);
+  assert.deepEqual(first.steps.map((s) => s.id), server ? ['model'] : ['install', 'model']);
   assert.equal(first.finished, false);
-  // Install is done only when everything is there (Claude Code is missing here).
-  const inst = await post({ step: 'install', action: 'done' });
-  assert.equal(inst.status, 409);
-  assert.match((inst.body as { error: string }).error, /Claude Code/);
+  if (!server) {
+    // Install is done only when everything is there (Claude Code is missing here).
+    const inst = await post({ step: 'install', action: 'done' });
+    assert.equal(inst.status, 409);
+    assert.match((inst.body as { error: string }).error, /Claude Code/);
+  }
   for (const s of first.steps) {
     const r = await post({ step: s.id, action: 'skip' });
     assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -114,7 +119,7 @@ test('done runs the effect, and is refused while it is not true', async () => {
   // The person's own clicks are marked as the person's.
   const p = (await post({ step: 'practice', action: 'done' }, LOCAL_CTX)).body as View;
   assert.equal(p.steps.find((s) => s.id === 'practice')?.by, 'person');
-  assert.equal(p.current, 'install');
+  assert.equal(p.current, firstStep);
   // An outside agent over plain HTTP says who it is.
   const o = (await post({ step: 'practice', action: 'skip', by: 'agent' }, LOCAL_CTX)).body as View;
   assert.equal(o.steps.find((s) => s.id === 'practice')?.by, 'agent');
