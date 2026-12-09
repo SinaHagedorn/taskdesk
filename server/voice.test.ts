@@ -196,3 +196,15 @@ test('a new task with a voice message: a text sent while it is held shows below 
   assert.equal(users()[0].kind === 'user' && users()[0].text, 'Bitte den Header grün machen.');
   assert.equal(users()[1].kind === 'user' && users()[1].text, 'Für Taskdesk');
 });
+
+test('a failed transcription names a recording the agent gets a copy of: only one sent to its own task', () => {
+  voice._resetVoice(async () => 'x');
+  const v = voice.saveVoice(wav(1), 'bob');
+  assert.equal(voice.claimVoice(v.id, 'task-a'), true);
+  const msg = voice.voiceForAgent('', { state: 'failed', text: '', error: 'down' }, v.id);
+  assert.deepEqual(voice.taskVoiceFiles(msg, 'task-a'), [voice.voiceFile(v.id)]);
+  assert.deepEqual(voice.taskVoiceFiles(msg, 'task-b'), [], 'another task does not get it');
+  const other = voice.saveVoice(wav(1), 'bob');
+  assert.deepEqual(voice.taskVoiceFiles(`see ${voice.voiceFile(other.id)}`, 'task-a'), [], 'a recording not sent anywhere');
+  assert.deepEqual(voice.taskVoiceFiles(`see ${voice.voiceFile(v.id).replace('.wav', '.json')}`, 'task-a'), [], 'only the audio');
+});

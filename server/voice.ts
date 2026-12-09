@@ -7,6 +7,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
 import { cleanup, transcribe } from './dictate.ts';
+import { uploadPaths } from './uploadpaths.ts';
 
 const DIR = path.join(DATA_DIR, 'voice');
 
@@ -94,6 +95,19 @@ export function voiceAudio(id: string): string | null {
 
 /** Where the audio is (for the agent when the transcription failed). */
 export const voiceFile = (id: string) => wavPath(id);
+
+/**
+ * The recordings a message to this task names (voiceForAgent's path after a failed transcription). <data>/voice is the
+ * service's own (0700), so a session that runs as another user (multiplayer, the Mac) gets them copied like dropped
+ * files (runner.ts shareUploads, macplace.ts sendUploadsToMac). Only a recording sent to this very task: a path to
+ * another task's recording, written into a message, shares nothing.
+ */
+export function taskVoiceFiles(message: string, taskId: string): string[] {
+  return uploadPaths(message, DIR + path.sep, (p) => {
+    const m = /^([a-f0-9-]{36})\.wav$/.exec(path.relative(DIR, path.resolve(p)));
+    return !!m && voiceTask(m[1]) === taskId && !!fs.statSync(wavPath(m[1]), { throwIfNoEntry: false })?.isFile();
+  });
+}
 
 /** The transcript (cleaned up like dictation). Transcribes once; later calls and a restart get the saved result. */
 export function voiceResult(id: string): Promise<VoiceResult> {

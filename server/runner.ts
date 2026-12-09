@@ -92,7 +92,7 @@ import {
   syncAsking,
   updateTask,
 } from './store.ts';
-import { joinVoice, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
+import { joinVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
 import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
 
@@ -1511,15 +1511,15 @@ function uploadsForSession(task: Task, place: Place, owner: Person | null, messa
 }
 
 /**
- * Multiplayer: files dropped into a message live in the service's uploads folder, which the owner's user cannot
- * read. Copies each one the message names into the owner's ~/tmp/taskdesk-uploads (through the wrapper, as them)
- * and points the message there. A file that cannot be copied keeps its path (the agent then says it cannot read it).
+ * Multiplayer: files dropped into a message live in the service's uploads folder (voice recordings in its voice
+ * folder), which the owner's user cannot read. Copies each one the message names into the owner's
+ * ~/tmp/taskdesk-uploads (through the wrapper, as them) and points the message there. A file that cannot be copied keeps its path (the agent then says it cannot read it).
  */
 async function shareUploads(owner: Person, cwd: string, taskId: string, message: string, incognito = false): Promise<string> {
   const root = path.join(DATA_DIR, 'uploads') + path.sep;
   const isFile = (p: string) => { const real = path.resolve(p); return real.startsWith(root) && !!fs.statSync(real, { throwIfNoEntry: false })?.isFile(); };
   let out = message;
-  for (const from of uploadPaths(message, root, isFile)) {
+  for (const from of [...uploadPaths(message, root, isFile), ...taskVoiceFiles(message, taskId)]) {
     const real = path.resolve(from);
     const name = uploadCopyName(real);
     // runAs throws on a bad person or folder: then the file keeps its path, as for a failed copy.

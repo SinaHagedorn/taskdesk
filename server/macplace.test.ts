@@ -193,6 +193,21 @@ test('a file dropped into a message goes to the Mac: the message names its copy 
   assert.equal(await mp.sendUploadsToMac('ann', 't7', 'no files here'), 'no files here');
 });
 
+test('a voice message whose transcription failed: its audio goes to the Mac too, for its own task only', async () => {
+  const voice = await import('./voice.ts');
+  voice._resetVoice(async () => '');
+  const head = Buffer.alloc(44 + 3200);
+  head.write('RIFF', 0);
+  head.write('WAVE', 8);
+  const v = voice.saveVoice(head, 'ann');
+  voice.claimVoice(v.id, 't8');
+  const said = voice.voiceForAgent('', { state: 'failed', text: '', error: 'down' }, v.id);
+  const onMac = path.join(dir, 'tmp', 'taskdesk-uploads', `voice-${v.id}.wav`);
+  assert.equal(await mp.sendUploadsToMac('ann', 't8', said), said.replace(voice.voiceFile(v.id), onMac));
+  assert.deepEqual(fs.readFileSync(onMac), head);
+  assert.equal(await mp.sendUploadsToMac('ann', 't9', said), said, 'another task keeps the path');
+});
+
 test('an agent asks with a card; it is shown once', () => {
   const task = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as never);
   const r = streams.proposeMacMove(task, 'anns-mac');
