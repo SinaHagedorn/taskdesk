@@ -3,6 +3,7 @@ import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { getSettings, languageOf, memoryModeOf, saveSettings, sidebarOf, useMacOf } from '../settings.ts';
+import { fallbackOf } from '../fallback.ts';
 import { awakeSettingChanged } from '../awake.ts';
 import { isAdmin } from '../authz.ts';
 import { ROUTE_MODES, type RouteMode } from '../modelroute.ts';
@@ -73,6 +74,12 @@ export function register(router: Router) {
         if (typeof body.routeMode === 'string' && Object.keys(body).length === 1) {
           if (!ROUTE_MODES.includes(body.routeMode as RouteMode)) return json(res, 400, { error: 'routeMode must be economy, balanced or quality' });
           return json(res, 200, saveSettings({ routeMode: body.routeMode as RouteMode }));
+        }
+        // The order of the person's subscriptions (Automatic, and which one takes over at a limit): each person's own.
+        if (body.fallback && typeof body.fallback === 'object' && Object.keys(body).length === 1) {
+          const by = (body.fallback as { by?: unknown }).by;
+          if (by !== undefined && by !== 'order' && by !== 'room') return json(res, 400, { error: 'fallback.by must be order or room' });
+          return json(res, 200, saveSettings({ fallback: fallbackOf({ ...getSettings().fallback, ...(body.fallback as object) }) }));
         }
         // When new turns go to the person's paired computer (placement.ts) is each person's own too.
         if (typeof body.useMac === 'string' && Object.keys(body).length === 1) {

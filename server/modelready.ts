@@ -9,6 +9,8 @@ import { agyBin } from './antigravity.ts';
 import { KINDS, codexBin, engineOf, listProviders, providerStatus, readKeyFor, type Provider } from './providers.ts';
 import { getSettings } from './settings.ts';
 import { isServer } from './mode.ts';
+import { isMultiplayer } from './people.ts';
+import { isSubscription, orderSubscriptions } from './fallback.ts';
 
 /** Is the Claude Code binary there (`bin`: an absolute path, or a name on the PATH)? */
 export function binInstalled(bin: string): boolean {
@@ -65,17 +67,49 @@ export function looksReady(p: Provider, person: string | null): boolean {
   return !!KINDS[p.kind].keyOptional || !!readKeyFor(p.key, person);
 }
 
+/** Has this provider an API key for the person (pay per use)? Single-user Codex also bills OPENAI_API_KEY from the
+ *  service's env (codexClient passes it through); on a shared server only the owner's own key counts. */
+export const hasApiKey = (p: Provider, person: string | null) => !!readKeyFor(p.key, person) || (p.kind === 'codex' && !isMultiplayer() && !!process.env.OPENAI_API_KEY);
+
+/** Is this provider one of the person's subscriptions (Claude, ChatGPT plan, Google plan; fallback.ts)? */
+export const subscriptionOf = (p: Provider, person: string | null) => isSubscription(p, hasApiKey(p, person));
+
 /**
- * The provider a new task starts on when none was picked: the one the person made default (⇧A), else Claude when they
- * have a Claude login, else the first other provider that has its key. Claude when nothing fits (the task then says
- * what is missing). Same result as before for everyone with a Claude account.
+ * The person's subscriptions in their order (Settings › Models: their own order, else their default provider first,
+ * then by name). Not checked for readiness.
+ */
+export function subscriptionsFor(person: string | null, providers: Provider[] = listProviders()): Provider[] {
+  const s = getSettings(person);
+  return orderSubscriptions(providers.filter((p) => subscriptionOf(p, person)), s.fallback.order, s.use?.provider ?? null);
+}
+
+/** The first subscription that looks ready (no network call), for Automatic's start; null when the person has none. */
+export function firstSubscription(person: string | null, providers: Provider[] = listProviders()): Provider | null {
+  return subscriptionsFor(person, providers).find((p) => looksReady(p, person)) ?? null;
+}
+
+/**
+ * Where an automatic task starts until its router picks (runner.ts routeStart, which may move it to another
+ * subscription with room): the person's first ready subscription, on its strong model (Claude: Opus; others: their
+ * default until the pick). Null when the person has no ready subscription (then no Automatic).
+ */
+export function autoStart(person: string | null, providers: Provider[] = listProviders()): { provider: string; model: string } | null {
+  const p = firstSubscription(person, providers);
+  return p ? { provider: p.id, model: p.kind === 'claude' ? 'opus' : '' } : null;
+}
+
+/**
+ * The provider a new task starts on when none was picked: the one the person made default (⇧A), else their first ready
+ * subscription (their order), else the first other provider that has what it needs. No vendor comes first by itself.
+ * The first provider when nothing fits (the task then says what is missing).
  */
 export function defaultProvider(person: string | null, providers: Provider[] = listProviders()): { provider: string; model?: string } {
   const use = getSettings(person).use;
   if (use && providers.some((p) => p.id === use.provider)) return use;
-  if (looksReady(providers.find((p) => p.kind === 'claude') ?? providers[0], person)) return { provider: 'claude' };
-  const other = providers.find((p) => p.kind !== 'claude' && looksReady(p, person));
-  return other ? { provider: other.id } : { provider: 'claude' };
+  const sub = firstSubscription(person, providers);
+  if (sub) return { provider: sub.id };
+  const other = providers.find((p) => looksReady(p, person));
+  return { provider: (other ?? providers[0]).id };
 }
 
 /**
@@ -87,7 +121,7 @@ export function smallAskProvider(person: string | null, providers: Provider[] = 
   const use = defaultProvider(person, providers);
   const p = providers.find((x) => x.id === use.provider);
   if (p && p.kind !== 'claude' && looksReady(p, person)) return use;
-  const other = providers.find((x) => x.kind !== 'claude' && looksReady(x, person));
+  const other = [...subscriptionsFor(person, providers), ...providers].find((x) => x.kind !== 'claude' && looksReady(x, person));
   return other ? { provider: other.id } : null;
 }
 

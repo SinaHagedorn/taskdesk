@@ -60,6 +60,42 @@ function saveToken(t, file = TOKEN_FILE) {
   fs.renameSync(tmp, file)
 }
 
+/**
+ * The key name connectors use for the app's token: `Authorization: Bearer ${GITHUB_APP_TOKEN}`. It is not in the key
+ * store; the kit and the gateway read it from the person's github-app.json each call (`appTokenAt`), so the connector
+ * always gets the token Taskdesk renewed last and reaches the same repositories as gh and git.
+ */
+export const APP_TOKEN_KEY = 'GITHUB_APP_TOKEN'
+
+/** The app's current access token in a person's config folder, or null when there is none or it has ended. */
+export function appTokenAt(dir = CONFIG_DIR, now = Date.now()) {
+  const t = loadToken(path.join(dir, 'github-app.json'))
+  if (!t) return null
+  return t.expires_at && t.expires_at <= now ? null : t.access_token
+}
+
+/** GitHub's own MCP server, signed in with the app's token: the one GitHub connector of a person. */
+export const CONNECTOR_NAME = 'github'
+export const MCP_URL = 'https://api.githubcopilot.com/mcp/'
+export const appConnector = () => ({
+  source: 'github-app',
+  registryName: 'io.github.github/github-mcp-server',
+  trust: 'vendor',
+  title: 'GitHub',
+  type: 'http',
+  url: MCP_URL,
+  headers: { Authorization: `Bearer \${${APP_TOKEN_KEY}}` },
+})
+
+/** A connector that talks to GitHub's MCP server (any name, any key). */
+export const isGithubMcp = c => {
+  try {
+    return new URL(c?.url ?? '').host === new URL(MCP_URL).host
+  } catch {
+    return false
+  }
+}
+
 /** A token answer from GitHub → the record we keep (times as epoch ms). */
 export function record(answer, now = Date.now(), login = null) {
   return {
@@ -119,7 +155,7 @@ export function onlyAppLogin({ file = TOKEN_FILE, cli = ghCli, gh = giveToGh } =
 }
 
 /** The device code sign-in: prints the code and the page, waits for the person, saves the token, then the repo choice. */
-export async function login({ log = console.log, fetchImpl = fetch, file = TOKEN_FILE, waitForRepos = true, gh = giveToGh, cli = ghCli, pause = sleep } = {}) {
+export async function login({ log = console.log, fetchImpl = fetch, file = TOKEN_FILE, waitForRepos = false, gh = giveToGh, cli = ghCli, pause = sleep } = {}) {
   const start = await post('https://github.com/login/device/code', { client_id: APP.clientId }, fetchImpl)
   if (start.error) throw new Error(`GitHub refused the sign-in: ${start.error_description || start.error}`)
   log('Sign in to GitHub for Taskdesk.')
@@ -165,8 +201,9 @@ async function repoChoice(token, { log, fetchImpl, wait, pause = sleep }) {
     log(`Taskdesk can use ${r.repos.length} repositor${r.repos.length === 1 ? 'y' : 'ies'}. Add or remove some at https://github.com/settings/installations`)
     return
   }
+  log('Bug reports work now: Taskdesk opens issues on its own repository as you.')
   log('')
-  log('Now pick the repositories Taskdesk may work in (all, or only some):')
+  log('Agents should code for you too? Pick the repositories they may work in (optional, all or only some):')
   log(INSTALL_URL)
   if (!wait) return
   const until = Date.now() + 15 * 60_000
@@ -200,9 +237,25 @@ export async function refresh({ fetchImpl = fetch, file = TOKEN_FILE, force = fa
   return 'renewed'
 }
 
+/** The person's one GitHub connector follows the app login (adoptGithubConnector in lib/connectors.mjs). */
+async function connector({ log = false } = {}) {
+  if (!loadToken()) return
+  try {
+    const { adoptGithubConnector } = await import('./connectors.mjs')
+    const r = adoptGithubConnector()
+    if (r.added) console.log(`GitHub connector "${CONNECTOR_NAME}" added: it uses this sign-in, so it reaches the same repositories.`)
+    for (const n of r.removed) console.log(`Removed the GitHub connector ${n} (it used its own key; ${CONNECTOR_NAME} replaces it).`)
+    if (r.keys.length) console.log(`Deleted keys only those used: ${r.keys.join(', ')}`)
+    else if (log && !r.added && !r.removed.length) console.log(`GitHub connector "${CONNECTOR_NAME}" uses this sign-in.`)
+  } catch (e) {
+    console.error(`Could not set up the GitHub connector: ${e.message}`)
+  }
+}
+
 export async function githubCommand(sub, flags = {}) {
   if (sub === 'login') {
-    await login({ waitForRepos: !flags.noWait })
+    await login({ waitForRepos: !!flags.wait })
+    await connector({ log: true })
     return
   }
   if (sub === 'refresh') {
@@ -212,6 +265,7 @@ export async function githubCommand(sub, flags = {}) {
     const r = await refresh({ force: !!flags.force })
     if (!flags.quiet || r === 'expired') console.log(r === 'expired' ? 'The GitHub sign-in ended: sign in again (taskdesk github login).' : r)
     if (r === 'expired') process.exitCode = 2
+    else await connector({ log: !flags.quiet })
     return
   }
   if (sub === 'status' || !sub) {

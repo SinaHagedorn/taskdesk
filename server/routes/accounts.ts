@@ -45,7 +45,7 @@ import { getPerson, isMultiplayer } from '../people.ts';
 import { deleteProviderKey, writeProviderKey } from '../tokenstore.ts';
 import { setLocalKey } from '../providers.ts';
 import { openTerminal } from '../terminal.ts';
-import { invalidateClaudeLogin } from '../modelready.ts';
+import { autoStart, invalidateClaudeLogin, subscriptionsFor } from '../modelready.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
 import { forwardedHost } from '../identity.ts';
@@ -237,7 +237,15 @@ export function register(router: Router) {
     }
     if (parts[1] === 'models') return json(res, 200, await allModels());
     if (parts[1] === 'providers' && parts.length === 2) {
-      if (method === 'GET') return json(res, 200, { providers: await Promise.all(listProviders().map((p) => providerStatus(p, ctx.person).then((st) => withLimit(st, ctx.person)))), use: shownUse(getSettings().use) });
+      // `subscriptions`: the person's subscriptions in their order (Automatic and the fallback at a limit, fallback.ts);
+      // `fallback`: their order and whether the one with the most room left goes first.
+      if (method === 'GET')
+        return json(res, 200, {
+          providers: await Promise.all(listProviders().map((p) => providerStatus(p, ctx.person).then((st) => withLimit(st, ctx.person)))),
+          use: shownUse(getSettings().use),
+          subscriptions: subscriptionsFor(ctx.person).map((p) => p.id),
+          fallback: getSettings(ctx.person).fallback,
+        });
       if (method === 'POST') {
         const body = await readBody(req);
         if (!editsProviders(ctx) && !addsDefault(body)) return json(res, 403, { error: PROVIDERS_ADMIN });
@@ -340,10 +348,11 @@ export function register(router: Router) {
       // The default for new tasks; tasks stopped by a usage limit move to it.
       const body = await readBody(req);
       if (isMultiplayer() && !ctx.person) return json(res, 403, { error: 'Only a signed-in person can change this.' });
-      // Automatic (modelroute.ts): the saved default is empty again; limited tasks go on on Claude.
+      // Automatic (modelroute.ts): the saved default is empty again; limited tasks go on on the first ready subscription.
       if (isAuto(body)) {
         saveSettings({ use: null }, ctx.person);
-        return json(res, 200, { ok: true, use: shownUse(null), resumed: asPerson(ctx.person, () => resumeLimited({ provider: 'claude', model: 'opus' }, body.move !== false)) });
+        const start = autoStart(ctx.person) ?? { provider: 'claude', model: 'opus' };
+        return json(res, 200, { ok: true, use: shownUse(null), resumed: asPerson(ctx.person, () => resumeLimited(start, body.move !== false)) });
       }
       const want = String(body.provider ?? 'claude');
       if (!listProviders().some((x) => x.id === want)) return json(res, 400, { error: `No provider "${want}".` });

@@ -27,7 +27,7 @@ import { memorySync, saveMemoryConfig, loadMemoryConfig, CONFIG_FILE as MEMORY_C
 import { watch } from '../lib/watch.mjs'
 import { afterFirstLogin, startFirstLoginWatch } from '../lib/first-login.mjs'
 import { login } from '../lib/login.mjs'
-import { githubCommand } from '../lib/github.mjs'
+import { appTokenAt, githubCommand, loadToken } from '../lib/github.mjs'
 import { googleAccount, recordSignin, setMaxAge, signinState } from '../lib/signin.mjs'
 import { update, versionLines } from '../lib/update.mjs'
 import { BIN, CONFIG_DIR, HOME, KIT, NODE, readJson, tryRun, writeJson } from '../lib/util.mjs'
@@ -84,7 +84,7 @@ Connectors
                              ended on and saves the login
 
 Keys (macOS Keychain, service "taskdesk"; on Linux ~/.config/taskdesk/secrets.json, mode 600)
-  secret set <NAME>          store a key (hidden input; --from-gh takes the GitHub CLI login;
+  secret set <NAME>          store a key (hidden input;
                              --stdin reads it from a pipe)
   secret list [--json|--all] names of stored keys (never values); --all: every service; --json: every service,
                              when stored and the last check
@@ -94,7 +94,8 @@ Keys (macOS Keychain, service "taskdesk"; on Linux ~/.config/taskdesk/secrets.js
   secret rm <NAME>           delete a key
 
 GitHub (Taskdesk's GitHub App: only the repositories you pick, lib/github.mjs)
-  github login [--no-wait]   sign in with a one-time code, hand the token to gh and git, then pick the repositories
+  github login [--wait]      sign in with a one-time code (enough for bug reports), hand the token to gh and git;
+                             agents code only in repositories you pick on GitHub (--wait: wait for that choice)
   github refresh [--quiet]   renew the 8-hour token when it ends within the hour (--force: now); signs out
                              any gh login that did not come through the app (the only way allowed)
   github status              who is signed in, until when, and the repositories Taskdesk can use
@@ -241,6 +242,13 @@ async function main() {
     case 'add': {
       const [input] = positional()
       if (!input) throw new Error('taskdesk add <name|url> [--name n] [--client-id id [--client-secret-key KEY_NAME]]')
+      // GitHub: one connector per person, on the GitHub App login (lib/github.mjs), never a key of its own.
+      if (input === 'github' || /^https:\/\/api\.githubcopilot\.com\//.test(input)) {
+        if (!loadToken()) throw new Error('Sign in first: taskdesk github login (it adds the github connector).')
+        const { adoptGithubConnector } = await import('../lib/connectors.mjs')
+        adoptGithubConnector()
+        return console.log('GitHub connector "github" uses your Taskdesk GitHub App sign-in (only the repositories you picked).')
+      }
       await addConnector(input, { name: opt('--name'), account: opt('--account'), email: opt('--email'), clientId: opt('--client-id'), clientSecretKey: opt('--client-secret-key') })
       return
     }
@@ -341,6 +349,13 @@ async function main() {
         const logins = loadLogins()
         const rows = Object.entries(loadConnectors()).sort(([a], [b]) => a.localeCompare(b)).map(([n, c]) => {
           const l = logins[n]
+          // The GitHub connector signs in with the GitHub App login (lib/github.mjs), which Taskdesk renews itself:
+          // a login row, never a key to replace.
+          if (c.source === 'github-app') {
+            const t = loadToken()
+            const ok = !!appTokenAt()
+            return { name: n, kind: 'login', signedIn: ok, state: ok ? 'ok' : 'needs-login', ...(t?.expires_at ? { expiresAt: new Date(t.expires_at).toISOString() } : {}), renews: !!t?.refresh_token, ...(ok ? {} : { error: 'not signed in to GitHub: taskdesk github login', errorAt: new Date().toISOString() }) }
+          }
           // open: a server that answers without a sign-in (and none was made, and it has not asked for one since).
           const kind = c.type === 'stdio' ? 'local' : secretsOf(c).length ? 'key' : isOpen(c, l) ? 'open' : 'login'
           // keys: the names of the stored keys it uses (Logins offers "Replace" right on the connector); email: the
@@ -437,12 +452,8 @@ async function main() {
       if (!name) throw new Error('taskdesk secret set|rm <NAME>')
       checkItem(DEFAULT_SERVICE, name)
       if (sub === 'set' && rest.includes('--from-gh')) {
-        // Reuses the GitHub CLI login, so no token has to be created or pasted.
-        const r = tryRun('gh', ['auth', 'token'])
-        if (!r.ok || !r.out.trim()) throw new Error('gh is not logged in (run: gh auth login).')
-        setSecret(name, r.out.trim())
-        console.log(`Stored ${name} from the GitHub CLI login. Run taskdesk apply to connect what was waiting for it.`)
-        return
+        // The GitHub CLI holds the GitHub App's 8-hour token now (lib/github.mjs); a copy as a key would stop working.
+        throw new Error('GitHub needs no key: taskdesk github login signs in git, gh and the github connector together.')
       }
       if (sub === 'set' && flag('--stdin')) {
         const value = fs.readFileSync(0, 'utf8').replace(/\r?\n$/, '')
@@ -475,7 +486,7 @@ async function main() {
     case 'github': {
       // GitHub sign-in through Taskdesk's GitHub App (lib/github.mjs): only the repositories the person picks.
       const [sub] = positional()
-      return githubCommand(sub, { quiet: flag('--quiet'), force: flag('--force'), noWait: flag('--no-wait') })
+      return githubCommand(sub, { quiet: flag('--quiet'), force: flag('--force'), wait: flag('--wait') })
     }
     case 'max-age': {
       // A Google account connector signed in for at most <days> (lib/signin.mjs): then the kit forgets the sign-in.

@@ -120,7 +120,7 @@ export function ModelPicker({
               )}
               <button type="button" className={`pick-row ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => onPick({ provider: r.provider, model: r.id })}>
                 <span className="pick-name">{r.label}</span>
-                {r.provider === 'auto' && <span className="pick-path">Opus or Sonnet, per task</span>}
+                {r.provider === 'auto' && <span className="pick-path">Your subscriptions, strong or fast model per task</span>}
                 {!r.typed && r.label !== r.id && r.id && r.provider !== 'claude' && r.provider !== 'auto' && <span className="pick-path">{r.id}</span>}
                 {key({ provider: r.provider, model: r.id }) === key(current) && (
                   <span className="pick-check">

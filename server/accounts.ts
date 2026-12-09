@@ -910,6 +910,20 @@ function accountFor(person: string | null): RegAccount | null {
   });
 }
 
+/**
+ * Room left on the Claude account this person's next task would use, in percent (100 minus its fullest window), or
+ * null when no numbers are known. For the subscription order "most room left" (fallback.ts).
+ */
+export async function claudeRoomFor(person: string | null): Promise<number | null> {
+  const room = (u: Usage | null | undefined) => {
+    const w = [u?.fiveHour, u?.sevenDay].filter((x): x is Window => !!x && !(x.resetsAt && x.resetsAt <= Date.now()));
+    return u && (u.fiveHour || u.sevenDay) ? Math.max(0, 100 - Math.max(0, ...w.map((x) => x.pct))) : null;
+  };
+  if (isMultiplayer()) return room(accountFor(person)?.usage);
+  const list = await listAccounts().catch(() => [] as Account[]);
+  return room(list.find((a) => a.active)?.usage);
+}
+
 /** Can this person's tasks use some Claude account now? */
 export const accountReadyFor = (person: string) => !!accountFor(person);
 

@@ -717,7 +717,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'use_provider',
-      `Make new tasks${multi ? ` of ${n}` : ''} run on a provider and model (id from list_accounts: claude, openrouter, codex, ollama, …; provider "auto" = Automatic: Taskdesk picks Opus or Sonnet per task). With thisTask: true, move only this task (it goes on there from the next message). Other tasks stay where they are.`,
+      `Make new tasks${multi ? ` of ${n}` : ''} run on a provider and model (id from list_accounts: claude, openrouter, codex, ollama, …; provider "auto" = Automatic: Taskdesk picks one of the person's subscriptions (their order or the one with the most room left) and its strong or fast model per task). With thisTask: true, move only this task (it goes on there from the next message). Other tasks stay where they are.`,
       { provider: z.string(), model: z.string().optional().describe('Model id; default: the first model of the provider'), thisTask: z.boolean().optional() },
       async (args) => {
         if (args.thisTask) return call('POST', `/api/tasks/${taskId}/model`, { provider: args.provider, model: args.model });

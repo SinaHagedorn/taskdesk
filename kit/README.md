@@ -227,7 +227,7 @@ Some things only exist in the account and stay there: claude.ai chats and projec
 | `taskdesk login <name>` | Log a connector in now and check it works |
 | `taskdesk rename <old> <new>` | Rename a connector (e.g. to `notion-work`), keeping its login |
 | `taskdesk list` · `remove <name>` · `apply` | Manage your connectors |
-| `taskdesk secret set <NAME>` · `list` · `rm` · `import <file>` | Keys in the Keychain (`secret set GITHUB_TOKEN --from-gh` takes the GitHub CLI login) |
+| `taskdesk secret set <NAME>` · `list` · `rm` · `import <file>` | Keys in the Keychain (GitHub needs none: `taskdesk github login`) |
 | `taskdesk account add` · `accounts` · `use <account>` | Saved logins: terminal, desktop app, Claude in Chrome |
 | `taskdesk chrome [use <account>]` · `chrome profiles <name…\|all>` | Which account Claude in Chrome uses per Chrome profile; switch only Chrome; which profiles `use` switches |
 | `taskdesk switch` | Merge everything and restart the desktop app |

@@ -49,7 +49,7 @@ import { browserExpected, browserFor, browserReady, macOnline, onHandBack, profi
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, personHome, restoreMcpToken } from './authz.ts';
 import { afterTurnHandover } from './handover.ts';
 import { taskVaults } from './vaultmcp.ts';
-import { accountProblemHit, accountReadyFor, accountWorked, checkCappedAccounts, claudeConfigured, claudeLogin, loginFor, placeClaudeToken, sharedLogin, placeGhToken, serverAccountReady, serverLimitHit, serverTokenRejected } from './accounts.ts';
+import { accountProblemHit, accountReadyFor, claudeRoomFor, accountWorked, checkCappedAccounts, claudeConfigured, claudeLogin, loginFor, placeClaudeToken, sharedLogin, placeGhToken, serverAccountReady, serverLimitHit, serverTokenRejected } from './accounts.ts';
 import { AUTH_ERROR, accountProblem, autoSwitchOn } from './serveraccounts.ts';
 import { caps, hubName, isServer } from './mode.ts';
 import { boxFor, incognitoAvailable, INCOGNITO_CONTINUE, INCOGNITO_HOME, INCOGNITO_ONLY_HERE, INCOGNITO_UPLOADS } from './incognito.ts';
@@ -71,9 +71,9 @@ import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSample
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, bridgeServer, type AcpChild } from './antigravity.ts';
-import { type Provider, KINDS, agyRun, providerStatus, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
-import { LimitBook, firstLive, flatRate, quotaText, rankFallbacks, resetsIn, signedOutError } from './fallback.ts';
-import { looksReady, smallAskProvider } from './modelready.ts';
+import { type Provider, KINDS, agyRun, providerStatus, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
+import { LimitBook, byRoom, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
+import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
   type ChatEvent,
   type SessionRef,
@@ -142,43 +142,78 @@ const providerLimits = new LimitBook();
 /** When a provider's runtime limit ends for this person (ms), or null when it is not limited. */
 export const providerLimitedUntil = (person: string | null | undefined, provider: string): number | null => providerLimits.until(person ?? null, provider);
 
-/**
- * A task hit its quota: the next best provider that is ready for its owner and can run where the task runs (Claude
- * first). `flatOnly` (Claude itself is out): only providers not paid per use (fallback.ts `flatRate`). Null when none
- * fits; the task then waits as before.
- */
 /** Can a new turn of this person run on Claude now? Server: a usable account. Mac: a login whose limit is not hit. */
 function claudeReadyFor(person: string | null): boolean {
   if (isServer()) return isMultiplayer() ? !!person && accountReadyFor(person) : serverAccountReady();
   return claudeConfigured(person) && !providerLimits.limited(person, 'claude');
 }
 
-async function limitFallback(task: Task, flatOnly = false): Promise<Provider | null> {
+/** Resolves to `fallback` when `p` takes longer than `ms`. */
+const orElse = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    p.then(
+      (v) => (clearTimeout(timer), resolve(v)),
+      () => (clearTimeout(timer), resolve(fallback)),
+    );
+  });
+
+/**
+ * The subscription a task of this person goes to (fallback.ts): Automatic's pick, and the next one when its provider is
+ * out of quota or signed out. Only subscriptions (Claude, ChatGPT, Google; never pay per use or local models) that are
+ * ready for the owner, can run where the task runs and are not limited, in the person's order or most room left first
+ * (Settings › Models), and only one whose live check passes (signed in, no window at 100 %). `except`: the provider it
+ * leaves. Null when none fits; the task then waits as before.
+ */
+async function pickSubscription(task: Task, except: string | null): Promise<Provider | null> {
   if (task.incognito) return null;
   const person = task.owner ?? null;
   const place = placeOf(task);
   const away = isRemote(place) || isMacPlace(place);
-  const ready = (p: Provider) => {
+  const ok = (p: Provider) => {
+    if (p.id === except || providerLimits.limited(person, p.id)) return false;
     if (away && elsewhereProblem(p, place.name, '')) return false;
     if (isMultiplayer() && !can(engineOf(p), 'sharedServer')) return false;
-    // Single-user Codex bills an API key from the service's env too (codexClient passes OPENAI_API_KEY through); on a
-    // shared server it never does (only the owner's own key or their ChatGPT plan).
-    if (flatOnly && !flatRate(p, !!readKeyFor(p.key, person) || (p.kind === 'codex' && !isMultiplayer() && !!process.env.OPENAI_API_KEY))) return false;
-    // A local model server without a model set would only fail: never picked by itself.
-    if ((p.kind === 'ollama' || p.kind === 'lmstudio') && !p.models[0]) return false;
-    if (p.kind === 'claude') return claudeReadyFor(person);
-    return looksReady(p, person);
+    return p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person);
   };
-  const ids = rankFallbacks(task.provider || 'claude', listProviders().map((p) => ({ id: p.id, kind: p.kind, ready: ready(p) })), (id) => providerLimits.limited(person, id));
-  // Only a provider that really works now: signed in (Codex, Antigravity), its server running (local models).
-  const id = await firstLive(ids, async (id) => {
-    const p = getProvider(id);
-    if (p.kind === 'claude') return true;
-    const s = await providerStatus(p, person);
-    return s.ready && !s.usage?.some((u) => u.pct >= 100 && (!u.resetsAt || u.resetsAt > Date.now()));
-  });
-  return id ? getProvider(id) : null;
+  let subs = subscriptionsFor(person).filter(ok);
+  const status = new Map<string, Promise<Awaited<ReturnType<typeof providerStatus>> | null>>();
+  const statusOf = (p: Provider) => {
+    if (!status.has(p.id)) status.set(p.id, orElse(providerStatus(p, person), 40_000, null));
+    return status.get(p.id)!;
+  };
+  if (getSettings(person).fallback.by === 'room' && subs.length > 1) {
+    const rooms = new Map(await Promise.all(subs.map(async (p) => [p.id, p.kind === 'claude' ? await orElse(claudeRoomFor(person), 15_000, null) : roomOf((await statusOf(p))?.usage)] as const)));
+    const order = byRoom(subs.map((p) => p.id), (id) => rooms.get(id) ?? null);
+    subs = order.map((id) => subs.find((p) => p.id === id)!);
+  }
+  for (const p of subs) {
+    if (p.kind === 'claude') return p;
+    const st = await statusOf(p);
+    if (st?.ready && roomOf(st.usage) !== 0) return p;
+  }
+  return null;
 }
+
+/** The model a task runs on after it moved to `to`: the one it had there before (back from a limit), else for an
+ *  automatic task the same tier (strong or fast) on `to`, else `to`'s first model. */
+async function modelOn(to: Provider, task: Task): Promise<string> {
+  if (task.limitFrom?.provider === to.id) return task.limitFrom.model;
+  if (task.route && task.route.pick !== 'pending') {
+    const tiers = await tierModelsFor(to, task.owner ?? null);
+    return task.route.pick === 'sonnet' ? tiers.fast : tiers.strong;
+  }
+  if (to.kind === 'claude') return 'opus';
+  return to.models[0] ?? KINDS[to.kind].models[0] ?? '';
+}
+
+/** Where a task that moves because of a limit goes back to: the subscription it was on first (kept across hops); none
+ *  when it moves back there now. */
+function backOf(task: Task, from: Provider, to: Provider, until?: number): Task['limitFrom'] {
+  const first = task.limitFrom ?? (subscriptionOf(from, task.owner ?? null) ? { provider: from.id, model: task.model, ...(until ? { until } : {}) } : null);
+  return first && first.provider !== to.id ? first : null;
+}
+
 /** The Claude Code process ended without a reason we know (a bare "exited with code 1": a crash, an OOM kill, a cut
  *  connection), the API or the network failed for a short time (overloaded, a 5xx, a reset connection), or the
  *  session the task resumes is gone (SESSION_LOST: the next try starts a new session with a handover). The task tries
@@ -1212,12 +1247,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     ...(by === 'person' ? { autoTurns: 0 } : {}),
   });
   const fromPerson = by === 'person' && !redelivered;
-  // Automatic model (modelroute.ts): the start pick before the first turn; "use opus" from the person moves up.
-  if (task.route && getProvider(task.provider).kind === 'claude') {
+  // Automatic (modelroute.ts): the start pick (subscription and model) before the first turn; "use opus" moves up.
+  if (task.route && subscriptionOf(getProvider(task.provider), task.owner ?? null)) {
     if (task.route.pick === 'pending') await routeStart(task.id, text);
     else if (fromPerson) {
       const why = upgradeReason(task.route, { personText: text });
-      if (why) routeUp(task.id, why);
+      if (why) await routeUp(task.id, why);
     }
     task = { ...task, model: getTask(task.id)?.model ?? task.model, route: getTask(task.id)?.route ?? null };
   }
@@ -3055,7 +3090,7 @@ async function settleTurn(taskId: string, run: Run) {
   }
   if (!outcome.error) crashTries.delete(taskId);
   // Multiplayer: no account of the owner was usable when the turn started (all limited or broken). Treat it like a
-  // Claude limit so limitFallback moves the task to another ready provider right away (and back to Claude later);
+  // Claude limit so the task moves to another ready subscription right away (and back to Claude later);
   // without a ready fallback it waits in pending: 'limit' and resumes as soon as a Claude account works again.
   if (onServerClaude && isMultiplayer() && !outcome.limit && outcome.error?.endsWith(NO_ACCOUNT)) {
     crashTries.delete(taskId);
@@ -3066,10 +3101,11 @@ async function settleTurn(taskId: string, run: Run) {
   if (outcome.limit) {
     // Server mode: the session's account is limited until its reset (also when no rate_limit_event said so).
     if (onServerClaude && !outcome.limit.partial && !accountHandled) serverLimitHit(run.account ?? null, outcome.limit.resetsAt, true);
-    // Another provider is out of quota: like a switch between Claude accounts, the task moves to the next best provider
-    // (Claude first) and goes on by itself. Its old provider is skipped until its reset (or an hour).
-    // Claude itself is out (no other Claude account of the owner is usable): only a provider not paid per use takes
-    // over, and the task goes back to Claude when an account has room again (limitFrom, returnFromLimit).
+    // A subscription is out of quota (or signed out): like a switch between Claude accounts, the task moves to the
+    // next ready subscription of its owner (their order, or most room left) and goes on by itself; it goes back when its
+    // own has room again (limitFrom, returnFromLimit). Claude first tries the owner's other Claude accounts. A
+    // pay-per-use provider or a local model never takes over by itself. The old provider is skipped until its reset
+    // (or an hour).
     const from = getProvider(task.provider);
     const owner = task.owner ?? null;
     const claudeHit = from.kind === 'claude' && !outcome.limit.partial && (!loginFailed || accountHandled);
@@ -3078,16 +3114,16 @@ async function settleTurn(taskId: string, run: Run) {
     if (claudeHit && !isServer()) providerLimits.mark(owner, 'claude', until);
     if (from.kind !== 'claude' || (claudeHit && !claudeReadyFor(owner))) {
       if (from.kind !== 'claude') providerLimits.mark(owner, from.id, until);
-      // While Claude is out, only providers not paid per use (also on a second hop).
-      const to = await limitFallback(task, !claudeReadyFor(owner));
+      const to = await pickSubscription(task, from.id);
       if (newerStarted(taskId, run)) return;
       if (to) {
         const cur = getTask(taskId) ?? task;
-        const model = to.kind === 'claude' ? (cur.limitFrom?.model ?? (cur.route?.pick === 'sonnet' ? 'sonnet' : 'opus')) : (to.models[0] ?? KINDS[to.kind].models[0] ?? '');
-        const back = from.kind === 'claude' ? (cur.limitFrom ?? { provider: cur.provider || 'claude', model: cur.model, ...(isServer() ? {} : { until }) }) : to.kind === 'claude' ? null : cur.limitFrom;
+        const model = await modelOn(to, cur);
+        const back = backOf(cur, from, to, from.kind === 'claude' && !isServer() ? until : undefined);
         updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
         const why = outcome.limit.signedOut ? 'is signed out' : 'is out of quota';
-        activity(taskId, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${from.name} ${why}${from.kind === 'claude' ? '; back to Claude when an account has room' : ''}`);
+        const home = back ? getProvider(back.provider).name : null;
+        activity(taskId, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${from.name} ${why}${home ? `; back to ${home} when it has room` : ''}`);
         const text = outcome.limit.signedOut
           ? `${from.name} is signed out (${outcome.limit.text.replace(/\.?$/, '')}). Taskdesk moved this task to ${to.name}. Continue where you stopped.`
           : `${from.name} ran out of quota (${outcome.limit.text.replace(/\.?$/, '')}). Taskdesk moved this task to ${to.name}. Continue where you stopped.`;
@@ -3265,7 +3301,7 @@ export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 's
   }
   const started = Date.now();
   const decision = await judge(task, situation);
-  if (decision.stuck) routeUp(taskId, 'the orchestrator saw it was stuck');
+  if (decision.stuck) await routeUp(taskId, 'the orchestrator saw it was stuck');
   // The orchestrator saw Taskdesk itself misbehave: offer the person a bug report to the Taskdesk team.
   // A planned restart (an update, a deploy) is no bug: the agent only gets the "service restarted" note and goes on.
   if (decision.bug && !/restart/i.test(decision.bug)) {
@@ -3432,8 +3468,9 @@ export function unseenConversation(taskId: string, evIds: string[], text: string
 
 const ROUTE_TIMEOUT_MS = 25_000;
 
-/** The start pick, by the person's mode (modelroute.ts): Quality: Opus, no call. Economy: one small-model call, doubt is
- *  Sonnet. Balanced: two calls at once, Sonnet only when both pick it. Fail safe: Opus. */
+/** The start pick, by the person's mode (modelroute.ts): Quality: the strong model, no call. Economy: one small-model
+ *  call, doubt is the fast model. Balanced: two calls at once, the fast model only when both pick it. Fail safe: strong.
+ *  The subscription at the same time (pickSubscription: the person's order or most room left); none ready: it stays. */
 /** `first`: the text of the turn that starts the task: the pick reads it when the task has no text of its own yet
  *  (a task started by a voice message gets its text from the transcript). */
 async function routeStart(taskId: string, first = '') {
@@ -3442,8 +3479,10 @@ async function routeStart(taskId: string, first = '') {
   if (!t || t.route?.pick !== 'pending') return;
   const mode = routeModeOf(getSettings().routeMode);
   const calls = routeCalls(mode);
+  // A slow status check (Antigravity can take seconds) never holds the first turn long: then it stays where it started.
+  const where = orElse(pickSubscription(t, null), 20_000, null);
   let p: { model: 'opus' | 'sonnet'; reason: string };
-  if (!calls) p = { model: 'opus', reason: 'Quality mode runs every task on Opus.' };
+  if (!calls) p = { model: 'opus', reason: 'Quality mode runs every task on the strong model.' };
   else {
     let text = '';
     let late = false;
@@ -3456,23 +3495,31 @@ async function routeStart(taskId: string, first = '') {
     } catch (e) {
       late = (e as Error).message === 'timeout';
     }
-    p = late ? { model: 'opus', reason: 'The router did not answer in time, so the task runs on Opus.' } : text ? parsePickIn(mode, text) : { model: 'opus', reason: 'The router gave no answer, so the task runs on Opus.' };
+    p = late ? { model: 'opus', reason: 'The router did not answer in time, so the task runs on the strong model.' } : text ? parsePickIn(mode, text) : { model: 'opus', reason: 'The router gave no answer, so the task runs on the strong model.' };
   }
+  const to = (await where) ?? getProvider(t.provider);
+  const tiers = await tierModelsFor(to, t.owner ?? null).catch(() => ({ strong: '', fast: '' }));
+  const model = p.model === 'opus' ? tiers.strong : tiers.fast;
   const now = getTask(taskId);
   // The person picked a model by hand meanwhile (route cleared): theirs wins.
   if (!now || now.route?.pick !== 'pending') return;
-  updateTask(taskId, { model: p.model, route: { pick: p.model, reason: p.reason, errors: 0, turns: 0 } });
-  activity(taskId, 'provider', pickText(p.model, p.reason));
-  logRoute({ task: taskId, owner: now.owner ?? null, event: 'pick', model: p.model, mode, reason: p.reason, title: now.title });
+  updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, route: { pick: p.model, reason: p.reason, errors: 0, turns: 0 } });
+  activity(taskId, 'provider', pickText(to.name, model, p.reason));
+  logRoute({ task: taskId, owner: now.owner ?? null, event: 'pick', model: p.model, provider: to.id, mode, reason: p.reason, title: now.title });
 }
 
-/** A routed Sonnet task moves up to Opus for the rest of the task. False when it is not one (or not on Claude now). */
-function routeUp(taskId: string, why: string): boolean {
+/** A routed task on the fast model moves up to its subscription's strong model for the rest of the task. False when it
+ *  is not one (or not on a subscription now). */
+async function routeUp(taskId: string, why: string): Promise<boolean> {
   const t = getTask(taskId);
-  if (!t || t.route?.pick !== 'sonnet' || getProvider(t.provider).kind !== 'claude') return false;
-  updateTask(taskId, { model: 'opus', route: { ...t.route, pick: 'opus', up: true, errors: 0 } });
-  activity(taskId, 'provider', upText(why));
-  logRoute({ task: taskId, owner: t.owner ?? null, event: 'up', model: 'opus', mode: routeModeOf(getSettings().routeMode), reason: why, title: t.title });
+  const p = getProvider(t?.provider);
+  if (!t || t.route?.pick !== 'sonnet' || !subscriptionOf(p, t.owner ?? null)) return false;
+  const model = (await tierModelsFor(p, t.owner ?? null).catch(() => ({ strong: p.kind === 'claude' ? 'opus' : '' }))).strong;
+  const now = getTask(taskId);
+  if (!now || now.route?.pick !== 'sonnet' || now.provider !== t.provider) return false;
+  updateTask(taskId, { model, route: { ...now.route, pick: 'opus', up: true, errors: 0 } });
+  activity(taskId, 'provider', upText(p.name, model, why));
+  logRoute({ task: taskId, owner: t.owner ?? null, event: 'up', model: 'opus', provider: p.id, mode: routeModeOf(getSettings().routeMode), reason: why, title: t.title });
   return true;
 }
 
@@ -3489,8 +3536,8 @@ async function routeTurnDone(taskId: string) {
   const r = parseEarly(text);
   const now = getTask(taskId);
   if (!now?.route || now.route.pick !== 'sonnet') return;
-  if (r.up) routeUp(taskId, `early check: ${r.reason}`);
-  else if (text) logRoute({ task: taskId, owner: now.owner ?? null, event: 'early-keep', model: 'sonnet', mode: routeModeOf(getSettings().routeMode), reason: 'early check kept Sonnet', title: now.title });
+  if (r.up) await routeUp(taskId, `early check: ${r.reason}`);
+  else if (text) logRoute({ task: taskId, owner: now.owner ?? null, event: 'early-keep', model: 'sonnet', mode: routeModeOf(getSettings().routeMode), reason: 'early check kept the fast model', title: now.title });
 }
 
 /** Counts turn errors in a row on a routed Sonnet task; two in a row move it up to Opus (the retry runs there). */
@@ -3501,7 +3548,7 @@ function routeErrors(taskId: string, failed: boolean) {
   if (errors === (t.route.errors ?? 0)) return;
   updateTask(taskId, { route: { ...t.route, errors } });
   const why = upgradeReason({ ...t.route, errors }, { errors });
-  if (why) routeUp(taskId, why);
+  if (why) void routeUp(taskId, why);
 }
 
 function within<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -4394,8 +4441,8 @@ export function resumeLimited(to: { provider: string; model: string }, move = fa
     if (auto && isMultiplayer() && t.owner && (t.provider || 'claude') === p.id && p.kind === 'claude' && !accountReadyFor(t.owner)) continue;
     const same = (t.provider || 'claude') === p.id;
     if (!same && !move) continue;
-    // Off Claude because of the limit: back to it later (returnFromLimit).
-    const from = !same && getProvider(t.provider).kind === 'claude' && p.kind !== 'claude' ? (t.limitFrom ?? { provider: t.provider || 'claude', model: t.model }) : null;
+    // Off a subscription because of the limit: back to it later (returnFromLimit).
+    const from = same ? null : backOf(t, getProvider(t.provider), p);
     // An automatic task on OpenRouter gets the open model of its tier (openmodels.ts): simple work the cheap one.
     const model = !same && t.route && p.kind === 'openrouter' ? openModel(t.route.pick === 'sonnet' ? 'cheap' : 'best') : to.model;
     updateTask(t.id, { limitResetsAt: null, ...(same ? {} : { provider: p.id, model, limitFrom: from }) });
@@ -4414,36 +4461,39 @@ export function resumeOnServerAccount(): number {
   return resumeLimited({ provider: 'claude', model: 'opus' }, false, 'Taskdesk can go on with a Claude account again (another account, or the limit is over). Continue where you stopped.', true);
 }
 
-/** Tasks that moved off Claude only because of a usage limit (limitFrom) go back to their Claude model as soon as their
- * owner has a usable account again: between turns, so a running turn ends on the provider it started on. The next turn
- * starts a Claude session with a handover of the chat (runTurn). Returns how many went back. */
+/** Tasks that moved off a subscription only because of its usage limit (limitFrom) go back to it as soon as it has room
+ * again for their owner (Claude: a usable account; the Mac after the reset it was told; Codex and Antigravity: their
+ * limit has passed): between turns, so a running turn ends on the provider it started on. The next turn starts a session
+ * there with a handover of the chat (runTurn). Returns how many went back. */
 export function returnFromLimit(): number {
   let n = 0;
   for (const t of listTasks()) {
     if (!t.limitFrom || t.status === 'archived' || running.has(t.id)) continue;
+    const owner = t.owner ?? null;
     const back = getProvider(t.limitFrom.provider);
-    if (back.id !== t.limitFrom.provider || back.kind !== 'claude') {
+    if (back.id !== t.limitFrom.provider || !subscriptionOf(back, owner)) {
       updateTask(t.id, { limitFrom: null });
       continue;
     }
-    // The Mac goes back after the reset it was told (`until`); a move by hand there (no `until`) stays.
-    if (isServer() ? !claudeReadyFor(t.owner ?? null) : !(t.limitFrom.until && Date.now() >= t.limitFrom.until)) continue;
+    // The Mac goes back to Claude after the reset it was told (`until`); a move by hand there (no `until`) stays.
+    const room = back.kind === 'claude' ? (isServer() ? claudeReadyFor(owner) : !!(t.limitFrom.until && Date.now() >= t.limitFrom.until)) : !providerLimits.limited(owner, back.id) && looksReady(back, owner);
+    if (!room) continue;
     // updateTask can change `t` in place: read the model before limitFrom is cleared.
     const model = t.limitFrom.model;
     updateTask(t.id, { provider: back.id === 'claude' ? undefined : back.id, model, limitFrom: null });
-    activity(t.id, 'provider', `Back on ${back.name} (${model}): a Claude account has room again`);
+    activity(t.id, 'provider', `Back on ${back.name}${model ? ` (${model})` : ''}: it has room again`);
     // It waited for a limit on the other provider too: it goes on now.
     if (t.pending === 'limit') {
       updateTask(t.id, { limitResetsAt: null });
-      void send(t.id, 'A Claude account has room again, so this task is back on Claude. Continue where you stopped.', 'continue', 'system');
+      void send(t.id, `${back.name} has room again, so this task is back on it. Continue where you stopped.`, 'continue', 'system');
     }
     n++;
   }
   return n;
 }
 
-/** Tasks waiting at a usage limit move to a ready flat-rate fallback provider (Codex, Antigravity, local) as soon as one
- * has room (e.g. after a reset or after a restart), without touching credit-based providers. */
+/** Tasks waiting at a usage limit move to another subscription of their owner as soon as one has room (e.g. after a
+ * reset or after a restart). Never onto a pay-per-use provider or a local model: this runs by itself on a timer. */
 const fallbackChecking = new Set<string>();
 export async function resumeOnFallback(): Promise<number> {
   if (isServer() && !autoSwitchOn()) return 0;
@@ -4452,16 +4502,14 @@ export async function resumeOnFallback(): Promise<number> {
     if (t.pending !== 'limit' || t.status === 'archived' || t.incognito || t.limitLogin || running.has(t.id) || transientTries.has(t.id) || fallbackChecking.has(t.id)) continue;
     fallbackChecking.add(t.id);
     try {
-      // Flat-rate providers only: this runs by itself on a timer, so it never moves a task onto paid credits (also not
-      // at a limit of one Claude model, where Claude itself still counts as ready).
-      const to = await limitFallback(t, true);
+      const to = await pickSubscription(t, t.provider || 'claude');
       const cur = getTask(t.id);
       if (!to || !cur || cur.pending !== 'limit' || cur.status === 'archived' || running.has(cur.id)) continue;
       const from = getProvider(cur.provider);
-      const model = to.kind === 'claude' ? (cur.limitFrom?.model ?? (cur.route?.pick === 'sonnet' ? 'sonnet' : 'opus')) : (to.models[0] ?? KINDS[to.kind].models[0] ?? '');
-      const back = from.kind === 'claude' ? (cur.limitFrom ?? { provider: cur.provider || 'claude', model: cur.model }) : to.kind === 'claude' ? null : cur.limitFrom;
+      const model = await modelOn(to, cur);
+      const back = backOf(cur, from, to);
       updateTask(cur.id, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
-      activity(cur.id, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${to.name} has room${back ? '; back to Claude when an account has room' : ''}`);
+      activity(cur.id, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${to.name} has room${back ? `; back to ${getProvider(back.provider).name} when it has room` : ''}`);
       void send(cur.id, `${to.name} has room while ${from.name} is at its usage limit. Taskdesk moved this task to ${to.name}. Continue where you stopped.`, 'continue', 'system');
       n++;
     } finally {
@@ -4557,7 +4605,7 @@ export function tick() {
   const now = Date.now();
   checkCappedAccounts();
   resumeOnServerAccount();
-  if (!isServer()) returnFromLimit();
+  returnFromLimit();
   void resumeOnFallback();
   fireReminders(now);
   startRepairs(now);

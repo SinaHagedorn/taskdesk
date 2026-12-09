@@ -53,8 +53,10 @@ test('isAuto and the activity rows', () => {
   assert.ok(isAuto({ model: 'auto' }));
   assert.ok(!isAuto({ provider: 'claude', model: 'opus' }));
   assert.ok(!isAuto(null));
-  assert.equal(pickText('sonnet', 'A UI tweak'), 'Automatic: Sonnet 5.5 · A UI tweak.');
-  assert.equal(upText('you asked for Opus'), 'Automatic: moved up to Opus 5.5 · You asked for Opus.');
+  assert.equal(pickText('Claude', 'sonnet', 'A UI tweak'), 'Automatic: Claude · Sonnet 5.5 · A UI tweak.');
+  assert.equal(pickText('OpenAI Codex', 'gpt-6.2-astra', 'Hard work'), 'Automatic: OpenAI Codex · gpt-6.2-astra · Hard work.');
+  assert.equal(pickText('Google Antigravity', '', 'x'), 'Automatic: Google Antigravity · default model · x.');
+  assert.equal(upText('Claude', 'opus', 'you asked for Opus'), 'Automatic: moved up to Claude · Opus 5.5 · You asked for Opus.');
 });
 
 test('combinePicks: Sonnet only when both calls say Sonnet', () => {
@@ -71,8 +73,11 @@ test('route modes: Economy one call and doubt to Sonnet, Balanced two calls, Qua
   assert.equal(m.routeModeOf('nonsense'), 'balanced');
   assert.equal(m.routeModeOf('quality'), 'quality');
   assert.deepEqual(m.ROUTE_MODES.map(m.routeCalls), [1, 2, 0]);
-  assert.match(m.routeSystemFor('economy'), /in doubt, pick "sonnet"/);
-  assert.match(m.routeSystemFor('balanced'), /in doubt, pick "opus"/);
+  assert.match(m.routeSystemFor('economy'), /in doubt, pick "fast"/);
+  assert.match(m.routeSystemFor('balanced'), /in doubt, pick "strong"/);
+  assert.equal(m.parsePick('{"model":"fast","reason":"Docs."}').model, 'sonnet', 'fast is the stored tier sonnet');
+  assert.equal(m.parsePick('{"model":"strong","reason":"Auth."}').model, 'opus');
+  assert.equal(m.parsePickIn('economy', '{"model":"strong","reason":"Auth."}').model, 'opus', 'a clear strong answer stays strong in Economy');
   assert.equal(m.parsePickIn('economy', 'no idea').model, 'sonnet', 'Economy: no clear answer is Sonnet');
   assert.equal(m.parsePickIn('economy', '{"model":"opus","reason":"Migration."}').model, 'opus');
   assert.equal(m.parsePickIn('balanced', 'no idea').model, 'opus', 'Balanced stays fail safe');

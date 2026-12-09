@@ -23,6 +23,7 @@ import { BIN, CONFIG_DIR, NODE, fill, readJson, writeJson } from './util.mjs'
 import { dropGrantFiles, grantDir, grantEnv, grantOf, readCache, readOnlyTool, writeCache } from './protected.mjs'
 import { signinState } from './signin.mjs'
 import { getSecret } from './secrets.mjs'
+import { APP_TOKEN_KEY, appTokenAt } from './github.mjs'
 
 export const DEFAULT_PORT = 7391
 export const TOKEN_NAME = GATEWAY_TOKEN
@@ -65,7 +66,8 @@ export function storeAt(dir, name) {
     name,
     dir,
     connectors: () => readJson(path.join(dir, 'connectors.json'), { connectors: {} }).connectors ?? {},
-    secret: n => readJson(path.join(dir, 'secrets.json'), {})['taskdesk']?.[n] ?? null,
+    // GITHUB_APP_TOKEN: the person's GitHub App token (lib/github.mjs), read fresh each call.
+    secret: n => (n === APP_TOKEN_KEY ? appTokenAt(dir) : (readJson(path.join(dir, 'secrets.json'), {})['taskdesk']?.[n] ?? null)),
     logins: () => readJson(logins, {}),
     saveLogin(n, entry) {
       const all = readJson(logins, {})

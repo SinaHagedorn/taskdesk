@@ -1,20 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LimitBook, firstLive, flatRate, pickFallback, quotaText, rankFallbacks, resetsIn, signedOutError } from './fallback.ts';
+import { LimitBook, byRoom, fallbackOf, firstLive, isSubscription, orderSubscriptions, pickFallback, quotaText, rankFallbacks, resetsIn, roomOf, signedOutError, tierModels } from './fallback.ts';
 
-const c = (id: string, kind: any, ready = true) => ({ id, kind, ready });
+const c = (id: string, ready = true) => ({ id, ready });
 const none = () => false;
 
-test('pickFallback: Claude first, never the limited provider itself', () => {
-  const all = [c('claude', 'claude'), c('or', 'openrouter'), c('agy', 'antigravity'), c('codex', 'codex')];
+test('pickFallback: the given order, never the limited provider itself', () => {
+  const all = [c('agy'), c('claude'), c('codex')];
+  assert.equal(pickFallback('claude', all, none), 'agy');
   assert.equal(pickFallback('agy', all, none), 'claude');
-  assert.equal(pickFallback('agy', [c('claude', 'claude', false), ...all.slice(1)], none), 'codex');
-  assert.equal(pickFallback('codex', all.slice(1), (id) => id === 'agy'), 'or');
-});
-
-test('pickFallback: local models last, null when nothing is ready', () => {
-  assert.equal(pickFallback('agy', [c('ol', 'ollama'), c('or', 'openrouter')], none), 'or');
-  assert.equal(pickFallback('agy', [c('agy', 'antigravity'), c('claude', 'claude', false)], none), null);
+  assert.equal(pickFallback('agy', [c('claude', false), c('codex')], none), 'codex');
+  assert.equal(pickFallback('codex', all, (id) => id === 'agy'), 'claude');
+  assert.equal(pickFallback('agy', [c('agy'), c('claude', false)], none), null);
 });
 
 test('resetsIn reads Antigravity, Codex and general API reset durations', () => {
@@ -46,20 +43,55 @@ test('LimitBook: per person and provider, until the time, and clearable', () => 
   assert.equal(b.until('ann', 'agy', 0), null);
 });
 
-test('flatRate: plans and local models, never pay per use', () => {
-  assert.equal(flatRate({ kind: 'antigravity' }, false), true);
-  assert.equal(flatRate({ kind: 'ollama' }, false), true);
-  assert.equal(flatRate({ kind: 'lmstudio' }, false), true);
-  assert.equal(flatRate({ kind: 'codex' }, false), true);
-  assert.equal(flatRate({ kind: 'codex' }, true), false);
-  assert.equal(flatRate({ kind: 'codex', baseUrl: 'https://example.com' }, false), false);
-  assert.equal(flatRate({ kind: 'openrouter' }, true), false);
-  assert.equal(flatRate({ kind: 'anthropic' }, false), false);
+test('isSubscription: Claude, Antigravity and Codex on a plan; never pay per use or local models', () => {
+  assert.equal(isSubscription({ kind: 'claude' }, false), true);
+  assert.equal(isSubscription({ kind: 'antigravity' }, false), true);
+  assert.equal(isSubscription({ kind: 'codex' }, false), true);
+  assert.equal(isSubscription({ kind: 'codex' }, true), false);
+  assert.equal(isSubscription({ kind: 'codex', baseUrl: 'https://example.com' }, false), false);
+  assert.equal(isSubscription({ kind: 'openrouter' }, true), false);
+  assert.equal(isSubscription({ kind: 'anthropic' }, false), false);
+  assert.equal(isSubscription({ kind: 'ollama' }, false), false);
+  assert.equal(isSubscription({ kind: 'lmstudio' }, false), false);
 });
 
-test('rankFallbacks: best first, only ready and not limited', () => {
-  const all = [c('or', 'openrouter'), c('codex', 'codex'), c('agy', 'antigravity'), c('ol', 'ollama', false)];
-  assert.deepEqual(rankFallbacks('claude', all, (id) => id === 'agy'), ['codex', 'or']);
+test('orderSubscriptions: saved order, then the default provider, then by name (no vendor ranking)', () => {
+  const subs = [{ id: 'claude', name: 'Claude' }, { id: 'codex', name: 'OpenAI Codex' }, { id: 'agy', name: 'Google Antigravity' }];
+  assert.deepEqual(orderSubscriptions(subs, []).map((s) => s.id), ['claude', 'agy', 'codex']);
+  assert.deepEqual(orderSubscriptions(subs, [], 'codex').map((s) => s.id), ['codex', 'claude', 'agy']);
+  assert.deepEqual(orderSubscriptions(subs, ['agy', 'codex']).map((s) => s.id), ['agy', 'codex', 'claude']);
+  assert.deepEqual(orderSubscriptions(subs, ['gone', 'codex'], 'agy').map((s) => s.id), ['codex', 'agy', 'claude']);
+});
+
+test('roomOf and byRoom: most room left first, unknown last, passed windows ignored', () => {
+  assert.equal(roomOf([{ pct: 30, resetsAt: null }, { pct: 80, resetsAt: 2000 }], 1000), 20);
+  assert.equal(roomOf([{ pct: 80, resetsAt: 500 }], 1000), 100);
+  assert.equal(roomOf([], 1000), null);
+  assert.equal(roomOf(null), null);
+  assert.equal(roomOf([{ pct: 120 }]), 0);
+  const room: Record<string, number | null> = { a: 10, b: null, c: 70, d: 70 };
+  assert.deepEqual(byRoom(['a', 'b', 'c', 'd'], (id) => room[id]), ['c', 'd', 'a', 'b']);
+});
+
+test('fallbackOf: order by default, cleans the saved list', () => {
+  assert.deepEqual(fallbackOf(undefined), { by: 'order', order: [] });
+  assert.deepEqual(fallbackOf({ by: 'room', order: ['a', 'a', 3, ' b '] }), { by: 'room', order: ['a', 'b'] });
+  assert.deepEqual(fallbackOf({ by: 'x' }), { by: 'order', order: [] });
+});
+
+test('tierModels: strong and fast of each subscription from its own list', () => {
+  assert.deepEqual(tierModels('claude', []), { strong: 'opus', fast: 'sonnet' });
+  const codex = [
+    { id: 'gpt-6.2-sol', description: 'Fast, go-to model for coding and everyday work.', isDefault: true },
+    { id: 'gpt-6.2-astra', description: 'Our most capable model for complex coding and professional work.' },
+    { id: 'gpt-6-astra', description: 'Previous generation model for complex coding and professional work.' },
+    { id: 'gpt-6-luna', description: 'Fast and affordable model for easier tasks.' },
+  ];
+  assert.deepEqual(tierModels('codex', codex), { strong: 'gpt-6.2-astra', fast: 'gpt-6.2-sol' });
+  const gemini = [{ id: 'gemini-4-flash', label: 'Gemini 4 Flash' }, { id: 'gemini-4-pro', label: 'Gemini 4 Pro' }];
+  assert.deepEqual(tierModels('antigravity', gemini), { strong: 'gemini-4-pro', fast: 'gemini-4-flash' });
+  assert.deepEqual(tierModels('codex', []), { strong: '', fast: '' });
+  assert.deepEqual(tierModels('codex', [{ id: 'only', isDefault: true }]), { strong: 'only', fast: 'only' });
 });
 
 test('firstLive: skips a provider whose live check fails, throws or hangs', async () => {

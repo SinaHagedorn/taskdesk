@@ -7,6 +7,7 @@ import { I } from './icons.tsx';
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { record } from './undo.ts';
 import { api, signsIn, urlEditable, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
+import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
 import { AddProvider, KIND_INFO, resetText } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
 import { AUTO_PICK, ModelPicker, isAutoPick, modelName, modelsUseRev, refreshModels, seedModels, setCachedUse, useModels } from './Models.tsx';
@@ -18,9 +19,9 @@ import { NO_PROVIDER, byVendor, fullest, providerGroups, providerLimit, vendorOr
 
 /** Automatic's modes (server/modelroute.ts, RouteMode). */
 const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
-  economy: { label: 'Economy', tip: 'More tasks on Sonnet: only clearly hard work gets Opus' },
-  balanced: { label: 'Balanced', tip: 'Sonnet only when the router is sure the task is small; in doubt Opus' },
-  quality: { label: 'Quality', tip: 'Every task on Opus; search subagents keep Opus too' },
+  economy: { label: 'Economy', tip: 'More tasks on the fast model (Sonnet, the Codex default, Gemini Flash): only clearly hard work gets the strong one' },
+  balanced: { label: 'Balanced', tip: 'The fast model only when the router is sure the task is small; in doubt the strong one (Opus, the most capable GPT, Gemini Pro)' },
+  quality: { label: 'Quality', tip: 'Every task on the strong model (Opus, the most capable GPT, Gemini Pro)' },
 };
 
 /** The one usage that limits now: the fullest window, as a bar; every window in the tooltip (`head` first). `caps`: a
@@ -130,6 +131,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const admin = amAdmin();
   const me = myId();
   const addRef = useRef<HTMLSpanElement>(null);
+  const orderRef = useRef<OrderHandle>(null);
 
   const loadProviders = useCallback(() => {
     const rev = modelsUseRev();
@@ -192,7 +194,6 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const current = use ?? cached.use;
   const fail = (e: unknown) => setError((e as Error).message);
   const providersChanged = () => (loadProviders(), void refreshModels());
-
   const reorder = (id: string, delta: number) => {
     const ids = moveInOrder(
       usable.map((a) => a.id),
@@ -254,6 +255,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     // A (and N, its old key for a provider) opens the one Add list.
     if (e.key === 'a' || e.key === 'n') return (setAddOpen(true), true);
     if (e.key === 'm') return (setPicker(true), true);
+    if (e.key === 'o') return (orderRef.current?.toggle(), true);
     if (e.key === 'r') return (load(true), true);
     return false;
   });
@@ -463,6 +465,8 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         )}
       </div>
 
+      <SubscriptionOrder ref={orderRef} providers={providers} claudeReady={usable.length > 0} rev={providers} onSaved={onSaved} onError={fail} />
+
       {error && <div className="field-error">{error}</div>}
 
       {!accounts && !error && (
@@ -523,6 +527,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         <span className="composer-hint">
           <span className="hint-item"><kbd>A</kbd> add</span>
           <span className="hint-item"><kbd>M</kbd> default</span>
+          <span className="hint-item"><kbd>O</kbd> next subscription</span>
         </span>
         <span className="mrow-fill" />
         <CloseButton onClose={onClose} />

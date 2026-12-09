@@ -497,6 +497,15 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
     assert.equal(resumed, 1);
     assert.equal(store.getTask(stuck.id)!.provider, 'codex-fb');
     assert.deepEqual(store.getTask(stuck.id)!.limitFrom, { provider: 'claude', model: 'opus' });
+
+    // Every subscription goes back the same way: a task that left Codex at its limit returns once Codex has room.
+    const { returnFromLimit } = await import('./runner.ts');
+    const left = ownTask('sam');
+    store.updateTask(left.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'gpt-test' } });
+    returnFromLimit();
+    assert.equal(store.getTask(left.id)!.provider, 'codex-fb', 'back on Codex');
+    assert.equal(store.getTask(left.id)!.model, 'gpt-test');
+    assert.equal(store.getTask(left.id)!.limitFrom, null);
   } finally {
     fs.rmSync(path.join(data, 'providers.json'), { force: true });
     delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;

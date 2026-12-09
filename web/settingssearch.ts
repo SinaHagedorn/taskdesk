@@ -111,6 +111,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   // Models (accounts)
   { section: "accounts", label: "New tasks use", words: "default model opus sonnet haiku fable choose model" },
   { section: "accounts", label: "Automatic leans to", words: "automatic auto routing cheaper faster quality" },
+  { section: "accounts", label: "Your subscriptions", words: "subscriptions order next one most room left usage fallback limit runs out claude chatgpt codex google antigravity" },
   { section: "accounts", label: "Claude accounts", words: "claude anthropic account login subscription max pro plan usage limit switch", find: "Claude" },
   { section: "accounts", label: "Add a provider", words: "add provider model api key" },
   { section: "accounts", label: "Google Antigravity", group: "Providers", words: "gemini google agy antigravity", find: "Google" },

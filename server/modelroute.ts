@@ -1,6 +1,9 @@
-// Automatic model routing ("Automatic" in New tasks use and New task). The fixed rules come first; otherwise one small
-// model call at the start of a task picks Opus or Sonnet for it, and a Sonnet task that gets stuck moves up to Opus by
-// itself for the rest of the task. A model the person picks by hand always wins and turns routing off for that task.
+// Automatic model routing ("Automatic" in New tasks use and New task). It works the same on every subscription (Claude,
+// ChatGPT through Codex, Google through Antigravity; fallback.ts): one small model call at the start of a task picks
+// the strong or the fast model for it (Claude: Opus or Sonnet; others: their own most capable and default model), the
+// subscription comes from the person's order or the one with the most room left, and a task on the fast model that
+// gets stuck moves up to the strong one by itself for the rest of the task. A model the person picks by hand always
+// wins and turns routing off for that task.
 //
 // Pure parts here (tested in modelroute.test.ts); the calls and the task updates are in runner.ts and tools.ts.
 
@@ -9,28 +12,30 @@ export const AUTO_PROVIDER = 'auto';
 export const AUTO_MODEL = 'auto';
 export const isAuto = (v: { provider?: unknown; model?: unknown } | null | undefined) => !!v && (v.provider === AUTO_PROVIDER || v.model === AUTO_MODEL);
 
-/** A task's routing state (Task.route): `pending` until the start call picked; `up`: it moved up after getting stuck. */
+/** A task's routing state (Task.route): `pending` until the start call picked; `up`: it moved up after getting stuck.
+ *  `pick` names the tier with Claude's model names for stored tasks: `opus` = strong, `sonnet` = fast, on every provider. */
 /** `turns`: turns done on Sonnet (the early check runs after EARLY_CHECK_TURN of them); `checked`: the early check ran. */
 export type Route = { pick: 'pending' | 'opus' | 'sonnet'; reason?: string; up?: boolean; errors?: number; turns?: number; checked?: boolean };
 
-/** How much Automatic leans to Opus (Settings › Models, each person's own). Economy: one start call, doubt → Sonnet.
- *  Balanced (default): two start calls, Sonnet only when both agree, doubt → Opus. Quality: every task on Opus, no call. */
+/** How much Automatic leans to the strong model (Settings › Models, each person's own). Economy: one start call, doubt →
+ *  fast. Balanced (default): two start calls, fast only when both agree, doubt → strong. Quality: every task on the strong
+ *  model, no call. */
 export type RouteMode = 'economy' | 'balanced' | 'quality';
 export const ROUTE_MODES: RouteMode[] = ['economy', 'balanced', 'quality'];
 export const routeModeOf = (v: unknown): RouteMode => (ROUTE_MODES.includes(v as RouteMode) ? (v as RouteMode) : 'balanced');
-/** Start calls per mode (0: no call, the task stays on Opus). */
+/** Start calls per mode (0: no call, the task stays on the strong model). */
 export const routeCalls = (mode: RouteMode) => (mode === 'quality' ? 0 : mode === 'economy' ? 1 : 2);
 
 /** The model a task starts on until the router picked: Opus, the fail-safe. */
 export const ROUTE_START = 'opus';
 
-export const routeSystem = `You pick the Claude model for a coding agent's task. Reply with ONLY one JSON object: {"model":"opus"|"sonnet","reason":"<one short sentence, max 15 words>"}.
-Pick "opus" when the agent must change or build something non-trivial: backend or server logic, security, auth, payments, secrets, databases and migrations, deploys or changes to production, architecture or work across many files or apps, long tasks with many steps, and every bug or "fix" whose cause is not obvious (crashes, races, state or sync mismatches, flaky behaviour).
-Pick "sonnet" when the work is small or only reads: questions and lookups (also about production or a server, when nothing is changed), web research, price or product comparisons, reading and summarising mail, Slack, calls or documents, a small one-setting change on a computer, UI tweaks and styling, copy and text, docs, tests, simple well-described features with an obvious place in the code.
-When still in doubt, pick "opus".`;
+export const routeSystem = `You pick the model for a coding agent's task: "strong" (the most capable model) or "fast" (a quicker, cheaper one). Reply with ONLY one JSON object: {"model":"strong"|"fast","reason":"<one short sentence, max 15 words>"}.
+Pick "strong" when the agent must change or build something non-trivial: backend or server logic, security, auth, payments, secrets, databases and migrations, deploys or changes to production, architecture or work across many files or apps, long tasks with many steps, and every bug or "fix" whose cause is not obvious (crashes, races, state or sync mismatches, flaky behaviour).
+Pick "fast" when the work is small or only reads: questions and lookups (also about production or a server, when nothing is changed), web research, price or product comparisons, reading and summarising mail, Slack, calls or documents, a small one-setting change on a computer, UI tweaks and styling, copy and text, docs, tests, simple well-described features with an obvious place in the code.
+When still in doubt, pick "strong".`;
 
 /** The start call's system text in a mode: Economy turns the doubt rule round. */
-export const routeSystemFor = (mode: RouteMode) => (mode === 'economy' ? routeSystem.replace('When still in doubt, pick "opus".', 'When still in doubt, pick "sonnet": only clearly hard work gets "opus".') : routeSystem);
+export const routeSystemFor = (mode: RouteMode) => (mode === 'economy' ? routeSystem.replace('When still in doubt, pick "strong".', 'When still in doubt, pick "fast": only clearly hard work gets "strong".') : routeSystem);
 
 /** The question for the start call: the task text (cut) and its folder. */
 export function routePrompt(t: { prompt: string; cwd: string; title?: string }): string {
@@ -44,12 +49,12 @@ export function parsePick(text: string): { model: 'opus' | 'sonnet'; reason: str
   try {
     const o = JSON.parse(m ? m[0] : text) as { model?: unknown; reason?: unknown };
     const reason = typeof o.reason === 'string' ? o.reason.trim().replace(/\s+/g, ' ').slice(0, 160) : '';
-    if (o.model === 'sonnet') return { model: 'sonnet', reason: reason || 'A simpler task.' };
-    if (o.model === 'opus') return { model: 'opus', reason: reason || 'A harder task.' };
+    if (o.model === 'fast' || o.model === 'sonnet') return { model: 'sonnet', reason: reason || 'A simpler task.' };
+    if (o.model === 'strong' || o.model === 'opus') return { model: 'opus', reason: reason || 'A harder task.' };
   } catch {
     // below
   }
-  return { model: 'opus', reason: 'The router gave no clear answer, so the task runs on Opus.' };
+  return { model: 'opus', reason: 'The router gave no clear answer, so the task runs on the strong model.' };
 }
 
 /** Two answers of the start call: Sonnet only when both say so (borderline tasks flip between runs; they get Opus). */
@@ -61,22 +66,22 @@ export function combinePicks(a: ReturnType<typeof parsePick>, b: ReturnType<type
 /** A parsed pick from an Economy call: no clear answer is Sonnet there (the doubt rule of that mode). */
 export function parsePickIn(mode: RouteMode, text: string): ReturnType<typeof parsePick> {
   const p = parsePick(text);
-  if (mode === 'economy' && p.model === 'opus' && !/"model"\s*:\s*"opus"/.test(text)) return { model: 'sonnet', reason: 'The router gave no clear answer; Economy runs it on Sonnet.' };
+  if (mode === 'economy' && p.model === 'opus' && !/"model"\s*:\s*"(opus|strong)"/.test(text)) return { model: 'sonnet', reason: 'The router gave no clear answer; Economy runs it on the fast model.' };
   return p;
 }
 
 /** Sonnet turns after which the early check looks at the task once more (is it bigger than it looked?). */
 export const EARLY_CHECK_TURN = 2;
 
-export const earlySystem = `A coding agent works on a task with Claude Sonnet, a fast model. It has done a few turns. Decide if the task turned out bigger or harder than it looked and should move up to Claude Opus, the strongest model, for the rest. Reply with ONLY one JSON object: {"model":"opus"|"sonnet","reason":"<one short sentence, max 15 words>"}.
-Pick "opus" when the work now clearly needs it: it changes backend or server logic, security, auth, payments, secrets, databases, deploys or production; it spans many files or apps; it hunts a bug whose cause is not obvious; or the agent struggles (wrong guesses, failed attempts, confusion, no progress).
-Pick "sonnet" when the work stays small, reads or answers, or goes well. When in doubt, pick "sonnet": the task already passed the start check.`;
+export const earlySystem = `A coding agent works on a task with a fast model. It has done a few turns. Decide if the task turned out bigger or harder than it looked and should move up to the strongest model for the rest. Reply with ONLY one JSON object: {"model":"strong"|"fast","reason":"<one short sentence, max 15 words>"}.
+Pick "strong" when the work now clearly needs it: it changes backend or server logic, security, auth, payments, secrets, databases, deploys or production; it spans many files or apps; it hunts a bug whose cause is not obvious; or the agent struggles (wrong guesses, failed attempts, confusion, no progress).
+Pick "fast" when the work stays small, reads or answers, or goes well. When in doubt, pick "fast": the task already passed the start check.`;
 
 /** The early check's question: the task and the conversation so far (its newest part when long). */
 export function earlyPrompt(t: { prompt: string; cwd: string }, transcript: string): string {
   const task = t.prompt.length > 3000 ? `${t.prompt.slice(0, 3000)}\n…(cut)` : t.prompt;
   const conv = transcript.length > 12000 ? `…(older part cut)\n${transcript.slice(-12000)}` : transcript;
-  return `Working folder: ${t.cwd}\n\nTask:\n${task}\n\nConversation so far:\n${conv}\n\nMove up to Opus? JSON only.`;
+  return `Working folder: ${t.cwd}\n\nTask:\n${task}\n\nConversation so far:\n${conv}\n\nMove up to the strong model? JSON only.`;
 }
 
 /** The early check's answer: Opus only when it says so clearly; anything else keeps Sonnet. */
@@ -85,7 +90,7 @@ export function parseEarly(text: string): { up: boolean; reason: string } {
   try {
     const o = JSON.parse(m ? m[0] : text) as { model?: unknown; reason?: unknown };
     const reason = typeof o.reason === 'string' ? o.reason.trim().replace(/\s+/g, ' ').slice(0, 160) : '';
-    if (o.model === 'opus') return { up: true, reason: reason || 'the task is bigger than it looked' };
+    if (o.model === 'strong' || o.model === 'opus') return { up: true, reason: reason || 'the task is bigger than it looked' };
   } catch {
     // below
   }
@@ -144,7 +149,7 @@ export function sessionOptions(providerKind: string, mode: RouteMode, model: str
 }
 
 /** One line of the route log (<data>/route/YYYY-MM-DD.jsonl): every pick and move up, for the nightly retro. */
-export type RouteLogRow = { at: number; task: string; owner?: string | null; event: 'pick' | 'up' | 'early-keep'; model: 'opus' | 'sonnet'; mode: RouteMode; reason: string; title?: string };
+export type RouteLogRow = { at: number; task: string; owner?: string | null; event: 'pick' | 'up' | 'early-keep'; model: 'opus' | 'sonnet'; provider?: string; mode: RouteMode; reason: string; title?: string };
 
 /** The person asks for Opus in a message ("use opus", "switch to Opus", "nimm Opus"). */
 export function wantsOpus(text: string): boolean {
@@ -174,6 +179,8 @@ export function runModelOf(job: { model?: string; fresh?: boolean }, _routed: bo
 /** The orchestrator's model: Sonnet on Claude (never the task's Opus or Fable). Other providers: the task's model. */
 export const judgeModel = (kind: string, taskModel: string) => (kind === 'claude' ? 'sonnet' : taskModel);
 
-/** The activity row of a pick. */
-export const pickText = (model: 'opus' | 'sonnet', reason: string) => `Automatic: ${model === 'opus' ? 'Opus 5.5' : 'Sonnet 5.5'} · ${reason.replace(/\.?$/, '.')}`;
-export const upText = (why: string) => `Automatic: moved up to Opus 5.5 · ${why.replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, '.')}`;
+/** How a model shows in an activity row: Claude's by name, others by id ('' = the provider's default model). */
+export const modelWords = (model: string) => ({ opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5' })[model] ?? (model || 'default model');
+/** The activity row of a pick: the subscription and its model. */
+export const pickText = (provider: string, model: string, reason: string) => `Automatic: ${provider} · ${modelWords(model)} · ${reason.replace(/\.?$/, '.')}`;
+export const upText = (provider: string, model: string, why: string) => `Automatic: moved up to ${provider} · ${modelWords(model)} · ${why.replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, '.')}`;

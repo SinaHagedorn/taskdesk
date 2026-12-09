@@ -14,6 +14,7 @@ import { CloseButton, Surface } from './surface.tsx';
 import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
 import { VENDORS, byVendor, providerLimit, providerWins, vendorOf, vendorOrder } from './vendors.ts';
 import { isTyping } from './typing.ts';
+import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
 
 const inElectron = navigator.userAgent.includes('Electron');
 
@@ -329,6 +330,7 @@ export function AccountSwitch({
   const [use, setUse] = useState<Use>(null);
   const [models, setModels] = useState<Model[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const orderRef = useRef<OrderHandle>(null);
   const [chrome, setChrome] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [active, setActive] = useState(0);
@@ -515,6 +517,7 @@ export function AccountSwitch({
       else if (e.key === 'ArrowUp' || e.key === 'k') setActive((i) => Math.max(0, i - 1));
       else if (e.key === 'Enter') pick(cur);
       else if (e.key === 'c' && !server) setChrome((c) => !c);
+      else if (e.key === 'o' && !providersOnly) orderRef.current?.toggle();
       else if (e.key === 'a') setAdding(true);
       else if (e.key === 'n' && !server && accounts) setNewEmail('');
       else if (e.key === 'y' && prov?.key) terminal(prov, 'key');
@@ -843,6 +846,9 @@ export function AccountSwitch({
             </button>
           </div>
         )}
+        {!providersOnly && !privateSide && (
+          <SubscriptionOrder section ref={orderRef} providers={providers} claudeReady={!!accounts?.some((a) => !a.expired)} rev={providers} onSaved={onSwitched} onError={(e) => setError((e as Error).message)} />
+        )}
         {error && <div className="note danger">{error}</div>}
         {!providersOnly && accounts && accounts.length > 1 && server && <p className="acct-note">New tasks use the account in use; running tasks keep theirs. At a usage limit Taskdesk moves on to the next account by itself.</p>}
         {accounts && accounts.length > 1 && !server && (
@@ -859,6 +865,7 @@ export function AccountSwitch({
             <span className="hint-item"><kbd>A</kbd> add a provider</span>
             {!server && (<><span className="hint-item"><kbd>S</kbd> sign in again</span><span className="hint-item"><kbd>N</kbd> new account</span></>)}
             <span className="hint-item"><kbd>R</kbd> refresh</span>
+            {!providersOnly && !privateSide && <span className="hint-item"><kbd>O</kbd> next subscription</span>}
           </span>
           <span style={{ flex: 1 }} />
           <CloseButton onClose={() => !busy && onClose()} />

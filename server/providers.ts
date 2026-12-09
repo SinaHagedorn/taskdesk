@@ -21,6 +21,7 @@ import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUs
 import { readProviderKey } from './tokenstore.ts';
 import { deleteSecret, getSecret, setSecret } from '../kit/lib/secrets.mjs';
 import { claudeConfigured } from './accounts.ts';
+import { tierModels, type TierModel } from './fallback.ts';
 
 import { ENGINES, can, type Engine, type EngineCaps } from './engines.ts';
 export type { Engine } from './engines.ts';
@@ -433,6 +434,11 @@ async function readCodexUsage(bin: string, person: string | null | undefined, ti
 /** Codex app-server's `account/rateLimits/read` result; null when it answered with an error (no ChatGPT sign-in),
  *  undefined when it did not answer at all. */
 function readCodexLimits(bin: string, person: string | null | undefined, timeout = 6_000): Promise<unknown> {
+  return codexRpc(bin, person, 'account/rateLimits/read', timeout);
+}
+
+/** One request to `codex app-server` as the person: its result, null on an error answer, undefined without an answer. */
+function codexRpc(bin: string, person: string | null | undefined, method: string, timeout = 6_000): Promise<unknown> {
   return new Promise((resolve) => {
     let settled = false;
     let buf = '';
@@ -470,7 +476,7 @@ function readCodexLimits(bin: string, person: string | null | undefined, timeout
         if (msg.id === 1) {
           if (msg.error) return done(undefined);
           child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'initialized', params: {} })}\n`);
-          child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'account/rateLimits/read', params: {} })}\n`);
+          child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method, params: {} })}\n`);
         } else if (msg.id === 2) {
           return done(msg.error ? null : msg.result);
         }
@@ -478,6 +484,39 @@ function readCodexLimits(bin: string, person: string | null | undefined, timeout
     });
     child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'taskdesk', version: '0.1.0' }, capabilities: {} } })}\n`);
   });
+}
+
+/** Codex's own model list (`model/list`, as the person): ids with their description and the default. Empty when it does
+ *  not answer. */
+async function codexModelList(person: string | null | undefined): Promise<TierModel[]> {
+  const bin = codexBin();
+  if (!bin) return [];
+  const raw = (await codexRpc(bin, person, 'model/list', 8_000)) as { data?: { id?: unknown; displayName?: unknown; description?: unknown; isDefault?: unknown; hidden?: unknown }[] } | null | undefined;
+  return (raw?.data ?? [])
+    .filter((m) => typeof m.id === 'string' && m.hidden !== true)
+    .map((m) => ({ id: m.id as string, label: typeof m.displayName === 'string' ? m.displayName : undefined, description: typeof m.description === 'string' ? m.description : undefined, isDefault: m.isDefault === true }));
+}
+
+const tierCache = new Map<string, { at: number; tiers: { strong: string; fast: string } }>();
+/**
+ * Automatic's strong and fast model of a subscription for this person (fallback.ts tierModels): Claude Opus and
+ * Sonnet; Codex from its own model list; Antigravity from the models agy listed at the person's last status check (one
+ * check now when there is none yet). Cached 30 min. '' = the provider's own default model.
+ */
+export async function tierModelsFor(p: Provider, person: string | null | undefined): Promise<{ strong: string; fast: string }> {
+  if (p.kind === 'claude') return tierModels('claude', []);
+  const key = `${person ?? ''}\u0000${p.id}`;
+  const hit = tierCache.get(key);
+  if (hit && Date.now() - hit.at < 30 * 60_000) return hit.tiers;
+  let list: TierModel[] = [];
+  if (p.kind === 'codex') list = await codexModelList(person);
+  else if (p.kind === 'antigravity') {
+    if (!agyModels.get(person ?? '')?.length) await providerStatus(p, person).catch(() => null);
+    list = googleModels(agyModels.get(person ?? '') ?? []);
+  } else list = p.models.filter(Boolean).map((id) => ({ id }));
+  const tiers = tierModels(p.kind, list);
+  if (list.length) tierCache.set(key, { at: Date.now(), tiers });
+  return tiers;
 }
 
 /** OpenRouter `/api/v1/key`: a key with a resetting spending cap (`daily`, `weekly`, `monthly`) as a usage window. */

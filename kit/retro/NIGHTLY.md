@@ -25,12 +25,12 @@ Then set `.lastRun` in `ledger.json` to the time you started step 1.
 Check open remedy PRs (`gh pr list --author @me --search "retro:" --state all`): a merged one sets its patterns to `"status":"fixed","fixedOn":"<day>"`.
 
 ## 3b. Router calibration (Automatic)
-Call the taskdesk `api` tool: `GET /api/retro/routes?since=<SINCE>`. It returns `{ summary, outcomes, rows }` for your own tasks: every start pick of Automatic (Opus or Sonnet, with the mode and the router's reason), every move up to Opus, and per task a `verdict`:
-- `under-pick`: it started on Sonnet and had to move up (errors, stuck, early check). The start pick was too low.
-- `check`: it started on Opus and ended in 2 turns or fewer. Read its title and first message: was Sonnet enough?
+Call the taskdesk `api` tool: `GET /api/retro/routes?since=<SINCE>`. It returns `{ summary, outcomes, rows }` for your own tasks: every start pick of Automatic (`model`: `opus` = the strong model, `sonnet` = the fast one, on any subscription; `provider` says which; with the mode and the router's reason), every move up to the strong model, and per task a `verdict`:
+- `under-pick`: it started on the fast model and had to move up (errors, stuck, early check). The start pick was too low.
+- `check`: it started on the strong model and ended in 2 turns or fewer. Read its title and first message: was the fast one enough?
 - `ok`: nothing to see.
-Write it to `$W/routes.json` and add one line to the report: tasks, Sonnet/Opus share, under-picks, checks. Keep a running count per kind of task in `ledger.json` under `.router` (slug → `{under, over, examples}`; an `over` is a `check` that clearly was small work).
-A kind of task with 3 or more under-picks or over-picks (across nights) is a pattern like the others in step 4: its remedy is a change to `routeSystem` or `earlySystem` in `server/modelroute.ts` (layer "Taskdesk prompts"). The PR names the examples and must keep the fail-safe (doubt → Opus in Balanced). Test the new text against the examples with Haiku (two calls each, as Automatic does) before you open it.
+Write it to `$W/routes.json` and add one line to the report: tasks, fast/strong share, under-picks, checks. Keep a running count per kind of task in `ledger.json` under `.router` (slug → `{under, over, examples}`; an `over` is a `check` that clearly was small work).
+A kind of task with 3 or more under-picks or over-picks (across nights) is a pattern like the others in step 4: its remedy is a change to `routeSystem` or `earlySystem` in `server/modelroute.ts` (layer "Taskdesk prompts"). The PR names the examples and must keep the fail-safe (doubt → strong in Balanced). Test the new text against the examples with Haiku (two calls each, as Automatic does) before you open it.
 
 ## 4. Remedies (at most 3 new per night)
 First check what is already fixed, so nothing is fixed twice:

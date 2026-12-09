@@ -632,7 +632,7 @@ export function App() {
   autoNextRef.current = autoNext;
   // "Bring Taskdesk to the front" (the person's own setting, on by default): the Mac app comes forward when a task
   // newly lands in Needs you.
-  const [bringToFront, setBringToFront] = useState(true);
+  const [bringToFront, setBringToFront] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
   const [showBots, setShowBots] = useState(true);
   const who: Who = onlyMine ? "mine" : whoPick;
@@ -706,7 +706,7 @@ export function App() {
         setFeaturesLoaded(true);
         setGitSeen(s.gitSeen === true);
         setFullContext(s.fullContext === true);
-        setBringToFront(s.bringToFront !== false);
+        setBringToFront(s.bringToFront === true);
         setVoiceOn(s.voice !== false);
         setShowBots(s.bots !== false);
         // The UI language is the person's own (server); localStorage only makes the first paint right.
@@ -3609,11 +3609,22 @@ export function App() {
         id: `route-${m}`,
         label: `Automatic leans to ${m[0].toUpperCase()}${m.slice(1)}`,
         group: "Taskdesk",
-        hint: m === "economy" ? "More tasks on Sonnet" : m === "quality" ? "Every task on Opus" : "Sonnet only when sure",
+        hint: m === "economy" ? "More tasks on the fast model" : m === "quality" ? "Every task on the strong model" : "The fast model only when sure",
         run: () =>
           api
             .saveSettings({ routeMode: m })
             .then(() => flash(`Automatic: ${m[0].toUpperCase()}${m.slice(1)}.`))
+            .catch((e) => flash((e as Error).message)),
+      })),
+      ...(["order", "room"] as const).map((by) => ({
+        id: `fallback-${by}`,
+        label: by === "order" ? "Next subscription: your order" : "Next subscription: most room left",
+        group: "Taskdesk",
+        hint: by === "order" ? "Automatic and limits go to your subscriptions in your order (O in ⇧A)" : "Automatic and limits go to the subscription with the most usage left (O in ⇧A)",
+        run: () =>
+          api
+            .saveSettings({ fallback: { by } })
+            .then(() => flash(by === "order" ? "Next subscription: your order." : "Next subscription: most room left."))
             .catch((e) => flash((e as Error).message)),
       })),
       {

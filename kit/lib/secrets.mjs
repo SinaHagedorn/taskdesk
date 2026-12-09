@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { CONFIG_DIR, HOME, readJson, tryRun, writeJson } from './util.mjs'
+import { APP_TOKEN_KEY, appTokenAt } from './github.mjs'
 
 const SERVICE = 'taskdesk'
 const MAC = process.platform === 'darwin' && process.env.TASKDESK_KIT_SECRETS !== 'file'
@@ -114,12 +115,13 @@ export function keychainWrite(service, account, value) {
 
 export const keychainDelete = (service, account) => (!MAC ? fileDelete(service, account) : tryRun('security', ['delete-generic-password', '-s', service, '-a', account]).ok)
 
-export const getSecret = name => keychainRead(SERVICE, name)
+// GITHUB_APP_TOKEN is not stored: it is the GitHub App's current token (lib/github.mjs), renewed every 30 minutes.
+export const getSecret = name => (name === APP_TOKEN_KEY ? appTokenAt(CONFIG_DIR) : keychainRead(SERVICE, name))
 
 export const hasSecret = name => getSecret(name) !== null
 
 /** Whether a key is stored, without reading its value (Keychain: attributes only). */
-export const secretExists = name => (MAC ? tryRun('security', ['find-generic-password', '-s', SERVICE, '-a', name]).ok : hasSecret(name))
+export const secretExists = name => (name === APP_TOKEN_KEY ? hasSecret(name) : MAC ? tryRun('security', ['find-generic-password', '-s', SERVICE, '-a', name]).ok : hasSecret(name))
 
 /** Asks for the value on the terminal with hidden input and stores it. */
 export function promptSecret(name, hint) {
