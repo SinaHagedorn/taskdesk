@@ -2,21 +2,21 @@ import SwiftUI
 
 /// The look of the Mac app (web/styles.css): warm neutrals, black primary, green only for live, red only for errors.
 enum Palette {
-    static let bg = Color(hex: 0xFAFAF8, dark: 0x1A1816)
-    static let surface = Color(hex: 0xFFFFFF, dark: 0x23201D)
-    static let surfaceHover = Color(hex: 0xF3F2EE, dark: 0x2A2723)
-    static let surfaceStrong = Color(hex: 0xEBE9E3, dark: 0x322E2A)
-    static let line = Color(hex: 0xE7E4DE, dark: 0x2F2B27)
-    static let ink = Color(hex: 0x1C1917, dark: 0xECE9E4)
-    static let onInk = Color(hex: 0xFAFAF8, dark: 0x141210)
-    static let inkMuted = Color(hex: 0x645D57, dark: 0xA39B93)
+    static let bg = Color(hex: 0xFAFAFA, dark: 0x0C0C0E)
+    static let surface = Color(hex: 0xFFFFFF, dark: 0x09090B)
+    static let surfaceHover = Color(hex: 0xF4F4F5, dark: 0x18181B)
+    static let surfaceStrong = Color(hex: 0xE4E4E7, dark: 0x27272A)
+    static let line = Color(hex: 0xE4E4E7, dark: 0x27272A)
+    static let ink = Color(hex: 0x09090B, dark: 0xFAFAFA)
+    static let onInk = Color(hex: 0xFAFAFA, dark: 0x18181B)
+    static let inkMuted = Color(hex: 0x52525B, dark: 0xA1A1AA)
     /// Small text too: at least 4.4:1 on every surface in both modes.
-    static let inkFaint = Color(hex: 0x726A63, dark: 0x948C84)
-    static let bubble = Color(hex: 0xEFEDE8, dark: 0x2C2925)
+    static let inkFaint = Color(hex: 0x71717A, dark: 0x8B8B94)
+    static let bubble = Color(hex: 0xF4F4F5, dark: 0x27272A)
     static let live = Color(hex: 0x15803D, dark: 0x4ADE80)
     static let danger = Color(hex: 0xB42318, dark: 0xF07A6E)
     static let dangerSoft = Color(hex: 0xFDECEA, dark: 0x2D1A17)
-    static let info = Color(hex: 0x4A5F7A, dark: 0x9DB0C8)
+    static let info = Color(hex: 0x4A5F7A, dark: 0x9FB2CC)
     /// The person's turn in a task row's status line (web: the sidebar's blue).
     static let turn = Color(hex: 0x2F7CF6, dark: 0x6EA8FF)
     /// A passkey wait and the BOT tag (the desktop sidebar's violet).
@@ -26,8 +26,8 @@ enum Palette {
     static let priority = Color(hex: 0xB45309, dark: 0xFBBF24)
     static let prioritySoft = Color(hex: 0xFEF3C7, dark: 0x2E2412)
     /// Swipe actions: iOS always draws their label white, so these stay dark in both modes (ink is near white in dark).
-    static let swipe = Color(hex: 0x1C1917, dark: 0x5A534D)
-    static let swipeQuiet = Color(hex: 0x645D57, dark: 0x3F3A35)
+    static let swipe = Color(hex: 0x09090B, dark: 0x52525B)
+    static let swipeQuiet = Color(hex: 0x52525B, dark: 0x3F3F46)
 }
 
 extension Color {

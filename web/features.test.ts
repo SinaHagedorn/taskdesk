@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { featureOn, featuresOf } from './features.ts';
+import { featureOn, featuresOf, passwordsEntry } from './features.ts';
 
 test('a side product is off until it is in use, and the own switch wins', () => {
   assert.equal(featureOn('inbox', {}, {}), false);
@@ -21,4 +21,13 @@ test('Developer is off by default, on once a task ran in a git folder, and the o
   assert.equal(featureOn('developer', { developer: false }, { developer: true }), false);
   assert.equal(featureOn('developer', { developer: true }, {}), true);
   assert.deepEqual(featuresOf({ developer: true, inbox: 1 }), { developer: true });
+});
+
+test('Settings › Passwords is always listed on a server, so the first vault can be made there', () => {
+  // Off (no vault yet, or turned off): still listed, with "Off"; opening it turns the feature on.
+  assert.deepEqual(passwordsEntry(true, false), { state: 'Off' });
+  assert.deepEqual(passwordsEntry(true, true), {});
+  // A computer's own service has no vaults (they live on a server).
+  assert.equal(passwordsEntry(false, false), null);
+  assert.equal(passwordsEntry(false, true), null);
 });
