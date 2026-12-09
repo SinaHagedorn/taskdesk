@@ -44,8 +44,8 @@ buttons, in one inbox on the web, the desktop app, your phone and WhatsApp.
 
 ### 1. The desktop app (recommended)
 
-Download it, open it, and a short welcome tour connects your model account (Claude, Codex, Antigravity, OpenRouter or a
-local model). Then Taskdesk's own setup session walks you through the rest, one step at a time, and offers you a server
+Download it, open it, and a short welcome tour installs what Taskdesk needs (Claude Code, the GitHub CLI, on a Mac
+Cua Driver; no admin rights) and connects your model account (Claude, Codex, Antigravity, OpenRouter or a local model). Then Taskdesk's own setup session walks you through the rest, one step at a time, and offers you a server
 of your own when you want agents that keep working while your computer sleeps.
 
 | System | Download |

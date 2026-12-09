@@ -89,18 +89,20 @@ follow "Install on a server instead" below; the app's start page takes the join 
 
 ## 3. Open the welcome tour
 
-Tell the person the welcome tour asks their name, how they use Taskdesk, and which model they want to connect.
-Claude Code is recommended. Codex, Antigravity, OpenRouter and local models are also supported. Pick a provider,
-select **Next**, and then select its sign-in button.
+The app opens on its welcome tour, the AI setup only. Tell the person what comes, one screen at a time:
 
-Taskdesk opens the provider’s sign-in page and checks the connection when sign-in finishes. Use **Copy link** if the
-tab does not open. For Claude Code and Antigravity, use **Use a sign-in code instead** only if automatic sign-in does
-not complete: paste the code the provider’s page shows. OpenRouter and local models need no Claude Code: when it is
-not installed they run on Taskdesk's own agent loop (a custom endpoint only when its own `loop` setting is on) (docs/maintainers/agent-loop.md), so the tour offers
-**Install Claude Code** only for Claude. For a local model, start Ollama or LM Studio and
-load a model first. They can connect
-a model later, skip GitHub, and skip keyboard practice. If they choose GitHub, Taskdesk opens the device sign-in
-page and shows the one-time code to enter there.
+1. **Where should your agents run?** On a new server (the setup page: rent a machine and paste one block into it),
+   on a Taskdesk server they already have (paste its join code), or on this computer. Pick this computer unless the
+   person already has a server; the setup session offers a server of their own later.
+2. **Install what Taskdesk needs.** The app installs it by itself, without admin rights or Homebrew: Claude Code, the
+   GitHub CLI and, on a Mac, Cua Driver (`server/installer.ts`). It ticks what is already there.
+3. **The model.** Claude is recommended; Codex, Antigravity, OpenRouter and local models work too. Pick a provider,
+   select **Next**, then its sign-in button. Taskdesk opens the provider's sign-in page and checks the connection
+   when sign-in finishes. Use **Copy link** if the tab does not open; for Claude and Antigravity, **Use a sign-in code
+   instead** only if automatic sign-in does not complete. For a local model, start Ollama or LM Studio and load a
+   model first. The model can also be connected later.
+4. **On a Mac: computer use.** Whether agents may use apps on this computer (yes is recommended); a yes then asks for
+   the two macOS permissions Cua Driver needs.
 
 Wait until the person says the tour is done. Check that the service answers (macOS and Linux):
 
