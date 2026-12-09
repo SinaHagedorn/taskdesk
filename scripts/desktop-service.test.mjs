@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { bareImports, includeFile, KIT_WRAPPER, keepPrebuild, NODE_PIN, nodePtyDrop, nodeTarball, prunable, runtimeClosure, runtimeRoots, stagedPackage, stagedWorkspace } from './desktop-service.mjs';
 
 test('includeFile: the service, the web modules it imports, the kit; never tests, phone apps or the shell', () => {
-  for (const f of ['server/index.ts', 'server/routes/tasks.ts', 'web/api.ts', 'web/view.cases.json', 'kit/bin/taskdesk', 'kit/lib/memstore.mjs', 'scripts/restart-service.sh', 'deploy/taskdesk.service', 'docs/cards.md', 'chrome-extension/manifest.json', 'skills/ui-walkthrough/SKILL.md', 'package.json', 'pnpm-lock.yaml', 'LICENSE', 'ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png']) {
+  for (const f of ['server/index.ts', 'server/routes/tasks.ts', 'web/api.ts', 'web/view.cases.json', 'web/i18n/server.ts', 'web/i18n/de/server.ts', 'kit/bin/taskdesk', 'kit/lib/memstore.mjs', 'scripts/restart-service.sh', 'deploy/taskdesk.service', 'docs/cards.md', 'chrome-extension/manifest.json', 'skills/ui-walkthrough/SKILL.md', 'package.json', 'pnpm-lock.yaml', 'LICENSE', 'ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png']) {
     assert.equal(includeFile(f), true, f);
   }
   for (const f of ['server/store.test.ts', 'web/view.test.ts', 'web/App.tsx', 'web/public/sw.js', 'kit/test/memstore.test.mjs', 'scripts/desktop-mac.test.mjs', 'electron/main.cjs', 'ios/Taskdesk/API.swift', 'android/app/build.gradle.kts', 'push-relay/worker.mjs', 'mesh/go.mod', 'README.md', 'server/node_modules/x/index.js', 'docs/.DS_Store']) {
