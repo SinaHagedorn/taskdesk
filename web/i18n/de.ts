@@ -1,7 +1,10 @@
 // German translations for the Taskdesk web and desktop UI.
 // Keys are the English source strings passed to t(...); a missing key shows the English text.
 // Keep placeholders like {name} and {n} identical. Informal "du", like most German apps.
-export const DE: Record<string, string> = {
+import { PARTS } from './de/index.ts';
+
+// The core strings (account menu, sidebar, settings sections). The rest lives per area in ./de/*.ts.
+export const DE_CORE: Record<string, string> = {
   // Account menu and footer
   'Settings': 'Einstellungen',
   'Usage': 'Nutzung',
@@ -300,3 +303,6 @@ export const DE: Record<string, string> = {
   'To-dos: what agents do': 'To-dos: was Agenten erledigen',
   'From a task’s done card. Ticking it here ticks it there too.': 'Aus der Fertig-Karte einer Aufgabe. Hier abhaken hakt es auch dort ab.',
 };
+
+// One dictionary: the core plus every area. The same key in two places must have the same German (web/i18n.test.ts).
+export const DE: Record<string, string> = Object.assign({}, DE_CORE, ...Object.values(PARTS));

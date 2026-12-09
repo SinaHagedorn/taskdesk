@@ -1,11 +1,28 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DE } from './i18n/de.ts';
+import { readFileSync, readdirSync } from 'node:fs';
+import { DE, DE_CORE } from './i18n/de.ts';
+import { PARTS } from './i18n/de/index.ts';
 import { langOf, translate } from './i18n.ts';
+// @ts-ignore: plain .mjs script
+import { scanWeb, keysUsed } from '../scripts/i18n-scan.mjs';
 
 test('German keeps every placeholder of its English key', () => {
   const marks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
   for (const [en, de] of Object.entries(DE)) assert.equal(marks(de), marks(en), en);
+});
+
+test('the same key has the same German in every area', () => {
+  const seen = new Map<string, [string, string]>();
+  const clash: string[] = [];
+  for (const [area, dict] of [['core', DE_CORE] as const, ...Object.entries(PARTS)]) {
+    for (const [en, de] of Object.entries(dict)) {
+      const was = seen.get(en);
+      if (was && was[1] !== de) clash.push(`${en}: ${was[0]} "${was[1]}" vs ${area} "${de}"`);
+      else seen.set(en, [area, de]);
+    }
+  }
+  assert.deepEqual(clash, []);
 });
 
 test('translate: German text, English fallback, placeholders filled', () => {
@@ -20,4 +37,14 @@ test('langOf: only en and de', () => {
   assert.equal(langOf('de'), 'de');
   assert.equal(langOf('fr'), 'en');
   assert.equal(langOf(undefined), 'en');
+});
+
+test('every UI text in web/ goes through t() (node scripts/i18n-scan.mjs lists the rest)', () => {
+  const hits = scanWeb() as { file: string; line: number; text: string }[];
+  assert.deepEqual(hits.map((h) => `${h.file}:${h.line} ${h.text}`), []);
+});
+
+test('every key passed to t() has German', () => {
+  const missing = (keysUsed() as { file: string; key: string }[]).filter((k) => !(k.key in DE)).map((k) => `${k.file}: ${k.key}`);
+  assert.deepEqual(missing, []);
 });

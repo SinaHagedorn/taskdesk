@@ -1,7 +1,7 @@
 // Lightweight translation layer for the web and desktop UI (English source strings, zero external dependencies).
 // Call `useT()` in React components so they re-render immediately on language change, or `t(...)` in plain modules.
 // The choice is mirrored in localStorage (instant boot, no flash) and saved per person on the server (/api/settings).
-import { useCallback, useSyncExternalStore } from 'react';
+import { Fragment, createElement, useCallback, useSyncExternalStore, type ReactNode } from 'react';
 import { DE } from './i18n/de.ts';
 
 export type Lang = 'en' | 'de';
@@ -93,4 +93,25 @@ export function useLang(): [Lang, (next: Lang) => void] {
 export function useT(): (key: string, vars?: Vars) => string {
   const lang = useSyncExternalStore(subscribeLang, getLang, (): Lang => 'en');
   return useCallback((key: string, vars?: Vars) => translate(lang, key, vars), [lang]);
+}
+
+// A sentence with elements inside (a link, <b>, <kbd>): the whole sentence is one key, the elements fill its {marks}.
+// tNodes('Press {key} to archive', { key: <kbd>E</kbd> }) → German "Drücke <kbd>E</kbd> zum Archivieren".
+export function translateNodes(lang: Lang, key: string, vars: Record<string, ReactNode>): ReactNode {
+  const raw = lang === 'en' ? key : (DICTS[lang]?.[key] ?? key);
+  const parts = raw.split(/\{(\w+)\}/);
+  return parts.map((part, i) => {
+    if (i % 2 === 0) return part;
+    const v = part in vars ? vars[part] : `{${part}}`;
+    return createElement(Fragment, { key: i }, v);
+  });
+}
+
+export function tNodes(key: string, vars: Record<string, ReactNode>): ReactNode {
+  return translateNodes(current, key, vars);
+}
+
+export function useTN(): (key: string, vars: Record<string, ReactNode>) => ReactNode {
+  const lang = useSyncExternalStore(subscribeLang, getLang, (): Lang => 'en');
+  return useCallback((key: string, vars: Record<string, ReactNode>) => translateNodes(lang, key, vars), [lang]);
 }

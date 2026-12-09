@@ -1,0 +1,22 @@
+// Every area's German dictionary, merged in web/i18n/de.ts. One file per area keeps parallel work apart.
+import { DE_APP } from './app.ts';
+import { DE_CHAT } from './chat.ts';
+import { DE_TODOS } from './todos.ts';
+import { DE_ONBOARDING } from './onboarding.ts';
+import { DE_LOGINS } from './logins.ts';
+import { DE_MESSENGERS } from './messengers.ts';
+import { DE_PAGES } from './pages.ts';
+import { DE_SETTINGS } from './settings.ts';
+import { DE_UNDO } from './undo.ts';
+
+export const PARTS: Record<string, Record<string, string>> = {
+  app: DE_APP,
+  chat: DE_CHAT,
+  todos: DE_TODOS,
+  onboarding: DE_ONBOARDING,
+  logins: DE_LOGINS,
+  messengers: DE_MESSENGERS,
+  pages: DE_PAGES,
+  settings: DE_SETTINGS,
+  undo: DE_UNDO,
+};
