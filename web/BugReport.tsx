@@ -11,6 +11,7 @@ import {
   type Parts,
 } from "./bugreport.ts";
 import { CloseButton } from "./surface.tsx";
+import { Notice } from "./ui.tsx";
 
 export type ReportOpen = {
   task: string | null;
@@ -306,7 +307,7 @@ export function BugReport({
             (TASKDESK_REPORT_URL=off): the report is kept here.
           </p>
         )}
-        {error && <div className="field-error">{error}</div>}
+        {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">
           <span className="composer-hint">
             <kbd>⌘</kbd>

@@ -10,7 +10,7 @@ what checks them.
 | --- | --- |
 | Tokens: colors (light and dark), type scale, radii, spacing, layers (z-index), motion, focus ring | `design/tokens.json`, the one source |
 | The tokens as CSS variables | `web/tokens.css`, generated: `node scripts/tokens.mjs` (never edit it by hand) |
-| Shared React parts | `web/ui.tsx`: `Button`, `IconButton`, `Badge`, `Kbd`, `Switch`, `Icon`, `Spinner`, `Select`, `InfoTip`, `Dialog`, `CloseButton` |
+| Shared React parts | `web/ui.tsx`: `Button`, `IconButton`, `Badge`, `Notice` (tones neutral, info, warn, danger; `inline` for an error under a field), `Kbd`, `Switch`, `Icon`, `Spinner`, `Select`, `InfoTip`, `Dialog`, `CloseButton` |
 | Their class names (tested) | `web/ui/classes.ts` |
 | Icons | `web/icons.tsx`, used by name: `<Icon name="archive" />` |
 | The shared CSS rules | `web/styles.css` (base rules and "Shared parts in the shadcn style"), one file per feature in `web/css/` |

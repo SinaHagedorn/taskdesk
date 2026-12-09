@@ -8,6 +8,7 @@ import { isMultiplayer } from './team.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { ConnectorCatalog } from './ConnectorCatalog.tsx';
 import type { CatalogEntry } from './connectorCatalog.ts';
+import { Notice } from "./ui.tsx";
 
 function Chips({ all, on, onToggle }: { all: ConnectorSettings['servers']; on: string[]; onToggle: (name: string) => void }) {
   const missing = on.filter((n) => !all.some((s) => s.name === n));
@@ -100,7 +101,7 @@ function ServerSignIn({ onTerminal }: { onTerminal: (terminalId: string, label: 
           </span>
         </li>
       </ol>
-      {note && <div className={note.ok ? 'note' : 'field-error'}>{note.text}</div>}
+      {note && <Notice inline tone={note.ok ? 'neutral' : 'danger'}>{note.text}</Notice>}
     </div>
   );
 }
@@ -164,7 +165,7 @@ export function Connectors({
             <I.plus /> Add folder
           </button>
         </div>
-        {error && <div className="field-error">{error}</div>}
+        {error && <Notice tone="danger" inline>{error}</Notice>}
         {onConnect && (
           <ConnectorCatalog
             connected={(data?.servers ?? []).map((s) => s.name)}

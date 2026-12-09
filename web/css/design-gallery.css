@@ -45,3 +45,4 @@
 .dg-live > .toast, .dg-live > .update-panel { position: static; transform: none; animation: none; }
 .dg-live > .toast { flex: 0 1 auto; }
 .dg-rail { box-sizing: border-box; width: 300px; max-width: 100%; }
+.dg-stack { display: flex; flex-direction: column; gap: var(--space-2); }

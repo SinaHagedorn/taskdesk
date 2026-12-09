@@ -2,7 +2,7 @@ import { keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
-import { InfoTip } from './ui.tsx';
+import { InfoTip, Notice } from './ui.tsx';
 import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
 import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
@@ -850,7 +850,7 @@ export function AccountSwitch({
         {!providersOnly && !privateSide && (
           <SubscriptionOrder section ref={orderRef} providers={providers} claudeReady={!!accounts?.some((a) => !a.expired)} rev={providers} onSaved={onSwitched} onError={(e) => setError((e as Error).message)} />
         )}
-        {error && <div className="note danger">{error}</div>}
+        {error && <Notice tone="danger">{error}</Notice>}
         {!providersOnly && accounts && accounts.length > 1 && server && <p className="acct-note">New tasks use the account in use; running tasks keep theirs. At a usage limit Taskdesk moves on to the next account by itself.</p>}
         {accounts && accounts.length > 1 && !server && (
           <div className="acct-opts">
@@ -981,7 +981,7 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
             </label>
           </div>
         )}
-        {error && <div className="field-error">{error}</div>}
+        {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">
           <button type="button" className="btn ghost" onClick={onClose}>
             Back <kbd>esc</kbd>

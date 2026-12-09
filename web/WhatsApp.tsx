@@ -6,6 +6,7 @@ import { api, type WhatsAppStatus } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { AssistantNote } from "./Messenger.tsx";
 import { getMe } from "./team.ts";
+import { Notice } from "./ui.tsx";
 
 /** The words for a state: linked and up, linked but down, or not linked. */
 export function waStateText(s: { linked?: boolean; state: WhatsAppStatus["state"]; number?: string | null }): { text: string; tone: "ok" | "bad" | "" } {
@@ -79,7 +80,7 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
     return (
       <>
         <SetTitle title="WhatsApp" />
-        {error ? <p className="mrow field-error">{error}</p> : <span className="skel-line w40" />}
+        {error ? <Notice tone="danger" inline as="p" className="mrow">{error}</Notice> : <span className="skel-line w40" />}
       </>
     );
   }
@@ -190,7 +191,7 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
               </SetRow>
             </>
           )}
-          {st.error && <p className="mrow field-error">{st.error}</p>}
+          {st.error && <Notice tone="danger" inline as="p" className="mrow">{st.error}</Notice>}
         </SetGroup>
       )}
 
@@ -207,7 +208,7 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
           }}
         />
       )}
-      {error && <p className="mrow field-error">{error}</p>}
+      {error && <Notice tone="danger" inline as="p" className="mrow">{error}</Notice>}
 
       <SetGroup
         title="Privacy"
@@ -303,7 +304,7 @@ function ShareLine({ number }: { number: string | null }) {
           </span>
         </SetRow>
       )}
-      {err && <p className="mrow field-error">{err}</p>}
+      {err && <Notice tone="danger" inline as="p" className="mrow">{err}</Notice>}
     </SetGroup>
   );
 }

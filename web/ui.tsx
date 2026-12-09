@@ -3,9 +3,9 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { I } from "./icons.tsx";
 
 // The shared parts: one import for every page (docs/design-system.md).
-export { Button, IconButton, Badge, Kbd, Switch, Icon, Spinner, type IconName } from "./ui/parts.tsx";
+export { Button, IconButton, Badge, Notice, Kbd, Switch, Icon, Spinner, type IconName } from "./ui/parts.tsx";
 export { Surface as Dialog, CloseButton } from "./surface.tsx";
-export type { ButtonVariant, ButtonSize, BadgeTone } from "./ui/classes.ts";
+export type { ButtonVariant, ButtonSize, BadgeTone, NoticeTone } from "./ui/classes.ts";
 
 /** An ⓘ next to a title: its help text shows in a small card on hover or keyboard focus, so the page keeps one short
  *  line. The card stays open while the pointer moves into it (links inside it can be clicked). */

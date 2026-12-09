@@ -16,6 +16,7 @@ import { amAdmin, moveInOrder, myId, sortByRank } from './team.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
 import { NO_PROVIDER, byVendor, fullest, providerGroups, providerLimit, vendorOrder, type Section, type Win } from './vendors.ts';
+import { Notice } from "./ui.tsx";
 
 /** Automatic's modes (server/modelroute.ts, RouteMode). */
 const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
@@ -467,7 +468,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
       <SubscriptionOrder ref={orderRef} providers={providers} claudeReady={usable.length > 0} rev={providers} onSaved={onSaved} onError={fail} />
 
-      {error && <div className="field-error">{error}</div>}
+      {error && <Notice tone="danger" inline>{error}</Notice>}
 
       {!accounts && !error && (
         <div className="mgroup">

@@ -8,6 +8,7 @@ import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
 import { getMe, initial, myId, personColor, personName } from './team.ts';
 import { isTyping } from './typing.ts';
+import { Notice } from "./ui.tsx";
 
 /** A small round badge with the person's initial in their colour. */
 export function Avatar({ person, size = 18, title }: { person: string | null | undefined; size?: number; title?: string }) {
@@ -241,8 +242,8 @@ export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { a
           <span className="spin sm" /> Checking the code…
         </div>
       )}
-      {flow && (state === 'failed' || state === 'cancelled') && <div className="field-error">{flow.message || 'The sign-in did not finish.'}</div>}
-      {error && <div className="field-error">{error}</div>}
+      {flow && (state === 'failed' || state === 'cancelled') && <Notice tone="danger" inline>{flow.message || 'The sign-in did not finish.'}</Notice>}
+      {error && <Notice tone="danger" inline>{error}</Notice>}
       <div className="dialog-bar">
         {flow && state === 'failed' && (
           <button type="button" className="btn sm" onClick={() => (setFlow(null), again && start({ account: again.id }))}>

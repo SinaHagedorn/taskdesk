@@ -14,6 +14,7 @@ import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
 import { ConnectorCatalog, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
 import { CATALOG, byAgent, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
 import { isTyping } from './typing.ts';
+import { Notice } from "./ui.tsx";
 
 const STATE_TEXT: Record<LoginConnector['state'], string> = { ok: 'OK', error: 'Sign-in broken', expired: 'Sign-in expired', 'needs-login': 'Not signed in' };
 const label = (s: Pick<LoginSecret, 'service' | 'name'>) => (s.service === 'taskdesk' ? s.name : `${s.service} / ${s.name}`);
@@ -466,7 +467,7 @@ export function Logins({
           {!formFor && fix}
           <RowMenu label={c.name} items={items} />
         </div>
-        {rowError?.name === c.name && <div className="field-error">{rowError.text.charAt(0).toUpperCase() + rowError.text.slice(1)}</div>}
+        {rowError?.name === c.name && <Notice tone="danger" inline>{rowError.text.charAt(0).toUpperCase() + rowError.text.slice(1)}</Notice>}
         {formFor && keyForm(page.secrets.find((x) => keyOf(x) === formFor) ?? missingSecret(formFor))}
       </div>
     );
@@ -514,8 +515,8 @@ export function Logins({
           })}
         </div>
       )}
-      {note && <div className={note.ok ? 'note' : 'field-error'}>{note.text}</div>}
-      {error && <div className="field-error">{error}</div>}
+      {note && <Notice inline tone={note.ok ? 'neutral' : 'danger'}>{note.text}</Notice>}
+      {error && <Notice tone="danger" inline>{error}</Notice>}
       {busy === 'search' && <div className="mrow muted">Searching all connectors…</div>}
       {data?.available && (needsRows.length > 0 || brokenKeys.length > 0) && (
         <div className="mgroup logins-needs" aria-label="Needs you">

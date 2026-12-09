@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type InboxAuto, type ProviderStatus } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Select } from "./ui.tsx";
+import { Select, Notice } from "./ui.tsx";
 import { ago, Md } from "./md.tsx";
 import {
   avatarHue,
@@ -628,10 +628,10 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
         Each channel has its own writing style: people write differently in mail and in Slack. When a channel is added, the agent reads your own sent messages there and writes a profile; every draft
         for that channel follows it. Read it, change it, or let the agent study again.
       </p>
-      <p className="pa-note">
+      <Notice tone="info" as="p" className="pa-note">
         <b>Your own accounts.</b> Here agents read your mail and Slack and write drafts for you. The personal assistant's own channels, where you write with it (WhatsApp, Telegram, Slack, Discord,
         Email), are in <a href="#/settings/whatsapp">Settings › Personal assistant</a>.
-      </p>
+      </Notice>
       <DraftSettings auto={auto} flash={flash} />
       <SortRules rules={rules} flash={flash} />
       <div className="row ib-sync-row">

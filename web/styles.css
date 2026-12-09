@@ -407,7 +407,6 @@ kbd { display: inline-grid; flex: none; white-space: nowrap; place-items: center
 .fields input, .fields select { height: var(--control-h); border: 0; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); padding: 0 10px; font: inherit; font-size: var(--fs-sm); color: var(--ink); outline: none; }
 .fields input { font-family: var(--font-mono); font-size: var(--fs-xs); }
 .fields input:focus, .fields select:focus { box-shadow: 0 0 0 1.5px var(--action); }
-.field-error { color: var(--danger); font-size: var(--fs-sm); }
 .dialog-bar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .dialog-bar .composer-hint { padding: 0; min-width: 0; margin: 0 auto 0 0; }
 .dialog.help { max-height: calc(88vh - 24px); width: min(640px, calc(100vw - 32px)); }
@@ -1279,7 +1278,6 @@ div.out-row { cursor: default; }
 .team-keyform input:focus { box-shadow: 0 0 0 1.5px var(--action); }
 .team-keyform .btn { height: var(--control-h); }
 .set-group > .team-keyform { padding: 10px 14px; }
-.set-group > .field-error { padding: 0 14px 10px; }
 
 .team-acct { grid-template-columns: 22px 1fr; cursor: default; }
 .team-acct.off { opacity: 0.6; }
@@ -1308,7 +1306,6 @@ div.out-row { cursor: default; }
 .team-step-n { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--surface-hover); font-size: var(--fs-2xs); font-weight: 600; color: var(--ink-muted); }
 .team-add .muted.small { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); }
 .team-dialog .composer-hint, .places-dialog .composer-hint { padding: 0; }
-.team-dialog .note { background: var(--info-soft); color: var(--info); }
 
 /* ⇧L Logins: broken logins and keys stand out; the sidebar warning when one needs the person. */
 .team-state.bad { background: var(--danger); }
@@ -2222,9 +2219,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .udot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 
 /* WhatsApp (⇧H, WhatsApp.tsx): the sidebar pill when linked, the page's text, QR code and pairing code. */
-.pa-note { margin: 0 0 12px; padding: 9px 12px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--info) 8%, transparent); border: 1px solid color-mix(in srgb, var(--info) 25%, transparent); font-size: var(--fs-sm); line-height: 1.5; color: var(--ink-muted); }
-.pa-note b { color: var(--ink); font-weight: 600; }
-.pa-note a { color: var(--info); }
+.pa-note { margin: 0 0 12px; }
 .wa-intro { margin: 0; padding: 10px 14px 4px; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink); }
 .wa-points { margin: 4px 0 10px; padding: 0 14px 0 32px; font-size: var(--fs-sm); line-height: 1.55; color: var(--ink-muted); }
 .wa-how { display: inline-flex; gap: 6px; }

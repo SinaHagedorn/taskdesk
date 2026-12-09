@@ -5,6 +5,7 @@
 export type ButtonVariant = "outline" | "primary" | "ghost" | "danger" | "danger-solid";
 export type ButtonSize = "sm" | "md" | "lg";
 export type BadgeTone = "neutral" | "outline" | "ok" | "bad" | "warn" | "now";
+export type NoticeTone = "neutral" | "info" | "warn" | "danger";
 
 const join = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
 
@@ -24,7 +25,14 @@ export function badgeClass(tone: BadgeTone = "neutral", extra?: string) {
   return join("badge", tone !== "neutral" && tone, extra);
 }
 
+/** `.notice` with a tone: a box with a soft background (neutral grey, info blue, warn amber, danger red), or `inline`:
+ *  the text alone in the tone's color (an error under a field, a line in a row). */
+export function noticeClass(tone: NoticeTone = "neutral", inline = false, extra?: string) {
+  return join("notice", tone, inline && "inline", extra);
+}
+
 /** Every variant a part has, for the gallery (#/design) and the tests. */
 export const BUTTON_VARIANTS: ButtonVariant[] = ["primary", "outline", "ghost", "danger", "danger-solid"];
 export const BUTTON_SIZES: ButtonSize[] = ["sm", "md", "lg"];
 export const BADGE_TONES: BadgeTone[] = ["neutral", "outline", "ok", "bad", "warn", "now"];
+export const NOTICE_TONES: NoticeTone[] = ["neutral", "info", "warn", "danger"];

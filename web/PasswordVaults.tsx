@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { api, type PwItem, type PwLevel, type PwPage, type PwPreview, type PwSecrets } from "./api.ts";
 import { SetGroup, SetRow } from "./Settings.tsx";
-import { Select } from "./ui.tsx";
+import { Select, Notice } from "./ui.tsx";
 import { SITE_LOGINS_EVENT } from "./Mac.tsx";
 import { PW_APPS, PwAppLogo, type PwApp } from "./pwapps.tsx";
 import { isTyping } from "./typing.ts";
@@ -138,7 +138,7 @@ function NewVault({ phone, onDone, flash }: { phone: boolean; onDone: (slug?: st
           Make vault <kbd>↵</kbd>
         </button>
       </div>
-      {error && <div className="field-error">{error}</div>}
+      {error && <Notice tone="danger" inline>{error}</Notice>}
     </div>
   );
 }
@@ -168,7 +168,7 @@ function RenameVault({ vault, onDone }: { vault: { slug: string; name: string };
           Rename <kbd>↵</kbd>
         </button>
       </div>
-      {error && <div className="field-error">{error}</div>}
+      {error && <Notice tone="danger" inline>{error}</Notice>}
     </div>
   );
 }
@@ -495,7 +495,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
           Save <kbd>⌘↵</kbd>
         </button>
       </div>
-      {error && <div className="field-error">{error}</div>}
+      {error && <Notice tone="danger" inline>{error}</Notice>}
     </div>
   );
 }
@@ -664,7 +664,7 @@ function ImportFile({ page, onClose, flash, reload }: { page: Extract<PwPage, { 
           ))}
         </div>
       )}
-      {error && <div className="field-error">{error}</div>}
+      {error && <Notice tone="danger" inline>{error}</Notice>}
       <div className="pw-actions">
         <span className="small">Into</span>
         <Select value={target} onChange={setTarget} ariaLabel="Into vault" options={page.vaults.map((v) => ({ value: v.slug, label: `${v.name} (${LEVEL[v.level].label})` }))} />

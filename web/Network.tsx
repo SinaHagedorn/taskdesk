@@ -8,6 +8,7 @@ import QRCode from "qrcode";
 import { api, type MeshDevice } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping } from "./typing.ts";
+import { Notice } from "./ui.tsx";
 
 type Join = { kind: "desktop" | "phone"; code: string; expires: string; qr?: string };
 
@@ -81,7 +82,7 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
           Add a computer
         </button>
       </SetTitle>
-      {error && <div className="mrow field-error">{error}</div>}
+      {error && <Notice tone="danger" inline className="mrow">{error}</Notice>}
       {join && (
         <SetGroup
           title={join.kind === "phone" ? "Scan it with the phone app" : "Paste it into the desktop app on the other computer"}

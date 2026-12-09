@@ -19,6 +19,7 @@ import { getCaps } from './caps.ts';
 import { REPEAT_OFF, repeatWords, toCron, type Repeat } from './repeat.ts';
 import { RepeatPicker } from './Repeat.tsx';
 import { useT } from './i18n.ts';
+import { Notice } from "./ui.tsx";
 
 /**
  * Private (⇧⌘I): the Mac app showing a server can start the task in the Mac's own Taskdesk instead, a private session
@@ -632,7 +633,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
                 />
               )}
             </div>
-            {error && <div className="field-error new-error">{error}</div>}
+            {error && <Notice tone="danger" inline className="new-error">{error}</Notice>}
             <div className="composer-hint">
               <span className="hint-item"><kbd>↵</kbd> start</span>
               <span className="hint-item"><kbd>⇧↵</kbd> new line</span>

@@ -8,6 +8,7 @@ import { amAdmin } from './team.ts';
 import { here, hubLabel, isServerMode, theHub } from './mode.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
+import { Notice } from "./ui.tsx";
 
 const gb = (mb?: number) => (mb == null ? '?' : (mb / 1024).toFixed(1));
 
@@ -278,7 +279,7 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
             </div>
           )}
         </div>
-        {error && <div className="field-error">{error}</div>}
+        {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">
           <span className="composer-hint">
             <span className="hint-item"><kbd>1</kbd>–<kbd>9</kbd> {task ? 'move' : 'pick'}</span>

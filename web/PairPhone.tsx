@@ -9,6 +9,7 @@ import QRCode from 'qrcode';
 import { api } from './api.ts';
 import { here } from './mode.ts';
 import { CloseButton, Surface } from './surface.tsx';
+import { Notice } from "./ui.tsx";
 
 // The server's pairing section. The old address on purpose: a server that is not updated yet knows only this one, a
 // newer one sends it on to #/settings/phone (route.ts).
@@ -88,7 +89,7 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
           </div>
           <p className="mgroup-note">iPhone: the Camera app opens the code too. Android: scan it on the app's own start screen, not with the camera app.</p>
           {error ? (
-            <div className="mrow field-error">{error}</div>
+            <Notice tone="danger" inline className="mrow">{error}</Notice>
           ) : (
             <div className="mrow pair-qr">{qr ? <img src={qr} width={220} height={220} alt="Connection code for the Taskdesk phone app" /> : <span className="skel-line w40" />}</div>
           )}

@@ -9,6 +9,7 @@ import { api } from "./api.ts";
 import { OwnVaults } from "./PasswordVaults.tsx";
 import { useSiteLogins } from "./Mac.tsx";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
+import { Notice } from "./ui.tsx";
 
 type Manager = "onepassword" | "bitwarden" | "keepassxc";
 const LABEL: Record<Manager, string> = { onepassword: "1Password", bitwarden: "Bitwarden", keepassxc: "KeePassXC" };
@@ -196,7 +197,7 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
             {busy ? "Checking…" : "Add"} <kbd>↵</kbd>
           </button>
         </div>
-        {error && <div className="field-error">{error}</div>}
+        {error && <Notice tone="danger" inline>{error}</Notice>}
       </SetGroup>
 
       <SetGroup title="More">

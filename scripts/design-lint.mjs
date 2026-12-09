@@ -12,7 +12,7 @@
 //   dialog-raw      role="dialog" outside the shared parts (web/ui.tsx, web/ui/)
 //   btn-class       a hand-written className="btn …" or "icon-btn" instead of <Button>/<IconButton> (web/ui.tsx)
 //   button-raw      a <button> with a class of its own (not btn/icon-btn): a one-off button beside the shared ones
-//   part-class      a hand-written class of a shared part that has a component (today: "badge" → <Badge>)
+//   part-class      a hand-written class of a shared part that has a component ("badge" → <Badge>, "notice"/"field-error" → <Notice>)
 //   css-unset       `all: unset` in CSS: a control rebuilt from nothing instead of a shared part
 //   selector-dup    a CSS selector given a rule again in another place (outside @media/@supports): one definition each
 //   styles-rule     a rule in web/styles.css: new CSS goes into its own file in web/css/ (the count only falls)
@@ -144,7 +144,7 @@ export function lintText(file, text, defined = null) {
         const cls = /className=(\{[^}]*\}|["'][^"']*["'])/.exec(tag)
         if (cls && !/(?:^|[\s"'`{])(?:btn|icon-btn)(?=[\s"'`$}])/.test(cls[1])) hit('button-raw', i)
       }
-      if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?badge(?=[\s"'`$])/.test(l)) hit('part-class', i)
+      if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?(badge|notice|field-error)(?=[\s"'`$])/.test(l)) hit('part-class', i)
     } else if (kind === 'swift') {
       if (SWIFT_COLOR.test(l)) hit('color-raw', i)
     } else if (kind === 'kt') {

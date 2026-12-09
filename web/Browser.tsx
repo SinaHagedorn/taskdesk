@@ -7,6 +7,7 @@ import { CloseButton, Surface } from './surface.tsx';
 import { tabForUrl } from './tabpick.ts';
 import { isTyping } from './typing.ts';
 import { recordCant } from './undo.ts';
+import { Notice } from "./ui.tsx";
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
@@ -1147,7 +1148,7 @@ export function ServerBrowser({
         </div>
       </div>
       <div className="bp-status">
-        {error && framed ? <span className="field-error">{error}</span> : <span>{error ? 'Not connected' : state && !state.running ? 'The server browser is not running.' : state?.title || status}</span>}
+        {error && framed ? <Notice tone="danger" inline as="span">{error}</Notice> : <span>{error ? 'Not connected' : state && !state.running ? 'The server browser is not running.' : state?.title || status}</span>}
         <span className="hint">{docked ? 'Click into the page to type.' : 'Click into the page first. Sign-ins stay in the server’s profile; never in Taskdesk.'}</span>
       </div>
     </aside>
@@ -1390,7 +1391,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
                 </datalist>
               </label>
             </div>
-            {blocked && <div className="field-error">{blocked}</div>}
+            {blocked && <Notice tone="danger" inline>{blocked}</Notice>}
             {names && !blocked && (
               <div className="hint">
                 {names.length ? `${names.length} cookies: ${names.map((n) => n.name).slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''}` : 'No cookies for this site in the Taskdesk Chrome.'} Values are never shown or logged.
@@ -1436,7 +1437,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
           </button>
           <span className="hint">{st?.share.on && st.share.until ? `On until ${new Date(st.share.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : st?.share.error ?? 'Off'}</span>
         </div>
-        {error && <div className="field-error">{error}</div>}
+        {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">
           <span style={{ flex: 1 }} />
           <CloseButton onClose={onClose} />

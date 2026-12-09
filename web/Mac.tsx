@@ -12,6 +12,7 @@ import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
 import { clientOs, computerName } from "./device.ts";
 import { isTyping } from './typing.ts';
+import { Notice } from "./ui.tsx";
 
 type Ev<K extends ChatEvent["kind"]> = Extract<ChatEvent, { kind: K }>;
 export const MAC_EVENT = "taskdesk:mac";
@@ -70,7 +71,7 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
   const head = (id: string, title: string) => (
     <span className="login-request-head"><b>{title}</b>{dismissButton(id)}</span>
   );
-  const status = (id: string) => note?.id === id && <div className={note.ok ? "hint" : "field-error"}>{note.text}</div>;
+  const status = (id: string) => note?.id === id && (note.ok ? <div className="hint">{note.text}</div> : <Notice tone="danger" inline>{note.text}</Notice>);
   return (
     <div className={`login-requests${taskId ? " in-chat" : ""}`} aria-label="Approvals">
       {p.requests.map((r) => (
@@ -88,7 +89,7 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
             {/* In the desktop app, Touch ID is the way: no iPhone button next to it. */}
             {!(inElectron && r.onMac) && phoneButton(r.id)}
           </span>
-          {r.macError ? <div className="field-error">{r.macError}</div> : status(r.id)}
+          {r.macError ? <Notice tone="danger" inline>{r.macError}</Notice> : status(r.id)}
         </div>
       ))}
       {(p.phoneOnly ?? []).map((r) => (
@@ -577,7 +578,7 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
         <div className="mpage-head">
           <h2>Your computer</h2>
         </div>
-        {error && <div className="field-error">{error}</div>}
+        {error && <Notice tone="danger" inline>{error}</Notice>}
         {mac?.side === "mac" && (
           <div className="mgroup">
             <div className="mrow set-row" data-tip="Trust it and see the log in Taskdesk on the server">

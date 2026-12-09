@@ -1,0 +1,16 @@
+/* Notice (web/ui/parts.tsx): a message about the state of things. A box with a soft background per tone, or inline:
+   the text alone in the tone's color. It replaced .field-error and .pa-note (Chat.tsx's .note follows).
+   Layout in :where() (no specificity), so the place it sits in (a .mrow, a .set-group) can still pad and place it. */
+:where(.notice) { box-sizing: border-box; display: flex; align-items: flex-start; gap: var(--space-2); padding: 9px 12px; border-radius: var(--radius-sm); font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }
+:where(.notice) > .notice-body { flex: 1 1 auto; min-width: 0; }
+:where(.notice) > .notice-acts { flex: none; display: flex; align-items: center; gap: var(--space-2); margin: -3px -4px -3px 0; }
+:where(.notice.inline) { display: block; padding: 0; border-radius: 0; }
+.notice.neutral { background: var(--surface-strong); color: var(--ink); }
+.notice.info { background: color-mix(in srgb, var(--info) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--info) 25%, transparent); color: var(--ink-muted); }
+.notice.info b { color: var(--ink); font-weight: 600; }
+.notice.info a { color: var(--info); }
+.notice.warn { background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--warn); }
+.notice.danger { background: var(--danger-soft); color: var(--danger); }
+.notice.inline { background: none; box-shadow: none; }
+.notice.inline.neutral, .notice.inline.info { color: var(--ink-muted); }
+.set-group > .notice.inline { padding: 0 14px 10px; }

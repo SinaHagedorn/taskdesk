@@ -5,8 +5,8 @@
 import { useEffect, useState } from "react";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, Dialog, Icon, IconButton, Kbd, Select, Spinner, Switch, type IconName } from "./ui.tsx";
-import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS } from "./ui/classes.ts";
+import { Badge, Button, Dialog, Icon, IconButton, Kbd, Notice, Select, Spinner, Switch, type IconName } from "./ui.tsx";
+import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS, NOTICE_TONES } from "./ui/classes.ts";
 import { groupTokens, type TokenRow } from "./designsystem.ts";
 import { SetupRail } from "./SetupChecklist.tsx";
 import { Toast } from "./Toast.tsx";
@@ -171,6 +171,24 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           <Spinner size="sm" />
           <Kbd>⌘K</Kbd>
           <Kbd>esc</Kbd>
+        </div>
+      </Section>
+
+      <Section id="notices" title="Notices" note="<Notice tone>: a box for a state the person should know about; inline for an error under a field or in a row.">
+        <div className="dg-stack">
+          {NOTICE_TONES.map((t) => (
+            <Notice key={t} tone={t}>
+              {t}: the server browser is not running. Start it from Settings › Browser, or ask the agent to start it for you.
+            </Notice>
+          ))}
+          <Notice tone="warn" action={<Button size="sm">Update</Button>} onClose={() => {}}>
+            Taskdesk is 23 changes behind. Update now, tasks resume by themselves.
+          </Notice>
+          {NOTICE_TONES.map((t) => (
+            <Notice key={t} tone={t} inline>
+              {t} inline: that token was not accepted.
+            </Notice>
+          ))}
         </div>
       </Section>
 

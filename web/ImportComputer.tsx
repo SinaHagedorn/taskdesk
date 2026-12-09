@@ -9,6 +9,7 @@ import { SetGroup, SetRow } from "./Settings.tsx";
 import { CopyBtn } from "./Chat.tsx";
 import { ago } from "./md.tsx";
 import { firstTicks, partKeys } from "./importcomputer.ts";
+import { Notice } from "./ui.tsx";
 
 export type ImportOpen = "accounts" | "github" | "passwords" | "mac";
 export type ImportControls = { ticked: number; busy: boolean; results: ImportResult[] | null; run: () => void };
@@ -148,7 +149,7 @@ export function ImportComputer({
   if (!computer || !computer.online) {
     return (
       <>
-        {error && <div className="field-error">{error}</div>}
+        {error && <Notice tone="danger" inline>{error}</Notice>}
         <SetGroup title={computer ? `${computer.name} is not connected` : "No computer is connected yet"}>
           <SetRow label="Connect your computer" sub={computer ? "Open the desktop app on it with this server set. The list shows here once it is connected." : "Open the Taskdesk desktop app on your computer (Mac, Windows or Linux) with this server set, then trust it here once."}>
             {onOpen && (
@@ -171,7 +172,7 @@ export function ImportComputer({
 
   return (
     <>
-      {error && <div className="field-error">{error}</div>}
+      {error && <Notice tone="danger" inline>{error}</Notice>}
       <SetGroup
         title={`On ${computer.name}`}
         note={scan && !compact ? `Read ${ago(scan.at)}: names and counts only. Keys go only into this server's key store.` : undefined}

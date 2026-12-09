@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ChannelId, type ChannelStatus } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
+import { Notice } from "./ui.tsx";
 
 /** What differs per messenger: the words, the key field and the steps to get it. */
 type Spec = {
@@ -201,10 +202,10 @@ export function channelStateText(s: Pick<ChannelStatus, "state" | "bot" | "linke
  * person's accounts. Agents that read the person's own mail or Slack and write drafts live in the Inbox. */
 export function AssistantNote({ mail }: { mail?: boolean }) {
   return (
-    <p className="pa-note" data-testid="pa-note">
+    <Notice tone="info" as="p" className="pa-note">
       <b>Personal assistant channel.</b> The assistant has {mail ? "this mailbox" : "this account"} for itself and writes here only with you and the people you allow.
       {mail ? " Not your own mailbox:" : " Not your own accounts:"} agents that read your own mail and Slack and write drafts for you are set up in the <a href="#/inbox">Inbox</a> › Channels and style.
-    </p>
+    </Notice>
   );
 }
 
@@ -282,7 +283,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
     return (
       <>
         <SetTitle title={spec.label} />
-        {error ? <p className="mrow field-error">{error}</p> : <span className="skel-line w40" />}
+        {error ? <Notice tone="danger" inline as="p" className="mrow">{error}</Notice> : <span className="skel-line w40" />}
       </>
     );
   }
@@ -347,7 +348,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
               Disconnect
             </button>
           </SetRow>
-          {st.error && <p className="mrow field-error">{st.error}</p>}
+          {st.error && <Notice tone="danger" inline as="p" className="mrow">{st.error}</Notice>}
         </SetGroup>
       )}
 
@@ -433,7 +434,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
           </SetRow>
         </SetGroup>
       )}
-      {error && <p className="mrow field-error">{error}</p>}
+      {error && <Notice tone="danger" inline as="p" className="mrow">{error}</Notice>}
 
       <SetGroup title="Privacy">
         <p className="wa-intro wa-privacy">
