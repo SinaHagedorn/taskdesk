@@ -35,7 +35,7 @@
   },
   "web/App.tsx": {
     "btn-class": 21,
-    "button-raw": 27,
+    "button-raw": 26,
     "part-class": 8,
     "svg-inline": 1
   },
@@ -392,7 +392,7 @@
     "font-size-raw": 25,
     "radius-raw": 168,
     "selector-dup": 132,
-    "styles-rule": 3073,
+    "styles-rule": 3071,
     "z-index-raw": 40
   }
 }
