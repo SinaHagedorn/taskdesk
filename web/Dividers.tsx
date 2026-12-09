@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { PANES, OLD_DOCK_KEY, dragWidth, keyWidth, readWidth, type PaneId } from "./panes.ts";
+import { useT } from "./i18n.ts";
 
 // The draggable vertical dividers between the app's columns: sidebar | chat, chat | details panel, and the left
 // edge of the pane right of the chat (artifact preview, side pane, docked browser). Rendered once in the app; each
@@ -70,6 +71,7 @@ export function resetWidths() {
 }
 
 export function Dividers() {
+  const tr = useT();
   const [list, setList] = useState<Edge[]>([]);
   const [drag, setDrag] = useState<PaneId | null>(null);
 
@@ -179,12 +181,12 @@ export function Dividers() {
             style={{ left: edge.x, top: edge.top, height: edge.height }}
             role="separator"
             aria-orientation="vertical"
-            aria-label={p.label}
+            aria-label={tr(p.label)}
             aria-valuenow={Math.round(edge.width)}
             aria-valuemin={p.min}
             aria-valuemax={p.max}
             tabIndex={0}
-            title="Drag to resize · double-click resets · ← → when focused"
+            title={tr("Drag to resize · double-click resets · ← → when focused")}
             onPointerDown={(e) => onDown(e, edge)}
             onDoubleClick={() => {
               setWidth(edge.id, null);

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type ChatEvent, type Task } from "./api.ts";
 import { isPriority } from "./priority.ts";
 import { viewOf } from "./view.ts";
+import { getLang, translate, useT } from "./i18n.ts";
 
 /** The priority tasks that need the person now, newest first, without the one open and the ones put away. */
 export function waiting(tasks: Task[], selected: string | null, away: Set<string>, now = Date.now()): Task[] {
@@ -20,8 +21,8 @@ function openCard(events: ChatEvent[]): Open | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     if (e.kind === "ask" && !e.answered && !e.closed) return { question: e.question, askId: e.id };
-    if (e.kind === "done") return { question: `Done: ${e.summary}` };
-    if (e.kind === "error") return { question: `Error: ${e.text}` };
+    if (e.kind === "done") return { question: translate(getLang(), "Done: {text}", { text: e.summary }) };
+    if (e.kind === "error") return { question: translate(getLang(), "Error: {text}", { text: e.text }) };
   }
   return null;
 }
@@ -29,6 +30,7 @@ function openCard(events: ChatEvent[]): Open | null {
 const plain = (s: string) => s.replace(/^\s*(#{1,6}|>)\s+/gm, "").replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
 
 export function Peek({ tasks, selected, now, onOpen, flash }: { tasks: Task[]; selected: string | null; now: number; onOpen: (id: string) => void; flash: (text: string) => void }) {
+  const tr = useT();
   const [away, setAway] = useState<Set<string>>(() => new Set());
   const list = useMemo(() => waiting(tasks, selected, away, now), [tasks, selected, away, now]);
   const top = list[0] ?? null;
@@ -59,7 +61,7 @@ export function Peek({ tasks, selected, now, onOpen, flash }: { tasks: Task[]; s
       .reply(t.id, text.trim(), "continue", card?.askId)
       .then(() => {
         setText("");
-        flash(`Sent to ${t.title}.`);
+        flash(tr("Sent to {title}.", { title: t.title }));
         setAway((s) => new Set(s).add(keyOf(t)));
       })
       .catch((e) => flash((e as Error).message))
@@ -81,27 +83,27 @@ export function Peek({ tasks, selected, now, onOpen, flash }: { tasks: Task[]; s
   });
 
   if (!top) return null;
-  const question = card ? plain(card.question) : top.pending === "limit" ? "Waits for a usage limit" : "Needs you";
+  const question = card ? plain(card.question) : top.pending === "limit" ? tr("Waits for a usage limit") : tr("Needs you");
   return (
     <div className="peek" role="alert" aria-live="assertive" key={topKey ?? ""}>
       <div className="peek-card">
         <div className="peek-head">
           <span aria-hidden="true" style={{ color: "var(--prio)" }}>⚡</span>
           <b>{top.title}</b>
-          <span>· Priority</span>
-          {list.length > 1 && <span className="peek-n">{list.length} waiting</span>}
+          <span>{tr("· Priority")}</span>
+          {list.length > 1 && <span className="peek-n">{tr("{n} waiting", { n: list.length })}</span>}
         </div>
         <div className="peek-body">{question}</div>
         <div className="peek-acts">
-          <button type="button" className="btn sm primary" onClick={open} data-tip="Open the task · ⌘J">
-            Open <kbd>⌘J</kbd>
+          <button type="button" className="btn sm primary" onClick={open} data-tip={tr("Open the task · ⌘J")}>
+            {tr("Open")} <kbd>⌘J</kbd>
           </button>
           {card?.askId && (
             <input
               ref={input}
               value={text}
-              placeholder="Quick answer… (⌘⌥J)"
-              aria-label="Quick answer"
+              placeholder={tr("Quick answer… (⌘⌥J)")}
+              aria-label={tr("Quick answer")}
               disabled={sending}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
@@ -111,8 +113,8 @@ export function Peek({ tasks, selected, now, onOpen, flash }: { tasks: Task[]; s
               }}
             />
           )}
-          <button type="button" className="btn sm" onClick={later} data-tip="Put it away until it needs you again · ⌘⇧J" style={{ marginLeft: card?.askId ? 0 : "auto" }}>
-            Later <kbd>⌘⇧J</kbd>
+          <button type="button" className="btn sm" onClick={later} data-tip={tr("Put it away until it needs you again · ⌘⇧J")} style={{ marginLeft: card?.askId ? 0 : "auto" }}>
+            {tr("Later")} <kbd>⌘⇧J</kbd>
           </button>
         </div>
       </div>

@@ -2,6 +2,7 @@
 // A wide row shows them as direct buttons; only a narrow row folds them into a ⋯ menu.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
+import { useT } from './i18n.ts';
 
 /** `keys`: the item's key, shown at its right (keyboard first). `icon`: a short sign for the direct button
  * (↑ ↓), the label then goes into its tooltip. `disabled`: shown greyed as a direct button (keeps the
@@ -15,6 +16,7 @@ const buttonWidth = (it: Item) => (it.icon ? 28 : it.label.length * 6.6 + 22) + 
 /** A row's actions: direct buttons when the row has room, else a ⋯ menu. A dangerous item asks once
  * more in place ("Remove" → "Click again to remove"). */
 export function RowMenu({ items, label }: { items: Item[]; label: string }) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const [armed, setArmed] = useState<string | null>(null);
   const [wide, setWide] = useState(true);
@@ -70,7 +72,7 @@ export function RowMenu({ items, label }: { items: Item[]; label: string }) {
   if (!shown.length) return null;
   return (
     <span className="rowmenu" ref={ref}>
-      <button type="button" className="icon-btn sm" aria-label={`More for ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="icon-btn sm" aria-label={tr('More for {label}', { label })} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <I.more />
       </button>
       {open && (

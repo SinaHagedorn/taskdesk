@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Changes, type FileList, type FileText } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
+import { useT } from "./i18n.ts";
 import { baseName, closeTab, crumbs, humanSize, isMarkdown, joinPath, openTab, splitDiff, statusWord, tabKey, tabLabel, type FileDiff, type Pane, type PaneTab } from "./sidepane.ts";
 
 type Props = {
@@ -18,8 +19,10 @@ type Props = {
 };
 
 export function SidePane({ taskId, folder, pane, setPane, onPreview, onBrowser, onTerminal }: Props) {
+  const tr = useT();
   const [menu, setMenu] = useState(false);
   const tab = pane.tabs[pane.active];
+  const label = (t: PaneTab) => (t.kind === "file" ? tabLabel(t) : tr(tabLabel(t)));
   const open = (t: PaneTab) => setPane(openTab(pane, t));
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -45,28 +48,28 @@ export function SidePane({ taskId, folder, pane, setPane, onPreview, onBrowser, 
           <span key={tabKey(t)} className={`sp-tab${i === pane.active ? " on" : ""}`} role="tab" aria-selected={i === pane.active}>
             <button type="button" className="sp-tab-name" onClick={() => setPane({ ...pane, active: i })} title={t.kind === "file" ? t.path : undefined}>
               {t.kind === "changes" ? <I.branch /> : t.kind === "files" ? <I.folder /> : <I.code />}
-              <span>{tabLabel(t)}</span>
+              <span>{label(t)}</span>
             </button>
-            <button type="button" className="sp-tab-x" onClick={() => setPane(closeTab(pane, i))} aria-label={`Close ${tabLabel(t)}`}>
+            <button type="button" className="sp-tab-x" onClick={() => setPane(closeTab(pane, i))} aria-label={tr("Close {name}", { name: label(t) })}>
               <I.close />
             </button>
           </span>
         ))}
         <div className="sp-add" ref={menuRef}>
-          <button type="button" className="icon-btn" onClick={() => setMenu((m) => !m)} data-tip="Open a view" aria-label="Open a view" aria-expanded={menu}>
+          <button type="button" className="icon-btn" onClick={() => setMenu((m) => !m)} data-tip={tr("Open a view")} aria-label={tr("Open a view")} aria-expanded={menu}>
             <I.plus />
           </button>
           {menu && (
             <div className="sp-menu" role="menu">
               <button type="button" role="menuitem" onClick={pick(() => open({ kind: "changes" }))}>
-                <I.branch /> Changes <kbd>D</kbd>
+                <I.branch /> {tr("Changes")} <kbd>D</kbd>
               </button>
               <button type="button" role="menuitem" onClick={pick(() => open({ kind: "files" }))}>
-                <I.folder /> Files <kbd>F</kbd>
+                <I.folder /> {tr("Files")} <kbd>F</kbd>
               </button>
               {onPreview && (
                 <button type="button" role="menuitem" onClick={pick(onPreview)}>
-                  <I.artifact /> Preview <kbd>V</kbd>
+                  <I.artifact /> {tr("Preview")} <kbd>V</kbd>
                 </button>
               )}
               {onBrowser && (
@@ -83,7 +86,7 @@ export function SidePane({ taskId, folder, pane, setPane, onPreview, onBrowser, 
           )}
         </div>
         <span className="sp-fill" />
-        <button type="button" className="icon-btn" onClick={() => setPane(null)} data-tip="Close the side pane" aria-label="Close the side pane">
+        <button type="button" className="icon-btn" onClick={() => setPane(null)} data-tip={tr("Close the side pane")} aria-label={tr("Close the side pane")}>
           <I.close />
         </button>
       </div>
@@ -126,8 +129,9 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
 }
 
 function Crumbs({ folder, path, onDir }: { folder: string; path: string; onDir: (p: string) => void }) {
+  const tr = useT();
   return (
-    <nav className="sp-crumbs" aria-label="Path">
+    <nav className="sp-crumbs" aria-label={tr("Path")}>
       <button type="button" onClick={() => onDir("")}>
         {folder}
       </button>
@@ -144,6 +148,7 @@ function Crumbs({ folder, path, onDir }: { folder: string; path: string; onDir: 
 }
 
 function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path: string) => void }) {
+  const tr = useT();
   const { data, error, reload } = useLoad<Changes>(() => api.changes(taskId), [taskId]);
   // While it shows: again every 10 s, so the agent's edits come in.
   useEffect(() => {
@@ -153,9 +158,9 @@ function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path: string
   }, [taskId]);
   const [folded, setFolded] = useState<Set<string>>(new Set());
   if (error) return <p className="sp-note">{error}</p>;
-  if (!data) return <p className="sp-note muted">Loading…</p>;
-  if (!data.repo) return <p className="sp-note muted">This folder is not a git repository.</p>;
-  if (!data.files.length) return <p className="sp-note muted">No changes. The working tree matches the last commit.</p>;
+  if (!data) return <p className="sp-note muted">{tr("Loading…")}</p>;
+  if (!data.repo) return <p className="sp-note muted">{tr("This folder is not a git repository.")}</p>;
+  if (!data.files.length) return <p className="sp-note muted">{tr("No changes. The working tree matches the last commit.")}</p>;
   const diffs = new Map<string, FileDiff>(splitDiff(data.diff).map((d) => [d.path, d]));
   const adds = [...diffs.values()].reduce((n, d) => n + d.adds, 0);
   const dels = [...diffs.values()].reduce((n, d) => n + d.dels, 0);
@@ -163,12 +168,12 @@ function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path: string
     <div className="sp-changes">
       <div className="sp-bar">
         <span>
-          {data.files.length} {data.files.length === 1 ? "file" : "files"} changed
+          {data.files.length === 1 ? tr("{n} file changed", { n: 1 }) : tr("{n} files changed", { n: data.files.length })}
         </span>
         <span className="diff-add">+{adds}</span>
         <span className="diff-del">−{dels}</span>
         <span className="sp-fill" />
-        <button type="button" className="icon-btn" onClick={reload} data-tip="Reload" aria-label="Reload">
+        <button type="button" className="icon-btn" onClick={reload} data-tip={tr("Reload")} aria-label={tr("Reload")}>
           <I.reload />
         </button>
       </div>
@@ -191,10 +196,10 @@ function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path: string
               >
                 <I.chevron />
               </button>
-              <button type="button" className="sp-path" onClick={() => onOpen(f.path)} title="Open the file">
+              <button type="button" className="sp-path" onClick={() => onOpen(f.path)} title={tr("Open the file")}>
                 {f.path}
               </button>
-              <span className="sp-status">{statusWord(f.status)}</span>
+              <span className="sp-status">{tr(statusWord(f.status))}</span>
               {d && (
                 <>
                   <span className="diff-add">+{d.adds}</span>
@@ -207,21 +212,22 @@ function ChangesView({ taskId, onOpen }: { taskId: string; onOpen: (path: string
                 {d.lines.map((l, i) => (
                   <div key={i} className={`dl-${l.kind}`}>
                     <span className="dl-mark">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
-                    {l.text || " "}
+                    {l.kind === "meta" ? tr(l.text) : l.text || " "}
                   </div>
                 ))}
               </pre>
             )}
-            {!shut && !d && f.status === "??" && <p className="sp-note muted">New file, not added to git yet. Open it to see it.</p>}
+            {!shut && !d && f.status === "??" && <p className="sp-note muted">{tr("New file, not added to git yet. Open it to see it.")}</p>}
           </section>
         );
       })}
-      {data.cut && <p className="sp-note muted">The diff is long: the rest is cut off here.</p>}
+      {data.cut && <p className="sp-note muted">{tr("The diff is long: the rest is cut off here.")}</p>}
     </div>
   );
 }
 
 function FilesView({ taskId, folder, onOpen }: { taskId: string; folder: string; onOpen: (path: string) => void }) {
+  const tr = useT();
   const [dir, setDirState] = useState(dirs.get(taskId) ?? "");
   useEffect(() => {
     const f = () => setDirState(dirs.get(taskId) ?? "");
@@ -236,13 +242,13 @@ function FilesView({ taskId, folder, onOpen }: { taskId: string; folder: string;
       <div className="sp-bar">
         <Crumbs folder={folder} path={dir} onDir={go} />
         <span className="sp-fill" />
-        <button type="button" className="icon-btn" onClick={reload} data-tip="Reload" aria-label="Reload">
+        <button type="button" className="icon-btn" onClick={reload} data-tip={tr("Reload")} aria-label={tr("Reload")}>
           <I.reload />
         </button>
       </div>
       {error && <p className="sp-note">{error}</p>}
-      {!error && !list && <p className="sp-note muted">Loading…</p>}
-      {list && !list.entries.length && <p className="sp-note muted">This folder is empty.</p>}
+      {!error && !list && <p className="sp-note muted">{tr("Loading…")}</p>}
+      {list && !list.entries.length && <p className="sp-note muted">{tr("This folder is empty.")}</p>}
       {list && (
         <ul className="sp-list">
           {list.entries.map((e) => (
@@ -256,7 +262,7 @@ function FilesView({ taskId, folder, onOpen }: { taskId: string; folder: string;
           ))}
         </ul>
       )}
-      {list?.more && <p className="sp-note muted">More files than shown here.</p>}
+      {list?.more && <p className="sp-note muted">{tr("More files than shown here.")}</p>}
     </div>
   );
 }
@@ -264,6 +270,7 @@ function FilesView({ taskId, folder, onOpen }: { taskId: string; folder: string;
 type Save = "idle" | "saving" | "saved" | "error";
 
 function FileView({ taskId, folder, path, onFolder }: { taskId: string; folder: string; path: string; onFolder: (p: string) => void }) {
+  const tr = useT();
   const { data, error, reload } = useLoad<FileList | FileText>(() => api.files(taskId, path), [taskId, path]);
   const file = data?.kind === "file" ? data : null;
   const md = isMarkdown(path);
@@ -324,23 +331,23 @@ function FileView({ taskId, folder, path, onFolder }: { taskId: string; folder: 
       <div className="sp-bar">
         <Crumbs folder={folder} path={path} onDir={(p) => (p === path ? undefined : onFolder(p))} />
         <span className="sp-fill" />
-        {save !== "idle" && <span className={`sp-save ${save}`}>{save === "saving" ? "Saving…" : save === "saved" ? "Saved" : "Not saved"}</span>}
+        {save !== "idle" && <span className={`sp-save ${save}`}>{save === "saving" ? tr("Saving…") : save === "saved" ? tr("Saved") : tr("Not saved")}</span>}
         {file?.text != null && (
-          <div className="sp-modes" role="group" aria-label="View">
+          <div className="sp-modes" role="group" aria-label={tr("View")}>
             {md && (
               <button type="button" className={mode === "view" ? "on" : ""} onClick={() => setMode("view")}>
-                Rendered
+                {tr("Rendered")}
               </button>
             )}
             <button type="button" className={mode === "source" ? "on" : ""} onClick={() => setMode("source")}>
-              Source
+              {tr("Source")}
             </button>
             <button type="button" className={mode === "edit" ? "on" : ""} onClick={() => setMode("edit")}>
-              <I.pencil /> Edit
+              <I.pencil /> {tr("Edit")}
             </button>
           </div>
         )}
-        <button type="button" className="icon-btn" onClick={copy} disabled={text == null} data-tip={copied ? "Copied" : "Copy the file"} aria-label="Copy the file">
+        <button type="button" className="icon-btn" onClick={copy} disabled={text == null} data-tip={copied ? tr("Copied") : tr("Copy the file")} aria-label={tr("Copy the file")}>
           {copied ? <I.check /> : <I.copy />}
         </button>
         <button
@@ -351,21 +358,21 @@ function FileView({ taskId, folder, path, onFolder }: { taskId: string; folder: 
             if (save === "error") pending.current = null;
             if (pending.current === null) reload();
           }}
-          data-tip={save === "error" ? "Reload from disk (drops your unsaved edit)" : "Reload from disk"}
-          aria-label="Reload from disk"
+          data-tip={save === "error" ? tr("Reload from disk (drops your unsaved edit)") : tr("Reload from disk")}
+          aria-label={tr("Reload from disk")}
         >
           <I.reload />
         </button>
       </div>
-      {save === "error" && <p className="sp-note">{saveError || "The file could not be saved."}</p>}
+      {save === "error" && <p className="sp-note">{saveError || tr("The file could not be saved.")}</p>}
       {error && <p className="sp-note">{error}</p>}
-      {!error && !file && <p className="sp-note muted">Loading…</p>}
-      {file?.binary && <p className="sp-note muted">{baseName(path)} is a binary file ({humanSize(file.size)}).</p>}
-      {file?.tooBig && !file.binary && <p className="sp-note muted">{baseName(path)} is too big to show here ({humanSize(file.size)}).</p>}
+      {!error && !file && <p className="sp-note muted">{tr("Loading…")}</p>}
+      {file?.binary && <p className="sp-note muted">{tr("{name} is a binary file ({size}).", { name: baseName(path), size: humanSize(file.size) })}</p>}
+      {file?.tooBig && !file.binary && <p className="sp-note muted">{tr("{name} is too big to show here ({size}).", { name: baseName(path), size: humanSize(file.size) })}</p>}
       {text != null && mode === "view" && <Md className="sp-md" text={text} />}
       {text != null && mode === "source" && <pre className="sp-source">{text}</pre>}
       {text != null && mode === "edit" && (
-        <textarea className="sp-edit" value={text} onChange={(e) => edit(e.target.value)} onBlur={() => void flush()} spellCheck={md} aria-label={`Edit ${baseName(path)}`} />
+        <textarea className="sp-edit" value={text} onChange={(e) => edit(e.target.value)} onBlur={() => void flush()} spellCheck={md} aria-label={tr("Edit {name}", { name: baseName(path) })} />
       )}
     </div>
   );

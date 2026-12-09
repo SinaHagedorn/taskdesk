@@ -1,6 +1,7 @@
 // Browser notifications (the web UI in a browser, for example a server over Tailscale): one system notification
 // when a task newly lands in Needs you while the tab is in the background. Needs HTTPS or localhost.
 import type { Task } from './api.ts';
+import { t as tr } from './i18n.ts';
 
 /** 'on': allowed; 'ask': the browser can ask; 'off': not possible here (no API, insecure page or blocked). */
 export function canNotify(): 'on' | 'ask' | 'off' {
@@ -32,8 +33,8 @@ export function notifyNew(input: Task[], open?: (id: string) => void): Task[] {
   const fresh = newInNeedsInput(input);
   if (!fresh.length || canNotify() !== 'on' || !document.hidden) return fresh;
   const t = fresh[0];
-  const more = fresh.length > 1 ? ` (+${fresh.length - 1} more)` : '';
-  const n = new Notification(`${t.title}${more}`, { body: `Needs you: ${WHY[t.pending ?? ''] ?? 'needs you'}`, tag: `taskdesk-${t.id}` });
+  const more = fresh.length > 1 ? tr(' (+{n} more)', { n: fresh.length - 1 }) : '';
+  const n = new Notification(`${t.title}${more}`, { body: tr('Needs you: {why}', { why: tr(WHY[t.pending ?? ''] ?? 'needs you') }), tag: `taskdesk-${t.id}` });
   n.onclick = () => {
     window.focus();
     open?.(t.id);

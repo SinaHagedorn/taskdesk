@@ -5,6 +5,8 @@
 //
 // Pure apart from the shared `history` instance; tested in undo.test.ts.
 
+import { t as tr } from './i18n.ts';
+
 export const UNDO_MAX = 100;
 
 export type UndoStep = {
@@ -84,7 +86,7 @@ export function recordCant(what: string, why: string): UndoStep | null {
 export function undoable<T>(what: string, run: () => Promise<T>, inverse: (result: T) => unknown): Promise<T> {
   let result: { v: T } | null = null;
   const step = record(what, () => {
-    if (!result) throw new Error("It has not finished yet.");
+    if (!result) throw new Error(tr("It has not finished yet."));
     return inverse(result.v);
   });
   return run().then(
@@ -104,23 +106,23 @@ export type UndoOutcome = { ok: true; text: string } | { ok: false; text: string
 /** Z: takes the newest step off and runs it. The text is what the toast says. */
 export async function undoLast(h: History = history): Promise<UndoOutcome> {
   const step = h.pop();
-  if (!step) return { ok: null, text: "Nothing to undo." };
-  if (step.cant || !step.undo) return { ok: false, text: `Can't undo: ${step.what}. ${step.cant ?? ""}`.trim() };
+  if (!step) return { ok: null, text: tr("Nothing to undo.") };
+  if (step.cant || !step.undo) return { ok: false, text: tr("Can't undo: {what}. {why}", { what: step.what, why: step.cant ?? "" }).trim() };
   muted++;
   let p: unknown;
   try {
     p = step.undo();
   } catch (e) {
     muted--;
-    return { ok: false, text: `Can't undo: ${step.what}. ${(e as Error).message}` };
+    return { ok: false, text: tr("Can't undo: {what}. {why}", { what: step.what, why: (e as Error).message }) };
   }
   muted--;
   try {
     await p;
   } catch (e) {
-    return { ok: false, text: `Can't undo: ${step.what}. ${(e as Error).message}` };
+    return { ok: false, text: tr("Can't undo: {what}. {why}", { what: step.what, why: (e as Error).message }) };
   }
-  return { ok: true, text: `Undone: ${step.what}` };
+  return { ok: true, text: tr("Undone: {what}", { what: step.what }) };
 }
 
 /** A short quote of a title for the toast: “Fix the login page”. */

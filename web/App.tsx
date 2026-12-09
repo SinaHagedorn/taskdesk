@@ -25,7 +25,6 @@ import {
   CommandPalette,
   Help,
   RemindDialog,
-  whenText,
   type PaletteCommand,
 } from "./dialogs.tsx";
 import { here, setMode } from "./mode.ts";
@@ -57,7 +56,7 @@ import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
-import { archiveLabel, botAway, needsYou, quietAway, viewOf, type View } from "./view.ts";
+import { archiveKey, botAway, needsYou, quietAway, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { SidePane as FilesPane } from "./SidePane.tsx";
@@ -75,7 +74,7 @@ import { RESYNC_MS, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
-import { getLang, langOf, setLang, t as tr, useLang, type Lang } from "./i18n.ts";
+import { getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
@@ -170,13 +169,14 @@ const openPrivate = () => {
 // The first three are the tabs at the top; the ones with an icon are entries in the sidebar.
 /** The icon in front of each tab at the top (Active, Working, Archive). */
 const TAB_ICON: Partial<Record<View, keyof typeof I>> = { input: "activeDot", working: "play", archived: "archive" };
+// The labels stay English (the keys of web/i18n.ts): TAB_NAME is translated where it shows.
 const TABS: { id: View; label: string; key: string; icon?: keyof typeof I }[] =
-  [
-    { id: "input", label: "Needs you", key: "I" },
-    { id: "working", label: "Working", key: "W" },
-    { id: "archived", label: "Archive", key: "A" },
-    { id: "reminders", label: "Later", key: "R", icon: "clock" },
-    { id: "workflows", label: "Scheduled", key: "F", icon: "repeat" },
+  [ // i18n-ignore
+    { id: "input", label: "Needs you", key: "I" }, // i18n-ignore
+    { id: "working", label: "Working", key: "W" }, // i18n-ignore
+    { id: "archived", label: "Archive", key: "A" }, // i18n-ignore
+    { id: "reminders", label: "Later", key: "R", icon: "clock" }, // i18n-ignore
+    { id: "workflows", label: "Scheduled", key: "F", icon: "repeat" }, // i18n-ignore
   ];
 /** Views with a page of their own on a wide screen (web/TaskPages.tsx), and the pages that list tasks or to-dos. */
 const VIEW_PAGE: Partial<Record<View, "later" | "workflows">> = { reminders: "later", workflows: "workflows" };
@@ -233,8 +233,8 @@ function RowTimer({ since }: { since: number }) {
 function rowStatus(t: Task, v: View, run: number | null | undefined): string {
   const word = rowWord(t, v, needsYou(t), !!run);
   if (word === "now") return nowLine(t)?.text ?? tr("Working");
-  if (word === "back") return tr("Back {when}", { when: whenText(t.remindAt!) });
-  if (word === "nextRun") return tr("Next run {when}", { when: whenText(run!) });
+  if (word === "back") return tr("Back {when}", { when: whenAt(t.remindAt!) });
+  if (word === "nextRun") return tr("Next run {when}", { when: whenAt(run!) });
   return word ? tr(ROW_WORD_TEXT[word]) : "";
 }
 /** Whether a media query matches, following changes (window size, a mouse attached). */
@@ -476,7 +476,7 @@ export function App() {
   const [lang] = useLang();
   const changeLanguage = useCallback((next: Lang) => {
     const was = getLang();
-    if (was !== next) record(`Language ${next === "de" ? "German" : "English"}`, () => changeLanguageRef.current(was));
+    if (was !== next) record(tr("Language {name}", { name: tr(next === "de" ? "German" : "English") }), () => changeLanguageRef.current(was));
     setLang(next);
     api.saveSettings({ language: next }).catch(() => {});
   }, []);
@@ -587,7 +587,7 @@ export function App() {
     document.documentElement.dataset.dev = devOn ? "1" : "0";
   }, [devOn]);
   const setFeature = (f: Feature, on: boolean) => {
-    record(`${on ? "Turned on" : "Turned off"} ${f}`, () => setFeature(f, !on));
+    record(tr(on ? "Turned on {name}" : "Turned off {name}", { name: getLang() === "en" ? f : tr(FEATURES.find((x) => x.id === f)?.label ?? f) }), () => setFeature(f, !on));
     setFeatureSet((cur) => ({ ...cur, [f]: on }));
     void api.saveSettings({ features: { [f]: on } }).catch(() => {});
   };
@@ -682,7 +682,7 @@ export function App() {
         // no BroadcastChannel: the notice below
       }
     }
-    setConnectorNotice({ ok, text: ok ? `${name}: signed in. Your sessions use it from their next turn.` : `${name}: ${q.get("error") || "the sign-in did not finish."}` });
+    setConnectorNotice({ ok, text: ok ? tr("{name}: signed in. Your sessions use it from their next turn.", { name }) : `${name}: ${q.get("error") || tr("the sign-in did not finish.")}` });
     // Started from Logins (⇧L): back there; else ⇧M.
     if (store.get("loginsReturn") === name) {
       store.set("loginsReturn", "");
@@ -1140,25 +1140,25 @@ export function App() {
     const run = macUpdater();
     const su = srvUpdateRef.current;
     if (!run && su?.installed) return startServerUpdate();
-    if (!run) return flash("Taskdesk is up to date here");
+    if (!run) return flash(tr("Taskdesk is up to date here"));
     // The desktop app reports its steps itself; an older app without them only answers once.
     const reports = !!desktopUpdater()?.onUpdateProgress;
     setUpdStarted(Date.now());
     setUpdHidden(false);
     void run().then((ok) => {
-      if (ok === "off") return flash(navigator.userAgent.includes("Linux") ? "This copy does not update itself: use the AppImage, or the .deb or .rpm" : "This copy does not update itself: install Taskdesk with TaskdeskSetup.exe");
+      if (ok === "off") return flash(navigator.userAgent.includes("Linux") ? tr("This copy does not update itself: use the AppImage, or the .deb or .rpm") : tr("This copy does not update itself: install Taskdesk with TaskdeskSetup.exe"));
       // A Linux .deb/.rpm: the package manager installs it; the app opened the download.
-      if (ok === "notice") return flash("A new Taskdesk app is out: its download opened in your browser");
+      if (ok === "notice") return flash(tr("A new Taskdesk app is out: its download opened in your browser"));
       if (ok === false) {
-        if (!reports) flash("Could not start the update");
+        if (!reports) flash(tr("Could not start the update"));
         return;
       }
       if (reports) return;
-      if (ok === true) return flash("Updating Taskdesk on this computer… the new version loads in a moment");
-      if (ok === "downloading") return flash("Downloading the new Taskdesk app… it restarts when it is ready");
-      if (ok === "restarting") return flash("Restarting into the new Taskdesk app…");
-      if (ok === "latest") return flash("The Taskdesk app is up to date");
-      flash("Could not start the update");
+      if (ok === true) return flash(tr("Updating Taskdesk on this computer… the new version loads in a moment"));
+      if (ok === "downloading") return flash(tr("Downloading the new Taskdesk app… it restarts when it is ready"));
+      if (ok === "restarting") return flash(tr("Restarting into the new Taskdesk app…"));
+      if (ok === "latest") return flash(tr("The Taskdesk app is up to date"));
+      flash(tr("Could not start the update"));
     });
   }, [flash, startServerUpdate]);
   // Update now of the server itself (Settings › Server updates, the "older version" notice). Without a server updater
@@ -1217,9 +1217,9 @@ export function App() {
       noteSent();
       // Z: the agent stops, the task goes, and its text comes back into New task (Tim, 07.12.2026).
       let made: Promise<unknown> = Promise.resolve();
-      record(`Started the new task ${quote(t.title || text)}`, async () => {
+      record(tr("Started the new task {title}", { title: quote(t.title || text) }), async () => {
         await made.catch(() => {});
-        if (!tasksRef.current.some((x) => x.id === t.id)) throw new Error("The task is gone already.");
+        if (!tasksRef.current.some((x) => x.id === t.id)) throw new Error(tr("The task is gone already."));
         await api.action(t.id, "stop").catch(() => {});
         await api.action(t.id, "delete");
         setTasks((l) => l.filter((x) => x.id !== t.id));
@@ -1279,8 +1279,8 @@ export function App() {
       }
       setEvents((all) => ({ ...all, [id]: evs.slice(0, at).filter((e) => !("local" in e && e.local)) }));
       setSelected(id);
-      flash("Forked into a new task", { undo: true });
-      record(`Forked ${quote(from.title)}`, async () => {
+      flash(tr("Forked into a new task"), { undo: true });
+      record(tr("Forked {title}", { title: quote(from.title) }), async () => {
         await api.action(id, "delete");
         setTasks((l) => l.filter((x) => x.id !== id));
         setSelected((s) => (s === id ? from.id : s));
@@ -1299,7 +1299,7 @@ export function App() {
   );
   const toggleAwake = useCallback(() => {
     const on = !keepAwake;
-    record(`Keep awake ${on ? "on" : "off"}`, () => togglesRef.current.toggleAwake());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Keep awake") }), () => togglesRef.current.toggleAwake());
     // Taken back by Z: the toast says "Undone: …", not this switch's own note.
     const say: typeof flash = isMuted() ? () => {} : flash;
     setKeepAwake(on);
@@ -1307,9 +1307,9 @@ export function App() {
       .saveSettings({ keepAwake: on })
       .then(() => api.awake())
       .then((a) => {
-        if (!on) return say("Keep awake off: the computer sleeps as usual.");
-        if (!a.ready) return say("Keep awake on, but this computer does not let Taskdesk stop sleep yet. SETUP.md, “Keep awake”, has the one-time step.");
-        say(a.working ? `Keep awake on: the computer stays awake while ${a.working} task${a.working === 1 ? "" : "s"} work, lid closed too.` : "Keep awake on: the computer stays awake while a task works, lid closed too.");
+        if (!on) return say(tr("Keep awake off: the computer sleeps as usual."));
+        if (!a.ready) return say(tr("Keep awake on, but this computer does not let Taskdesk stop sleep yet. SETUP.md, “Keep awake”, has the one-time step."));
+        say(a.working ? tr(a.working === 1 ? "Keep awake on: the computer stays awake while {n} task work, lid closed too." : "Keep awake on: the computer stays awake while {n} tasks work, lid closed too.", { n: a.working }) : tr("Keep awake on: the computer stays awake while a task works, lid closed too."));
       })
       .catch((e) => {
         setKeepAwake(!on);
@@ -1319,14 +1319,14 @@ export function App() {
 
   const toggleOnlyMine = useCallback(() => {
     const on = !onlyMine;
-    record(`Only my tasks ${on ? "on" : "off"}`, () => togglesRef.current.toggleOnlyMine());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Only my tasks") }), () => togglesRef.current.toggleOnlyMine());
     // Taken back by Z: the toast says "Undone: …", not this switch's own note.
     const say: typeof flash = isMuted() ? () => {} : flash;
     setOnlyMine(on);
     if (!on) setWho("mine");
     api
       .saveSettings({ onlyMine: on })
-      .then(() => say(on ? "Only your tasks: the Everyone tab is hidden (⇧O shows it again)." : "The Everyone tab is back (O switches)."))
+      .then(() => say(on ? tr("Only your tasks: the Everyone tab is hidden (⇧O shows it again).") : tr("The Everyone tab is back (O switches).")))
       .catch((e) => {
         setOnlyMine(!on);
         flash((e as Error).message);
@@ -1335,33 +1335,33 @@ export function App() {
 
   const toggleAutoNext = useCallback(() => {
     const on = !autoNextRef.current;
-    record(`Open the next task after Archive ${on ? "on" : "off"}`, () => togglesRef.current.toggleAutoNext());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Open the next task after Archive") }), () => togglesRef.current.toggleAutoNext());
     // Taken back by Z: the toast says "Undone: …", not this switch's own note.
     const say: typeof flash = isMuted() ? () => {} : flash;
     setAutoNext(on);
     store.set("autoNext", on ? "1" : "0");
-    say(on ? "After Archive or a reminder the next task that needs you opens." : "After Archive or a reminder the task stays open; → opens the next one.");
+    say(on ? tr("After Archive or a reminder the next task that needs you opens.") : tr("After Archive or a reminder the task stays open; → opens the next one."));
   }, [flash]);
 
   const toggleSound = useCallback(() => {
     const on = !soundRef.current;
-    record(`Sound when a task needs you ${on ? "on" : "off"}`, () => togglesRef.current.toggleSound());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Sound when a task needs you") }), () => togglesRef.current.toggleSound());
     // Taken back by Z: the toast says "Undone: …", not this switch's own note.
     const say: typeof flash = isMuted() ? () => {} : flash;
     setSoundOn(on);
     store.set(SOUND_OFF_KEY, on ? "0" : "1");
     if (on) chime();
-    say(on ? "A sound plays when a task needs you." : "No sound when a task needs you.");
+    say(on ? tr("A sound plays when a task needs you.") : tr("No sound when a task needs you."));
   }, [flash]);
 
   const toggleKeyHints = useCallback(() => {
     const on = store.get(KEY_HINTS_OFF) === "0";
-    record(`Shortcut hints ${on ? "on" : "off"}`, () => togglesRef.current.toggleKeyHints());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Shortcut hints") }), () => togglesRef.current.toggleKeyHints());
     // Taken back by Z: the toast says "Undone: …", not this switch's own note.
     const say: typeof flash = isMuted() ? () => {} : flash;
     setKeyHints(on);
     store.set(KEY_HINTS_OFF, on ? "1" : "0");
-    say(on ? "Shortcut hints on: a click on a main action may show its key, now and then." : "No more shortcut hints.");
+    say(on ? tr("Shortcut hints on: a click on a main action may show its key, now and then.") : tr("No more shortcut hints."));
   }, [flash]);
 
   // Taken to GitHub (docs/bug-reports.md): the new task that opens the issue and the fix opens at once.
@@ -1370,7 +1370,7 @@ export function App() {
     setSettings(null);
     setTab("working");
     setSelected(id);
-    flash("Taken to GitHub: this task opens the issue and, when it can, the fix");
+    flash(tr("Taken to GitHub: this task opens the issue and, when it can, the fix"));
   }, [flash]); // eslint-disable-line react-hooks/exhaustive-deps
   // Bug report offers (server/bugreport.ts): each person's own, on by default.
   const loadBugReports = useCallback(() => {
@@ -1385,13 +1385,13 @@ export function App() {
   }, []);
   const toggleBugOffers = useCallback(async () => {
     const on = bugOffers === false;
-    record(`Bug report offers ${on ? "on" : "off"}`, () => togglesRef.current.toggleBugOffers());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Bug report offers") }), () => togglesRef.current.toggleBugOffers());
     // Taken back by Z: the toast says "Undone: …", not this switch's own note.
     const say: typeof flash = isMuted() ? () => {} : flash;
     setBugOffers(on);
     try {
       await api.setBugOffers(on);
-      say(on ? "Taskdesk offers a bug report when it hits an error." : "No more bug report offers. Report a bug (⇧Q) still works.");
+      say(on ? tr("Taskdesk offers a bug report when it hits an error.") : tr("No more bug report offers. Report a bug (⇧Q) still works."));
     } catch (e) {
       setBugOffers(!on);
       flash((e as Error).message);
@@ -1439,7 +1439,7 @@ export function App() {
     setNamesInAppLang(on);
     api
       .saveSettings({ namesInAppLanguage: on })
-      .then(() => flash(on ? "New tasks are named in the app's language." : "New tasks are named in the language they are written in."))
+      .then(() => flash(on ? tr("New tasks are named in the app's language.") : tr("New tasks are named in the language they are written in.")))
       .catch((e) => {
         setNamesInAppLang(!on);
         flash((e as Error).message);
@@ -1447,13 +1447,13 @@ export function App() {
   }, [namesInAppLang, flash]);
   const toggleSameTask = useCallback(() => {
     const on = !sameTask;
-    record(`Follow-ups in the same task ${on ? "on" : "off"}`, () => togglesRef.current.toggleSameTask());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Follow-ups in the same task") }), () => togglesRef.current.toggleSameTask());
     // Taken back by Z: the toast says "Undone: …", not this switch's own note.
     const say: typeof flash = isMuted() ? () => {} : flash;
     setSameTask(on);
     api
       .saveSettings({ sameTask: on })
-      .then(() => say(on ? "Follow-ups stay in the same task: agents offer no new-task buttons and no splits." : "Agents may offer follow-ups as new tasks again."))
+      .then(() => say(on ? tr("Follow-ups stay in the same task: agents offer no new-task buttons and no splits.") : tr("Agents may offer follow-ups as new tasks again.")))
       .catch((e) => {
         setSameTask(!on);
         flash((e as Error).message);
@@ -1461,12 +1461,12 @@ export function App() {
   }, [sameTask, flash]);
   const toggleQuietFyi = useCallback(() => {
     const on = !quietFyi;
-    record(`Scheduled runs decide what needs you ${on ? "on" : "off"}`, () => togglesRef.current.toggleQuietFyi());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Scheduled runs decide what needs you") }), () => togglesRef.current.toggleQuietFyi());
     const say: typeof flash = isMuted() ? () => {} : flash;
     setQuietFyi(on);
     api
       .saveSettings({ quietFyi: on })
-      .then(() => say(on ? "Scheduled runs and Bots keep low-impact reports out of Needs you." : "Every scheduled run with a report shows under Needs you."))
+      .then(() => say(on ? tr("Scheduled runs and Bots keep low-impact reports out of Needs you.") : tr("Every scheduled run with a report shows under Needs you.")))
       .catch((e) => {
         setQuietFyi(!on);
         flash((e as Error).message);
@@ -1476,12 +1476,12 @@ export function App() {
   // Working as its own tab (`workingChip`, each person's own, on every device): off by default, one Active tab.
   const toggleWorkingTab = useCallback(() => {
     const on = !workingTab;
-    record(`Working as its own tab ${on ? "on" : "off"}`, () => togglesRef.current.toggleWorkingTab());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Working as its own tab") }), () => togglesRef.current.toggleWorkingTab());
     const say: typeof flash = isMuted() ? () => {} : flash;
     setMeState((m) => (m ? { ...m, workingChip: on } : m));
     api
       .setWorkingChip(on)
-      .then(() => say(on ? "Needs you and Working are two tabs again." : "One Active tab: Needs you on top, Working below."))
+      .then(() => say(on ? tr("Needs you and Working are two tabs again.") : tr("One Active tab: Needs you on top, Working below.")))
       .catch((e) => {
         setMeState((m) => (m ? { ...m, workingChip: !on } : m));
         flash((e as Error).message);
@@ -1494,7 +1494,7 @@ export function App() {
       setFullContext(on);
       api
         .saveSettings({ fullContext: on })
-        .then(() => flash(on ? "Tasks compact only near 1M from their next message: more context, uses more of the limits." : "Tasks compact at 400k again from their next message."))
+        .then(() => flash(on ? tr("Tasks compact only near 1M from their next message: more context, uses more of the limits.") : tr("Tasks compact at 400k again from their next message.")))
         .catch((e) => {
           setFullContext(!on);
           flash((e as Error).message);
@@ -1505,13 +1505,13 @@ export function App() {
 
   const toggleBringToFront = useCallback(() => {
     const on = !bringToFront;
-    record(`Bring Taskdesk to the front ${on ? "on" : "off"}`, () => togglesRef.current.toggleBringToFront());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Bring Taskdesk to the front") }), () => togglesRef.current.toggleBringToFront());
     // Taken back by Z: the toast says "Undone: …", not this switch's own note.
     const say: typeof flash = isMuted() ? () => {} : flash;
     setBringToFront(on);
     api
       .saveSettings({ bringToFront: on })
-      .then(() => say(on ? "The desktop app comes to the front when a task needs you." : "The desktop app stays in the background when a task needs you."))
+      .then(() => say(on ? tr("The desktop app comes to the front when a task needs you.") : tr("The desktop app stays in the background when a task needs you.")))
       .catch((e) => {
         setBringToFront(!on);
         flash((e as Error).message);
@@ -1522,7 +1522,7 @@ export function App() {
   // dictates with another tool; the caps and the mic ask again at once, the Mac app within a few seconds.
   const toggleVoice = useCallback(() => {
     const on = !voiceOn;
-    record(`Voice input ${on ? "on" : "off"}`, () => togglesRef.current.toggleVoice());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Voice input") }), () => togglesRef.current.toggleVoice());
     // Taken back by Z: the toast says "Undone: …", not this switch's own note.
     const say: typeof flash = isMuted() ? () => {} : flash;
     setVoiceOn(on);
@@ -1531,7 +1531,7 @@ export function App() {
       .then(() => {
         window.dispatchEvent(new Event(VOICE_SETTING));
         window.dispatchEvent(new Event("taskdesk:connected"));
-        say(on ? "Voice input is on: the mic, ⌃⌥R and hold fn." : "Voice input is off on all your devices. Turn it back on in Settings › Behavior.");
+        say(on ? tr("Voice input is on: the mic, ⌃⌥R and hold fn.") : tr("Voice input is off on all your devices. Turn it back on in Settings › Behavior."));
       })
       .catch((e) => {
         setVoiceOn(!on);
@@ -1542,7 +1542,7 @@ export function App() {
   // "Show Bots": each person's own; the caps are read again so the Bots UI comes or goes at once.
   const toggleShowBots = useCallback(() => {
     const on = !showBots;
-    record(`Show Bots ${on ? "on" : "off"}`, () => togglesRef.current.toggleShowBots());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Show Bots") }), () => togglesRef.current.toggleShowBots());
     // Taken back by Z: the toast says "Undone: …", not this switch's own note.
     const say: typeof flash = isMuted() ? () => {} : flash;
     setShowBots(on);
@@ -1550,7 +1550,7 @@ export function App() {
       .saveSettings({ bots: on })
       .then(() => {
         window.dispatchEvent(new Event("taskdesk:connected"));
-        say(on ? "Bots are on." : "Bots are off for you. Your Bots keep waking up; turn them back on in Settings › Behavior.");
+        say(on ? tr("Bots are on.") : tr("Bots are off for you. Your Bots keep waking up; turn them back on in Settings › Behavior."));
       })
       .catch((e) => {
         setShowBots(!on);
@@ -1563,7 +1563,7 @@ export function App() {
     (t: Task) =>
       api
         .startNow(t.id)
-        .then(() => flash("Started on this server."))
+        .then(() => flash(tr("Started on this server.")))
         .catch((e) => flash((e as Error).message)),
     [flash],
   );
@@ -1584,7 +1584,7 @@ export function App() {
       const full = !(t.contextWindow ? t.contextWindow >= 1_000_000 : fullContext);
       return api
         .setContext(t.id, full ? "full" : "default")
-        .then(() => flash(full ? `Context window 1M${t.busy ? " from the next message" : ""}: compacts only near 1M, uses more of the limits.` : "Context window back to 400k."))
+        .then(() => flash(full ? tr(t.busy ? "Context window 1M from the next message: compacts only near 1M, uses more of the limits." : "Context window 1M: compacts only near 1M, uses more of the limits.") : tr("Context window back to 400k.")))
         .catch((e) => flash((e as Error).message));
     },
     [flash, denied, fullContext],
@@ -1596,7 +1596,7 @@ export function App() {
       if (denied(t, "remind")) return Promise.resolve();
       return api
         .setPriority(t.id, on, minutes)
-        .then(() => flash(on ? `Priority${minutes ? ` for ${priorityLeft({ priority: { at: 0, until: minutes * 60_000 } }, 0)}` : ""}: pinned at the top, its questions pop up over other tasks.` : "Priority off."))
+        .then(() => flash(on ? (minutes ? tr("Priority for {time}: pinned at the top, its questions pop up over other tasks.", { time: priorityLeft({ priority: { at: 0, until: minutes * 60_000 } }, 0) ?? "" }) : tr("Priority: pinned at the top, its questions pop up over other tasks.")) : tr("Priority off.")))
         .catch((e) => flash((e as Error).message));
     },
     [flash, denied],
@@ -1622,10 +1622,10 @@ export function App() {
   const compactTask = useCallback(
     (t: Task) => {
       if (t.incognito || !providerCan(t.provider, "compact") || denied(t, "model")) return Promise.resolve();
-      if (t.busy) return Promise.resolve(flash("The agent is working: compact it when it is done."));
+      if (t.busy) return Promise.resolve(flash(tr("The agent is working: compact it when it is done.")));
       return api
         .compact(t.id)
-        .then(() => flash("Compacting the session…"))
+        .then(() => flash(tr("Compacting the session…")))
         .catch((e) => flash((e as Error).message));
     },
     [flash, denied],
@@ -1635,7 +1635,7 @@ export function App() {
       if (denied(t, "rename")) return Promise.resolve();
       const old = t.title;
       if (old !== title)
-        record(`Renamed ${quote(old)} to ${quote(title)}`, () =>
+        record(tr("Renamed {old} to {title}", { old: quote(old), title: quote(title) }), () =>
           mutateRef.current(t.id, patches.rename(old), () => api.rename(t.id, old)),
         );
       return mutate(t.id, patches.rename(title), () => api.rename(t.id, title)).catch((e) => flash((e as Error).message));
@@ -1685,7 +1685,7 @@ export function App() {
     limitSeen.current = ids;
     if (![...ids].some((id) => !seen?.has(id))) return;
     // Server mode switches the account by itself at a limit: a short notice, never a window that opens on its own.
-    if (server) flash(`${ids.size === 1 ? "A task waits" : `${ids.size} tasks wait`} for a usage limit; Taskdesk moves them to an account with room · ⇧A accounts`);
+    if (server) flash(ids.size === 1 ? tr("A task waits for a usage limit; Taskdesk moves them to an account with room · ⇧A accounts") : tr("{n} tasks wait for a usage limit; Taskdesk moves them to an account with room · ⇧A accounts", { n: ids.size }));
     else setAccounts(true);
   }, [loaded, limited.map((t) => t.id).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1878,7 +1878,7 @@ export function App() {
         } else if (msg.type === "logins") {
           // My logins changed (server/logins.ts): the sidebar warning, and a notice when something newly broke.
           setBrokenLogins(Number(msg.broken) || 0);
-          if (msg.notice) flashRef.current(`Login needs you: ${msg.notice} · ⇧L`);
+          if (msg.notice) flashRef.current(tr("Login needs you: {notice} · ⇧L", { notice: msg.notice }));
         } else if (msg.type === "inbox") {
           // The Inbox changed (server/inbox.ts): the page and the sidebar's count read it again.
           window.dispatchEvent(new Event(INBOX_EVENT));
@@ -1923,7 +1923,7 @@ export function App() {
             else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
             if (["select_task", "open_artifact", "open_browser"].includes(msg.action)) {
               const title = tasksRef.current.find((t) => t.id === from)?.title;
-              flashRef.current(`${title ? `“${title}”` : "Another task"} wants to show you something: open it to see it`);
+              flashRef.current(title ? tr("“{title}” wants to show you something: open it to see it", { title }) : tr("Another task wants to show you something: open it to see it"));
             }
             return;
           }
@@ -1938,7 +1938,7 @@ export function App() {
             const target = String(msg.taskId);
             const other = tasksRef.current.find((t) => t.id === target);
             if (!other || agentTarget(target, selectedRef.current)) setSelected(target);
-            else flashRef.current(`This task points you to “${other.title}”`, { open: target });
+            else flashRef.current(tr("This task points you to “{title}”", { title: other.title }), { open: target });
           }
           else if (msg.action === "open_artifact" && msg.taskId && msg.url) {
             // The preview shows: the docked server browser would hide it.
@@ -1948,14 +1948,14 @@ export function App() {
             if (show) {
               setBrowserOpen(null);
               setSelected(show);
-            } else flashRef.current(`A preview waits in “${tasksRef.current.find((t) => t.id === msg.taskId)?.title ?? "another task"}”`, { open: String(msg.taskId) });
+            } else flashRef.current(tr("A preview waits in “{title}”", { title: tasksRef.current.find((t) => t.id === msg.taskId)?.title ?? tr("another task") }), { open: String(msg.taskId) });
           } else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
           else if (msg.action === "open_browser") {
             // The agent shows the server browser for its task (docked on a wide screen), on its address; never by
             // taking the person to another task.
             const show = msg.taskId ? agentTarget(String(msg.taskId), selectedRef.current) : selectedRef.current;
             if (msg.taskId && !show) {
-              flashRef.current(`“${tasksRef.current.find((t) => t.id === msg.taskId)?.title ?? "Another task"}” wants to show you the browser`, { open: String(msg.taskId) });
+              flashRef.current(tr("“{title}” wants to show you the browser", { title: tasksRef.current.find((t) => t.id === msg.taskId)?.title ?? tr("Another task") }), { open: String(msg.taskId) });
               return;
             }
             if (show) setSelected(show);
@@ -2176,12 +2176,12 @@ export function App() {
     const prompt = await extra.compose(builderPrompt(id, want, companiesOf(myBots), start, unitsOf(myBots), !!voice, extra.chosen));
     const t = await api.create({ id, prompt, cwd: extra.cwd || "~", model: "auto", provider: "auto", ...(voice ? { voice } : {}) });
     // Z: the new Bot's task stops and goes (like a new task's, startTask).
-    record("Hired a Bot", async () => {
+    record(tr("Hired a Bot"), async () => {
       await api.action(t.id, "stop").catch(() => {});
       await api.action(t.id, "delete");
     });
     go({ page: "home" }, true);
-    flash("Your Bot is setting itself up: it picks its name and face and asks only what it can't find out.");
+    flash(tr("Your Bot is setting itself up: it picks its name and face and asks only what it can't find out."));
     openBot(t.id);
   };
   // The setup task shows the setup checklist in the details panel's column (SetupRail), whether or not details are on.
@@ -2210,7 +2210,7 @@ export function App() {
         // The entry counted an item the server no longer finds open (a check that answered since): load the list
         // again, so the entry goes away, instead of an error.
         window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
-        flash(/Nothing open/.test(e.message) ? "Setup is complete: nothing open on the checklist." : `Could not start the setup session: ${e.message}`);
+        flash(/Nothing open/.test(e.message) ? tr("Setup is complete: nothing open on the checklist.") : tr("Could not start the setup session: {error}", { error: e.message }));
       });
   };
   // The apps box's Install (and ⌘K): a setup session for the Mac app alone; its agent installs and opens the app.
@@ -2223,7 +2223,7 @@ export function App() {
         setSelected(t.id);
         setPhoneChat(true);
       })
-      .catch((e: Error) => flash(`Could not start the setup session: ${e.message}`));
+      .catch((e: Error) => flash(tr("Could not start the setup session: {error}", { error: e.message })));
   };
   const panelOn = panel || setupTaskOpen;
   useEffect(() => {
@@ -2311,9 +2311,9 @@ export function App() {
   const saveSidebar = useCallback(
     (s: Sidebar) => {
       const was = sidebarRef.current;
-      record("Changed how the sidebar sorts", () => saveSidebarRef.current(was));
+      record(tr("Changed how the sidebar sorts"), () => saveSidebarRef.current(was));
       setSidebarSort(s);
-      api.saveSettings({ sidebar: s }).catch(() => flash("Could not save how the sidebar sorts."));
+      api.saveSettings({ sidebar: s }).catch(() => flash(tr("Could not save how the sidebar sorts.")));
     },
     [flash],
   );
@@ -2419,7 +2419,7 @@ export function App() {
       // A task the person has open stays open (web/stayput.ts): the new one shows in Needs you, with Open it.
       const id = fresh[0].id;
       if (openOnRaise(id, selectedRef.current, (x) => tasksRef.current.some((t) => t.id === x && !t.archivedAt))) openNeedsYou.current(id);
-      else flashRef.current(`“${fresh[0].title}” needs you`, { open: id });
+      else flashRef.current(tr("“{title}” needs you", { title: fresh[0].title }), { open: id });
     }, () => {});
   }, [needing, loaded]);
 
@@ -2531,7 +2531,7 @@ export function App() {
         // A Mac command (server mode): the click approves it; it runs on the Mac now or when the Mac is back.
         if (cmd.where === "mac") {
           const r = await api.command(task.id, cmd, card && { askId: card.askId, index: card.index });
-          flash(r.mac === "queued" ? "Approved: it runs when your computer is back" : "Running on your computer…");
+          flash(r.mac === "queued" ? tr("Approved: it runs when your computer is back") : tr("Running on your computer…"));
           return;
         }
         // The terminal opens at once ("Starting…"); it connects when the service has started the command.
@@ -2566,17 +2566,17 @@ export function App() {
   const openShell = useCallback(() => {
     if (!task || denied(task, "terminal")) return;
     // An incognito task has no folder on the server.
-    if (task.incognito) return flash("An incognito task has no terminal: it runs in its own box.");
-    void startTerm(`Terminal · ${folderName(task.cwd)}`, () => api.terminal(task.id));
+    if (task.incognito) return flash(tr("An incognito task has no terminal: it runs in its own box."));
+    void startTerm(tr("Terminal · {folder}", { folder: folderName(task.cwd) }), () => api.terminal(task.id));
   }, [task, denied, startTerm]);
   // Undo (Z): one history for the whole app (undo.ts). An archive / reminder change keeps the task's state from before
   // it; Z puts that back and opens the task where it then is.
-  const remember = useCallback((t: Task, what: string) => {
+  // `what` is one key with {title} (the task's quoted title goes in), e.g. "Archived {title}".
+  const remember = useCallback((t: Task, what: string, vars: Record<string, string> = {}, reminder = false) => {
     const before = { id: t.id, title: t.title, status: t.status, pending: t.pending, remindAt: t.remindAt ?? null, busy: !!t.busy };
     // A reminder may rename the task for Later (server runner.ts); taking the reminder back takes that name back too.
-    const reminder = what.startsWith("Reminder");
-    record(`${what} ${quote(t.title)}`, async () => {
-      if (!tasksRef.current.some((x) => x.id === before.id)) throw new Error("The task is gone.");
+    record(tr(what, { ...vars, title: quote(t.title) }), async () => {
+      if (!tasksRef.current.some((x) => x.id === before.id)) throw new Error(tr("The task is gone."));
       const p = mutateRef.current(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt }, () =>
         api.restore(before.id, { status: before.status, pending: before.pending, remindAt: before.remindAt, resume: before.busy }),
       );
@@ -2615,7 +2615,7 @@ export function App() {
     (taskId: string, text: string, what: string) =>
       record(what, async () => {
         const ev = [...(eventsRef.current[taskId] ?? [])].reverse().find((e) => e.kind === "user" && (e as { queued?: boolean }).queued && e.text.trim() === text.trim());
-        if (!ev) throw new Error("The agent already read it.");
+        if (!ev) throw new Error(tr("The agent already read it."));
         await patchNowRef.current(taskId, ev.id, { hidden: "cancelled" }, () => api.cancelQueued(taskId, ev.id));
         keepDraft(taskId, text);
       }),
@@ -2643,23 +2643,23 @@ export function App() {
       flashRef.current(what, { undo: undoable });
       return;
     }
-    flashRef.current(next ? what : `${what} · Nothing else needs you`, { undo: undoable, next: next?.id });
+    flashRef.current(next ? what : tr("{what} · Nothing else needs you", { what }), { undo: undoable, next: next?.id });
   }, []);
   const archive = useCallback(async () => {
     if (!task || denied(task, task.status === "archived" ? "unarchive" : "archive")) return;
     const un = task.status === "archived";
     // Archive never asks about a workflow: its runs go on. "End workflow" (⌘K, panel) stops them.
-    remember(task, un ? "Unarchived" : task.workflow?.jobs.length ? "Put back in Scheduled" : "Archived");
+    remember(task, un ? "Unarchived {title}" : task.workflow?.jobs.length ? "Put back in Scheduled {title}" : "Archived {title}");
     // A side chat goes away as a tab: its main chat opens (Z brings the tab back).
     if (!un && task.sideOf && mainTask && mainTask.id !== task.id) {
       setSelected(mainTask.id);
-      flash("Side chat archived", { undo: true });
+      flash(tr("Side chat archived"), { undo: true });
       await mutate(task.id, patches.archive(), () => api.action(task.id, "archive")).catch((e) => flash((e as Error).message));
       return;
     }
     if (!un) {
       // The task stays open; Undo and Next task in the toast.
-      decided(task, task.workflow?.jobs.length ? "Back in Scheduled" : "Archived", true, true);
+      decided(task, task.workflow?.jobs.length ? tr("Back in Scheduled") : tr("Archived"), true, true);
       await mutate(task.id, patches.archive(), () => api.action(task.id, "archive")).catch((e) => flash((e as Error).message));
       return;
     }
@@ -2667,7 +2667,7 @@ export function App() {
     const i = list.findIndex((t) => t.id === task.id);
     const next = list[i + 1] ?? list[i - 1];
     setSelected(next?.id ?? null);
-    flash("Moved back to Needs you", { undo: true });
+    flash(tr("Moved back to Needs you"), { undo: true });
     await mutate(task.id, patches.unarchive(), () => api.action(task.id, "unarchive")).catch((e) => flash((e as Error).message));
   }, [task, mainTask, list, flash, remember, mutate, denied, decided]);
   // Unread (web/unread.ts): opening a task with news marks it read for this person; the row menu can mark it unread again.
@@ -2692,8 +2692,8 @@ export function App() {
     (t: Task) => {
       if (denied(t, t.status === "archived" ? "unarchive" : "archive")) return;
       const un = t.status === "archived";
-      remember(t, un ? "Unarchived" : "Archived");
-      flash(un ? "Moved back to Needs you" : "Archived", { undo: true });
+      remember(t, un ? "Unarchived {title}" : "Archived {title}");
+      flash(un ? tr("Moved back to Needs you") : tr("Archived"), { undo: true });
       void mutate(t.id, un ? patches.unarchive() : patches.archive(), () => api.action(t.id, un ? "unarchive" : "archive")).catch((e) => flash((e as Error).message));
     },
     [denied, remember, flash, mutate],
@@ -2706,7 +2706,7 @@ export function App() {
         await api.action(t.id, "delete");
         setTasks((l) => l.filter((x) => x.id !== t.id));
         setSelected((s) => (s === t.id ? null : s));
-        flash("Deleted");
+        flash(tr("Deleted"));
       } catch (e) {
         flash((e as Error).message);
       }
@@ -2718,7 +2718,7 @@ export function App() {
     if (!mainTask || mainTask.channel || mainTask.incognito || mainTask.status === "archived") return;
     try {
       const r = await api.openSideChat(mainTask.id);
-      record("Opened a side chat", () => api.action(r.task.id, "archive"));
+      record(tr("Opened a side chat"), () => api.action(r.task.id, "archive"));
       setTasks((l) => (l.some((x) => x.id === r.task.id) ? l : [r.task, ...l]));
       setEvents((all) => (all[r.task.id] ? all : { ...all, [r.task.id]: [] }));
       setSelected(r.task.id);
@@ -2738,19 +2738,19 @@ export function App() {
       if (!task) return;
       setRemind(false);
       if (denied(task, "remind")) return;
-      remember(task, until === null ? "Removed the reminder of" : `Reminder ${whenText(until)} for`);
+      remember(task, until === null ? "Removed the reminder of {title}" : "Reminder {when} for {title}", { when: until === null ? "" : whenAt(until) }, until !== null);
       if (until === null) {
-        flash("Reminder removed", { undo: true });
+        flash(tr("Reminder removed"), { undo: true });
         await mutate(task.id, patches.unremind(), () => api.action(task.id, "unremind")).catch((e) => flash((e as Error).message));
         return;
       }
       if (tab !== "reminders") {
-        decided(task, `Back ${whenText(until)}`, true, true);
+        decided(task, tr("Back {when}", { when: whenAt(until) }), true, true);
         await mutate(task.id, patches.remind(task, until), () => api.remind(task.id, until, from)).catch((e) => flash((e as Error).message));
         return;
       }
       // In Later the task stays in the list, so it stays open there with its new time.
-      flash(`Reminder set · back ${whenText(until)}`, { undo: true });
+      flash(tr("Reminder set · back {when}", { when: whenAt(until) }), { undo: true });
       await mutate(task.id, patches.remind(task, until), () => api.remind(task.id, until, from)).catch((e) => flash((e as Error).message));
     },
     [task, tab, flash, remember, mutate, denied, decided],
@@ -2770,11 +2770,11 @@ export function App() {
       if (step.kind === "remind") {
         // The agent's suggested reminder: the task hides until then, the card stays for when it comes back.
         const until = step.at ? remindAtOf(step.at) : null;
-        if (until === null) flash("This reminder time has passed. Pick another one in Remind me.");
+        if (until === null) flash(tr("This reminder time has passed. Pick another one in Remind me."));
         else void setReminder(until, { step: index });
         return;
       }
-      decided(task, step.kind === "new" ? "New task started" : "Sent", false);
+      decided(task, step.kind === "new" ? tr("New task started") : tr("Sent"), false);
       // A step for this task shows as my message at once (the service sends its reply or label, routes/tasks.ts).
       const call = () => api.next(task.id, index, note);
       await mutate(task.id, step.kind === "new" ? patches.archive() : patches.reply("continue"), () =>
@@ -2796,7 +2796,7 @@ export function App() {
       if (!steps.length) return;
       const allNew = steps.every((x) => x.kind === "new");
       const nNew = steps.filter((x) => x.kind === "new").length;
-      decided(task, allNew ? `${nNew} new tasks started` : "Sent", false);
+      decided(task, allNew ? tr("{n} new tasks started", { n: nNew }) : tr("Sent"), false);
       await mutate(task.id, allNew ? patches.archive() : patches.reply("continue"), () => api.nextMany(task.id, indices, note)).catch((e) => {
         keepDraft(task.id, note);
         flash((e as Error).message);
@@ -2816,16 +2816,16 @@ export function App() {
           .then((r) => {
             if (text === "bug-github" && r?.newTaskId) return openGithubTask(r.newTaskId);
             const st = r && typeof r.report === "object" ? r.report.status : null;
-            decided(task, text === "bug-send" ? (st ? statusText(st) : "Sent") : text === "bug-never" ? "No more bug report offers (⌘K turns them on again)" : "Not reported", false);
+            decided(task, text === "bug-send" ? (st ? statusText(st) : tr("Sent")) : text === "bug-never" ? tr("No more bug report offers (⌘K turns them on again)") : tr("Not reported"), false);
           })
           .catch((e) => flash((e as Error).message));
         return;
       }
       if (card?.kind === "ask" && card.proposal && card.options.some((o) => (o.reply ?? o.label) === text)) {
         const merge = card.proposal.kind === "merge" && text === "merge";
-        recordCant(merge ? `Merged ${quote(task.title)}` : `Answered “${card.question.slice(0, 40)}”`, merge ? "The state went to the other task; unarchive this one with Archive's Undo there." : "Taskdesk already acted on it.");
+        recordCant(merge ? tr("Merged {title}", { title: quote(task.title) }) : tr("Answered “{question}”", { question: card.question.slice(0, 40) }), merge ? tr("The state went to the other task; unarchive this one with Archive's Undo there.") : tr("Taskdesk already acted on it."));
         await mutate(task.id, merge ? patches.archive() : {}, () => api.reply(task.id, text, mode, askId))
-          .then(() => ((t: string) => decided(task, t.replace(/\.$/, ""), false, merge))(merge ? "Merged. This task is archived." : text === "split" ? "Split off into a new task." : text === "move" ? "It goes on on your computer." : text === "move-always" ? "It goes on on your computer. From now on your computer runs without asking (⇧D)." : text === "mac-run" ? "Runs on your computer." : text === "mac-always" ? "Runs on your computer. From now on without asking (⇧D to switch off)." : text === "mac-no" ? "Not run. The agent goes on without it." : text === "stay" ? "It stays here." : "Got it. Taskdesk won’t ask again."))
+          .then(() => ((t: string) => decided(task, t.replace(/\.$/, ""), false, merge))(merge ? tr("Merged. This task is archived.") : text === "split" ? tr("Split off into a new task.") : text === "move" ? tr("It goes on on your computer.") : text === "move-always" ? tr("It goes on on your computer. From now on your computer runs without asking (⇧D).") : text === "mac-run" ? tr("Runs on your computer.") : text === "mac-always" ? tr("Runs on your computer. From now on without asking (⇧D to switch off).") : text === "mac-no" ? tr("Not run. The agent goes on without it.") : text === "stay" ? tr("It stays here.") : tr("Got it. Taskdesk won’t ask again.")))
           .catch((e) => flash((e as Error).message));
         return;
       }
@@ -2836,10 +2836,10 @@ export function App() {
         sendNow(task.id, text, mode, askId, async () => api.reply(task.id, full ? await full() : text, mode, askId)),
       );
       noteSent();
-      if (mode === "continue" && task.status === "input") decided(task, "Sent", false);
+      if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false);
       await p.catch((e) => {
         keepDraft(task.id, text);
-        flash(`Not sent: ${(e as Error).message}`);
+        flash(tr("Not sent: {error}", { error: (e as Error).message }));
       });
     },
     [task, events, flash, mutate, sendNow, decided, openReport, openGithubTask],
@@ -2863,10 +2863,11 @@ export function App() {
         ),
       );
       noteSent();
-      if (mode === "continue" && task.status === "input") decided(task, "Sent", false);
+      if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false);
       void p.catch((e) => {
         if (text) keepDraft(task.id, text);
-        flash(`Voice message not sent: ${(e as Error).message}`);
+        flash(tr("Voice message not sent: {error}", { error: (e as Error).message }));
+
       });
     },
     [task, flash, mutate, sendNow, decided],
@@ -2876,13 +2877,13 @@ export function App() {
     (reply: string, askId: string, note: string) => {
       if (!task) return;
       const text = withNote(reply, note);
-      decided(task, "Sent", false);
+      decided(task, tr("Sent"), false);
       recordSent(task.id, text, `Picked “${reply.slice(0, 40)}”`);
       void mutate(task.id, patches.reply("continue"), () =>
         sendNow(task.id, text, "continue", askId, () => api.reply(task.id, reply, "continue", askId, note)),
       ).catch((e) => {
         keepDraft(task.id, note);
-        flash(`Not sent: ${(e as Error).message}`);
+        flash(tr("Not sent: {error}", { error: (e as Error).message }));
       });
     },
     [task, mutate, sendNow, decided, flash],
@@ -2952,7 +2953,7 @@ export function App() {
     if (closedPreview) return setPreviewFor(task.id, closedPreview);
     const a = taskLinks(events[task.id] ?? []).find((l) => isArtifact(l.url));
     if (a) viewArtifact(a);
-    else flash("This task has no artifact.");
+    else flash(tr("This task has no artifact."));
   }, [showPreview, browserDocked, preview, closedPreview, task, events, flash, setPreviewFor]);
 
   const commands = useMemo(() => {
@@ -2961,17 +2962,17 @@ export function App() {
     const c: (PaletteCommand & { run: () => void; when?: boolean })[] = [
       {
         id: "new",
-        label: "New task",
+        label: tr("New task"),
         group: "Tasks",
         keys: "C",
         run: () => setCreating(true),
       },
       {
         id: "new-scheduled",
-        label: "New scheduled task",
+        label: tr("New scheduled task"),
         group: "Tasks",
         keys: "⇧ ⌘ E",
-        hint: "A task that runs again every day, weekday, week or month",
+        hint: tr("A task that runs again every day, weekday, week or month"),
         run: newScheduled,
       },
       ...(flowsPage
@@ -2985,13 +2986,13 @@ export function App() {
             label,
             group: "Scheduled",
             keys,
-            hint: "The selected row",
+            hint: tr("The selected row"),
             run: () => window.dispatchEvent(new CustomEvent(SCHEDULED_ACT, { detail: a })),
           }))
         : []),
       {
         id: "todos",
-        label: "To-dos (board and list)",
+        label: tr("To-dos (board and list)"),
         group: "Tasks",
         keys: "G T",
         run: () => showTodos(),
@@ -3010,7 +3011,7 @@ export function App() {
       })),
       {
         id: "inbox",
-        label: "Inbox: mail and chats",
+        label: tr("Inbox: mail and chats"),
         group: "Tasks",
         keys: "G M",
         when: inboxOn,
@@ -3018,14 +3019,14 @@ export function App() {
       },
       {
         id: "new-todo",
-        label: "New to-do",
+        label: tr("New to-do"),
         group: "Tasks",
         keys: "⇧T",
         run: () => window.dispatchEvent(new Event(NEW_TODO)),
       },
       {
         id: "side-todos",
-        label: side ? "Hide the to-dos beside the task" : "Show the to-dos beside the task",
+        label: side ? tr("Hide the to-dos beside the task") : tr("Show the to-dos beside the task"),
         group: "View",
         keys: "⇧J",
         run: () => showSide(),
@@ -3033,14 +3034,14 @@ export function App() {
       },
       {
         id: "search",
-        label: "Search tasks",
+        label: tr("Search tasks"),
         group: "Tasks",
         keys: "/",
         run: () => setTimeout(() => searchRef.current?.focus(), 0),
       },
       {
         id: "reply",
-        label: "Write a reply",
+        label: tr("Write a reply"),
         group: "This task",
         keys: "↵",
         when: !!task,
@@ -3048,7 +3049,7 @@ export function App() {
       },
       {
         id: "ask-side",
-        label: "Ask a question",
+        label: tr("Ask a question"),
         group: "This task",
         keys: "Q",
         when: !!task,
@@ -3056,16 +3057,16 @@ export function App() {
       },
       {
         id: "quote",
-        label: "Reply to a message",
+        label: tr("Reply to a message"),
         group: "This task",
         keys: "A",
-        hint: "Quotes the agent's last message; ⌥↑ ⌥↓ pick another",
+        hint: tr("Quotes the agent's last message; ⌥↑ ⌥↓ pick another"),
         when: !!task,
         run: () => window.dispatchEvent(new Event(QUOTE_MSG)),
       },
       {
         id: "voice",
-        label: "Record a voice message",
+        label: tr("Record a voice message"),
         group: "This task",
         keys: "⌃⌥R",
         when: !!task && has("voice", caps),
@@ -3073,7 +3074,7 @@ export function App() {
       },
       {
         id: "remind",
-        label: task?.remindAt ? "Change the reminder…" : "Remind me…",
+        label: task?.remindAt ? tr("Change the reminder…") : tr("Remind me…"),
         group: "This task",
         keys: "H",
         when: !!task && task.status !== "archived",
@@ -3081,14 +3082,14 @@ export function App() {
       },
       {
         id: "unremind",
-        label: "Remove the reminder",
+        label: tr("Remove the reminder"),
         group: "This task",
         when: !!task?.remindAt,
         run: () => void setReminder(null),
       },
       {
         id: "undo",
-        label: "Undo",
+        label: tr("Undo"),
         group: "This task",
         keys: "Z",
         when: true,
@@ -3096,7 +3097,7 @@ export function App() {
       },
       {
         id: "archive",
-        label: task?.status === "archived" ? "Unarchive" : task ? archiveLabel(task) : "Archive",
+        label: task?.status === "archived" ? tr("Unarchive") : task ? tr(archiveKey(task)) : tr("Archive##verb"),
         group: "This task",
         keys: "E",
         when: !!task,
@@ -3104,7 +3105,7 @@ export function App() {
       },
       {
         id: "stop",
-        label: "Stop the agent",
+        label: tr("Stop the agent"),
         group: "This task",
         keys: "X",
         when: !!task?.busy,
@@ -3112,61 +3113,61 @@ export function App() {
       },
       {
         id: "resume",
-        label: "Resume the agent",
+        label: tr("Resume the agent"),
         group: "This task",
         keys: "X",
-        hint: "It goes on where it stopped",
+        hint: tr("It goes on where it stopped"),
         when: !!task && canResume(task),
         run: () => task && void resumeTask(task),
       },
       {
         id: "start-now",
-        label: "Start now on this server",
+        label: tr("Start now on this server"),
         group: "This task",
         keys: "S",
-        hint: "It waits for room on the server or your computer",
+        hint: tr("It waits for room on the server or your computer"),
         when: !!task?.placeWait,
         run: () => task && void startNow(task),
       },
       {
         id: "rewind",
-        label: "Rewind…",
+        label: tr("Rewind…"),
         group: "This task",
         keys: "⇧ R",
-        hint: "Code, conversation or both",
+        hint: tr("Code, conversation or both"),
         when: !!task,
         run: () => window.dispatchEvent(new Event("taskdesk:rewind")),
       },
       {
         id: "context",
-        label: taskFull ? "Context window: 400k for this task" : "Context window: 1M for this task",
+        label: taskFull ? tr("Context window: 400k for this task") : tr("Context window: 1M for this task"),
         group: "This task",
         keys: "⇧ K",
-        hint: taskFull ? "Compacts at 400k, uses less of the limits" : "Compacts only near 1M: more context, uses more of the limits",
+        hint: taskFull ? tr("Compacts at 400k, uses less of the limits") : tr("Compacts only near 1M: more context, uses more of the limits"),
         when: devOn && !!task && !task.incognito && (task.provider ?? "claude") === "claude",
         run: () => task && void toggleContext(task),
       },
       {
         id: "side-chat",
-        label: "New side chat",
+        label: tr("New side chat"),
         group: "This task",
         keys: "N",
-        hint: "Another chat in this task, as a tab: the sidebar keeps one row",
+        hint: tr("Another chat in this task, as a tab: the sidebar keeps one row"),
         when: !!mainTask && !mainTask.channel && !mainTask.incognito && mainTask.status !== "archived",
         run: () => void newSideChat(),
       },
       {
         id: "side-next",
-        label: "Next side chat",
+        label: tr("Next side chat"),
         group: "This task",
         keys: "⇧ →",
-        hint: "The tabs of this task, wrapping around",
+        hint: tr("The tabs of this task, wrapping around"),
         when: sideTabs.length > 0,
         run: () => stepSideChat(1),
       },
       {
         id: "side-prev",
-        label: "Previous side chat",
+        label: tr("Previous side chat"),
         group: "This task",
         keys: "⇧ ←",
         when: sideTabs.length > 0,
@@ -3174,10 +3175,10 @@ export function App() {
       },
       {
         id: "pin",
-        label: task && isPinned(task, pinWho()) ? "Unpin the task" : "Pin the task",
+        label: task && isPinned(task, pinWho()) ? tr("Unpin the task") : tr("Pin the task"),
         group: "This task",
         keys: "I",
-        hint: "Pinned tasks stay on top of the list",
+        hint: tr("Pinned tasks stay on top of the list"),
         when: !!task && task.status !== "archived" && !task.channel,
         run: () => task && void setPinned(task, !isPinned(task, pinWho())),
       },
@@ -3185,73 +3186,73 @@ export function App() {
         ? [
             {
               id: "priority-off",
-              label: "Priority off",
+              label: tr("Priority off"),
               group: "This task",
               keys: "⇧ X",
-              hint: priorityLeft(task) ? `${priorityLeft(task)} left` : "Until you turn it off",
+              hint: priorityLeft(task) ? tr("{time} left", { time: priorityLeft(task) ?? "" }) : tr("Until you turn it off"),
               when: true,
               run: () => void setPriority(task, false),
             },
           ]
         : PRIORITY_CHOICES.map((c, i) => ({
             id: `priority-${c.minutes}`,
-            label: `Priority: ${c.label.toLowerCase()}`,
+            label: tr("Priority: {choice}", { choice: lang === "de" ? tr(c.label) : c.label.toLowerCase() }),
             group: "This task",
             keys: i === 0 ? "⇧ X" : undefined,
-            hint: "Pinned at the top, its questions pop up over other tasks",
+            hint: tr("Pinned at the top, its questions pop up over other tasks"),
             when: !!task,
             run: () => task && void setPriority(task, true, c.minutes),
           }))),
       {
         id: "compact",
-        label: "Compact the session",
+        label: tr("Compact the session"),
         group: "This task",
         keys: "⇧ C",
-        hint: task?.busy ? "The agent is working: compact it when it is done" : "The agent summarizes the conversation and goes on from the summary",
+        hint: task?.busy ? tr("The agent is working: compact it when it is done") : tr("The agent summarizes the conversation and goes on from the summary"),
         when: !!task && !task.incognito && (task.provider ?? "claude") === "claude",
         run: () => task && void compactTask(task),
       },
       {
         id: "run-now",
-        label: "Run the workflow now",
+        label: tr("Run the workflow now"),
         group: "This task",
         keys: "⇧ F",
-        hint: task?.busy ? "The agent is working: run it when this turn has ended" : "The next scheduled run starts at once, without its gate; the schedule stays",
+        hint: task?.busy ? tr("The agent is working: run it when this turn has ended") : tr("The next scheduled run starts at once, without its gate; the schedule stays"),
         when: !!task?.workflow?.jobs.length && isMine(task),
         run: () => task && runNextNow(task),
       },
       {
         id: "pause-runs",
-        label: task?.workflow?.jobs.every((j) => j.paused) ? "Resume the scheduled runs" : "Pause the scheduled runs",
+        label: task?.workflow?.jobs.every((j) => j.paused) ? tr("Resume the scheduled runs") : tr("Pause the scheduled runs"),
         group: "This task",
         keys: "⇧ Z",
-        hint: task?.workflow?.jobs.every((j) => j.paused) ? "They run on their schedule again" : "No runs until you resume them; the workflow stays",
+        hint: task?.workflow?.jobs.every((j) => j.paused) ? tr("They run on their schedule again") : tr("No runs until you resume them; the workflow stays"),
         when: !!task?.workflow?.jobs.length && isMine(task),
         run: () => task && toggleAllJobs(task),
       },
       ...(task && isMine(task) && (task.workflow?.jobs.length ?? 0) > 1
         ? task.workflow!.jobs.flatMap((j) => [
-            { id: `run-job-${j.id}`, label: `Run now: ${j.cron}`, group: "This task", hint: j.prompt.slice(0, 80), run: () => runJobNow(task, j) },
-            { id: `pause-job-${j.id}`, label: `${j.paused ? "Resume" : "Pause"}: ${j.cron}`, group: "This task", hint: j.prompt.slice(0, 80), run: () => toggleJob(task, j) },
+            { id: `run-job-${j.id}`, label: tr("Run now: {cron}", { cron: j.cron }), group: "This task", hint: j.prompt.slice(0, 80), run: () => runJobNow(task, j) },
+            { id: `pause-job-${j.id}`, label: tr(j.paused ? "Resume: {cron}" : "Pause: {cron}", { cron: j.cron }), group: "This task", hint: j.prompt.slice(0, 80), run: () => toggleJob(task, j) },
           ])
         : []),
       {
         id: "unschedule",
-        label: "End this workflow",
+        label: tr("End this workflow"),
         group: "This task",
-        hint: "No more runs",
+        hint: tr("No more runs"),
         when: !!task?.workflow?.jobs.length,
         run: () =>
           task &&
           !denied(task, "schedule") &&
           void mutate(task.id, patches.unschedule(), () => api.action(task.id, "unschedule")).then(
-            () => flash("Workflow ended."),
+            () => flash(tr("Workflow ended.")),
             (e) => flash((e as Error).message),
           ),
       },
       {
         id: "links",
-        label: "Open a link…",
+        label: tr("Open a link…"),
         group: "This task",
         keys: "L",
         when: !!task,
@@ -3259,17 +3260,17 @@ export function App() {
       },
       {
         id: "forget-link-choice",
-        label: "Ask again where links open",
+        label: tr("Ask again where links open"),
         group: "This task",
         when: server,
         run: () => {
           forgetLinkChoice();
-          flash("Links ask again where to open.");
+          flash(tr("Links ask again where to open."));
         },
       },
       {
         id: "artifact",
-        label: "Preview",
+        label: tr("Preview"),
         group: "This task",
         keys: "V",
         when: !!task,
@@ -3277,7 +3278,7 @@ export function App() {
       },
       {
         id: "changes",
-        label: "Changes: the folder's uncommitted diff",
+        label: tr("Changes: the folder's uncommitted diff"),
         group: "This task",
         keys: "D",
         when: devOn && !!task && !task.incognito,
@@ -3285,7 +3286,7 @@ export function App() {
       },
       {
         id: "files",
-        label: "Files of the task folder",
+        label: tr("Files of the task folder"),
         group: "This task",
         keys: "F",
         when: !!task && !task.incognito,
@@ -3293,26 +3294,26 @@ export function App() {
       },
       {
         id: "preview-full",
-        label: "Preview: full screen",
+        label: tr("Preview: full screen"),
         group: "This task",
         keys: "⇧ V",
-        hint: "Esc goes back next to the chat",
+        hint: tr("Esc goes back next to the chat"),
         when: showPreview,
         run: () => window.dispatchEvent(new Event(PREVIEW_FULL)),
       },
       {
         id: "reset-widths",
-        label: "Reset column widths",
+        label: tr("Reset column widths"),
         group: "Taskdesk",
-        hint: "Sidebar, details panel and preview back to their default width",
+        hint: tr("Sidebar, details panel and preview back to their default width"),
         run: () => {
           resetWidths();
-          flash("Column widths reset.");
+          flash(tr("Column widths reset."));
         },
       },
       {
         id: "pick",
-        label: "Pick an element in the preview",
+        label: tr("Pick an element in the preview"),
         group: "This task",
         keys: "P",
         when: !!task && showPreview && (inElectron || !!(preview && isFilePreview(preview.url))),
@@ -3328,7 +3329,7 @@ export function App() {
       },
       {
         id: "model",
-        label: "Model…",
+        label: tr("Model…"),
         group: "This task",
         when: !!task,
         hint: task ? models.taskLabel(task) : undefined,
@@ -3336,17 +3337,17 @@ export function App() {
       },
       {
         id: "place",
-        label: task ? "Run on…" : "Places…",
+        label: task ? tr("Run on…") : tr("Places…"),
         group: task ? "This task" : "Taskdesk",
         keys: "⇧ P",
-        hint: `${here()} or another machine`,
+        hint: tr("{place} or another machine", { place: tr(here()) }),
         // An incognito task stays in its box.
         when: !task?.incognito && placesShown,
         run: () => (task ? !(!isMine(task) && denied(task, "place")) && setPlacesOpen(true) : setSettings("places")),
       },
       {
         id: "rename",
-        label: "Rename",
+        label: tr("Rename"),
         group: "This task",
         when: !!task,
         run: () =>
@@ -3358,7 +3359,7 @@ export function App() {
         ? [
             {
               id: "private",
-              label: "Private sessions",
+              label: tr("Private sessions"),
               group: "View",
               keys: "⌥ ⌘ P",
               run: openPrivate,
@@ -3367,21 +3368,21 @@ export function App() {
         : []),
       {
         id: "browser",
-        label: server ? "Server browser" : "Taskdesk Chrome…",
+        label: server ? tr("Server browser") : tr("Taskdesk Chrome…"),
         group: "Taskdesk",
         keys: "⇧ B",
         when: has("browser", caps),
-        hint: server ? "Watch and use the server's Chrome" : "Send a login to the server",
+        hint: server ? tr("Watch and use the server's Chrome") : tr("Send a login to the server"),
         run: () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }),
       },
       ...(server && dockable
         ? [
             {
               id: "browser-dock",
-              label: browserDock ? "Server browser: full screen" : "Server browser: docked",
+              label: browserDock ? tr("Server browser: full screen") : tr("Server browser: docked"),
               group: "Taskdesk",
               keys: "⇧ V",
-              hint: "While it is open",
+              hint: tr("While it is open"),
               run: () => {
                 setBrowserDock(!browserDock);
                 setBrowserOpen((b) => b ?? { url: task && isMine(task) ? openBrowserAsk(task, events) : undefined });
@@ -3392,34 +3393,34 @@ export function App() {
       ...(phone
         ? []
         : [
-            { id: "sidebar", label: sideOff ? "Show sidebar" : "Hide sidebar", group: "View", keys: "⌘ B", run: toggleSide },
-            { id: "nav-back", label: "Back", group: "View", keys: "⌘ [", run: () => navGo(-1) },
-            { id: "nav-forward", label: "Forward", group: "View", keys: "⌘ ]", run: () => navGo(1) },
+            { id: "sidebar", label: sideOff ? tr("Show sidebar") : tr("Hide sidebar"), group: "View", keys: "⌘ B", run: toggleSide },
+            { id: "nav-back", label: tr("Back"), group: "View", keys: "⌘ [", run: () => navGo(-1) },
+            { id: "nav-forward", label: tr("Forward"), group: "View", keys: "⌘ ]", run: () => navGo(1) },
           ]),
       {
         id: "panel",
-        label: panel ? "Hide details" : "Show details",
+        label: panel ? tr("Hide details") : tr("Show details"),
         group: "View",
         keys: "⌘ \\",
         run: togglePanel,
       },
       ...TABS.filter((t) => t.id !== "working" || workingTab).map((t) => ({
         id: `tab-${t.id}`,
-        label: `Go to ${tr(tabName(t.id))}`,
+        label: tr("Go to {tab}", { tab: tr(tabName(t.id)) }),
         group: "View",
         keys: `⌘ ${TABS.indexOf(t) + 1}`,
         run: () => switchTab(t.id),
       })),
       {
         id: "next",
-        label: "Next task",
+        label: tr("Next task"),
         group: "View",
         keys: "J",
         run: () => move(1),
       },
       {
         id: "prev",
-        label: "Previous task",
+        label: tr("Previous task"),
         group: "View",
         keys: "K",
         run: () => move(-1),
@@ -3428,29 +3429,29 @@ export function App() {
         ? [
             {
               id: "passwords",
-              label: "Passwords: your vaults, import, logins for agents…",
+              label: tr("Passwords: your vaults, import, logins for agents…"),
               group: "Taskdesk",
               run: () => setSettings("passwords"),
             },
             {
               id: "vault-new",
-              label: "New vault",
+              label: tr("New vault"),
               group: "Taskdesk",
-              hint: "A vault of your own on this server (Settings › Passwords, N there)",
+              hint: tr("A vault of your own on this server (Settings › Passwords, N there)"),
               run: () => (setSettings("passwords"), vaultAction("new")),
             },
             {
               id: "vault-import",
-              label: "Import passwords",
+              label: tr("Import passwords"),
               group: "Taskdesk",
-              hint: "An export file of another password manager (Settings › Passwords, I there)",
+              hint: tr("An export file of another password manager (Settings › Passwords, I there)"),
               run: () => (setSettings("passwords"), vaultAction("import")),
             },
           ]
         : []),
       {
         id: "memory",
-        label: "Memory: what agents remember about you…",
+        label: tr("Memory: what agents remember about you…"),
         group: "Taskdesk",
         keys: "⇧ J",
         hint: undefined,
@@ -3458,7 +3459,7 @@ export function App() {
       },
       {
         id: "usage",
-        label: "Usage: where the limits go…",
+        label: tr("Usage: where the limits go…"),
         group: "Taskdesk",
         keys: "⇧ Y",
         hint: undefined,
@@ -3466,14 +3467,14 @@ export function App() {
       },
       {
         id: "care",
-        label: "Care: updates, repairs and reports…",
+        label: tr("Care: updates, repairs and reports…"),
         group: "Taskdesk",
-        hint: "How Taskdesk keeps itself healthy: updates, failures repaired at once, the nightly care, reports to the Taskdesk project",
+        hint: tr("How Taskdesk keeps itself healthy: updates, failures repaired at once, the nightly care, reports to the Taskdesk project"),
         run: () => setSettings("care"),
       },
       {
         id: "account",
-        label: "AI models and providers…",
+        label: tr("AI models and providers…"),
         group: "Taskdesk",
         keys: "⇧ A",
         hint: models.use ? models.label(models.use) : account?.code?.email,
@@ -3481,44 +3482,44 @@ export function App() {
       },
       {
         id: "connectors",
-        label: "Connectors…",
+        label: tr("Connectors…"),
         group: "Taskdesk",
         keys: "⇧ M",
-        hint: brokenLogins ? `${brokenLogins} need you` : mp ? undefined : "Per folder",
+        hint: brokenLogins ? tr("{n} need you", { n: brokenLogins }) : mp ? undefined : tr("Per folder"),
         run: () => setConnectors(true),
       },
       ...(server
         ? [
             {
               id: "mac",
-              label: "Your computer…",
+              label: tr("Your computer…"),
               group: "Taskdesk",
               keys: "⇧ D",
-              hint: "Connect it, what ran",
+              hint: tr("Connect it, what ran"),
               run: () => setMacOpen(true),
             },
             {
               id: "import-computer",
-              label: "Import from your computer",
+              label: tr("Import from your computer"),
               group: "Taskdesk",
               keys: "⇧ D, I",
-              hint: "Connectors, keys, memory and rules",
+              hint: tr("Connectors, keys, memory and rules"),
               run: () => setSettings("import"),
             },
             {
               id: "mac-log",
-              label: "What ran on my computer",
+              label: tr("What ran on my computer"),
               group: "Taskdesk",
               keys: "⇧ D, W",
-              hint: "Commands and actions of your agents",
+              hint: tr("Commands and actions of your agents"),
               run: () => (openMacLog(), setMacOpen(true)),
             },
             {
               id: "closing-computer",
-              label: "I'm closing my computer",
+              label: tr("I'm closing my computer"),
               group: "Taskdesk",
               keys: "⇧ D, C",
-              hint: "Its tasks push their work and go on here",
+              hint: tr("Its tasks push their work and go on here"),
               run: () => {
                 api
                   .macClosing()
@@ -3528,16 +3529,16 @@ export function App() {
             },
             {
               id: "mac-auto",
-              label: macPage?.side === "server" && macPage.auto.on ? "Ask before running on my computer" : "Run on my computer without asking",
+              label: macPage?.side === "server" && macPage.auto.on ? tr("Ask before running on my computer") : tr("Run on my computer without asking"),
               group: "Taskdesk",
               keys: "⇧ D, A",
-              hint: macPage?.side === "server" && macPage.auto.on ? "Now: runs without asking" : "Now: asks on a card",
+              hint: macPage?.side === "server" && macPage.auto.on ? tr("Now: runs without asking") : tr("Now: asks on a card"),
               run: () => {
                 const on = !(macPage?.side === "server" && macPage.auto.on);
                 api
                   .macAuto(on)
                   .then(() => refreshMac())
-                  .then(() => flash(on ? "Your computer runs your agents' commands without asking now (⇧D to change)." : "Commands for your computer ask on a card again."))
+                  .then(() => flash(on ? tr("Your computer runs your agents' commands without asking now (⇧D to change).") : tr("Commands for your computer ask on a card again.")))
                   .catch((e) => flash((e as Error).message));
               },
             },
@@ -3545,16 +3546,16 @@ export function App() {
               ? [
                   {
                     id: "mac-guard",
-                    label: macPage.guard.on ? "Turn the Computer guard off…" : "Turn the Computer guard on…",
+                    label: macPage.guard.on ? tr("Turn the Computer guard off…") : tr("Turn the Computer guard on…"),
                     group: "Taskdesk",
-                    hint: "Unlock on the computer",
+                    hint: tr("Unlock on the computer"),
                     run: () => {
                       const on = !(macPage.side === "server" && macPage.guard?.on);
-                      flash("Confirm on your computer (fingerprint, face or password)…");
+                      flash(tr("Confirm on your computer (fingerprint, face or password)…"));
                       api
                         .macGuard(on)
                         .then(() => refreshMac())
-                        .then(() => flash(on ? "Computer guard is on." : "Computer guard is off."))
+                        .then(() => flash(on ? tr("Computer guard is on.") : tr("Computer guard is off.")))
                         .catch((e) => flash((e as Error).message));
                     },
                   },
@@ -3562,15 +3563,15 @@ export function App() {
                     ? [
                         {
                           id: "mac-guard-forget",
-                          label: "Forget the paired phone…",
+                          label: tr("Forget the paired phone…"),
                           group: "Taskdesk",
-                          hint: "Unlock on the computer",
+                          hint: tr("Unlock on the computer"),
                           run: () => {
-                            flash("Confirm on your computer (fingerprint, face or password)…");
+                            flash(tr("Confirm on your computer (fingerprint, face or password)…"));
                             api
                               .macGuardForget()
                               .then(() => refreshMac())
-                              .then(() => flash("Your computer forgot the phone."))
+                              .then(() => flash(tr("Your computer forgot the phone.")))
                               .catch((e) => flash((e as Error).message));
                           },
                         },
@@ -3587,7 +3588,7 @@ export function App() {
               : [
                   {
                     id: "who",
-                    label: who === "all" ? "Show only my tasks" : "Show everyone's tasks",
+                    label: who === "all" ? tr("Show only my tasks") : tr("Show everyone's tasks"),
                     group: "View",
                     keys: "O",
                     run: () => setWho((w) => nextWho(w)),
@@ -3595,18 +3596,18 @@ export function App() {
                 ]),
             {
               id: "only-mine",
-              label: onlyMine ? "Only my tasks: turn off" : "Only my tasks: turn on",
+              label: onlyMine ? tr("Only my tasks: turn off") : tr("Only my tasks: turn on"),
               group: "View",
               keys: "⇧ O",
-              hint: "Hides Mine / Everyone",
+              hint: tr("Hides Mine / Everyone"),
               run: toggleOnlyMine,
             },
           ]
         : []),
       {
         id: "add-provider",
-        label: "Add a provider…",
-        hint: "Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio",
+        label: tr("Add a provider…"),
+        hint: tr("Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio"),
         group: "Taskdesk",
         // Multiplayer: ⇧A shows the team's Claude accounts; P opens the providers, where A adds one.
         keys: mp ? "⇧ A, P, A" : "⇧ A, A",
@@ -3614,135 +3615,135 @@ export function App() {
       },
       {
         id: "update",
-        label: updateReady ? "Load the new version" : "Update Taskdesk",
+        label: updateReady ? tr("Load the new version") : tr("Update Taskdesk"),
         group: "Taskdesk",
         when: updateReady || !!macUpdater() || srvUpdater,
         keys: "⇧ U",
-        hint: updateReady ? "Ready to load" : undefined,
+        hint: updateReady ? tr("Ready to load") : undefined,
         run: updateNow,
       },
       {
         id: "change-server",
-        label: "Change server…",
-        hint: "Connect this app to another server, or sign out of this one",
+        label: tr("Change server…"),
+        hint: tr("Connect this app to another server, or sign out of this one"),
         group: "Taskdesk",
         when: inElectron && !!changeServerApp(),
         run: changeServer,
       },
       ...(["economy", "balanced", "quality"] as const).map((m) => ({
         id: `route-${m}`,
-        label: `Automatic leans to ${m[0].toUpperCase()}${m.slice(1)}`,
+        label: tr("Automatic leans to {mode}", { mode: tr(`${m[0].toUpperCase()}${m.slice(1)}`) }),
         group: "Taskdesk",
-        hint: m === "economy" ? "More tasks on the fast model" : m === "quality" ? "Every task on the strong model" : "The fast model only when sure",
+        hint: m === "economy" ? tr("More tasks on the fast model") : m === "quality" ? tr("Every task on the strong model") : tr("The fast model only when sure"),
         run: () =>
           api
             .saveSettings({ routeMode: m })
-            .then(() => flash(`Automatic: ${m[0].toUpperCase()}${m.slice(1)}.`))
+            .then(() => flash(tr("Automatic: {mode}.", { mode: tr(`${m[0].toUpperCase()}${m.slice(1)}`) })))
             .catch((e) => flash((e as Error).message)),
       })),
       ...(["order", "room"] as const).map((by) => ({
         id: `fallback-${by}`,
-        label: by === "order" ? "Next subscription: your order" : "Next subscription: most room left",
+        label: by === "order" ? tr("Next subscription: your order") : tr("Next subscription: most room left"),
         group: "Taskdesk",
-        hint: by === "order" ? "Automatic and limits go to your subscriptions in your order (O in ⇧A)" : "Automatic and limits go to the subscription with the most usage left (O in ⇧A)",
+        hint: by === "order" ? tr("Automatic and limits go to your subscriptions in your order (O in ⇧A)") : tr("Automatic and limits go to the subscription with the most usage left (O in ⇧A)"),
         run: () =>
           api
             .saveSettings({ fallback: { by } })
-            .then(() => flash(by === "order" ? "Next subscription: your order." : "Next subscription: most room left."))
+            .then(() => flash(by === "order" ? tr("Next subscription: your order.") : tr("Next subscription: most room left.")))
             .catch((e) => flash((e as Error).message)),
       })),
       {
         id: "auto-next",
-        label: autoNext ? "Open the next task after Archive or a reminder: off" : "Open the next task after Archive or a reminder: on",
+        label: autoNext ? tr("Open the next task after Archive or a reminder: off") : tr("Open the next task after Archive or a reminder: on"),
         group: "Taskdesk",
-        hint: "Straight on to the next task that needs you",
+        hint: tr("Straight on to the next task that needs you"),
         run: toggleAutoNext,
       },
       {
         id: "needs-you-sound",
-        label: soundOn ? "Sound when a task needs you: off" : "Sound when a task needs you: on",
+        label: soundOn ? tr("Sound when a task needs you: off") : tr("Sound when a task needs you: on"),
         group: "Taskdesk",
-        hint: "A sound when a task lands in Needs you; pick it in Settings › Behavior",
+        hint: tr("A sound when a task lands in Needs you; pick it in Settings › Behavior"),
         run: toggleSound,
       },
       {
         id: "key-hints",
-        label: keyHints ? "Shortcut hints: off" : "Shortcut hints: on",
+        label: keyHints ? tr("Shortcut hints: off") : tr("Shortcut hints: on"),
         group: "Taskdesk",
-        hint: "After a click on a main action, now and then its key",
+        hint: tr("After a click on a main action, now and then its key"),
         run: toggleKeyHints,
       },
       ...(server && macPage?.side === "server" && (macPage.macs?.length || macPage.paired)
         ? USE_MAC.map(([m, label, hint]) => ({
             id: `use-mac-${m}`,
-            label: `Use my computer for tasks: ${label}`,
+            label: tr("Use my computer for tasks: {choice}", { choice: tr(label) }),
             group: "Taskdesk",
             keys: "⇧ D, U",
-            hint,
+            hint: tr(hint),
             run: () =>
               api
                 .saveSettings({ useMac: m })
-                .then(() => flash(`Use my computer for tasks: ${label}.`))
+                .then(() => flash(tr("Use my computer for tasks: {choice}.", { choice: tr(label) })))
                 .catch((e) => flash((e as Error).message)),
           }))
         : []),
       {
         id: "smart-order",
-        label: smartOrder ? "Smart order of Needs you: off" : "Smart order of Needs you: on",
+        label: smartOrder ? tr("Smart order of Needs you: off") : tr("Smart order of Needs you: on"),
         group: "Taskdesk",
-        hint: "Quietly puts the most important tasks at the top",
+        hint: tr("Quietly puts the most important tasks at the top"),
         run: () => {
           const on = !smartOrder;
-          record(`Smart order ${on ? "on" : "off"}`, () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on })));
+          record(tr(on ? "{name} on" : "{name} off", { name: tr("Smart order") }), () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on })));
           setSmartOrder(on);
-          api.saveSettings({ smartOrder: on }).then(() => flash(`Smart order ${on ? "on" : "off"}.`)).catch((e) => { setSmartOrder(!on); flash((e as Error).message); });
+          api.saveSettings({ smartOrder: on }).then(() => flash(on ? tr("Smart order on.") : tr("Smart order off."))).catch((e) => { setSmartOrder(!on); flash((e as Error).message); });
         },
       },
       {
         id: "names-app-language",
-        label: namesInAppLang ? "Task names in the app's language: off" : "Task names in the app's language: on",
+        label: namesInAppLang ? tr("Task names in the app's language: off") : tr("Task names in the app's language: on"),
         group: "Taskdesk",
-        hint: "Off: the language the task is written in",
+        hint: tr("Off: the language the task is written in"),
         run: toggleNamesInAppLang,
       },
       {
         id: "working-tab",
-        label: workingTab ? "Working as its own tab: off" : "Working as its own tab: on",
+        label: workingTab ? tr("Working as its own tab: off") : tr("Working as its own tab: on"),
         group: "View",
-        hint: "Off: one Active tab, Working below Needs you",
+        hint: tr("Off: one Active tab, Working below Needs you"),
         run: toggleWorkingTab,
       },
       {
         id: "same-task",
-        label: sameTask ? "Follow-ups in the same task: off" : "Follow-ups in the same task: on",
+        label: sameTask ? tr("Follow-ups in the same task: off") : tr("Follow-ups in the same task: on"),
         group: "Taskdesk",
-        hint: "No splits, no new-task buttons",
+        hint: tr("No splits, no new-task buttons"),
         run: toggleSameTask,
       },
       {
         id: "quiet-fyi",
-        label: quietFyi ? "Scheduled runs decide what needs you: off" : "Scheduled runs decide what needs you: on",
+        label: quietFyi ? tr("Scheduled runs decide what needs you: off") : tr("Scheduled runs decide what needs you: on"),
         group: "Taskdesk",
-        hint: "Low-impact reports of workflows and Bots stay out of Needs you",
+        hint: tr("Low-impact reports of workflows and Bots stay out of Needs you"),
         run: toggleQuietFyi,
       },
       {
         id: "show-bots",
-        label: showBots ? "Bots: off" : "Bots: on",
+        label: showBots ? tr("Bots: off") : tr("Bots: on"),
         group: "Taskdesk",
-        hint: "Show or hide Bots for you",
+        hint: tr("Show or hide Bots for you"),
         run: toggleShowBots,
       },
       {
         id: "voice-input",
-        label: voiceOn ? "Voice input: off" : "Voice input: on",
+        label: voiceOn ? tr("Voice input: off") : tr("Voice input: on"),
         group: "Taskdesk",
-        hint: "The mic, ⌃⌥R, hold fn and the phone's mic, for you",
+        hint: tr("The mic, ⌃⌥R, hold fn and the phone's mic, for you"),
         run: toggleVoice,
       },
       {
         id: "bring-front",
-        label: bringToFront ? "Bring to front when needed: off" : "Bring to front when needed: on",
+        label: bringToFront ? tr("Bring to front when needed: off") : tr("Bring to front when needed: on"),
         group: "Taskdesk",
         hint: undefined,
         when: inElectron,
@@ -3750,43 +3751,43 @@ export function App() {
       },
       {
         id: "awake",
-        label: keepAwake ? "Keep awake: off" : "Keep awake: on",
+        label: keepAwake ? tr("Keep awake: off") : tr("Keep awake: on"),
         group: "Taskdesk",
         when: !server,
         keys: "⇧ W",
-        hint: "No sleep while a task works",
+        hint: tr("No sleep while a task works"),
         run: toggleAwake,
       },
       {
         id: "fix-system",
-        label: server ? "Free up this server" : "Free up this computer",
+        label: server ? tr("Free up this server") : tr("Free up this computer"),
         group: "Taskdesk",
-        hint: "An agent finds the cause",
+        hint: tr("An agent finds the cause"),
         when: !!sys && (sys.low || !!sys.saveError || sys.memLow || sys.cpuHigh) && amAdmin(),
         run: fixSystem,
       },
       {
         id: "notify",
-        label: "Browser notifications: on",
+        label: tr("Browser notifications: on"),
         group: "Taskdesk",
-        hint: "When a task needs you",
+        hint: tr("When a task needs you"),
         when: !inElectron && !notifyOn && canNotify() === "ask",
         run: () =>
           void Notification.requestPermission().then((p) => {
             setNotifyOn(p === "granted");
-            flash(p === "granted" ? "Notifications on: you hear from Taskdesk when a task needs you." : "Notifications are blocked in this browser's site settings.");
+            flash(p === "granted" ? tr("Notifications on: you hear from Taskdesk when a task needs you.") : tr("Notifications are blocked in this browser's site settings."));
           }),
       },
       {
         id: "get-apps",
-        label: "Show Set up in the sidebar",
+        label: tr("Show Set up in the sidebar"),
         group: "Taskdesk",
         keys: undefined,
         when: !setupShown && (showSetup(setupList) || appRows.length > 0),
-        hint: "Shows the Set up item in the sidebar again: open setup steps, the desktop app and the phone app",
+        hint: tr("Shows the Set up item in the sidebar again: open setup steps, the desktop app and the phone app"),
         run: () => {
           const was = appsClosed;
-          record("Showed Set up in the sidebar", () => (setAppsClosed(was), setSetupForced(false), api.saveSettings({ appsBoxClosed: was })));
+          record(tr("Showed Set up in the sidebar"), () => (setAppsClosed(was), setSetupForced(false), api.saveSettings({ appsBoxClosed: was })));
           setAppsClosed(false);
           setSetupForced(true);
           void api.saveSettings({ appsBoxClosed: false }).catch(() => {});
@@ -3794,25 +3795,25 @@ export function App() {
       },
       {
         id: "install-mac-app",
-        label: "Install the desktop app",
+        label: tr("Install the desktop app"),
         group: "Taskdesk",
         keys: undefined,
         when: !(window as Window & { taskdeskApp?: unknown }).taskdeskApp && appsToShow(setupList, false).includes("desktop"),
-        hint: "An agent installs and opens it",
+        hint: tr("An agent installs and opens it"),
         run: installMacApp,
       },
       {
         id: "report-bug",
-        label: task ? "Report a bug in this task…" : "Report a bug…",
+        label: task ? tr("Report a bug in this task…") : tr("Report a bug…"),
         group: "Taskdesk",
         keys: "⇧ Q",
         when: true,
-        hint: "To the Taskdesk team, with a screenshot and the error; masked",
+        hint: tr("To the Taskdesk team, with a screenshot and the error; masked"),
         run: () => void openReport({ task: task?.id ?? null }),
       },
       {
         id: "share-idea",
-        label: "Share an idea with the Taskdesk team…",
+        label: tr("Share an idea with the Taskdesk team…"),
         group: "Taskdesk",
         keys: undefined,
         when: true,
@@ -3821,16 +3822,16 @@ export function App() {
       },
       {
         id: "bug-offers",
-        label: bugOffers === false ? "Turn bug report offers on" : "Turn bug report offers off",
+        label: bugOffers === false ? tr("Turn bug report offers on") : tr("Turn bug report offers off"),
         group: "Taskdesk",
         keys: undefined,
         when: true,
-        hint: "Taskdesk asks to report an error to the Taskdesk team when it hits one",
+        hint: tr("Taskdesk asks to report an error to the Taskdesk team when it hits one"),
         run: () => void toggleBugOffers(),
       },
       {
         id: "pair-iphone",
-        label: "Connect phone…",
+        label: tr("Connect phone…"),
         group: "Taskdesk",
         keys: "⇧ I",
         when: has("iphone", caps),
@@ -3839,88 +3840,88 @@ export function App() {
       },
       {
         id: "mesh",
-        label: "Add a device to the Taskdesk network…",
+        label: tr("Add a device to the Taskdesk network…"),
         group: "Taskdesk",
         keys: undefined,
         when: !!caps.mesh,
-        hint: "This server's own network: your computers and iPhones reach it without Tailscale (Settings › Places › Taskdesk network, C or P there)",
+        hint: tr("This server's own network: your computers and iPhones reach it without Tailscale (Settings › Places › Taskdesk network, C or P there)"),
         run: () => setSettings("network"),
       },
       {
         id: "whatsapp",
-        label: wa?.linked ? "WhatsApp…" : "Add WhatsApp…",
+        label: wa?.linked ? tr("WhatsApp…") : tr("Add WhatsApp…"),
         group: "Taskdesk",
         keys: "⇧ H",
-        hint: wa?.linked ? waStateText(wa).text : "Talk to your agent from WhatsApp",
+        hint: wa?.linked ? waStateText(wa).text : tr("Talk to your agent from WhatsApp"),
         when: waOn && assistantOn,
         run: () => setSettings("whatsapp"),
       },
       {
         id: "telegram",
-        label: tg?.linked ? "Telegram…" : "Add Telegram…",
+        label: tg?.linked ? tr("Telegram…") : tr("Add Telegram…"),
         group: "Taskdesk",
         keys: undefined,
-        hint: tg?.linked ? "Your agent's Telegram bot" : "Talk to your agent from Telegram",
+        hint: tg?.linked ? tr("Your agent's Telegram bot") : tr("Talk to your agent from Telegram"),
         when: !!tg && assistantOn,
         run: () => setSettings("telegram"),
       },
       {
         id: "slack",
-        label: sl?.linked ? "Slack…" : "Add Slack…",
+        label: sl?.linked ? tr("Slack…") : tr("Add Slack…"),
         group: "Taskdesk",
         keys: undefined,
-        hint: sl?.linked ? "Your agent's Slack app" : "Talk to your agent from Slack",
+        hint: sl?.linked ? tr("Your agent's Slack app") : tr("Talk to your agent from Slack"),
         when: !!sl && assistantOn,
         run: () => setSettings("slack"),
       },
       {
         id: "discord",
-        label: dc?.linked ? "Discord…" : "Add Discord…",
+        label: dc?.linked ? tr("Discord…") : tr("Add Discord…"),
         group: "Taskdesk",
         keys: undefined,
-        hint: dc?.linked ? "Your agent's Discord bot" : "Talk to your agent from Discord",
+        hint: dc?.linked ? tr("Your agent's Discord bot") : tr("Talk to your agent from Discord"),
         when: !!dc && assistantOn,
         run: () => setSettings("discord"),
       },
       {
         id: "email",
-        label: em?.linked ? "Email…" : "Add Email…",
+        label: em?.linked ? tr("Email…") : tr("Add Email…"),
         group: "Taskdesk",
         keys: undefined,
-        hint: em?.linked ? "Your agent's mailbox" : "Talk to your agent by email",
+        hint: em?.linked ? tr("Your agent's mailbox") : tr("Talk to your agent by email"),
         when: !!em && assistantOn,
         run: () => setSettings("email"),
       },
       {
         id: "find",
-        label: "Find in this task",
+        label: tr("Find in this task"),
         group: "This task",
         keys: "⌘ F",
-        hint: "↵ older · ⇧↵ newer",
+        hint: tr("↵ older · ⇧↵ newer"),
         when: !!task,
         run: () => window.dispatchEvent(new Event(OPEN_FIND)),
       },
       {
         id: "quote-selection",
-        label: "Reply quoting the selected text",
+        label: tr("Reply quoting the selected text"),
         group: "This task",
         keys: "⌘ L",
-        hint: "Select text in the chat first",
+        hint: tr("Select text in the chat first"),
         when: !!task,
         run: () => window.dispatchEvent(new Event(QUOTE_SELECTION)),
       },
       {
         id: "pick-send",
-        label: "Send ticked options",
+        label: tr("Send ticked options"),
         group: "This task",
         keys: "⇧ ↵",
-        hint: "Tick with ⇧1–⇧9",
+        hint: tr("Tick with ⇧1–⇧9"),
         when: !!task,
         run: () => window.dispatchEvent(new Event(PICK_SEND)),
       },
       {
         id: "settings",
-        label: "Settings",
+        label: tr("Settings"),
         group: "Taskdesk",
         keys: "⌘ ,",
         hint: undefined,
@@ -3928,20 +3929,22 @@ export function App() {
       },
       {
         id: "language",
+        // i18n-ignore: each language names itself
         label: lang === "de" ? "Switch to English" : "Auf Deutsch umstellen",
+
         group: "Taskdesk",
         run: () => changeLanguage(lang === "de" ? "en" : "de"),
       },
       {
         id: "help",
-        label: "Keyboard shortcuts",
+        label: tr("Keyboard shortcuts"),
         group: "Taskdesk",
         keys: "?",
         run: () => setHelp(true),
       },
       {
         id: "setup",
-        label: "Setup session",
+        label: tr("Setup session"),
         group: "Taskdesk",
         keys: "⇧ S",
         hint: undefined,
@@ -3949,7 +3952,7 @@ export function App() {
       },
       {
         id: "bots",
-        label: "All Bots",
+        label: tr("All Bots"),
         group: "Taskdesk",
         keys: "G B",
         when: botsShown,
@@ -3960,7 +3963,7 @@ export function App() {
       },
       {
         id: "hire-bot",
-        label: "Hire a Bot",
+        label: tr("Hire a Bot"),
         group: "Taskdesk",
         keys: "⇧ N",
         when: botsShown,
@@ -3968,7 +3971,7 @@ export function App() {
       },
       {
         id: "bot-settings",
-        label: "Bot settings",
+        label: tr("Bot settings"),
         group: "This task",
         keys: "⇧ G",
         when: botsShown && !!task?.bot,
@@ -3976,7 +3979,7 @@ export function App() {
       },
       {
         id: "work-add",
-        label: "Bot work: add work",
+        label: tr("Bot work: add work"),
         group: "This task",
         keys: "⇧ E",
         when: !!task?.bot && !task.channel,
@@ -3984,21 +3987,21 @@ export function App() {
       },
       ...(["doing", "backlog", "jobs", "done"] as const).map((tab) => ({
         id: `work-${tab}`,
-        label: `Bot work: ${{ doing: "Now", backlog: "Backlog", jobs: "Schedule", done: "Done" }[tab]}`,
+        label: tr("Bot work: {tab}", { tab: tr({ doing: "Now", backlog: "Backlog", jobs: "Schedule", done: "Done" }[tab]) }),
         group: "This task",
         when: !!task?.bot && !task.channel,
         run: () => openWork(tab),
       })),
       {
         id: "make-bot",
-        label: "Make this task a Bot",
+        label: tr("Make this task a Bot"),
         group: "This task",
         when: botsShown && !!task && !task.bot && !task.incognito,
         run: () =>
           task &&
           void api.setBot(task.id, { name: task.title.slice(0, 40), job: task.title }).then(
             () => {
-              record(`Made ${quote(task.title)} a Bot`, () => api.endBot(task.id));
+              record(tr("Made {title} a Bot", { title: quote(task.title) }), () => api.endBot(task.id));
               setBotEdit(task.id);
             },
             (e: Error) => flash(e.message),
@@ -4006,20 +4009,21 @@ export function App() {
       },
       {
         id: "design",
-        label: "Design system: tokens and parts",
+        label: tr("Design system: tokens and parts"),
         group: "Taskdesk",
         keys: "G D",
         run: () => go({ page: "design" }),
       },
       {
         id: "tour",
-        label: "Welcome tour",
+        label: tr("Welcome tour"),
         group: "Taskdesk",
         hint: undefined,
         run: () => setTour(true),
       },
     ];
-    return c.filter((x) => x.when !== false);
+    // Groups stay English above (they order the list); the palette shows them in the person's language.
+    return c.filter((x) => x.when !== false).map((x) => ({ ...x, group: tr(x.group) }));
   }, [
     devOn,
     fullContext,
@@ -4394,7 +4398,7 @@ export function App() {
       else if (sk === "G" && botsShown && task?.bot && !botsBoard) act(() => setBotEdit(task.id));
       else if (sk === "E" && task?.bot && !task.channel) act(() => openWork("backlog", true));
       else if (sk === "W" && !server) act(toggleAwake);
-      else if (sk === "P" && placesShown) act(() => (task?.incognito ? flash("An incognito task stays in its box on this server.") : task ? !(!isMine(task) && denied(task, "place")) && setPlacesOpen(true) : setSettings("places")));
+      else if (sk === "P" && placesShown) act(() => (task?.incognito ? flash(tr("An incognito task stays in its box on this server.")) : task ? !(!isMine(task) && denied(task, "place")) && setPlacesOpen(true) : setSettings("places")));
       else if (sk === "R" && task) act(() => window.dispatchEvent(new Event("taskdesk:rewind")));
       else if (sk === "K" && task) act(() => void toggleContext(task));
       else if (sk === "X" && task) act(() => void setPriority(task, !isPriority(task)));
@@ -4436,7 +4440,7 @@ export function App() {
       else if (k === "v" && task && !creating) act(togglePreview);
       else if (k === "d" && devOn && task && !creating && !pageView) act(() => toggleSidePane("changes"));
       else if (k === "f" && task && !creating && !pageView) act(() => toggleSidePane("files"));
-      else if (k === "p" && task && !creating) act(() => (showPreviewRef.current ? window.dispatchEvent(new Event(ELEMENT_PICK)) : flash("Open a page in the preview first (V), then pick an element in it.")));
+      else if (k === "p" && task && !creating) act(() => (showPreviewRef.current ? window.dispatchEvent(new Event(ELEMENT_PICK)) : flash(tr("Open a page in the preview first (V), then pick an element in it."))));
       else if (e.key === "?") act(() => setHelp(true));
       else if (/^[1-9]$/.test(e.key) && task) act(() => window.dispatchEvent(new CustomEvent(DOCK_KEY, { detail: Number(e.key) }))); // the open card (Dock.tsx)
     };
@@ -4572,31 +4576,31 @@ export function App() {
   const chatsLinked = chatApps.filter((c) => c.state === "Linked").length;
   const chatsWarn = chatApps.some((c) => c.warn);
   const settingsSections: SettingsSection[] = [
-    { id: "general", label: "General", group: "App" },
-    { id: "behavior", label: "Behavior", group: "App" },
-    { id: "care", label: "Care", group: "App" },
-    { id: "features", label: "Features", group: "App" },
-    { id: "accounts", label: mp || !devOn ? "AI models" : "AI models and providers", group: "AI", keys: "⇧A" },
-    { id: "usage", label: "Usage", group: "AI", keys: "⇧Y" },
-    { id: "memory", label: "Memory", group: "AI", keys: "⇧J" },
+    { id: "general", label: tr("General"), group: "App" },
+    { id: "behavior", label: tr("Behavior"), group: "App" },
+    { id: "care", label: tr("Care"), group: "App" },
+    { id: "features", label: tr("Features"), group: "App" },
+    { id: "accounts", label: mp || !devOn ? tr("AI models") : tr("AI models and providers"), group: "AI", keys: "⇧A" },
+    { id: "usage", label: tr("Usage"), group: "AI", keys: "⇧Y" },
+    { id: "memory", label: tr("Memory"), group: "AI", keys: "⇧J" },
     ...(chatApps.length
       ? [
-          { id: "chats" as const, label: "Personal assistant", group: "AI", state: chatsWarn ? "Needs you" : chatsLinked ? `${chatsLinked} linked` : undefined, warn: chatsWarn },
+          { id: "chats" as const, label: tr("Personal assistant"), group: "AI", state: chatsWarn ? "Needs you" : chatsLinked ? tr("{n} linked", { n: chatsLinked }) : undefined, warn: chatsWarn },
           ...chatApps.map((c) => ({ ...c, group: "AI", parent: "chats" as const })),
         ]
       : []),
     ...(mp
       ? [
-          { id: "logins" as const, label: "Connectors", group: "Access", keys: "⇧M", state: brokenLogins ? `${brokenLogins} need you` : undefined, warn: brokenLogins > 0 },
-          { id: "folders" as const, label: "Per folder", group: "Access", parent: "logins" as const },
+          { id: "logins" as const, label: tr("Connectors"), group: "Access", keys: "⇧M", state: brokenLogins ? tr("{n} need you", { n: brokenLogins }) : undefined, warn: brokenLogins > 0 },
+          { id: "folders" as const, label: tr("Per folder"), group: "Access", parent: "logins" as const },
         ]
-      : [{ id: "connectors" as const, label: devOn ? "Connectors per folder" : "Connectors", group: "Access", keys: "⇧M" }]),
-    ...(pwEntry ? [{ id: "passwords" as const, label: "Passwords", group: "Access", ...pwEntry }] : []),
-    ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Access", keys: "⇧B" }] : []),
-    ...(server ? [{ id: "mac" as const, label: "Your computer", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
-    ...(server ? [{ id: "import" as const, label: "Import from your computer", group: "Devices", parent: "mac" as const, keys: "⇧D, I" }] : []),
-    ...(has("iphone", caps) ? [{ id: "phone" as const, label: "Phone app", group: "Devices", keys: "⇧I" }] : []),
-    ...(placesShown || caps.mesh ? [{ id: "places" as const, label: "Places", group: "Devices", keys: "⇧P" }] : []),
+      : [{ id: "connectors" as const, label: devOn ? tr("Connectors per folder") : tr("Connectors"), group: "Access", keys: "⇧M" }]),
+    ...(pwEntry ? [{ id: "passwords" as const, label: tr("Passwords"), group: "Access", ...pwEntry }] : []),
+    ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? tr("Server browser") : tr("Taskdesk Chrome"), group: "Access", keys: "⇧B" }] : []),
+    ...(server ? [{ id: "mac" as const, label: tr("Your computer"), group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
+    ...(server ? [{ id: "import" as const, label: tr("Import from your computer"), group: "Devices", parent: "mac" as const, keys: "⇧D, I" }] : []),
+    ...(has("iphone", caps) ? [{ id: "phone" as const, label: tr("Phone app"), group: "Devices", keys: "⇧I" }] : []),
+    ...(placesShown || caps.mesh ? [{ id: "places" as const, label: tr("Places"), group: "Devices", keys: "⇧P" }] : []),
   ];
   // Several people have one connector page (as on the phone): ⇧M and ⇧L both open it. Sections merged into another
   // one open that one.
@@ -4615,51 +4619,51 @@ export function App() {
       case "general":
         return (
           <>
-            <SetTitle title="General" />
+            <SetTitle title={tr("General")} />
             <SetGroup>
               {!mp && amAdmin() && <NameField onSaved={flash} />}
               {mp && me && (
-                <SetRow label="Signed in as">
+                <SetRow label={tr("Signed in as")}>
                   <Avatar person={me.person} size={16} /> {me.name}
-                  {me.admin ? " · admin" : ""}
+                  {me.admin ? ` · ${tr("admin")}` : ""}
                 </SetRow>
               )}
-              {!server && <SetSwitch label="Keep the computer awake while tasks work" keys="⇧W" tip={caps.awakeReady ? "No sleep, lid closed too, while a task works" : "No sleep, lid closed too, while a task works. This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step"} on={keepAwake} onChange={toggleAwake} />}
+              {!server && <SetSwitch label={tr("Keep the computer awake while tasks work")} keys="⇧W" tip={caps.awakeReady ? tr("No sleep, lid closed too, while a task works") : tr("No sleep, lid closed too, while a task works. This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step")} on={keepAwake} onChange={toggleAwake} />}
               {!server && keepAwake && (
                 <>
                   <SetSwitch
-                    label="Also while the server runs tasks here"
-                    tip="Sessions and commands the server runs on this computer keep it awake"
+                    label={tr("Also while the server runs tasks here")}
+                    tip={tr("Sessions and commands the server runs on this computer keep it awake")}
                     on={awakeFor.awakeServer}
                     onChange={(on) => {
-                      record(`Keep awake for the server ${on ? "on" : "off"}`, () => (setAwakeFor((a) => ({ ...a, awakeServer: !on })), api.saveSettings({ awakeServer: !on })));
+                      record(tr(on ? "{name} on" : "{name} off", { name: tr("Keep awake for the server") }), () => (setAwakeFor((a) => ({ ...a, awakeServer: !on })), api.saveSettings({ awakeServer: !on })));
                       setAwakeFor((a) => ({ ...a, awakeServer: on }));
                       api.saveSettings({ awakeServer: on }).catch((e) => flash((e as Error).message));
                     }}
                   />
                   <SetSwitch
-                    label="Also while an agent uses this computer"
-                    tip="Computer use (Cua Driver, this computer's Chrome) keeps it awake while it works, and lets go a minute after the last step"
+                    label={tr("Also while an agent uses this computer")}
+                    tip={tr("Computer use (Cua Driver, this computer's Chrome) keeps it awake while it works, and lets go a minute after the last step")}
                     on={awakeFor.awakeComputerUse}
                     onChange={(on) => {
-                      record(`Keep awake for computer use ${on ? "on" : "off"}`, () => (setAwakeFor((a) => ({ ...a, awakeComputerUse: !on })), api.saveSettings({ awakeComputerUse: !on })));
+                      record(tr(on ? "{name} on" : "{name} off", { name: tr("Keep awake for computer use") }), () => (setAwakeFor((a) => ({ ...a, awakeComputerUse: !on })), api.saveSettings({ awakeComputerUse: !on })));
                       setAwakeFor((a) => ({ ...a, awakeComputerUse: on }));
                       api.saveSettings({ awakeComputerUse: on }).catch((e) => flash((e as Error).message));
                     }}
                   />
                 </>
               )}
-              <SetRow label="Version" tip={updateReady ? "It also loads by itself when you step away" : macUpdater() ? (inMacApp ? "This computer updates by itself: it looks for a new version of its channel every 5 minutes" : "The app updates itself; a new version starts with the app") : "Taskdesk loads a new version by itself"}>
-                {updateReady ? <span className="badge now">New version ready</span> : updBusy ? <span className="badge now">Updating…</span> : <span className="badge ok">Up to date</span>}
+              <SetRow label={tr("Version")} tip={updateReady ? tr("It also loads by itself when you step away") : macUpdater() ? (inMacApp ? tr("This computer updates by itself: it looks for a new version of its channel every 5 minutes") : tr("The app updates itself; a new version starts with the app")) : tr("Taskdesk loads a new version by itself")}>
+                {updateReady ? <span className="badge now">{tr("New version ready")}</span> : updBusy ? <span className="badge now">{tr("Updating…")}</span> : <span className="badge ok">{tr("Up to date")}</span>}
                 {(updateReady || (macUpdater() && !(server && srvUpdate))) && (
-                  <button type="button" className={`btn sm ${updateReady ? "primary" : ""}`} onClick={updateNow} data-tip={updBusy ? "Show the update's progress · ⇧U" : "Update now · ⇧U"}>
-                    {updateReady ? "Load it now" : updBusy ? "Show progress" : "Update now"} <kbd>⇧U</kbd>
+                  <button type="button" className={`btn sm ${updateReady ? "primary" : ""}`} onClick={updateNow} data-tip={updBusy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")}>
+                    {updateReady ? tr("Load it now") : updBusy ? tr("Show progress") : tr("Update now")} <kbd>⇧U</kbd>
                   </button>
                 )}
               </SetRow>
             </SetGroup>
             {!inElectron && (
-              <SetGroup title="Notifications">
+              <SetGroup title={tr("Notifications")}>
                 <BrowserNotify onChange={setNotifyOn} />
                 {notifyOn && <WebPushRow />}
               </SetGroup>
@@ -4667,16 +4671,16 @@ export function App() {
             {(server || (inElectron && changeServerApp())) && (
               // One place for the server this app shows, like the phone apps' Server page (web/serverinfo.ts).
               <SetGroup title="Server">
-                <SetRow label="Address" tip="The server this app shows. Change server… opens the start page with the address field; Cancel there keeps this one.">
+                <SetRow label={tr("Address")} tip={tr("The server this app shows. Change server… opens the start page with the address field; Cancel there keeps this one.")}>
                   <span style={{ fontFamily: "var(--font-mono)" }}>{window.location.host}</span>
                   {inElectron && changeServerApp() && (
-                    <button type="button" className="btn sm" onClick={changeServer} data-tip="Connect to another server, or disconnect from this one">
-                      Change server…
+                    <button type="button" className="btn sm" onClick={changeServer} data-tip={tr("Connect to another server, or disconnect from this one")}>
+                      {tr("Change server…")}
                     </button>
                   )}
                 </SetRow>
                 {server && srvUpdate && (
-                  <SetRow label="Updates" tip="Update now, the channel and automatic updates are in Settings › Care › Server updates">
+                  <SetRow label={tr("Updates")} tip={tr("Update now, the channel and automatic updates are in Settings › Care › Server updates")}>
                     {(() => {
                       const u = updateLabel(srvUpdate);
                       return u ? <span className={`badge ${u.tone}`}>{u.text}</span> : null;
@@ -4684,7 +4688,7 @@ export function App() {
                     {srvUpdate.running && <code>{srvUpdate.running.slice(0, 7)}</code>}
                     {behindLabel(srvUpdate.version?.behind) && <span className="muted">{behindLabel(srvUpdate.version?.behind)}</span>}
                     <button type="button" className="btn sm" onClick={() => setSettings("care")}>
-                      Server updates
+                      {tr("Server updates")}
                     </button>
                   </SetRow>
                 )}
@@ -4693,23 +4697,23 @@ export function App() {
             {inElectron && (
               <SetGroup title="Windows">
                 {server && (
-                  <SetRow label="Private sessions, only on this computer">
-                    <button type="button" className="btn sm" onClick={openPrivate} data-tip="Open · ⌥⌘P">
-                      Open <kbd>⌥⌘P</kbd>
+                  <SetRow label={tr("Private sessions, only on this computer")}>
+                    <button type="button" className="btn sm" onClick={openPrivate} data-tip={tr("Open · ⌥⌘P")}>
+                      {tr("Open")} <kbd>⌥⌘P</kbd>
                     </button>
                   </SetRow>
                 )}
               </SetGroup>
             )}
-            <SetGroup title="Help">
-              <SetRow label="Keyboard shortcuts">
-                <button type="button" className="btn sm" onClick={() => setHelp(true)} data-tip="Show · ?">
-                  Show <kbd>?</kbd>
+            <SetGroup title={tr("Help")}>
+              <SetRow label={tr("Keyboard shortcuts")}>
+                <button type="button" className="btn sm" onClick={() => setHelp(true)} data-tip={tr("Show · ?")}>
+                  {tr("Show")} <kbd>?</kbd>
                 </button>
               </SetRow>
-              <SetRow label="Welcome tour">
+              <SetRow label={tr("Welcome tour")}>
                 <button type="button" className="btn sm" onClick={() => setTour(true)}>
-                  Start
+                  {tr("Start##verb")}
                 </button>
               </SetRow>
             </SetGroup>
@@ -4718,13 +4722,13 @@ export function App() {
       case "features":
         return (
           <>
-            <SetTitle title="Features" />
+            <SetTitle title={tr("Features")} />
             <SetGroup>
               {FEATURES.filter((f) => f.id !== "passwords" || server).map((f) => (
                 <SetSwitch
                   key={f.id}
-                  label={f.label}
-                  tip={`${f.about}. ${typeof featureSet[f.id] === "boolean" ? "Set by you" : featureUse[f.id] ? (f.id === "developer" ? "On by itself: a task ran in a git folder" : f.id === "computerUse" ? "On until you turn it off" : "On by itself: in use") : f.id === "developer" ? "Off until a task runs in a git folder" : "Off until you use it"}`}
+                  label={tr(f.label)}
+                  tip={`${tr(f.about)}. ${typeof featureSet[f.id] === "boolean" ? tr("Set by you") : featureUse[f.id] ? (f.id === "developer" ? tr("On by itself: a task ran in a git folder") : f.id === "computerUse" ? tr("On until you turn it off") : tr("On by itself: in use")) : f.id === "developer" ? tr("Off until a task runs in a git folder") : tr("Off until you use it")}`}
                   on={featOn(f.id)}
                   onChange={(on) => setFeature(f.id, on)}
                 />
@@ -4735,18 +4739,18 @@ export function App() {
       case "behavior":
         return (
           <>
-            <SetTitle title="Behavior" />
+            <SetTitle title={tr("Behavior")} />
             <SetGroup>
-              {inElectron && <SetSwitch label="Bring Taskdesk to the front when a task needs you" tip="On a question, Done or an error, and it opens that task; nothing happens while Taskdesk is in front" on={bringToFront} onChange={toggleBringToFront} />}
-              <SetSwitch label="Sound when a task needs you" tip="On a question, Done or an error; pick the sound below or add one for everyone here; this device" on={soundOn} onChange={toggleSound} />
+              {inElectron && <SetSwitch label={tr("Bring Taskdesk to the front when a task needs you")} tip={tr("On a question, Done or an error, and it opens that task; nothing happens while Taskdesk is in front")} on={bringToFront} onChange={toggleBringToFront} />}
+              <SetSwitch label={tr("Sound when a task needs you")} tip={tr("On a question, Done or an error; pick the sound below or add one for everyone here; this device")} on={soundOn} onChange={toggleSound} />
               {soundOn && <SoundPick flash={flash} />}
-              <SetSwitch label="Open the next task after Archive or a reminder" tip="After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device" on={autoNext} onChange={toggleAutoNext} />
-              <SetSwitch label="Shortcut hints" tip="After a click on a main action (Archive, Later, the mic, …) its key shows for a moment; rarely, and no more once you use the key; this device" on={keyHints} onChange={toggleKeyHints} />
-              <SetSwitch label="Voice input" tip="The mic and ⌃⌥R (voice messages), hold fn in the desktop app (dictation), the phone's mic; off when you dictate with another tool; all your devices" on={voiceOn} onChange={toggleVoice} />
-              <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own; off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
-              <SetSwitch label="Task names in the app's language" tip="New tasks get their name and summary in the app's language; off: in the language the task is written in" on={namesInAppLang} onChange={toggleNamesInAppLang} />
-              {devOn && <SetRow label="Compact at" tip="When a task's conversation gets compacted: 400k is cheaper and faster per request, 1M keeps more context and uses more of the limits; for all your tasks, ⇧K changes one task">
-                <span className="ctx-pick" role="radiogroup" aria-label="Compact at">
+              <SetSwitch label={tr("Open the next task after Archive or a reminder")} tip={tr("After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device")} on={autoNext} onChange={toggleAutoNext} />
+              <SetSwitch label={tr("Shortcut hints")} tip={tr("After a click on a main action (Archive, Later, the mic, …) its key shows for a moment; rarely, and no more once you use the key; this device")} on={keyHints} onChange={toggleKeyHints} />
+              <SetSwitch label={tr("Voice input")} tip={tr("The mic and ⌃⌥R (voice messages), hold fn in the desktop app (dictation), the phone's mic; off when you dictate with another tool; all your devices")} on={voiceOn} onChange={toggleVoice} />
+              <SetSwitch label={tr("Show Bots")} tip={tr("Bots: tasks with a job that wake up on their own; off hides them for you, your Bots keep waking up")} on={showBots} onChange={toggleShowBots} />
+              <SetSwitch label={tr("Task names in the app's language")} tip={tr("New tasks get their name and summary in the app's language; off: in the language the task is written in")} on={namesInAppLang} onChange={toggleNamesInAppLang} />
+              {devOn && <SetRow label={tr("Compact at")} tip={tr("When a task's conversation gets compacted: 400k is cheaper and faster per request, 1M keeps more context and uses more of the limits; for all your tasks, ⇧K changes one task")}>
+                <span className="ctx-pick" role="radiogroup" aria-label={tr("Compact at")}>
                   {([false, true] as const).map((on) => (
                     <button key={String(on)} type="button" role="radio" aria-checked={on === fullContext} className={on === fullContext ? "on" : ""} onClick={() => pickFullContext(on)}>
                       {on ? "1M" : "400k"}
@@ -4754,13 +4758,13 @@ export function App() {
                   ))}
                 </span>
               </SetRow>}
-              <SetSwitch label="Working as its own tab" tip="Off (default): one Active tab with Needs you on top and Working below it; your own setting, on all your devices" on={workingTab} onChange={toggleWorkingTab} />
-              <SetSwitch label="Smart order" tip="Quietly puts the most important tasks in Needs you at the top" on={smartOrder} onChange={(on: boolean) => { record(`Smart order ${on ? "on" : "off"}`, () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on }))); setSmartOrder(on); void api.saveSettings({ smartOrder: on }); }} />
-              <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
-              <SetSwitch label="Scheduled runs decide what needs you" tip="On (default): a workflow run or a Bot's wake-up with only a low-impact report (an FYI, routine work) goes back to Scheduled or Bots; the report stays in its chat" on={quietFyi} onChange={toggleQuietFyi} />
-              {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
+              <SetSwitch label={tr("Working as its own tab")} tip={tr("Off (default): one Active tab with Needs you on top and Working below it; your own setting, on all your devices")} on={workingTab} onChange={toggleWorkingTab} />
+              <SetSwitch label={tr("Smart order")} tip={tr("Quietly puts the most important tasks in Needs you at the top")} on={smartOrder} onChange={(on: boolean) => { record(tr(on ? "{name} on" : "{name} off", { name: tr("Smart order") }), () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on }))); setSmartOrder(on); void api.saveSettings({ smartOrder: on }); }} />
+              <SetSwitch label={tr("Follow-ups in the same task")} tip={tr("Agents start no new task for a follow-up and propose no splits")} on={sameTask} onChange={toggleSameTask} />
+              <SetSwitch label={tr("Scheduled runs decide what needs you")} tip={tr("On (default): a workflow run or a Bot's wake-up with only a low-impact report (an FYI, routine work) goes back to Scheduled or Bots; the report stays in its chat")} on={quietFyi} onChange={toggleQuietFyi} />
+              {mp && <SetSwitch label={tr("Only my tasks")} keys="⇧O" tip={tr("Hides the Mine / Everyone switch; your own setting")} on={onlyMine} onChange={toggleOnlyMine} />}
               {server && (
-                <SetRow label="Open links in" tip="Where a link on a card or in a message opens; ⌥-click asks again">
+                <SetRow label={tr("Open links in")} tip={tr("Where a link on a card or in a message opens; ⌥-click asks again")}>
                   <LinkWhere />
                 </SetRow>
               )}
@@ -4773,16 +4777,16 @@ export function App() {
         if (allBugs)
           return (
             <>
-              <SetTitle title="Reported bugs">
-                <button type="button" className="btn sm" onClick={() => setAllBugs(false)} data-tip="Back to Care">
-                  Back
+              <SetTitle title={tr("Reported bugs")}>
+                <button type="button" className="btn sm" onClick={() => setAllBugs(false)} data-tip={tr("Back to Care")}>
+                  {tr("Back")}
                 </button>
               </SetTitle>
               <SetGroup>
-                {bugRows === null && <SetRow label="Loading…" />}
-                {bugRows?.length === 0 && <SetRow label="None yet" />}
+                {bugRows === null && <SetRow label={tr("Loading…")} />}
+                {bugRows?.length === 0 && <SetRow label={tr("None yet")} />}
                 {bugRows?.map((r) => (
-                  <SetRow key={r.id} label={`${r.kind === "idea" ? "Idea" : "Bug"} · ${new Date(r.at).toLocaleString()}`} tip={r.text || r.summary || undefined}>
+                  <SetRow key={r.id} label={`${r.kind === "idea" ? tr("Idea") : "Bug"} · ${new Date(r.at).toLocaleString(uiLocale())}`} tip={r.text || r.summary || undefined}>
                     {r.status === "github" && r.githubTask ? (
                       <button type="button" className="btn sm ghost" onClick={() => openGithubTask(r.githubTask!)}>
                         {statusText(r.status)}
@@ -4797,21 +4801,21 @@ export function App() {
           );
         return (
           <>
-            <SetTitle title="Care" />
+            <SetTitle title={tr("Care")} />
             {care === null && (
               <SetGroup>
-                <SetRow label="Loading…" />
+                <SetRow label={tr("Loading…")} />
               </SetGroup>
             )}
             {care && (
               <>
-                <SetGroup title="Keeps itself healthy" tip="Taskdesk finds what fails, repairs it and reports problems in Taskdesk itself; all your devices">
+                <SetGroup title={tr("Keeps itself healthy")} tip={tr("Taskdesk finds what fails, repairs it and reports problems in Taskdesk itself; all your devices")}>
                   {!(server && srvUpdate) && (
-                    <SetRow label="Updates" tip={care.update.mode === "server" ? "This server updates itself every 5 minutes on its channel; the nightly care run updates it when it is behind or the last update failed" : "This computer looks for a new version of its channel every 5 minutes; the nightly care run checks it"}>
+                    <SetRow label={tr("Updates")} tip={care.update.mode === "server" ? tr("This server updates itself every 5 minutes on its channel; the nightly care run updates it when it is behind or the last update failed") : tr("This computer looks for a new version of its channel every 5 minutes; the nightly care run checks it")}>
                       <span className={`badge ${up!.warn ? "warn" : "ok"}`}>{up!.text}</span>
                       {(care.update.mode === "server" ? !!srvUpdate?.installed : macUpdater()) && (
-                        <button type="button" className="btn sm" onClick={care.update.mode === "server" ? updateServerNow : updateNow} data-tip="Update now · ⇧U">
-                          Update now <kbd>⇧U</kbd>
+                        <button type="button" className="btn sm" onClick={care.update.mode === "server" ? updateServerNow : updateNow} data-tip={tr("Update now · ⇧U")}>
+                          {tr("Update now")} <kbd>⇧U</kbd>
                         </button>
                       )}
                     </SetRow>
@@ -4824,28 +4828,28 @@ export function App() {
                           .setUpdateChannel(c)
                           .then((v) => {
                             setLocalVersion(v);
-                            flash(`Channel: ${channelName(c)}. This computer follows it from its next update, within 5 minutes (never back to an older version)`);
+                            flash(tr("Channel: {channel}. This computer follows it from its next update, within 5 minutes (never back to an older version)", { channel: tr(channelName(c)) }));
                           })
                           .catch((e) => flash((e as Error).message))
                       }
                     />
                   )}
-                  <SetSwitch label="Repair failures at once" tip="When a scheduled job fails, an agent repairs it in that task right away (once a day per job, no card); it asks you only when only you can fix it" on={care.settings.repair} onChange={(on) => changeCare({ repair: on }, on ? "Failures get repaired at once." : "No repairs at once; the nightly care run still looks at them.")} />
-                  <SetSwitch label="Nightly care" tip="Every night at 03:30: updates, the day's failures, upstream reports and the retro (one card in the morning)" on={care.nightly.on} disabled={!care.nightly.available} onChange={(on) => changeCare({ nightly: on }, on ? "Nightly care is on." : "Nightly care is off.")} />
-                  <SetRow label="Report problems in Taskdesk" tip={`Problems whose cause is in Taskdesk itself go to ${care.repo} on GitHub${care.github ? ` as ${care.github}` : ""}${care.sending ? ", else privately to the Taskdesk team" : ""}. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported.`}>
-                    <span className="seg" role="radiogroup" aria-label="Report problems in Taskdesk">
+                  <SetSwitch label={tr("Repair failures at once")} tip={tr("When a scheduled job fails, an agent repairs it in that task right away (once a day per job, no card); it asks you only when only you can fix it")} on={care.settings.repair} onChange={(on) => changeCare({ repair: on }, on ? tr("Failures get repaired at once.") : tr("No repairs at once; the nightly care run still looks at them."))} />
+                  <SetSwitch label={tr("Nightly care")} tip={tr("Every night at 03:30: updates, the day's failures, upstream reports and the retro (one card in the morning)")} on={care.nightly.on} disabled={!care.nightly.available} onChange={(on) => changeCare({ nightly: on }, on ? tr("Nightly care is on.") : tr("Nightly care is off."))} />
+                  <SetRow label={tr("Report problems in Taskdesk")} tip={tr(care.github ? (care.sending ? "Problems whose cause is in Taskdesk itself go to {repo} on GitHub as {login}, else privately to the Taskdesk team. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported." : "Problems whose cause is in Taskdesk itself go to {repo} on GitHub as {login}. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported.") : care.sending ? "Problems whose cause is in Taskdesk itself go to {repo} on GitHub, else privately to the Taskdesk team. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported." : "Problems whose cause is in Taskdesk itself go to {repo} on GitHub. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported.", { repo: care.repo, login: care.github ?? "" })}>
+                    <span className="seg" role="radiogroup" aria-label={tr("Report problems in Taskdesk")}>
                       {REPORT_CHOICES.map((c) => (
-                        <button key={c.id} type="button" role="radio" aria-checked={care.settings.reports === c.id} className={care.settings.reports === c.id ? "on" : ""} data-tip={c.tip} onClick={() => changeCare({ reports: c.id }, c.id === "off" ? "No reports leave by themselves." : c.id === "issue" ? "Problems in Taskdesk go upstream as issues." : "Problems in Taskdesk go upstream as issues with a fix.")}>
-                          {c.label}
+                        <button key={c.id} type="button" role="radio" aria-checked={care.settings.reports === c.id} className={care.settings.reports === c.id ? "on" : ""} data-tip={tr(c.tip)} onClick={() => changeCare({ reports: c.id }, c.id === "off" ? tr("No reports leave by themselves.") : c.id === "issue" ? tr("Problems in Taskdesk go upstream as issues.") : tr("Problems in Taskdesk go upstream as issues with a fix."))}>
+                          {tr(c.label)}
                         </button>
                       ))}
                     </span>
                   </SetRow>
-                  <SetRow label="Last nightly run" tip={care.nightly.summary ? nightlyLine(care.nightly) : "What the nightly care run did last"}>
+                  <SetRow label={tr("Last nightly run")} tip={care.nightly.summary ? nightlyLine(care.nightly) : tr("What the nightly care run did last")}>
                     <span className="muted nightly-line">{care.nightly.summary ? nightlyLine(care.nightly).split(": ")[0] : nightlyLine(care.nightly)}</span>
                     {care.nightly.taskId && (
                       <button type="button" className="btn sm ghost" onClick={() => openCareTask(care.nightly.taskId!)}>
-                        Open
+                        {tr("Open")}
                       </button>
                     )}
                   </SetRow>
@@ -4853,27 +4857,27 @@ export function App() {
                 {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateServerNow} busy={updBusy} />}
               </>
             )}
-            <SetGroup title="Bug reports">
-              <SetRow label="Report a bug or share an idea" tip="Best on GitHub: an agent opens the issue and, when it can, the fix as a pull request. Or send it privately to the Taskdesk team; keys, emails, names and addresses are masked">
+            <SetGroup title={tr("Bug reports")}>
+              <SetRow label={tr("Report a bug or share an idea")} tip={tr("Best on GitHub: an agent opens the issue and, when it can, the fix as a pull request. Or send it privately to the Taskdesk team; keys, emails, names and addresses are masked")}>
                 <button type="button" className="btn sm" onClick={() => void openReport({})}>
-                  Report a bug <kbd>⇧Q</kbd>
+                  {tr("Report a bug")} <kbd>⇧Q</kbd>
                 </button>
               </SetRow>
-              <SetRow label="GitHub" tip={`The preferred way: issues and pull requests in ${bugGithub?.repo ?? "taskdeskdev/taskdesk"}, opened by your agents with your GitHub login`}>
+              <SetRow label="GitHub" tip={tr("The preferred way: issues and pull requests in {repo}, opened by your agents with your GitHub login", { repo: bugGithub?.repo ?? "taskdeskdev/taskdesk" })}>
                 {bugGithub?.login ? (
-                  <span className="muted">Signed in as {bugGithub.login}</span>
+                  <span className="muted">{tr("Signed in as {login}", { login: bugGithub.login })}</span>
                 ) : (
                   <>
                     <StarTick on={starOnSignIn} onChange={setStarOnSignIn} />
-                    <button type="button" className="btn sm" onClick={() => void startTerm("GitHub: sign in", () => api.githubLogin(starOnSignIn), true)}>
-                      Sign in to GitHub
+                    <button type="button" className="btn sm" onClick={() => void startTerm(tr("GitHub: sign in"), () => api.githubLogin(starOnSignIn), true)}>
+                      {tr("Sign in to GitHub")}
                     </button>
                   </>
                 )}
               </SetRow>
-              <SetSwitch label="Offer a report when Taskdesk hits an error" tip="A card in the task asks you; nothing is sent without your click; all your devices" on={bugOffers !== false} onChange={() => void toggleBugOffers()} />
+              <SetSwitch label={tr("Offer a report when Taskdesk hits an error")} tip={tr("A card in the task asks you; nothing is sent without your click; all your devices")} on={bugOffers !== false} onChange={() => void toggleBugOffers()} />
               {!!bugRows?.length && (
-                <SetRow label="Show all reported bugs" tip="Your sent bugs and ideas with their state">
+                <SetRow label={tr("Show all reported bugs")} tip={tr("Your sent bugs and ideas with their state")}>
                   <button type="button" className="btn sm" onClick={() => setAllBugs(true)}>
                     {bugRows.length} ›
                   </button>
@@ -4881,12 +4885,12 @@ export function App() {
               )}
             </SetGroup>
             {care && (
-              <SetGroup title={`Failures, last 7 days${care.summary.total ? ` · ${care.summary.open} open, ${care.summary.fixed} fixed` : ""}`} tip="Failed scheduled runs, gates that failed or were too slow, jobs Taskdesk paused, stuck Bots and errors">
-                {care.failures.length === 0 && <SetRow label="None" />}
+              <SetGroup title={care.summary.total ? tr("Failures, last 7 days · {open} open, {fixed} fixed", { open: care.summary.open, fixed: care.summary.fixed }) : tr("Failures, last 7 days")} tip={tr("Failed scheduled runs, gates that failed or were too slow, jobs Taskdesk paused, stuck Bots and errors")}>
+                {care.failures.length === 0 && <SetRow label={tr("None")} />}
                 {care.failures.slice(0, 20).map((f) => {
                   const st = failureState(f);
                   return (
-                    <SetRow key={f.id} label={`${kindLabel(f.kind)} · ${f.title}${f.count > 1 ? ` · ${f.count}×` : ""}`} tip={`${new Date(f.last).toLocaleString()}${f.cron ? ` · ${f.cron}` : ""}\n${f.text}${f.note ? `\nFound: ${f.note}` : ""}`}>
+                    <SetRow key={f.id} label={`${kindLabel(f.kind)} · ${f.title}${f.count > 1 ? ` · ${f.count}×` : ""}`} tip={`${new Date(f.last).toLocaleString(uiLocale())}${f.cron ? ` · ${f.cron}` : ""}\n${f.text}${f.note ? `\n${tr("Found: {note}", { note: f.note })}` : ""}`}>
                       {f.report?.url ? (
                         <a className={`badge ${st.tone}`} href={f.report.url} target="_blank" rel="noreferrer">
                           {st.text}
@@ -4895,7 +4899,7 @@ export function App() {
                         <span className={`badge ${st.tone}`}>{st.text}</span>
                       )}
                       <button type="button" className="btn sm ghost" onClick={() => openCareTask(f.task)}>
-                        Open
+                        {tr("Open")}
                       </button>
                     </SetRow>
                   );
@@ -4980,12 +4984,12 @@ export function App() {
       case "import":
         return (
           <>
-            <SetTitle title="Import from your computer" sub="Connectors and their keys, memory, your rules and git from your paired computer. Logins are not copied: sign in here once." />
+            <SetTitle title={tr("Import from your computer")} sub={tr("Connectors and their keys, memory, your rules and git from your paired computer. Logins are not copied: sign in here once.")} />
             <ImportComputer
               serverHost={location.hostname}
               onOpen={(what) => {
                 if (what === "accounts") setAccounts(true);
-                else if (what === "github") void startTerm("GitHub: sign in", () => api.githubLogin(starOnSignIn), true);
+                else if (what === "github") void startTerm(tr("GitHub: sign in"), () => api.githubLogin(starOnSignIn), true);
                 else setSettings(what === "passwords" ? "passwords" : "mac");
               }}
             />
@@ -5000,12 +5004,12 @@ export function App() {
       case "chats":
         return (
           <>
-            <SetTitle title="Personal assistant" sub="Its own accounts on your messengers. It answers where you wrote last." />
+            <SetTitle title={tr("Personal assistant")} sub={tr("Its own accounts on your messengers. It answers where you wrote last.")} />
             <SetGroup>
               {chatApps.map((c) => (
                 <SetRow key={c.id} label={c.label}>
                   {c.state && c.state !== "Not linked" && <span className={`badge ${c.warn ? "warn" : c.state === "Linked" ? "ok" : "now"}`}>{tr(c.state)}</span>}
-                  <button type="button" className="btn sm" onClick={() => setSettings(c.id)} data-tip={c.keys ? `Open · ${c.keys}` : undefined}>
+                  <button type="button" className="btn sm" onClick={() => setSettings(c.id)} data-tip={c.keys ? tr("Open · {keys}", { keys: c.keys }) : undefined}>
                     {tr(c.state === "Linked" || c.warn ? "Open" : "Set up")} ›
                   </button>
                 </SetRow>
@@ -5026,11 +5030,11 @@ export function App() {
       case "browser":
         return server ? (
           <>
-            <SetTitle title="Server browser" />
+            <SetTitle title={tr("Server browser")} />
             <SetGroup>
-              <SetRow label="Live view" tip="The server's Chrome, where agents sign in and work: watch it, sign in yourself, paste keys">
-                <button type="button" className="btn sm primary" onClick={() => (closeSettings(), setBrowserOpen({}))} data-tip="Open the live view · ⇧B">
-                  Open <kbd>⇧B</kbd>
+              <SetRow label={tr("Live view")} tip={tr("The server's Chrome, where agents sign in and work: watch it, sign in yourself, paste keys")}>
+                <button type="button" className="btn sm primary" onClick={() => (closeSettings(), setBrowserOpen({}))} data-tip={tr("Open the live view · ⇧B")}>
+                  {tr("Open")} <kbd>⇧B</kbd>
                 </button>
               </SetRow>
             </SetGroup>
@@ -5050,7 +5054,7 @@ export function App() {
     all: tasks,
     onOpen: (t: Task) => {
       const full = tasks.find((x) => x.id === t.id);
-      if (!full) return flash("That task is gone.");
+      if (!full) return flash(tr("That task is gone."));
       setCreating(false);
       leaveListPage();
       setTab(viewOf(full, Date.now()));
@@ -5106,8 +5110,8 @@ export function App() {
       onRemindCustom={() => !denied(task, "remind") && setRemind(true)}
       onNextMany={(idx, note) => void pickNextMany(idx, note)}
       onExplain={(cardId, index) => {
-        flash("Asked the agent to explain it. The card stays open.");
-        void api.explain(task.id, cardId, index).catch((e: Error) => flash(`Not sent: ${e.message}`));
+        flash(tr("Asked the agent to explain it. The card stays open."));
+        void api.explain(task.id, cardId, index).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
       }}
       onTodo={(i, done) => {
         // The tick shows at once on the last done card (the one the service changes); the call runs behind.
@@ -5190,8 +5194,8 @@ export function App() {
     <IssuesPage tasks={tasks} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />
   ) : laterPage ? (
     <LaterPage {...taskPageProps} tasks={byTab.reminders} onBack={() => closePage("later")} onBackNow={(t) => {
-      remember(t, "Brought back");
-      mutate(t.id, patches.unremind(), () => api.action(t.id, "unremind")).then(() => flash(`Back in Needs you: ${t.title}`), (e) => flash((e as Error).message));
+      remember(t, "Brought back {title}");
+      mutate(t.id, patches.unremind(), () => api.action(t.id, "unremind")).then(() => flash(tr("Back in Needs you: {title}", { title: t.title })), (e) => flash((e as Error).message));
     }} />
   ) : flowsPage ? (
     <ScheduledPage {...taskPageProps} tasks={flowTasks} flash={flash} onNew={newScheduled} onBack={() => closePage("workflows")} />
@@ -5256,7 +5260,7 @@ export function App() {
         if (!t) return;
         return void api
           .clear(t.id)
-          .then((r) => say(r.already ? "This task has no conversation yet." : "Conversation cleared: the next message starts a new session."))
+          .then((r) => say(r.already ? tr("This task has no conversation yet.") : tr("Conversation cleared: the next message starts a new session.")))
           .catch((err: Error) => say(err.message));
       }
       if (run.kind !== "command") return;
@@ -5285,7 +5289,7 @@ export function App() {
           {privateSide && (
             <span
               className="private-badge"
-              data-tip="Private sessions: they run only on this computer. Their chats, files, memory and connectors never reach the server."
+              data-tip={tr("Private sessions: they run only on this computer. Their chats, files, memory and connectors never reach the server.")}
             >
               <I.lock />
               {tr("Private · this computer only")}
@@ -5299,7 +5303,7 @@ export function App() {
           </div>
         )}
         {phone && phoneTab === "tasks" && (
-          <nav className="phone-seg" aria-label="Views">
+          <nav className="phone-seg" aria-label={tr("Views")}>
             {TABS.filter((t) => (t.id !== "workflows" || byTab.workflows.length > 0 || tab === "workflows") && (t.id !== "working" || workingTab)).map((t) => (
               <button type="button" key={t.id} className={tab === t.id ? "on" : ""} onClick={() => switchTab(t.id)}>
                 {TAB_ICON[t.id] && (() => { const Ic = I[TAB_ICON[t.id]!]; return <Ic />; })()}
@@ -5336,7 +5340,7 @@ export function App() {
                 type="button"
                 className="search-clear"
                 aria-label={tr("Clear search")}
-                data-tip={`${tr("Clear search")} · esc`}
+                data-tip={tr("Clear search · esc")}
                 onClick={(e) => {
                   e.preventDefault();
                   setQuery("");
@@ -5371,14 +5375,14 @@ export function App() {
                   <span className="count">{rows.length}</span>
                 )}
                 {t.id === "workflows" && rows.some(needsYou) && (
-                  <span className="count strong" title="Workflows that need you">
+                  <span className="count strong" title={tr("Workflows that need you")}>
                     {rows.filter(needsYou).length}
                   </span>
                 )}
               </button>
             );
           })}
-          {inboxOn && <button type="button" className={`side-item${inboxPage && !creating ? " sel" : ""}`} onClick={showInbox} data-tip="Inbox: mail and chats · G M">
+          {inboxOn && <button type="button" className={`side-item${inboxPage && !creating ? " sel" : ""}`} onClick={showInbox} data-tip={tr("Inbox: mail and chats · G M")}>
             <I.tray />
             <span>{tr("Inbox")}</span>
             {!!inbox && inboxNeeds(inbox.threads, now) > 0 && <span className="count strong">{inboxNeeds(inbox.threads, now)}</span>}
@@ -5408,7 +5412,7 @@ export function App() {
           />
         )}
         <div className="seg-row">
-        <nav className="seg" aria-label="Views">
+        <nav className="seg" aria-label={tr("Views")}>
           {TABS.map((t, i) =>
             t.icon || (t.id === "working" && !workingTab) ? null : (
               <button
@@ -5426,7 +5430,7 @@ export function App() {
                   </span>
                 )}
                 {t.id === "workflows" && byTab.workflows.some(needsYou) && (
-                  <span className="count strong" title="Workflows that need you">
+                  <span className="count strong" title={tr("Workflows that need you")}>
                     {byTab.workflows.filter(needsYou).length}
                   </span>
                 )}
@@ -5456,8 +5460,8 @@ export function App() {
                 const un = !isUnread(t, pinWho());
                 keepUnreadRef.current = un ? t.id : null;
                 markSeen(t.id, un);
-                record(`${un ? "Marked as unread" : "Marked as read"} ${quote(t.title)}`, () => markSeen(t.id, !un));
-                flash(un ? "Marked as unread" : "Marked as read", { undo: true });
+                record(tr(un ? "Marked as unread {title}" : "Marked as read {title}", { title: quote(t.title) }), () => markSeen(t.id, !un));
+                flash(un ? tr("Marked as unread") : tr("Marked as read"), { undo: true });
               }}
               onPin={t.status !== "archived" && !t.channel ? () => void setPinned(t, !isPinned(t, pinWho())) : null}
               onRename={(title) => void renameTask(t, title)}
@@ -5493,7 +5497,7 @@ export function App() {
               const v = viewOf(t, now);
               const run = nextRun(t);
               const theirs = mp && !isMine(t);
-              const shown = splitIssueKey(t.title);
+              const shown = splitIssueKey(serverText(t.title));
               // A Bot's task: its face in a tile instead of in the title, its name in the second line, a tinted row.
               const face = t.bot?.face?.trim();
               // A Bot's row always carries the Bot's name (its tasks' own titles change with each wake-up).
@@ -5544,7 +5548,7 @@ export function App() {
                     <span className="srow-title">
                       {t.bot && <span className="srow-face" aria-hidden="true"><BotFace face={face || "🤖"} /></span>}
                       {isPriority(t, now) && (
-                        <span className="srow-prio" title={`Priority${priorityLeft(t, now) ? `, ${priorityLeft(t, now)} left` : ""} · ⇧X to change`} aria-label="Priority">
+                        <span className="srow-prio" title={priorityLeft(t, now) ? tr("Priority, {time} left · ⇧X to change", { time: priorityLeft(t, now) ?? "" }) : tr("Priority · ⇧X to change")} aria-label={tr("Priority")}>
                           ⚡
                         </span>
                       )}
@@ -5571,7 +5575,7 @@ export function App() {
                   )}
                   {(() => {
                     const n = sideChatsOf(t, tasksAll).length;
-                    return n > 0 ? <span className="srow-sides" title={`${n + 1} chats: open one with ⇧← / ⇧→`}>{n + 1} chats</span> : null;
+                    return n > 0 ? <span className="srow-sides" title={tr("{n} chats: open one with ⇧← / ⇧→", { n: n + 1 })}>{tr("{n} chats", { n: n + 1 })}</span> : null;
                   })()}
                   {t.status !== "archived" && !t.channel && (
                     // On hover: the run time makes room for Archive (E), Later (H) and the ⋯ button that opens the row menu (Pin is there, I). Same icons as the chat header.
@@ -5580,8 +5584,8 @@ export function App() {
                         role="button"
                         tabIndex={-1}
                         className="srow-pin"
-                        aria-label={tr("Archive")}
-                        data-tip={`${tr("Archive")} · E`}
+                        aria-label={tr("Archive##verb")}
+                        data-tip={`${tr("Archive##verb")} · E`}
                         onClick={(e) => {
                           e.stopPropagation();
                           archiveRow(t);
@@ -5630,7 +5634,7 @@ export function App() {
         {!connected && (
           // The service is not reachable: the same "offline" line as a phone or Mac that is away (HostLine).
           <div className="sys-hosts">
-            <button type="button" className="sys-line sys-off" onClick={() => retryNowRef.current()} data-tip="Not reachable · click to reconnect">
+            <button type="button" className="sys-line sys-off" onClick={() => retryNowRef.current()} data-tip={tr("Not reachable · click to reconnect")}>
               <span className="sys-dot off" aria-label="offline" />
               <span className="sys-host">{server ? "Server" : "Taskdesk"}</span>
               <span className="bad">offline</span>
@@ -5645,18 +5649,18 @@ export function App() {
             <span className="disk-warn-title">{behind.title}</span>
             <span className="disk-warn-meta">{behind.meta}</span>
             {behind.action === "update" && (
-              <button type="button" className="disk-warn-fix" onClick={updateServerNow} data-tip="Update now · ⇧U">
-                Update
+              <button type="button" className="disk-warn-fix" onClick={updateServerNow} data-tip={tr("Update now · ⇧U")}>
+                {tr("Update")}
               </button>
             )}
             {behind.action === "copy" && (
               <button
                 type="button"
                 className="disk-warn-fix"
-                onClick={() => void navigator.clipboard.writeText(UPDATE_COMMAND).then(() => flash("Copied: run it once as root on the server"))}
-                data-tip={`Copy “${UPDATE_COMMAND}”`}
+                onClick={() => void navigator.clipboard.writeText(UPDATE_COMMAND).then(() => flash(tr("Copied: run it once as root on the server")))}
+                data-tip={tr("Copy “{command}”", { command: UPDATE_COMMAND })}
               >
-                Copy
+                {tr("Copy")}
               </button>
             )}
           </div>
@@ -5671,7 +5675,7 @@ export function App() {
             onClose={() => {
               setAppsClosed(true);
               setSetupForced(false);
-              record("Hid “Set up Taskdesk”", () => {
+              record(tr("Hid “Set up Taskdesk”"), () => {
                 setAppsClosed(false);
                 setSetupForced(true);
                 return api.saveSettings({ appsBoxClosed: false });
@@ -5682,16 +5686,16 @@ export function App() {
         )}
         {server && <SiteLoginRequests />}
         {server && macPage?.side === "server" && macPage.pending && (
-          <button type="button" className="logins-warn mac-warn" onClick={() => setMacOpen(true)} data-tip="Your computer · ⇧D">
+          <button type="button" className="logins-warn mac-warn" onClick={() => setMacOpen(true)} data-tip={tr("Your computer · ⇧D")}>
             <span className="team-state" />
-            {macPage.pending.hostName ?? macPage.pending.name} waits for your OK to run your tasks
+            {tr("{name} waits for your OK to run your tasks", { name: macPage.pending.hostName ?? macPage.pending.name })}
             <kbd>⇧D</kbd>
           </button>
         )}
         {mp && brokenLogins > 0 && (
-          <button type="button" className="logins-warn" onClick={() => setLoginsOpen(true)} data-tip="Connectors · ⇧L">
+          <button type="button" className="logins-warn" onClick={() => setLoginsOpen(true)} data-tip={tr("Connectors · ⇧L")}>
             <span className="team-state" />
-            {brokenLogins === 1 ? "A connector needs you" : `${brokenLogins} connectors need you`}
+            {brokenLogins === 1 ? tr("A connector needs you") : tr("{n} connectors need you", { n: brokenLogins })}
             <kbd>⇧L</kbd>
           </button>
         )}
@@ -5719,13 +5723,13 @@ export function App() {
         </div>
         </div>
         {phone && (
-          <nav className="phone-tabs" aria-label="Places">
+          <nav className="phone-tabs" aria-label={tr("Places")}>
             <button type="button" className={phoneTab === "tasks" ? "on" : ""} onClick={() => setPhoneTab("tasks")}>
               <span className="pt-icon">
                 <I.tray />
                 {byTab.input.length > 0 && <span className="pt-badge">{byTab.input.length}</span>}
               </span>
-              Tasks
+              {tr("Tasks")}
             </button>
             <button type="button" className={phoneTab === "todos" ? "on" : ""} onClick={() => setPhoneTab("todos")}>
               <span className="pt-icon">
@@ -5750,7 +5754,7 @@ export function App() {
                 <I.gear />
                 {mp && brokenLogins > 0 && <span className="pt-dot" />}
               </span>
-              Settings
+              {tr("Settings")}
             </button>
           </nav>
         )}
@@ -5763,9 +5767,9 @@ export function App() {
           <>
           {phone && (
             <header className="phone-new-head">
-              <button type="button" className="phone-back" onClick={() => { setCreating(false); setCreateError(null); }} aria-label="Back to the tasks">
+              <button type="button" className="phone-back" onClick={() => { setCreating(false); setCreateError(null); }} aria-label={tr("Back to the tasks")}>
                 <I.back />
-                <span>Tasks</span>
+                <span>{tr("Tasks")}</span>
               </button>
               <span className="phone-new-title">{tr("New task")}</span>
             </header>
@@ -5815,9 +5819,9 @@ export function App() {
                 bar the page has no way back to the list. */}
             {phone && (
               <header className="phone-new-head phone-empty-head">
-                <button type="button" className="phone-back" onClick={() => setPhoneChat(false)} aria-label="Back to the tasks">
+                <button type="button" className="phone-back" onClick={() => setPhoneChat(false)} aria-label={tr("Back to the tasks")}>
                   <I.back />
-                  <span>Tasks</span>
+                  <span>{tr("Tasks")}</span>
                 </button>
               </header>
             )}
@@ -5897,7 +5901,7 @@ export function App() {
       {!showPreview && !(showSidePane && !pageView) && setupTaskOpen && !creating && !pageView && <SetupRail
           flash={flash}
           onTerminal={(what, star) => {
-            if (what === "github") void startTerm("GitHub: sign in", () => api.githubLogin(star), true);
+            if (what === "github") void startTerm(tr("GitHub: sign in"), () => api.githubLogin(star), true);
           }}
           onOpenSection={(id) => {
             if (id === "passwords" && server && !passwordsOn) {
@@ -5965,7 +5969,7 @@ export function App() {
                 setTab("working");
                 setSelected(t.id);
               })
-              .catch((e: Error) => flash(`Could not start the setup session: ${e.message}`));
+              .catch((e: Error) => flash(tr("Could not start the setup session: {error}", { error: e.message })));
           }}
         />
       )}
@@ -6053,15 +6057,15 @@ export function App() {
         />
       )}
       {updateReady && (
-        <button type="button" className="update-banner" role="status" onClick={() => location.reload()} data-tip="Load the new version now · ⇧U">
+        <button type="button" className="update-banner" role="status" onClick={() => location.reload()} data-tip={tr("Load the new version now · ⇧U")}>
           <span className="update-dot" />
           <span className="update-text">
-            <strong>New version ready</strong>
-            <span>{updateIn > 0 ? `Updates in ${updateIn} s when you pause` : "Updates when you stop typing"}</span>
+            <strong>{tr("New version ready")}</strong>
+            <span>{updateIn > 0 ? tr("Updates in {n} s when you pause", { n: updateIn }) : tr("Updates when you stop typing")}</span>
           </span>
           <span className="update-now">
-            Update now
-            <span className="update-keys" aria-label="Shift U">
+            {tr("Update now")}
+            <span className="update-keys" aria-label={tr("Shift U")}>
               <kbd>⇧</kbd>
               <kbd>U</kbd>
             </span>
@@ -6072,13 +6076,13 @@ export function App() {
          sidebar's and the heads' drag strips (later in the page) would swallow these buttons' clicks. */}
       {!phone && (
         <div className="frame-nav">
-          <button type="button" className="icon-btn" aria-label={sideOff ? "Show sidebar" : "Hide sidebar"} data-tip={`${sideOff ? "Show" : "Hide"} sidebar · ⌘B`} onClick={toggleSide}>
+          <button type="button" className="icon-btn" aria-label={sideOff ? tr("Show sidebar") : tr("Hide sidebar")} data-tip={sideOff ? tr("Show sidebar · ⌘B") : tr("Hide sidebar · ⌘B")} onClick={toggleSide}>
             <I.sidebar />
           </button>
-          <button type="button" className="icon-btn" aria-label="Back" data-tip="Back · ⌘[" disabled={!navCanBack(nav)} onClick={() => navGo(-1)}>
+          <button type="button" className="icon-btn" aria-label={tr("Back")} data-tip={tr("Back · ⌘[")} disabled={!navCanBack(nav)} onClick={() => navGo(-1)}>
             <I.back />
           </button>
-          <button type="button" className="icon-btn" aria-label="Forward" data-tip="Forward · ⌘]" disabled={!navCanForward(nav)} onClick={() => navGo(1)}>
+          <button type="button" className="icon-btn" aria-label={tr("Forward")} data-tip={tr("Forward · ⌘]")} disabled={!navCanForward(nav)} onClick={() => navGo(1)}>
             <I.forward />
           </button>
         </div>
@@ -6146,13 +6150,13 @@ function HostLine({ host }: { host: Place }) {
   const memPct = s.memTotalMb ? Math.round((100 * (s.memTotalMb - (s.memAvailableMb ?? 0))) / s.memTotalMb) : null;
   const unreachable = !s.memTotalMb;
   const tip = unreachable
-    ? `${host.name}: not reachable${s.error ? ` (${s.error})` : ""}`
+    ? s.error ? tr("{name}: not reachable ({error})", { name: host.name, error: s.error }) : tr("{name}: not reachable", { name: host.name })
     : [
         host.name,
-        s.cpuPct != null ? `CPU ${s.cpuPct}%${s.cpus ? ` of ${s.cpus} cores` : ""}` : "",
-        `Memory ${gb((s.memTotalMb! - (s.memAvailableMb ?? 0)) * mb)} of ${gb(s.memTotalMb! * mb)} used`,
-        s.diskFree != null && s.diskTotal ? `Disk ${gb(s.diskFree)} free of ${gb(s.diskTotal)}` : "",
-        `checked ${new Date(s.checkedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
+        s.cpuPct != null ? (s.cpus ? tr("CPU {pct}% of {n} cores", { pct: s.cpuPct, n: s.cpus }) : `CPU ${s.cpuPct}%`) : "",
+        tr("Memory {used} of {total} used", { used: gb((s.memTotalMb! - (s.memAvailableMb ?? 0)) * mb), total: gb(s.memTotalMb! * mb) }),
+        s.diskFree != null && s.diskTotal ? tr("Disk {free} free of {total}", { free: gb(s.diskFree), total: gb(s.diskTotal) }) : "",
+        tr("checked {time}", { time: new Date(s.checkedAt).toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit" }) }),
       ]
         .filter(Boolean)
         .join(" · ");
@@ -6177,16 +6181,14 @@ function HostLine({ host }: { host: Place }) {
 /** This Mac's CPU, memory and disk in one small line above the sidebar footer. When one is near its limit,
  *  a red notice says which, with a button that starts an agent to free it up (⌘K → "Let an agent free up this Mac"). */
 /** Settings › General on a server: how this server updates itself, and an admin's switches for it. */
-/** "3 tasks working" */
-const tasksWorking = (n: number) => `${n} ${n === 1 ? "task" : "tasks"} working`;
 /** A time within the next minutes, as 14:32. */
-const clockAt = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const clockAt = (ms: number) => new Date(ms).toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit" });
 
 /** The update channel: Stable, Beta or Edge, the chosen one explained under the label, each in its tooltip. */
 function ChannelPicker({ value, onPick }: { value?: UpdateChannel; onPick: (c: UpdateChannel) => void }) {
   const cur = CHANNEL_CHOICES.find((c) => c.id === (value ?? "stable")) ?? CHANNEL_CHOICES[0];
   return (
-    <SetRow label="Channel" sub={tr(cur.tip)}>
+    <SetRow label={tr("Channel")} sub={tr(cur.tip)}>
       <span className="seg" role="radiogroup" aria-label={tr("Channel")}>
         {CHANNEL_CHOICES.map((c) => (
           <button key={c.id} type="button" role="radio" aria-checked={cur.id === c.id} className={cur.id === c.id ? "on" : ""} data-tip={tr(c.tip)} onClick={() => cur.id !== c.id && onPick(c.id)}>
@@ -6201,8 +6203,8 @@ function ChannelPicker({ value, onPick }: { value?: UpdateChannel; onPick: (c: U
 function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: { now?: true; channel?: UpdateChannel; auto?: boolean }, done: string) => void; onNow: () => void; busy: boolean }) {
   if (!s.installed) {
     return (
-      <SetGroup title="Server updates">
-        <SetRow label="Not set up yet" tip="Once as root sets up the update timer; after that every update goes through Taskdesk">
+      <SetGroup title={tr("Server updates")}>
+        <SetRow label={tr("Not set up yet")} tip={tr("Once as root sets up the update timer; after that every update goes through Taskdesk")}>
           <code>{UPDATE_COMMAND}</code>
         </SetRow>
       </SetGroup>
@@ -6211,29 +6213,29 @@ function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: 
   // The words of the phone apps' Server page (web/serverinfo.ts, the same cases on all three).
   const state = updateLabel(s)!;
   return (
-    <SetGroup title="Server updates">
-      <SetRow label="This server" tip={s.message}>
+    <SetGroup title={tr("Server updates")}>
+      <SetRow label={tr("This server")} tip={s.message}>
         <span className={`badge ${state.tone}`}>{state.text}</span>
         {s.running && <code>{s.running.slice(0, 7)}</code>}
-        {s.checkedAt && <span className="muted">checked {ago(s.checkedAt)} ago</span>}
+        {s.checkedAt && <span className="muted">{tr("checked {t} ago", { t: ago(s.checkedAt) })}</span>}
       </SetRow>
       {s.state === "waiting" && (
-        <SetRow label="Why it waits" tip="The new version restarts the service. It waits for a moment without a working task, at most 10 minutes; the tasks resume after the restart">
-          {s.working ? `${tasksWorking(s.working)}: it updates when they are done` : "It updates when no task works"}
-          {s.waitUntil ? `, by ${clockAt(s.waitUntil)} at the latest` : ""}
+        <SetRow label={tr("Why it waits")} tip={tr("The new version restarts the service. It waits for a moment without a working task, at most 10 minutes; the tasks resume after the restart")}>
+          {s.working ? tr(s.working === 1 ? "{n} task working: it updates when they are done" : "{n} tasks working: it updates when they are done", { n: s.working }) : tr("It updates when no task works")}
+          {s.waitUntil ? tr(", by {time} at the latest", { time: clockAt(s.waitUntil) }) : ""}
         </SetRow>
       )}
       {s.state === "failed" && s.message && <SetRow label="Why">{s.message}</SetRow>}
       <SetRow
-        label="Update now"
-        tip={s.state === "waiting" ? "Updates at once instead of waiting: working tasks stop for a moment and resume after the restart" : "Looks for a new version at once and installs it; working tasks resume after a restart"}
+        label={tr("Update now")}
+        tip={s.state === "waiting" ? tr("Updates at once instead of waiting: working tasks stop for a moment and resume after the restart") : tr("Looks for a new version at once and installs it; working tasks resume after a restart")}
       >
-        <button type="button" className={`btn sm ${s.state === "waiting" ? "primary" : ""}`} onClick={onNow} data-tip={busy ? "Show the update's progress · ⇧U" : "Update now · ⇧U"}>
-          {busy ? "Show progress" : s.state === "waiting" ? "Update now, tasks resume" : "Update now"} <kbd>⇧U</kbd>
+        <button type="button" className={`btn sm ${s.state === "waiting" ? "primary" : ""}`} onClick={onNow} data-tip={busy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")}>
+          {busy ? tr("Show progress") : s.state === "waiting" ? tr("Update now, tasks resume") : tr("Update now")} <kbd>⇧U</kbd>
         </button>
       </SetRow>
       {s.version?.behind && s.version.behind.commits > 0 && (
-        <SetRow label="Newest" tip="Compared with the newest Taskdesk on GitHub for this channel">
+        <SetRow label={tr("Newest")} tip={tr("Compared with the newest Taskdesk on GitHub for this channel")}>
           <span className={`badge ${s.version.behind.stale ? "warn" : "ok"}`}>
             {behindLabel(s.version.behind)}
           </span>
@@ -6243,17 +6245,19 @@ function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: 
       {s.admin ? (
         <>
           <SetSwitch
-            label="Update automatically"
-            tip="Checks every 5 minutes; a new version that restarts the service waits up to 10 min for a moment without a working task"
+            label={tr("Update automatically")}
+            tip={tr("Checks every 5 minutes; a new version that restarts the service waits up to 10 min for a moment without a working task")}
             on={s.auto !== false}
-            onChange={(on) => onAsk({ auto: on }, on ? "Automatic updates on" : "Automatic updates paused (Update now still works)")}
+            onChange={(on) => onAsk({ auto: on }, on ? tr("Automatic updates on") : tr("Automatic updates paused (Update now still works)"))}
           />
-          <ChannelPicker value={s.channel} onPick={(c) => onAsk({ channel: c }, `Channel: ${channelName(c)}. The server follows it from the next check (never back to an older version)`)} />
+          <ChannelPicker value={s.channel} onPick={(c) => onAsk({ channel: c }, tr("Channel: {channel}. The server follows it from the next check (never back to an older version)", { channel: tr(channelName(c)) }))} />
+
         </>
       ) : (
-        <SetRow label="Updates" tip={s.admins?.length ? `${s.admins.join(", ")} can change the channel and automatic updates` : "An admin of this server can change this"}>
-          {s.auto === false ? "Paused" : "Automatic"} · {channelName(s.channel)}
-          {s.admins?.length ? <span className="muted">· set by {s.admins.join(", ")}</span> : null}
+        <SetRow label={tr("Updates")} tip={s.admins?.length ? tr("{names} can change the channel and automatic updates", { names: s.admins.join(", ") }) : tr("An admin of this server can change this")}>
+          {s.auto === false ? tr("Paused") : tr("Automatic")} · {tr(channelName(s.channel))}
+
+          {s.admins?.length ? <span className="muted">{tr("· set by {names}", { names: s.admins.join(", ") })}</span> : null}
         </SetRow>
       )}
     </SetGroup>
@@ -6268,9 +6272,9 @@ const sysProblem = (sys: SystemStatus) => sys.low || !!sys.saveError || sys.memL
 function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, quiet = false, dev = false }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; fixTask?: Task; quiet?: boolean; dev?: boolean }) {
   const diskBad = sys.low || !!sys.saveError;
   const problems = [
-    sys.saveError ? "Disk full: cannot save" : sys.low ? "Disk almost full" : "",
-    sys.memLow ? "Memory almost full" : "",
-    sys.cpuHigh ? "CPU busy for a minute" : "",
+    sys.saveError ? tr("Disk full: cannot save") : sys.low ? tr("Disk almost full") : "",
+    sys.memLow ? tr("Memory almost full") : "",
+    sys.cpuHigh ? tr("CPU busy for a minute") : "",
   ].filter(Boolean);
   const memPct = sys.memTotal ? Math.round((100 * sys.memUsed) / sys.memTotal) : 0;
   return (
@@ -6281,28 +6285,28 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, quiet 
           role="alert"
           data-tip={
             sys.saveError
-              ? `Taskdesk cannot save (${sys.saveError}). It keeps everything in memory and tries again every 10 s. Free up space now.`
-              : "Agents get slow or fail when the disk, memory or CPU is full. An agent can find the cause and free it up."
+              ? tr("Taskdesk cannot save ({error}). It keeps everything in memory and tries again every 10 s. Free up space now.", { error: sys.saveError })
+              : tr("Agents get slow or fail when the disk, memory or CPU is full. An agent can find the cause and free it up.")
           }
         >
           <span className="disk-warn-title">{problems.join(" · ")}</span>
           <span className="disk-warn-meta">
             {[
-              diskBad ? `${gb(sys.free)} free of ${gb(sys.total)}` : "",
-              sys.memLow ? `${gb(sys.memUsed)} of ${gb(sys.memTotal)} used` : "",
-              sys.cpuHigh ? `CPU ${sys.cpuAvg}% over the last minute` : "",
-              fixTask ? (fixTask.status === "working" ? "An agent is on it" : "An agent waits for you") : "",
+              diskBad ? tr("{free} free of {total}", { free: gb(sys.free), total: gb(sys.total) }) : "",
+              sys.memLow ? tr("{used} of {total} used", { used: gb(sys.memUsed), total: gb(sys.memTotal) }) : "",
+              sys.cpuHigh ? tr("CPU {n}% over the last minute", { n: sys.cpuAvg }) : "",
+              fixTask ? (fixTask.status === "working" ? tr("An agent is on it") : tr("An agent waits for you")) : "",
             ]
               .filter(Boolean)
               .join(" · ")}
           </span>
           {fixTask ? (
-            <button type="button" className="disk-warn-fix" onClick={onFix} disabled={fixing} data-tip={`Open the task “${fixTask.title}”`}>
-              Open
+            <button type="button" className="disk-warn-fix" onClick={onFix} disabled={fixing} data-tip={tr("Open the task “{title}”", { title: fixTask.title })}>
+              {tr("Open")}
             </button>
           ) : (
-            <button type="button" className="disk-warn-fix" onClick={onFix} disabled={fixing} data-tip="Let an agent find the cause and fix it">
-              {fixing ? "Starting…" : "Fix it"}
+            <button type="button" className="disk-warn-fix" onClick={onFix} disabled={fixing} data-tip={tr("Let an agent find the cause and fix it")}>
+              {fixing ? tr("Starting…") : tr("Fix it")}
             </button>
           )}
         </div>
@@ -6311,7 +6315,7 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, quiet 
         <div className={`sys-hosts ${quiet ? "quiet" : ""}`}>
           <div
             className="sys-line"
-            data-tip={`${server ? "This server" : "This computer"} · CPU ${sys.cpu}% now, ${sys.cpuAvg}% over the last minute · Memory ${gb(sys.memUsed)} of ${gb(sys.memTotal)} used · Disk ${gb(sys.free)} free of ${gb(sys.total)}`}
+            data-tip={tr("{host} · CPU {cpu}% now, {avg}% over the last minute · Memory {used} of {total} used · Disk {free} free of {disk}", { host: server ? tr("This server") : tr("This computer"), cpu: sys.cpu, avg: sys.cpuAvg, used: gb(sys.memUsed), total: gb(sys.memTotal), free: gb(sys.free), disk: gb(sys.total) })}
           >
             <span className="sys-dot on" aria-label="online" />
             <span className="sys-host">{server ? tr("Server") : tr("This computer")}</span>
@@ -6389,13 +6393,13 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
   const browserNet: NetReport | null = net
     ? null
     : browserOffline
-      ? { verdict: "offline", title: "You are offline", hint: "This device has no network.", at: now, checks: [] }
+      ? { verdict: "offline", title: tr("You are offline"), hint: tr("This device has no network."), at: now, checks: [] }
       : typeof serverAnswer === "number" && serverAnswer >= 500
-        ? { verdict: "server", title: `The server has a problem (HTTP ${serverAnswer})`, hint: "It answered with an error; it is probably restarting after an update.", at: now, checks: [] }
+        ? { verdict: "server", title: tr("The server has a problem (HTTP {status})", { status: serverAnswer }), hint: tr("It answered with an error; it is probably restarting after an update."), at: now, checks: [] }
         : typeof serverAnswer === "number"
-          ? { verdict: "ok", title: "Live connection lost", hint: "The server answers; the live connection comes back by itself.", at: now, checks: [] }
+          ? { verdict: "ok", title: tr("Live connection lost"), hint: tr("The server answers; the live connection comes back by itself."), at: now, checks: [] }
           : serverAnswer === "none"
-            ? { verdict: "server", title: "No connection to the server", hint: "Your internet or the server's network (Tailscale, VPN) is down. The desktop app tells which.", at: now, checks: [] }
+            ? { verdict: "server", title: tr("No connection to the server"), hint: tr("Your internet or the server's network (Tailscale, VPN) is down. The desktop app tells which."), at: now, checks: [] }
             : null;
   // Always the exact cause: the desktop app's check names it (no internet, DNS, Tailscale off, refused, HTTP …);
   // a browser has only its online flag and the server's own answer (browserNet).
@@ -6411,27 +6415,28 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
       <strong>{title}</strong>
       {hint && <span className="netbar-hint">{hint}</span>}
       {net && net.checks.length > 0 && (
-        <span className="netbar-checks" aria-label="Network checks">
+        <span className="netbar-checks" aria-label={tr("Network checks")}>
           {net.checks.map((c) => (
-            <span key={c.id} className={c.state} data-tip={`${c.label}: ${c.state === "ok" ? "works" : c.state === "fail" ? "fails" : "not checked"}`}>
+            <span key={c.id} className={c.state} data-tip={`${c.label}: ${c.state === "ok" ? "works" : c.state === "fail" ? "fails" : tr("not checked")}`}>
               {c.label}
             </span>
           ))}
         </span>
       )}
       <span className="netbar-sub">
-        View only · {left > 0 ? `trying again in ${left} s` : "connecting…"}
+        {tr("View only")} · {left > 0 ? tr("trying again in {n} s", { n: left }) : tr("connecting…")}
+
       </span>
-      <button type="button" className="netbar-btn" onClick={onRetry} data-tip="Try to connect now">
-        Reconnect
+      <button type="button" className="netbar-btn" onClick={onRetry} data-tip={tr("Try to connect now")}>
+        {tr("Reconnect")}
       </button>
       {/* The desktop app, after a couple of failed tries: another server is one click away (File › Change Server…). */}
       {state.attempt > 1 && changeServerApp() && (
-        <button type="button" className="netbar-btn" onClick={changeServer} data-tip="Connect to another server, or join one with a code">
-          Change server
+        <button type="button" className="netbar-btn" onClick={changeServer} data-tip={tr("Connect to another server, or join one with a code")}>
+          {tr("Change server")}
         </button>
       )}
-      <button type="button" className="netbar-x" onClick={() => setHidden(true)} aria-label="Hide" data-tip="Hide until the next time the connection drops">
+      <button type="button" className="netbar-x" onClick={() => setHidden(true)} aria-label={tr("Hide")} data-tip={tr("Hide until the next time the connection drops")}>
         ×
       </button>
     </div>

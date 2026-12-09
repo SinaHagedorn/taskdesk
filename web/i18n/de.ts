@@ -35,6 +35,10 @@ export const DE_CORE: Record<string, string> = {
   'Error': 'Fehler',
   'Your turn': 'Du bist dran',
   'Archive': 'Archiv',
+  // Same English, other German: the key carries a context after ## (web/i18n.ts englishOf).
+  'Archive##verb': 'Archivieren',
+  'Next##step': 'Weiter',
+  'Start##verb': 'Starten',
   'Later': 'Später',
   'Workflows': 'Workflows',
   'Flows': 'Flows',

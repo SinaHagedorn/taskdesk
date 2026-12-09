@@ -6,6 +6,7 @@
 const { BrowserWindow, clipboard, globalShortcut, ipcMain, screen, shell, systemPreferences } = require('electron');
 const { execFile } = require('node:child_process');
 const { PASTE_SCRIPT, powershellArgs } = require('./platform.cjs');
+const { t: L } = require('./i18n.cjs');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -597,19 +598,19 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   /** View › Dictation on the Mac: fn, the extra key and AI clean-up. */
   const macKeys = () => [
     { type: 'separator' },
-    { label: 'Hold fn / 🌐 to Dictate', type: 'checkbox', checked: !!config.fn, click: (item) => saveConfig({ fn: item.checked }) },
+    { label: L('Hold fn / 🌐 to Dictate'), type: 'checkbox', checked: !!config.fn, click: (item) => saveConfig({ fn: item.checked }) },
     { type: 'separator' },
-    { label: 'Extra Dictation Key', enabled: false },
+    { label: L('Extra Dictation Key'), enabled: false },
     ...KEYS.map((k) => ({
-      label: k.label,
+      label: L(k.label),
       type: 'radio',
       checked: config.key === k.spec,
       click: () => saveConfig({ key: k.spec }),
     })),
-    ...(KEYS.some((k) => k.spec === config.key) ? [] : [{ label: keyLabel(config.key), type: 'radio', checked: true }]),
-    { label: 'Set Key… (press it)', click: learn },
+    ...(KEYS.some((k) => k.spec === config.key) ? [] : [{ label: L(keyLabel(config.key)), type: 'radio', checked: true }]),
+    { label: L('Set Key… (press it)'), click: learn },
     { type: 'separator' },
-    { label: 'AI Clean-up', type: 'checkbox', checked: !!config.cleanup, click: (item) => saveConfig({ cleanup: item.checked }) },
+    { label: L('AI Clean-up'), type: 'checkbox', checked: !!config.cleanup, click: (item) => saveConfig({ cleanup: item.checked }) },
   ];
 
   if (process.platform === 'darwin') startHelper();
@@ -633,11 +634,11 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     toggle: (target) => (rec ? stop() : start('free', target)),
     /** Menu items for View › Dictation. */
     menu: () => [
-      ...(voiceOff ? [{ label: 'Voice input is off (Settings › Behavior)', enabled: false }, { type: 'separator' }] : []),
+      ...(voiceOff ? [{ label: L('Voice input is off (Settings › Behavior)'), enabled: false }, { type: 'separator' }] : []),
       ...(helperState === 'noperm'
         ? [
             {
-              label: 'Hold fn to dictate: allow Input Monitoring…',
+              label: L('Hold fn to dictate: allow Input Monitoring…'),
               click: () => {
                 helper?.stdin.write('ask\n');
                 shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent');
@@ -646,10 +647,10 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
             { type: 'separator' },
           ]
         : []),
-      { label: 'Start / Stop Dictation', accelerator: 'Ctrl+Alt+D', click: () => (rec ? stop() : start('free')) },
+      { label: L('Start / Stop Dictation'), accelerator: 'Ctrl+Alt+D', click: () => (rec ? stop() : start('free')) },
       // fn and the extra key come from the Mac's helper (taskdesk-fn); elsewhere the shortcut above works in every app
       // (Windows pastes the text there, Linux leaves it on the clipboard).
-      ...(process.platform !== 'darwin' ? [{ type: 'separator' }, { label: 'AI Clean-up', type: 'checkbox', checked: !!config.cleanup, click: (item) => saveConfig({ cleanup: item.checked }) }] : macKeys()),
+      ...(process.platform !== 'darwin' ? [{ type: 'separator' }, { label: L('AI Clean-up'), type: 'checkbox', checked: !!config.cleanup, click: (item) => saveConfig({ cleanup: item.checked }) }] : macKeys()),
     ],
     quit: () => {
       helper?.kill();

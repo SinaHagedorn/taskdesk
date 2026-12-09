@@ -12,6 +12,7 @@ import type { TermSpec } from './Terminal.tsx';
 import { TourSignIn } from './TourSignIn.tsx';
 import { Button } from './ui.tsx';
 import { reserveLoginTab } from './tourSignIn.ts';
+import { useT } from './i18n.ts';
 
 /** GitHub's page to install Taskdesk's GitHub App and pick the repositories (or change them later). */
 export const GITHUB_REPOS_URL = 'https://github.com/apps/taskdesk-agents/installations/new';
@@ -19,6 +20,7 @@ const openRepos = () => window.open(GITHUB_REPOS_URL, '_blank', 'noopener');
 
 /** `onKeys`: true while the terminal has the keys (the tour's own keys rest). `onLogin`: the GitHub login once known. */
 export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => void; onLogin: (login: string | null) => void }) {
+  const tr = useT();
   const [login, setLogin] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
   const [term, setTerm] = useState<TermSpec | null>(null);
@@ -36,11 +38,11 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
     void api.setupItems()
       .then((c) => {
         const gh = c.items.find((i) => i.id === 'github');
-        setLogin(gh?.state === 'done' ? gh.detail || 'Signed in' : null);
+        setLogin(gh?.state === 'done' ? gh.detail || tr('Signed in') : null);
         setChecked(true);
       })
       .catch(() => setChecked(true));
-  }, []);
+  }, [tr]);
   useEffect(() => {
     look();
     const t = setInterval(look, 3000);
@@ -76,9 +78,9 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
     const nextTab = terminal ? null : reserveLoginTab();
     setTab(nextTab);
     setShowTerminal(terminal);
-    setTerm({ id: '', label: 'GitHub: sign in' });
+    setTerm({ id: '', label: tr('GitHub: sign in') });
     api.githubLogin(star, false)
-      .then((r) => setTerm({ id: r.terminalId, label: 'GitHub: sign in' }))
+      .then((r) => setTerm({ id: r.terminalId, label: tr('GitHub: sign in') }))
       .catch((e) => {
         nextTab?.close();
         setTerm(null);
@@ -94,7 +96,7 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
     setShowTerminal(false);
   };
 
-  if (!checked) return <p className="muted">Checking…</p>;
+  if (!checked) return <p className="muted">{tr('Checking…')}</p>;
   if (login)
     return (
       <ul className="tour-checks">
@@ -103,8 +105,8 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
             <I.check />
           </span>
           <span className="tour-check-text">
-            <b>Bug reports</b>
-            <span>Signed in as {login}: agents open issues for you.</span>
+            <b>{tr('Bug reports')}</b>
+            <span>{tr('Signed in as {login}: agents open issues for you.', { login })}</span>
           </span>
         </li>
         <li className="tour-check warn">
@@ -112,11 +114,11 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
             <I.check />
           </span>
           <span className="tour-check-text">
-            <b>Coding · optional</b>
-            <span>Agents work only in the repositories you pick. Change them any time on GitHub.</span>
+            <b>{tr('Coding · optional')}</b>
+            <span>{tr('Agents work only in the repositories you pick. Change them any time on GitHub.')}</span>
           </span>
-          <Button className="tour-check-act" kbd="R" onClick={openRepos} title="Pick the repositories agents may code in (R)">
-            Pick repositories
+          <Button className="tour-check-act" kbd="R" onClick={openRepos} title={tr('Pick the repositories agents may code in (R)')}>
+            {tr('Pick repositories')}
           </Button>
         </li>
       </ul>
@@ -125,8 +127,8 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
     <div className="tm-step">
       {!term ? (
         <div className="tm-actions">
-          <button type="button" className="btn primary" onClick={() => signIn()} title="Sign in to GitHub (G)">
-            Sign in to GitHub <kbd>G</kbd>
+          <button type="button" className="btn primary" onClick={() => signIn()} title={tr('Sign in to GitHub (G)')}>
+            {tr('Sign in to GitHub')} <kbd>G</kbd>
           </button>
         </div>
       ) : (
@@ -134,8 +136,8 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
       )}
       {!term && <StarTick on={star} onChange={setStar} />}
       <details className="tm-alternatives">
-        <summary>Other ways to sign in</summary>
-        <button type="button" className="btn sm" disabled={showTerminal} onClick={() => term ? setShowTerminal(true) : signIn(true)}>Use a terminal</button>
+        <summary>{tr('Other ways to sign in')}</summary>
+        <button type="button" className="btn sm" disabled={showTerminal} onClick={() => term ? setShowTerminal(true) : signIn(true)}>{tr('Use a terminal')}</button>
       </details>
       {note && <p className="tm-note">{note}</p>}
     </div>

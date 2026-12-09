@@ -4,6 +4,7 @@
 // aria-modal; give it an `aria-label` (or `aria-labelledby`) that names it.
 import { createContext, useContext, useId, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode, type Ref } from "react";
 import { Button } from "./ui/parts.tsx";
+import { useT } from "./i18n.ts";
 
 export const Embedded = createContext(false);
 export const useEmbedded = () => useContext(Embedded);
@@ -43,10 +44,11 @@ export function Surface({ className = "", onClose, children, ref, ...rest }: { c
 
 /** "Close esc" at the end of a dialog's bar; Settings has its own close. */
 export function CloseButton({ onClose }: { onClose: () => void }) {
+  const tr = useT();
   if (useEmbedded()) return null;
   return (
     <Button variant="ghost" kbd="esc" onClick={onClose}>
-      Close
+      {tr("Close")}
     </Button>
   );
 }

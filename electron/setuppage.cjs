@@ -5,10 +5,19 @@
 // the server is ever put into the page.
 
 const ACTION = 'taskdesk-setup://';
+// Texts in the person's language (i18n.cjs). The server's own words (setupclaim.cjs viewOf, shared with the website) stay.
+const { t: L, esc, getLang } = require('./i18n.cjs');
 
 function setupPage(model) {
   const json = JSON.stringify(model).replace(/</g, '\\u003c');
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Taskdesk · Set up a new server</title><style>
+  const h = (key) => esc(L(key));
+  // The script's own words, in the person's language.
+  const words = JSON.stringify({
+    server: L('Server {where}'), reachable: L('reachable'), unreachable: L('not reachable'), checking: L('checking'),
+    open: L('Open {ports} in the firewall in front of the server ({name}):'), join: L('Join {host}'), joinNow: L('Join now'),
+    joining: L('Joining…'), until: L('valid until {time}'),
+  }).replace(/</g, '\\u003c');
+  const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>${h('Taskdesk · Set up a new server')}</title><style>
   :root { --bg:#fafaf8; --ink:#2b2724; --muted:#857d76; --line:#e7e3de; --soft:#f1eeea; --accent:#d97757; --ok:#5b9a6b; --bad:#c2554a; --btn:#2b2724; --btnink:#fafaf8; }
   @media (prefers-color-scheme: dark) { :root { --bg:#1d1b1a; --ink:#ece8e3; --muted:#9a928b; --line:#36322f; --soft:#262321; --btn:#ece8e3; --btnink:#1d1b1a; } }
   * { box-sizing:border-box } [hidden] { display:none !important }
@@ -49,44 +58,45 @@ function setupPage(model) {
 <div class="drag"></div>
 <main role="main" aria-live="polite">
   <section id="start" hidden>
-    <h1>Set up a new server</h1>
-    <p>Taskdesk installs itself on a new Ubuntu 24.04 machine with any cloud provider (4 vCPU and 8 GB recommended). You paste a few lines into the machine’s user data, and this page shows the install and joins your computer when it is done. No SSH needed.</p>
-    <div class="row"><button id="new" type="button">Make a setup token<kbd>N</kbd></button></div>
-    <p>Made one already, on the website or another computer? Paste it:</p>
-    <form class="row" id="pf"><input id="tok" placeholder="tdc1_… or https://taskdesk.dev/setup/#tdc1_…" spellcheck="false" aria-label="Setup token"><button type="submit" class="alt">Watch</button></form>
+    <h1>${h('Set up a new server')}</h1>
+    <p>${h('Taskdesk installs itself on a new Ubuntu 24.04 machine with any cloud provider (4 vCPU and 8 GB recommended). You paste a few lines into the machine’s user data, and this page shows the install and joins your computer when it is done. No SSH needed.')}</p>
+    <div class="row"><button id="new" type="button">${h('Make a setup token')}<kbd>N</kbd></button></div>
+    <p>${h('Made one already, on the website or another computer? Paste it:')}</p>
+    <form class="row" id="pf"><input id="tok" placeholder="${h('tdc1_… or https://taskdesk.dev/setup/#tdc1_…')}" spellcheck="false" aria-label="${h('Setup token')}"><button type="submit" class="alt">${h('Watch')}</button></form>
     <p class="err" id="serr" hidden></p>
-    <div class="row"><button id="back" type="button" class="alt">Cancel<kbd>Esc</kbd></button></div>
+    <div class="row"><button id="back" type="button" class="alt">${h('Cancel')}<kbd>Esc</kbd></button></div>
   </section>
   <section id="watch" hidden>
     <h1 id="t"></h1><p id="b"></p>
     <p class="err" id="werr" hidden></p>
     <div class="box" id="joinbox" hidden>
-      <h2>Your join code</h2>
+      <h2>${h('Your join code')}</h2>
       <div class="code" id="code"></div>
-      <div class="row"><button id="join" type="button">Join now<kbd>↵</kbd></button><button id="copycode" type="button" class="alt">Copy</button><span class="fine" id="until"></span></div>
-      <p class="fine">It works once, for one device. On your phone: scan it from the website’s setup page, or paste it in the phone app.</p>
+      <div class="row"><button id="join" type="button">${h('Join now')}<kbd>↵</kbd></button><button id="copycode" type="button" class="alt">${h('Copy')}</button><span class="fine" id="until"></span></div>
+      <p class="fine">${h('It works once, for one device. On your phone: scan it from the website’s setup page, or paste it in the phone app.')}</p>
     </div>
     <ol id="steps"></ol>
     <p class="fine" id="srv"></p>
     <div class="box" id="fw" hidden>
-      <h2>Reachable from the internet</h2>
-      <div class="chk"><span id="tcp">443/tcp (network and certificate)</span><span id="udp">3478/udp (direct connections)</span></div>
+      <h2>${h('Reachable from the internet')}</h2>
+      <div class="chk"><span id="tcp">${h('443/tcp (network and certificate)')}</span><span id="udp">${h('3478/udp (direct connections)')}</span></div>
       <div id="fix" hidden><p style="margin-top:10px" id="fixhead"></p><p id="fixtext" style="color:var(--ink)"></p></div>
     </div>
-    <details id="logbox" hidden><summary>What the server logged</summary><pre id="log"></pre></details>
+    <details id="logbox" hidden><summary>${h('What the server logged')}</summary><pre id="log"></pre></details>
     <details id="ud">
-      <summary>User data for your new server</summary>
-      <p class="fine" style="margin-top:8px">Paste it into the user data (or “initialization script”, “cloud-init”) field when you create the machine. Most providers take the cloud-config; use the script where only a shell script fits.</p>
-      <div class="tabs"><button type="button" id="tcloud" aria-pressed="true">cloud-config</button><button type="button" id="tbash" aria-pressed="false">Script</button></div>
+      <summary>${h('User data for your new server')}</summary>
+      <p class="fine" style="margin-top:8px">${h('Paste it into the user data (or “initialization script”, “cloud-init”) field when you create the machine. Most providers take the cloud-config; use the script where only a shell script fits.')}</p>
+      <div class="tabs"><button type="button" id="tcloud" aria-pressed="true">cloud-config</button><button type="button" id="tbash" aria-pressed="false">${h('Script')}</button></div>
       <textarea id="udt" readonly spellcheck="false"></textarea>
-      <div class="row"><button type="button" id="copyud" class="alt">Copy user data</button></div>
+      <div class="row"><button type="button" id="copyud" class="alt">${h('Copy user data')}</button></div>
     </details>
-    <details id="other"><summary>Watch on another device</summary><p class="fine" style="margin-top:8px">The setup page on the website shows the same, with a QR code for the phone app. The token is in the part after #, which no server ever sees.</p><div class="row"><button type="button" id="copyw" class="alt">Copy the link</button></div></details>
-    <div class="row"><button id="stop" type="button" class="alt">Stop watching<kbd>Esc</kbd></button></div>
+    <details id="other"><summary>${h('Watch on another device')}</summary><p class="fine" style="margin-top:8px">${h('The setup page on the website shows the same, with a QR code for the phone app. The token is in the part after #, which no server ever sees.')}</p><div class="row"><button type="button" id="copyw" class="alt">${h('Copy the link')}</button></div></details>
+    <div class="row"><button id="stop" type="button" class="alt">${h('Stop watching')}<kbd>Esc</kbd></button></div>
   </section>
 </main>
 <script>
   let m = ${json}, tab = 'cloud';
+  const W = ${words};
   const $ = (id) => document.getElementById(id);
   const go = (a) => { location.href = ${JSON.stringify(ACTION)} + a; };
   function render() {
@@ -107,20 +117,20 @@ function setupPage(model) {
       li.append(d); $('steps').append(li);
     }
     const sv = v.server || {};
-    $('srv').textContent = sv.ip || sv.meshHost ? 'Server ' + [sv.ip, sv.meshHost].filter(Boolean).join(' · ') + (sv.provider && sv.provider !== 'other' ? ' · ' + sv.providerName : '') : '';
+    $('srv').textContent = sv.ip || sv.meshHost ? W.server.replace('{where}', [sv.ip, sv.meshHost].filter(Boolean).join(' · ') + (sv.provider && sv.provider !== 'other' ? ' · ' + sv.providerName : '')) : '';
     const c = v.checks || {};
     $('fw').hidden = !(c.due || c.tcp || c.udp) || ['joined', 'gone', 'tampered', 'expired', 'noreport'].includes(v.phase);
-    for (const k of ['tcp', 'udp']) { $(k).className = c[k] || ''; $(k).title = c[k] === 'ok' ? 'reachable' : c[k] === 'fail' ? 'not reachable' : 'checking'; }
+    for (const k of ['tcp', 'udp']) { $(k).className = c[k] || ''; $(k).title = c[k] === 'ok' ? W.reachable : c[k] === 'fail' ? W.unreachable : W.checking; }
     $('fix').hidden = !v.fix;
     $('fw').className = 'box' + (v.fix ? ' bad' : '');
-    if (v.fix) { $('fixhead').textContent = 'Open ' + v.fix.ports + ' in the firewall in front of the server (' + v.fix.name + '):'; $('fixtext').textContent = v.fix.text; }
+    if (v.fix) { $('fixhead').textContent = W.open.replace('{ports}', v.fix.ports).replace('{name}', v.fix.name); $('fixtext').textContent = v.fix.text; }
     $('logbox').hidden = !(v.log && v.log.length); $('log').textContent = (v.log || []).join('\\n');
     $('joinbox').hidden = !v.join;
     if (v.join) {
       $('code').textContent = v.join.code;
-      $('join').firstChild.textContent = 'Join ' + (v.join.host || 'now'); // the server it joins, by its address
+      $('join').firstChild.textContent = v.join.host ? W.join.replace('{host}', v.join.host) : W.joinNow; // the server it joins, by its address
       $('join').hidden = m.trusted && m.joining; $('join').disabled = !!m.joining;
-      $('until').textContent = m.joining ? 'Joining…' : v.join.until ? 'valid until ' + new Date(v.join.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      $('until').textContent = m.joining ? W.joining : v.join.until ? W.until.replace('{time}', new Date(v.join.until).toLocaleTimeString(document.documentElement.lang === 'de' ? 'de-DE' : [], { hour: '2-digit', minute: '2-digit' })) : '';
     }
     $('udt').value = tab === 'cloud' ? m.cloud || '' : m.bash || '';
     $('tcloud').setAttribute('aria-pressed', String(tab === 'cloud')); $('tbash').setAttribute('aria-pressed', String(tab === 'bash'));

@@ -8,6 +8,7 @@ import { amAdmin } from './team.ts';
 import { here, hubLabel, isServerMode, theHub } from './mode.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
+import { serverText, t, useT } from './i18n.ts';
 
 const gb = (mb?: number) => (mb == null ? '?' : (mb / 1024).toFixed(1));
 
@@ -16,11 +17,11 @@ export const AUTO = 'auto';
 /** "Same account and connectors as this Mac · 11.2 of 15.6 GB free · 4 CPUs" */
 export function placeSub(p: Place): string {
   if (p.id === AUTO)
-    return isServerMode() ? 'Taskdesk picks per task: this server when it has room, else another place' : 'Taskdesk picks per task: this computer when it needs your screen, browser or local files, else another place';
+    return isServerMode() ? t('Taskdesk picks per task: this server when it has room, else another place') : t('Taskdesk picks per task: this computer when it needs your screen, browser or local files, else another place');
   const s = p.status;
-  if (!s.ok) return s.error ?? 'Not reachable';
-  const parts = [p.id === 'mac' ? 'Runs here' : p.mac ? 'Your computer: its files, apps, Chrome and Claude setup' : `Same account and connectors as ${here()}`, `${gb(s.memAvailableMb)} of ${gb(s.memTotalMb)} GB free`];
-  if (s.cpus) parts.push(`${s.cpus} CPUs`);
+  if (!s.ok) return s.error ?? t('Not reachable');
+  const parts = [p.id === 'mac' ? t('Runs here') : p.mac ? t('Your computer: its files, apps, Chrome and Claude setup') : t('Same account and connectors as {where}', { where: t(here()) }), t('{free} of {total} GB free', { free: gb(s.memAvailableMb), total: gb(s.memTotalMb) })];
+  if (s.cpus) parts.push(t('{n} CPUs', { n: s.cpus }));
   return parts.join(' · ');
 }
 
@@ -41,10 +42,11 @@ export function usePlaces(open = true) {
   return { places, reload: load, setPlaces };
 }
 
-export const placeName = (places: Place[] | null, id?: string | null) => places?.find((p) => p.id === (id || 'mac'))?.name ?? (id && id !== 'mac' ? id : hubLabel());
+export const placeName = (places: Place[] | null, id?: string | null) => places?.find((p) => p.id === (id || 'mac'))?.name ?? (id && id !== 'mac' ? id : t(hubLabel()));
 
 /** Small list under the composer's place pill (new task). */
 export function PlacePicker({ places, current, onPick, onClose }: { places: Place[]; current: string; onPick: (id: string) => void; onClose: () => void }) {
+  const tr = useT();
   const [active, setActive] = useState(Math.max(0, places.findIndex((p) => p.id === current)));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), []);
@@ -52,7 +54,7 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
     <div
       className="pick right place-pick"
       role="dialog"
-      aria-label="Where the agent runs"
+      aria-label={tr("Where the agent runs")}
       tabIndex={-1}
       ref={ref}
       onKeyDown={(e) => {
@@ -67,13 +69,13 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
         e.preventDefault();
       }}
     >
-      <div className="pick-section">Runs on</div>
+      <div className="pick-section">{tr("Runs on")}</div>
       <div className="pick-list">
         {places.map((p, i) => (
           <button type="button" key={p.id} className={`pick-row place-row ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => onPick(p.id)}>
             {p.id === AUTO ? <span className="svc auto" /> : <span className={`svc ${p.status.ok ? '' : 'bad'}`} />}
             <span className="place-text">
-              <span className="pick-name">{p.name}</span>
+              <span className="pick-name">{serverText(p.name)}</span>
               <span className="pick-path">{placeSub(p)}</span>
             </span>
             {p.id === current ? (
@@ -95,6 +97,7 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
  * Also adds and removes places.
  */
 export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; onClose: () => void; onDone: (message: string) => void }) {
+  const tr = useT();
   const { places: all, reload, setPlaces } = usePlaces();
   // A task runs on one place; Auto is for new tasks only.
   const places = task && all ? all.filter((p) => p.id !== AUTO) : all;
@@ -120,14 +123,14 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
 
   // Instant: the dialog closes and says so at once; the call runs in the background, a failure is flashed.
   const pick = (p: Place) => {
-    if (!task && !admin) return setError('Only an admin can change where new tasks run.');
-    const fail = (e: Error) => onDone(`Could not change the place: ${e.message}`);
+    if (!task && !admin) return setError(tr('Only an admin can change where new tasks run.'));
+    const fail = (e: Error) => onDone(tr('Could not change the place: {error}', { error: e.message }));
     if (task) {
-      onDone(p.id === current ? `Already on ${p.name}.` : `This task runs on ${p.name} from the next message.`);
+      onDone(p.id === current ? tr('Already on {name}.', { name: p.name }) : tr('This task runs on {name} from the next message.', { name: p.name }));
       if (p.id !== current) api.setPlace(task.id, p.id).catch(fail);
     } else {
-      onDone(`New tasks run on ${p.name}.`);
-      if (p.id !== current) record(`New tasks run on ${p.name}`, () => api.defaultPlace(current));
+      onDone(tr('New tasks run on {name}.', { name: p.name }));
+      if (p.id !== current) record(tr('New tasks run on {name}', { name: p.name }), () => api.defaultPlace(current));
       api.defaultPlace(p.id).catch(fail);
     }
   };
@@ -135,7 +138,7 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
   const makeDefault = (p: Place) => {
     setError(null);
     const was = places?.find((x) => x.default)?.id ?? 'mac';
-    if (was !== p.id) record(`New tasks run on ${p.name}`, () => api.defaultPlace(was).then(() => reload()));
+    if (was !== p.id) record(tr('New tasks run on {name}', { name: p.name }), () => api.defaultPlace(was).then(() => reload()));
     setPlaces((l) => l?.map((x) => ({ ...x, default: x.id === p.id })) ?? l);
     api
       .defaultPlace(p.id)
@@ -198,34 +201,34 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
         }}
       >
         <div className="mpage-head">
-          <h2>{task ? 'Where this task runs' : 'Places'}</h2>
+          <h2>{task ? tr('Where this task runs') : tr('Places')}</h2>
           <span className="mrow-fill" />
-          <button type="button" className="btn sm ghost" onClick={() => void reload(true)} data-tip="Check the places again · R">
-            <I.refresh /> Refresh
+          <button type="button" className="btn sm ghost" onClick={() => void reload(true)} data-tip={tr("Check the places again · R")}>
+            <I.refresh /> {tr("Refresh")}
           </button>
           {admin && !adding && (
-            <button type="button" className="btn sm primary" onClick={() => setAdding(true)} data-tip="A machine you reach with SSH (key login), with Claude Code installed and signed in · A">
-              <I.plus /> Add
+            <button type="button" className="btn sm primary" onClick={() => setAdding(true)} data-tip={tr("A machine you reach with SSH (key login), with Claude Code installed and signed in · A")}>
+              <I.plus /> {tr("Add")}
             </button>
           )}
         </div>
-        <div className="mgroup places-list" data-tip={task ? undefined : "Where new tasks run"}>
+        <div className="mgroup places-list" data-tip={task ? undefined : tr("Where new tasks run")}>
           {task && (
-            <div className="mgroup-head" data-tip="A move starts a new session there with a handover of the chat; only pushed work is there">
-              A move starts a new session with a handover of the chat
+            <div className="mgroup-head" data-tip={tr("A move starts a new session there with a handover of the chat; only pushed work is there")}>
+              {tr("A move starts a new session with a handover of the chat")}
             </div>
           )}
           {places === null && (
             <div className="mrow muted">
-              <span className="spin sm" /> Checking the places…
+              <span className="spin sm" /> {tr("Checking the places…")}
             </div>
           )}
           {list.map((p, i) => {
             const items: Item[] = [
-              ...(task && !p.default && !p.mac && admin ? [{ label: 'Default for new tasks', keys: 'D', run: () => void makeDefault(p) }] : []),
-              ...(p.ssh && p.tasks === 0 && admin ? [{ label: 'Remove', danger: true, confirm: 'Click again to remove', run: () => void remove(p) }] : []),
+              ...(task && !p.default && !p.mac && admin ? [{ label: tr('Default for new tasks'), keys: 'D', run: () => void makeDefault(p) }] : []),
+              ...(p.ssh && p.tasks === 0 && admin ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => void remove(p) }] : []),
             ];
-            const sub = p.ssh ? `ssh ${p.ssh}` : p.mac ? 'Your computer' : '';
+            const sub = p.ssh ? `ssh ${p.ssh}` : p.mac ? tr('Your computer') : '';
             return (
               <div
                 key={p.id}
@@ -238,12 +241,12 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
               >
                 <div className="mrow-main">
                   {p.id === AUTO ? <span className="svc auto" /> : <span className={`svc ${p.status.ok ? '' : 'bad'}`} />}
-                  <span className="mrow-name">{p.name}</span>
-                  {p.id === current && <span className="badge now">{task ? 'This task' : 'New tasks'}</span>}
-                  {task && p.default && p.id !== current && <span className="badge">New tasks</span>}
-                  {!p.status.ok && <span className="badge bad">Not reachable</span>}
+                  <span className="mrow-name">{serverText(p.name)}</span>
+                  {p.id === current && <span className="badge now">{task ? tr('This task') : tr('New tasks')}</span>}
+                  {task && p.default && p.id !== current && <span className="badge">{tr("New tasks")}</span>}
+                  {!p.status.ok && <span className="badge bad">{tr("Not reachable")}</span>}
                   <span className="mrow-fill" />
-                  <span className="mrow-usage">{p.id === AUTO ? 'Picks per task' : p.status.ok ? `${gb(p.status.memAvailableMb)} GB free · ${p.tasks === 1 ? '1 task' : `${p.tasks} tasks`}` : ''}</span>
+                  <span className="mrow-usage">{p.id === AUTO ? tr('Picks per task') : p.status.ok ? `${tr('{n} GB free', { n: gb(p.status.memAvailableMb) })} · ${p.tasks === 1 ? tr('1 task') : tr('{n} tasks', { n: p.tasks })}` : ''}</span>
                   <span onClick={(e) => e.stopPropagation()}>
                     <RowMenu label={p.name} items={items} />
                   </span>
@@ -256,22 +259,22 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
             <div className="mrow">
               <div className="mrow-form models-edit place-add">
                 <label>
-                  Name
-                  <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Agent host" spellCheck={false} />
+                  {tr("Name")}
+                  <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("Agent host")} spellCheck={false} />
                 </label>
                 {!isServerMode() && (
-                  <p className="muted">A place is one more machine for agents. A Taskdesk server is not added here: join it with the link its setup gave you (File › Change Server…).</p>
+                  <p className="muted">{tr("A place is one more machine for agents. A Taskdesk server is not added here: join it with the link its setup gave you (File › Change Server…).")}</p>
                 )}
                 <label>
-                  SSH host (alias from ~/.ssh/config or user@host)
+                  {tr("SSH host (alias from ~/.ssh/config or user@host)")}
                   <input value={ssh} onChange={(e) => setSsh(e.target.value)} placeholder="my-server" spellCheck={false} />
                 </label>
                 <div className="mrow-actions">
                   <button type="button" className="btn sm ghost" onClick={() => setAdding(false)}>
-                    Cancel <kbd>esc</kbd>
+                    {tr("Cancel")} <kbd>esc</kbd>
                   </button>
                   <button type="button" className="btn sm primary" disabled={busy || !name.trim() || !ssh.trim()} onClick={() => void add()}>
-                    {busy ? <span className="spin sm light" /> : 'Add and check'} <kbd>↵</kbd>
+                    {busy ? <span className="spin sm light" /> : tr('Add and check')} <kbd>↵</kbd>
                   </button>
                 </div>
               </div>
@@ -281,10 +284,10 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
         {error && <div className="field-error">{error}</div>}
         <div className="dialog-bar">
           <span className="composer-hint">
-            <span className="hint-item"><kbd>1</kbd>–<kbd>9</kbd> {task ? 'move' : 'pick'}</span>
-            {task && admin && <span className="hint-item"><kbd>D</kbd> default</span>}
-            {admin && <span className="hint-item"><kbd>A</kbd> add</span>}
-            <span className="hint-item"><kbd>R</kbd> check again</span>
+            <span className="hint-item"><kbd>1</kbd>–<kbd>9</kbd> {task ? tr('move') : tr('pick')}</span>
+            {task && admin && <span className="hint-item"><kbd>D</kbd> {tr('default')}</span>}
+            {admin && <span className="hint-item"><kbd>A</kbd> {tr('add')}</span>}
+            <span className="hint-item"><kbd>R</kbd> {tr('check again')}</span>
           </span>
           <CloseButton onClose={onClose} />
         </div>

@@ -7,6 +7,7 @@ import { useState, type RefObject } from "react";
 import { CATALOG, CATALOG_GROUPS, HOW_TEXT, connectedAs, logoOf, type CatalogEntry, type CatalogGroup } from "./connectorCatalog.ts";
 import { I } from "./icons.tsx";
 import { Select } from "./ui.tsx";
+import { useT } from "./i18n.ts";
 
 /** A key the page asks for right after Connect (a connector that waits for its API key). */
 export type KeyAsk = { entry: string; key: string; help?: string };
@@ -30,6 +31,8 @@ function Logo({ e }: { e: CatalogEntry }) {
   );
 }
 
+// English (the keys); translated where they show.
+// i18n-ignore
 const SHORT_HOW: Record<CatalogEntry["how"], string> = { login: "Sign-in", key: "API key", app: "Own app", account: "Account", none: "No sign-in" };
 
 export function ConnectorCatalog({
@@ -54,12 +57,13 @@ export function ConnectorCatalog({
   searchRef?: RefObject<HTMLInputElement | null>;
   rowNote?: RowNote | null;
 }) {
+  const tr = useT();
   const [q, setQ] = useState("");
   const [group, setGroup] = useState<"all" | "popular" | CatalogGroup>("all");
   const [value, setValue] = useState("");
   const query = q.trim().toLowerCase();
   const isUrl = /^https?:\/\//i.test(q.trim());
-  const match = (e: CatalogEntry) => !query || `${e.title} ${e.about}`.toLowerCase().includes(query);
+  const match = (e: CatalogEntry) => !query || `${e.title} ${e.about} ${tr(e.about)}`.toLowerCase().includes(query);
   const inGroup = (e: CatalogEntry) => group === "all" || (group === "popular" ? !!e.popular : e.group === group);
   const isOn = (e: CatalogEntry) => !!connectedAs(e, connected);
   const shown = CATALOG.filter((e) => match(e) && inGroup(e));
@@ -68,12 +72,12 @@ export function ConnectorCatalog({
     if (isOn(e))
       return (
         <span className="cc-on">
-          <I.check /> Connected
+          <I.check /> {tr("Connected")}
         </span>
       );
     return (
-      <button type="button" className="btn sm primary cc-connect" disabled={!!busy} onClick={() => onConnect(e)} data-tip={HOW_TEXT[e.how]}>
-        {busy === e.id ? (e.how === "login" ? "Signing in…" : "Connecting…") : "Connect"}
+      <button type="button" className="btn sm primary cc-connect" disabled={!!busy} onClick={() => onConnect(e)} data-tip={tr(HOW_TEXT[e.how])}>
+        {busy === e.id ? (e.how === "login" ? tr("Signing in…") : tr("Connecting…")) : tr("Connect")}
       </button>
     );
   };
@@ -81,7 +85,7 @@ export function ConnectorCatalog({
     keyAsk?.entry === e.id && (
       <div className="cc-key">
         <span>
-          {keyAsk.help ?? `Paste the ${e.title} API key.`} It goes into your key store; it never shows again.
+          {keyAsk.help ? tr(keyAsk.help) : tr("Paste the {name} API key.", { name: e.title })} {tr("It goes into your key store; it never shows again.")}
         </span>
         <span className="cc-key-row">
           <input
@@ -96,10 +100,10 @@ export function ConnectorCatalog({
             aria-label={keyAsk.key}
           />
           <button type="button" className="btn sm ghost" onClick={onKeyCancel}>
-            Later
+            {tr("Later")}
           </button>
           <button type="button" className="btn sm primary" disabled={!value} onClick={() => (onKey?.(value), setValue(""))}>
-            Save <kbd>↵</kbd>
+            {tr("Save")} <kbd>↵</kbd>
           </button>
         </span>
       </div>
@@ -110,10 +114,10 @@ export function ConnectorCatalog({
         <Logo e={e} />
         <span className="cc-text">
           <b>{e.title}</b>
-          <span>{e.about}</span>
+          <span>{tr(e.about)}</span>
         </span>
-        <span className="badge cc-how" data-tip={HOW_TEXT[e.how]}>
-          {SHORT_HOW[e.how]}
+        <span className="badge cc-how" data-tip={tr(HOW_TEXT[e.how])}>
+          {tr(SHORT_HOW[e.how])}
         </span>
         {button(e)}
       </div>
@@ -122,8 +126,8 @@ export function ConnectorCatalog({
         <div className={`cc-note ${rowNote.ok ? "ok" : "bad"}`} role="status">
           <span>{rowNote.text}</span>
           {rowNote.agent && (
-            <button type="button" className="btn sm" onClick={rowNote.agent} data-tip="A Taskdesk task connects it for you">
-              Let an agent do it
+            <button type="button" className="btn sm" onClick={rowNote.agent} data-tip={tr("A Taskdesk task connects it for you")}>
+              {tr("Let an agent do it")}
             </button>
           )}
         </div>
@@ -133,14 +137,14 @@ export function ConnectorCatalog({
   // One list: grouped while nothing narrows it, else one block of results.
   const blocks: [string, CatalogEntry[]][] =
     group === "all" && !query
-      ? CATALOG_GROUPS.map((g) => [g.title, shown.filter((e) => e.group === g.id)])
-      : [[query ? `Results for “${q.trim()}”` : group === "popular" ? "Popular" : (CATALOG_GROUPS.find((g) => g.id === group)?.title ?? ""), shown]];
+      ? CATALOG_GROUPS.map((g) => [tr(g.title), shown.filter((e) => e.group === g.id)])
+      : [[query ? tr("Results for “{q}”", { q: q.trim() }) : group === "popular" ? tr("Popular") : tr(CATALOG_GROUPS.find((g) => g.id === group)?.title ?? ""), shown]];
   const searchAll = () => q.trim() && onSearchAll?.(q.trim());
 
   return (
     <div className="cc cc-list">
       <div className="cc-head">
-        <div className="mgroup-head">Connect a service</div>
+        <div className="mgroup-head">{tr("Connect a service")}</div>
       </div>
       <div className="cc-bar">
         <label className="cc-search">
@@ -153,8 +157,8 @@ export function ConnectorCatalog({
               if (e.key === "Escape" && q) (e.preventDefault(), e.stopPropagation(), setQ(""));
               if (e.key === "Enter" && onSearchAll) (e.preventDefault(), searchAll());
             }}
-            placeholder={onSearchAll ? `Search ${CATALOG.length} services, or paste a connector URL` : `Search ${CATALOG.length} services`}
-            aria-label="Search services"
+            placeholder={onSearchAll ? tr("Search {n} services, or paste a connector URL", { n: CATALOG.length }) : tr("Search {n} services", { n: CATALOG.length })}
+            aria-label={tr("Search services")}
             spellCheck={false}
           />
         </label>
@@ -162,18 +166,18 @@ export function ConnectorCatalog({
           className="cc-group-pick"
           value={group}
           onChange={(v) => setGroup(v as typeof group)}
-          ariaLabel="Group"
-          tip="Show one group"
+          ariaLabel={tr("Group")}
+          tip={tr("Show one group")}
           options={[
-            { value: "all", label: "All groups" },
-            { value: "popular", label: "Popular" },
-            ...CATALOG_GROUPS.map((g) => ({ value: g.id, label: `${g.title} (${CATALOG.filter((e) => e.group === g.id).length})`, short: g.title })),
+            { value: "all", label: tr("All groups") },
+            { value: "popular", label: tr("Popular") },
+            ...CATALOG_GROUPS.map((g) => ({ value: g.id, label: `${tr(g.title)} (${CATALOG.filter((e) => e.group === g.id).length})`, short: tr(g.title) })),
           ]}
         />
       </div>
       {mine.length > 0 && !query && group === "all" && (
-        <div className="cc-mine" aria-label="Connected">
-          <span className="cc-mine-label">Connected</span>
+        <div className="cc-mine" aria-label={tr("Connected")}>
+          <span className="cc-mine-label">{tr("Connected")}</span>
           {mine.map((e) => (
             <span className="cc-pill" key={e.id}>
               <Logo e={e} />
@@ -194,10 +198,10 @@ export function ConnectorCatalog({
         ))}
       {(query || isUrl) && (
         <div className="cc-more">
-          {!shown.length && <span>No service in the list matches.</span>}
+          {!shown.length && <span>{tr("No service in the list matches.")}</span>}
           {onSearchAll && (
             <button type="button" className="btn sm" onClick={searchAll}>
-              {isUrl ? "Add this URL" : `Search all connectors for “${q.trim()}”`} <kbd>↵</kbd>
+              {isUrl ? tr("Add this URL") : tr("Search all connectors for “{q}”", { q: q.trim() })} <kbd>↵</kbd>
             </button>
           )}
         </div>

@@ -56,6 +56,8 @@ const calls = {
   // Approval cards: open the passkey page of another site in a small window, and close it after the approval.
   openApproval: (url) => ipcRenderer.invoke('approval:open', String(url)),
   closeApproval: (url) => ipcRenderer.invoke('approval:close', String(url)),
+  // The page's language (web/i18n.ts, at start and on every change): the app's menus and dialogs follow it (i18n.cjs).
+  setLanguage: (lang) => ipcRenderer.send('app:lang', String(lang)),
 };
 
 contextBridge.exposeInMainWorld(

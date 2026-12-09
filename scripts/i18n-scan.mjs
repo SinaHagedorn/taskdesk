@@ -11,7 +11,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const T_CALLS = new Set(['t', 'tr', 'translate', 'tn', 'tNodes', 'translateNodes']);
 const ATTRS = new Set(['title', 'placeholder', 'aria-label', 'alt', 'label', 'data-tip', 'hint', 'tip', 'emptyText', 'sub', 'desc', 'heading', 'empty']);
 // Names and words that read the same in German: never flagged alone.
-const SAME = /^(Taskdesk|GitHub|Google|Microsoft|Apple|Slack|Telegram|Discord|WhatsApp|Linear|Claude|Claude Code|Codex|OpenRouter|Ollama|LM Studio|Chrome|Safari|Tailscale|iPhone|iPad|Android|Mac|Windows|Linux|OK|ID|URL|API|PR|CI|SSH|Opus|Sonnet|Haiku|Antigravity|Google Antigravity|OpenAI|E-?[Mm]ail|Bots?|Workflows?|To-dos?|Inbox|Passkey|Esc|Enter|Tab|Shift|Cmd|Ctrl|Alt|Option|esc|cron|Markdown|HTML|JSON|PDF|SVG|QR|1Password|Bitwarden|KeePassXC|Cua Driver|Touch ID|Face ID|Gmail|Notion|Sentry|Stripe|Cloudflare|Headscale|Xcode|TestFlight|Electron|Node|pnpm|git|gh|Admin|admin|Beta|beta|Stable|stable|Edge|edge|Status|Team|Workflow|Flows|Limit|Live|Online|Offline|offline|online|Start|Stop|Name|Tags?|Labels?|Backlog|Board|Details|Chat|Agent|Agents|Server|Browser|Terminal|Model|Modell|Login|Logins|Token|Tokens|Cache|Push|Web Push)$/;
+const SAME = /^(Taskdesk|GitHub|Google|Microsoft|Apple|Slack|Telegram|Discord|WhatsApp|Linear|Claude|Claude Code|Codex|OpenRouter|Ollama|LM Studio|Chrome|Safari|Tailscale|iPhone|iPad|Android|Mac|Windows|Linux|OK|ID|URL|API|PR|CI|SSH|Opus|Sonnet|Haiku|Antigravity|Google Antigravity|OpenAI|E-?[Mm]ail|Bots?|Workflows?|To-dos?|Inbox|Passkey|Esc|Enter|Tab|Shift|Cmd|Ctrl|Alt|Option|esc|cron|Markdown|HTML|JSON|PDF|SVG|QR|1Password|Bitwarden|KeePassXC|Cua Driver|Touch ID|Face ID|Gmail|Notion|Sentry|Stripe|Cloudflare|Headscale|Xcode|TestFlight|Electron|Node|pnpm|git|gh|Admin|admin|Beta|beta|Stable|stable|Edge|edge|Status|Team|Workflow|Flows|Limit|Live|Online|Offline|offline|online|Name|Tags?|Labels?|Backlog|Board|Details|Chat|Agent|Agents|Server|Browser|Terminal|Model|Modell|Login|Logins|Token|Tokens|Cache|Push|Web Push)$/;
 
 const letters = (s) => /[A-Za-z]{2,}/.test(s);
 function flagged(text) {
@@ -37,7 +37,7 @@ function children(n) {
 }
 const calleeName = (c) => (c.type === 'Identifier' ? c.name : c.type === 'MemberExpression' && c.property?.type === 'Identifier' ? c.property.name : '');
 // Calls whose string arguments the person reads (toasts, confirms, errors).
-const UI_CALLS = new Set(['flash', 'toast', 'notify', 'confirm', 'alert', 'prompt', 'setError', 'setErr', 'setMsg', 'setMessage', 'setStatus', 'setNote', 'setHint', 'say', 'showToast', 'fail', 'setFlash', 'setInfo', 'setWarn', 'setProblem']);
+const UI_CALLS = new Set(['flash', 'flashNote', 'current', 'setToast', 'record', 'recordCant', 'undoable', 'cant', 'toast', 'notify', 'confirm', 'alert', 'prompt', 'setError', 'setErr', 'setMsg', 'setMessage', 'setStatus', 'setNote', 'setHint', 'say', 'showToast', 'fail', 'setFlash', 'setInfo', 'setWarn', 'setProblem']);
 // Object properties that hold UI text (command lists, menus, steps).
 const PROPS = new Set(['label', 'title', 'text', 'hint', 'desc', 'description', 'placeholder', 'sub', 'help', 'tip', 'body', 'empty', 'heading', 'summary', 'detail', 'blurb', 'caption', 'subtitle', 'question', 'confirm', 'cta', 'button', 'action', 'lead', 'what', 'why', 'how', 'note', 'message', 'msg', 'name']);
 const PASS = new Set(['ConditionalExpression', 'LogicalExpression', 'ParenthesizedExpression', 'TemplateLiteral', 'TSAsExpression', 'TSNonNullExpression']);

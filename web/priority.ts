@@ -43,8 +43,8 @@ export function priorityLeft(t: HasPriority, now = Date.now()): string | null {
 
 /** The choices of the priority menu (minutes; 0 = until turned off). */
 export const PRIORITY_CHOICES: { label: string; minutes: number }[] = [
-  { label: 'Until I turn it off', minutes: 0 },
-  { label: 'For 1 hour', minutes: 60 },
-  { label: 'For 2 hours', minutes: 120 },
-  { label: 'For 4 hours', minutes: 240 },
+  { label: 'Until I turn it off', minutes: 0 }, // i18n-ignore (translated at render)
+  { label: 'For 1 hour', minutes: 60 }, // i18n-ignore (translated at render)
+  { label: 'For 2 hours', minutes: 120 }, // i18n-ignore (translated at render)
+  { label: 'For 4 hours', minutes: 240 }, // i18n-ignore (translated at render)
 ];

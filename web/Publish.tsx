@@ -5,8 +5,10 @@ import { useEffect, useState } from "react";
 import { api, type PublishedPage } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Button, IconButton } from "./ui/parts.tsx";
+import { useT } from "./i18n.ts";
 
 export function PublishButton({ taskId, title, event }: { taskId: string; title: string; event: string }) {
+  const tr = useT();
   const [available, setAvailable] = useState(false);
   const [page, setPage] = useState<PublishedPage | null>(null);
   const [open, setOpen] = useState(false);
@@ -60,49 +62,49 @@ export function PublishButton({ taskId, title, event }: { taskId: string; title:
   };
   return (
     <span className="wdg-pub-wrap">
-      <Button size="sm" variant={page ? "outline" : "primary"} onClick={() => setOpen((o) => !o)} aria-expanded={open} tip={page ? "Published · anyone with the link can open it" : "Publish: a public link to this page"}>
-        {page ? "Published" : "Publish"}
+      <Button size="sm" variant={page ? "outline" : "primary"} onClick={() => setOpen((o) => !o)} aria-expanded={open} tip={page ? tr("Published · anyone with the link can open it") : tr("Publish: a public link to this page")}>
+        {page ? tr("Published") : tr("Publish")}
       </Button>
       {open && (
-        <section className="wdg-pub" aria-label="Publish">
+        <section className="wdg-pub" aria-label={tr("Publish")}>
           {!page ? (
             <>
-              <p>Publishing makes this page public. Anyone with the link can open it.</p>
+              <p>{tr("Publishing makes this page public. Anyone with the link can open it.")}</p>
               <Button size="sm" variant="primary" disabled={busy} onClick={publish}>
-                {busy ? "Making it public…" : "Make public"}
+                {busy ? tr("Making it public…") : tr("Make public")}
               </Button>
             </>
           ) : sure ? (
             <>
-              <p>Unpublish? Its link stops working and every published version is deleted.</p>
+              <p>{tr("Unpublish? Its link stops working and every published version is deleted.")}</p>
               <div className="wdg-pub-row">
-                <Button size="sm" onClick={() => setSure(false)}>Cancel</Button>
+                <Button size="sm" onClick={() => setSure(false)}>{tr("Cancel")}</Button>
                 <Button size="sm" variant="danger" disabled={busy} onClick={unpublish}>
-                  {busy ? "Unpublishing…" : "Unpublish"}
+                  {busy ? tr("Unpublishing…") : tr("Unpublish")}
                 </Button>
               </div>
             </>
           ) : (
             <>
-              <p>Public: anyone with the link can open it.</p>
+              <p>{tr("Public: anyone with the link can open it.")}</p>
               <div className="wdg-pub-link">
                 <a href={page.url} target="_blank" rel="noreferrer">{page.url}</a>
-                <IconButton size="sm" label="Copy link" onClick={() => copy(page.url, "latest")}>
+                <IconButton size="sm" label={tr("Copy link")} onClick={() => copy(page.url, "latest")}>
                   {copied === "latest" ? <I.check /> : <I.copy />}
                 </IconButton>
               </div>
               {mine ? (
                 <Button size="sm" onClick={() => copy(mine.url, "version")}>
-                  {copied === "version" ? "Copied" : `Copy link to version ${mine.n}`}
+                  {copied === "version" ? tr("Copied") : tr("Copy link to version {n}", { n: mine.n })}
                 </Button>
               ) : (
                 <Button size="sm" variant="primary" disabled={busy} onClick={publish}>
-                  {busy ? "Making it public…" : "Make this version public"}
+                  {busy ? tr("Making it public…") : tr("Make this version public")}
                 </Button>
               )}
               <div className="wdg-pub-row">
-                <span className="wdg-pub-n">{page.versions.length === 1 ? "1 version" : `${page.versions.length} versions`}</span>
-                <Button size="sm" variant="ghost" onClick={() => setSure(true)}>Unpublish</Button>
+                <span className="wdg-pub-n">{page.versions.length === 1 ? tr("1 version") : tr("{n} versions", { n: page.versions.length })}</span>
+                <Button size="sm" variant="ghost" onClick={() => setSure(true)}>{tr("Unpublish")}</Button>
               </div>
             </>
           )}

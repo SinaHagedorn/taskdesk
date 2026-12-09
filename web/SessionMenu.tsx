@@ -2,6 +2,7 @@
 // folders). Rename and Delete ask inside the menu, so no dialog opens. Styled like the folder menu (SideSort).
 import { useEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
+import { useT } from './i18n.ts';
 
 export type SessionMenuProps = {
   at: { x: number; y: number };
@@ -21,6 +22,7 @@ export type SessionMenuProps = {
 };
 
 export function SessionMenu(p: SessionMenuProps) {
+  const tr = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<'menu' | 'rename' | 'delete'>('menu');
   const [name, setName] = useState(p.title);
@@ -50,13 +52,13 @@ export function SessionMenu(p: SessionMenuProps) {
     <div className="side-sort-menu fixed row-menu" role="menu" ref={ref} style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}>
       {step === 'menu' && (
         <>
-          {item(p.unread ? 'Mark as read' : 'Mark as unread', p.unread ? <I.check /> : <I.message />, run(p.onUnread))}
-          {p.onPin && item(p.pinned ? 'Unpin' : 'Pin', <I.pin />, run(p.onPin))}
-          {item('Rename', <I.pencil />, () => setStep('rename'), { off: !p.can.rename })}
-          {p.onFolder && item('Move to folder…', <I.folder />, () => (p.onFolder?.(), onClose()))}
+          {item(p.unread ? tr('Mark as read') : tr('Mark as unread'), p.unread ? <I.check /> : <I.message />, run(p.onUnread))}
+          {p.onPin && item(p.pinned ? tr('Unpin') : tr('Pin'), <I.pin />, run(p.onPin))}
+          {item(tr('Rename'), <I.pencil />, () => setStep('rename'), { off: !p.can.rename })}
+          {p.onFolder && item(tr('Move to folder…'), <I.folder />, () => (p.onFolder?.(), onClose()))}
           <div className="side-sort-sep" />
-          {item(p.archived ? 'Unarchive' : 'Archive', p.archived ? <I.unarchive /> : <I.archive />, run(p.onArchive), { off: !p.can.archive })}
-          {item('Delete…', <I.trash />, () => setStep('delete'), { off: !p.can.delete, danger: true })}
+          {item(p.archived ? tr('Unarchive') : tr('Archive##verb'), p.archived ? <I.unarchive /> : <I.archive />, run(p.onArchive), { off: !p.can.archive })}
+          {item(tr('Delete…'), <I.trash />, () => setStep('delete'), { off: !p.can.delete, danger: true })}
         </>
       )}
       {step === 'rename' && (
@@ -69,20 +71,20 @@ export function SessionMenu(p: SessionMenuProps) {
             onClose();
           }}
         >
-          <div className="side-sort-label">Rename</div>
-          <input className="side-sort-input" autoFocus value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} aria-label="Task name" />
+          <div className="side-sort-label">{tr("Rename")}</div>
+          <input className="side-sort-input" autoFocus value={name} onChange={(e) => setName(e.target.value)} onFocus={(e) => e.currentTarget.select()} aria-label={tr("Task name")} />
         </form>
       )}
       {step === 'delete' && (
         <div className="row-menu-form">
-          <div className="side-sort-label">Delete this task for good?</div>
+          <div className="side-sort-label">{tr("Delete this task for good?")}</div>
           <button type="button" role="menuitem" className="danger" onClick={run(p.onDelete)} autoFocus>
             <I.trash />
-            <span>Delete</span>
+            <span>{tr("Delete")}</span>
           </button>
           <button type="button" role="menuitem" onClick={() => setStep('menu')}>
             <I.back />
-            <span>Cancel</span>
+            <span>{tr("Cancel")}</span>
           </button>
         </div>
       )}

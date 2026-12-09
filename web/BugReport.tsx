@@ -11,6 +11,7 @@ import {
   type Parts,
 } from "./bugreport.ts";
 import { CloseButton } from "./surface.tsx";
+import { useT, useTN } from "./i18n.ts";
 
 export type ReportOpen = {
   task: string | null;
@@ -37,6 +38,8 @@ export function BugReport({
   /** Taken to GitHub: the new task that does it (opened by App). Without it (the crash screen) only Send privately. */
   onGithub?: (task: string) => void;
 }) {
+  const tr = useT();
+  const tn = useTN();
   const [kind, setKind] = useState<"bug" | "idea">(open.kind ?? "bug");
   const [text, setText] = useState("");
   const [contact, setContact] = useState("");
@@ -99,7 +102,7 @@ export function BugReport({
         setSending(r.sending);
       })
       .catch((e) =>
-        setPreview(`Could not build the preview: ${(e as Error).message}`),
+        setPreview(tr("Could not build the preview: {error}", { error: (e as Error).message })),
       );
   // The preview follows every change while it is open.
   useEffect(() => {
@@ -168,11 +171,11 @@ export function BugReport({
       <div
         className="dialog bug-dialog"
         role="dialog"
-        aria-label="Report a bug"
+        aria-label={tr("Report a bug")}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="bug-head">
-          <h2>{kind === "bug" ? "Report a bug" : "Share an idea"}</h2>
+          <h2>{kind === "bug" ? tr("Report a bug") : tr("Share an idea")}</h2>
           <div className="seg" role="tablist">
             <button
               type="button"
@@ -181,7 +184,7 @@ export function BugReport({
               className={kind === "bug" ? "on" : ""}
               onClick={() => setKind("bug")}
             >
-              Bug
+              {tr("Bug")}
             </button>
             <button
               type="button"
@@ -190,18 +193,15 @@ export function BugReport({
               className={kind === "idea" ? "on" : ""}
               onClick={() => setKind("idea")}
             >
-              Idea
+              {tr("Idea")}
             </button>
           </div>
           <CloseButton onClose={onClose} />
         </div>
         <p className="dialog-lede">
-          Goes to the Taskdesk team. Keys, emails, names and addresses are
-          masked
           {open.task
-            ? "; nothing you or the agent wrote in the task goes along"
-            : ""}
-          .
+            ? tr("Goes to the Taskdesk team. Keys, emails, names and addresses are masked; nothing you or the agent wrote in the task goes along.")
+            : tr("Goes to the Taskdesk team. Keys, emails, names and addresses are masked.")}
         </p>
         {(summary ?? open.crash) && (
           <p className="bug-summary">{summary ?? open.crash}</p>
@@ -215,21 +215,21 @@ export function BugReport({
           placeholder={
             kind === "bug"
               ? open.task || open.offer
-                ? "What were you doing? (optional)"
-                : "What happened, and what did you expect?"
-              : "What would make Taskdesk better for you?"
+                ? tr("What were you doing? (optional)")
+                : tr("What happened, and what did you expect?")
+              : tr("What would make Taskdesk better for you?")
           }
           maxLength={5000}
           rows={5}
         />
         <div className="fields">
           <label>
-            Email for a reply (optional)
+            {tr("Email for a reply (optional)")}
             <input
               type="email"
               value={contact}
               onChange={(e) => setContact(e.target.value)}
-              placeholder="name@example.com"
+              placeholder="name@example.com" // i18n-ignore
               spellCheck={false}
             />
           </label>
@@ -242,13 +242,13 @@ export function BugReport({
               disabled={shot === null}
               onChange={() => toggle("screenshot")}
             />
-            <span>Screenshot</span>
-            {shot === "taking" && <span className="hint">taking…</span>}
-            {shot === null && <span className="hint">not available</span>}
+            <span>{tr("Screenshot")}</span>
+            {shot === "taking" && <span className="hint">{tr("taking…")}</span>}
+            {shot === null && <span className="hint">{tr("not available")}</span>}
             {typeof shot === "string" && shot !== "taking" && (
               <img
                 src={shot}
-                alt="The screenshot that goes along"
+                alt={tr("The screenshot that goes along")}
                 className={parts.screenshot ? "" : "off"}
               />
             )}
@@ -260,7 +260,7 @@ export function BugReport({
                 checked={parts.system}
                 onChange={() => toggle("system")}
               />{" "}
-              <span>Versions and system</span>
+              <span>{tr("Versions and system")}</span>
             </label>
             <label className="bug-part">
               <input
@@ -268,7 +268,7 @@ export function BugReport({
                 checked={parts.errors}
                 onChange={() => toggle("errors")}
               />{" "}
-              <span>Errors and logs</span>
+              <span>{tr("Errors and logs")}</span>
             </label>
             {open.task && (
               <label className="bug-part">
@@ -277,7 +277,7 @@ export function BugReport({
                   checked={parts.steps}
                   onChange={() => toggle("steps")}
                 />{" "}
-                <span>This task’s steps</span>
+                <span>{tr("This task’s steps")}</span>
               </label>
             )}
           </div>
@@ -288,32 +288,36 @@ export function BugReport({
           onClick={() => setShowPreview((v) => !v)}
           aria-expanded={showPreview}
         >
-          {showPreview ? "Hide what is sent" : "See what is sent"}
+          {showPreview ? tr("Hide what is sent") : tr("See what is sent")}
         </button>
         {showPreview && (
-          <pre className="bug-preview">{preview ?? "Building…"}</pre>
+          <pre className="bug-preview">{preview ?? tr("Building…")}</pre>
         )}
         {onGithub && (
           <p className="bug-github">
-            <b>Preferred: GitHub.</b> A new task opens a public issue in{" "}
-            <code>{gh?.repo ?? "taskdeskdev/taskdesk"}</code> and, when it can, a pull request with the fix; you see
-            the text first{gh && !gh.login ? " and sign in to GitHub" : ""}. The screenshot only goes along privately.
+            {tn(
+              gh && !gh.login
+                ? "{pref} A new task opens a public issue in {repo} and, when it can, a pull request with the fix; you see the text first and sign in to GitHub. The screenshot only goes along privately."
+                : "{pref} A new task opens a public issue in {repo} and, when it can, a pull request with the fix; you see the text first. The screenshot only goes along privately.",
+              { pref: <b>{tr("Preferred: GitHub.")}</b>, repo: <code>{gh?.repo ?? "taskdeskdev/taskdesk"}</code> }, // i18n-ignore
+            )}
           </p>
         )}
         {!sending && (
           <p className="hint">
-            Sending is off on this {desktop() ? "computer" : "server"}{" "}
-            (TASKDESK_REPORT_URL=off): the report is kept here.
+            {desktop()
+              ? tr("Sending is off on this computer (TASKDESK_REPORT_URL=off): the report is kept here.")
+              : tr("Sending is off on this server (TASKDESK_REPORT_URL=off): the report is kept here.")}
           </p>
         )}
         {error && <div className="field-error">{error}</div>}
         <div className="dialog-bar">
           <span className="composer-hint">
             <kbd>⌘</kbd>
-            <kbd>↵</kbd> {onGithub ? "GitHub" : "send"}
+            <kbd>↵</kbd> {onGithub ? "GitHub" : tr("send")}
           </span>
           <button type="button" className="btn ghost" onClick={onClose}>
-            Cancel
+            {tr("Cancel")}
           </button>
           <button
             type="button"
@@ -321,9 +325,9 @@ export function BugReport({
             disabled={!ready}
             onClick={() => void send()}
             data-testid="bug-send"
-            title={onGithub ? "Only to the Taskdesk team, not public (⌘⇧↵)" : "Send (⌘↵)"}
+            title={onGithub ? tr("Only to the Taskdesk team, not public (⌘⇧↵)") : tr("Send (⌘↵)")}
           >
-            {busy ? "Sending…" : onGithub ? "Send privately" : "Send"}
+            {busy ? tr("Sending…") : onGithub ? tr("Send privately") : tr("Send")}
           </button>
           {onGithub && (
             <button
@@ -332,9 +336,9 @@ export function BugReport({
               disabled={!canSend(text, open.task, open.offer, !!open.crash) || busy}
               onClick={() => void github()}
               data-testid="bug-github"
-              title="An agent opens the issue and, when it can, the fix (⌘↵)"
+              title={tr("An agent opens the issue and, when it can, the fix (⌘↵)")}
             >
-              Take it to GitHub
+              {tr("Take it to GitHub")}
             </button>
           )}
         </div>

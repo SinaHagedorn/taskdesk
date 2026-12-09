@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, type Upload } from './api.ts';
 import { I } from './icons.tsx';
+import { useT } from './i18n.ts';
 import { Lightbox, mediaSrc } from './Lightbox.tsx';
 import { dropSpot, fileLine, moveRef, plainRefs, refParts, snapSelection } from './imagerefs.ts';
 import { pickBlock, pickName, type Picked } from './picker.ts';
@@ -46,6 +47,7 @@ const revoke = (url?: string) => url?.startsWith('blob:') && URL.revokeObjectURL
 /** Files the person drops, pastes or picks for a message. They upload at once; the message then names their paths
  *  (images with their number, so "[image #2]" in the text names one file). */
 export function useAttachments(hooks: RefHooks = {}, keep?: string) {
+  const tr = useT();
   const hooksRef = useRef(hooks);
   hooksRef.current = hooks;
   const [items, setItems] = useState<Item[]>(() => readKept(keep));
@@ -68,7 +70,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
     for (const file of Array.from(files ?? [])) {
       const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const preview = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
-      setItems((list) => [...list, { key, name: file.name || 'Pasted image', size: file.size, preview, ...(opts.pick ? { pick: opts.pick } : {}) }]);
+      setItems((list) => [...list, { key, name: file.name || tr('Pasted image'), size: file.size, preview, ...(opts.pick ? { pick: opts.pick } : {}) }]);
       if (preview) hooksRef.current.onImage?.(++imageCount.current);
       const p = api.upload(file).then(
         (u) => (setItems((list) => list.map((it) => (it.key === key ? { ...it, upload: u } : it))), u),
@@ -216,20 +218,20 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const chips = items.length ? (
     <div className="attach-row">
       {items.map((it) => {
-        const status = it.error ?? (it.upload ? (it.size ? kb(it.size) : '') : 'Uploading…');
+        const status = it.error ?? (it.upload ? (it.size ? kb(it.size) : '') : tr('Uploading…'));
         if (it.preview && it.pick) {
           // An element picked in the preview reads as an element (its name), with its screenshot as the thumbnail.
           const n = images.indexOf(it);
           return (
-            <span key={it.key} className={`attach picked${it.error ? ' bad' : ''}`} data-tip={`Element from the preview: ${it.pick.selector}${it.error ? ` · ${it.error}` : it.upload ? '' : ' · Uploading…'}`}>
-              <button type="button" className="attach-thumb" onClick={(e) => setOpen({ i: n, from: e.currentTarget.getBoundingClientRect() })} aria-label={`Open the screenshot of ${it.pick.selector}`}>
+            <span key={it.key} className={`attach picked${it.error ? ' bad' : ''}`} data-tip={`${tr('Element from the preview: {selector}', { selector: it.pick.selector })}${it.error ? ` · ${it.error}` : it.upload ? '' : ` · ${tr('Uploading…')}`}`}>
+              <button type="button" className="attach-thumb" onClick={(e) => setOpen({ i: n, from: e.currentTarget.getBoundingClientRect() })} aria-label={tr('Open the screenshot of {selector}', { selector: it.pick.selector })}>
                 <img src={it.preview} alt="" draggable={false} />
               </button>
               <span className="attach-text">
-                <span className="attach-name"><I.pick /> {it.pick.area ? `Area in ${pickName(it.pick.selector, 20)}` : pickName(it.pick.selector)}</span>
-                <span className="attach-meta">Element {n + 1}{it.pick.text ? ` · ${it.pick.text.slice(0, 40)}` : ''}</span>
+                <span className="attach-name"><I.pick /> {it.pick.area ? tr('Area in {name}', { name: pickName(it.pick.selector, 20) }) : pickName(it.pick.selector)}</span>
+                <span className="attach-meta">{tr('Element {n}', { n: n + 1 })}{it.pick.text ? ` · ${it.pick.text.slice(0, 40)}` : ''}</span>
               </span>
-              <button type="button" className="attach-x" onClick={() => remove(it.key)} data-tip="Remove" aria-label="Remove the element">
+              <button type="button" className="attach-x" onClick={() => remove(it.key)} data-tip={tr('Remove')} aria-label={tr('Remove the element')}>
                 <I.close />
               </button>
             </span>
@@ -243,14 +245,14 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
                 type="button"
                 className="attach-tile-open"
                 onClick={(e) => setOpen({ i: n, from: e.currentTarget.getBoundingClientRect() })}
-                data-tip={it.pick ? `Element from the preview: ${it.pick.selector}${it.upload || it.error ? '' : ' · Uploading…'}` : `${it.name} · ${status}`}
-                aria-label={`Open ${it.name} full size`}
+                data-tip={it.pick ? `${tr('Element from the preview: {selector}', { selector: it.pick.selector })}${it.upload || it.error ? '' : ` · ${tr('Uploading…')}`}` : `${it.name} · ${status}`}
+                aria-label={tr('Open {name} full size', { name: it.name })}
               >
                 <img src={it.preview} alt="" draggable={false} />
               </button>
               <span className="attach-tile-n" aria-hidden="true">{n + 1}</span>
               {it.pick && <span className="attach-tile-pick" aria-hidden="true"><I.pick /></span>}
-              <button type="button" className="attach-tile-x" onClick={() => remove(it.key)} data-tip="Remove" aria-label={`Remove ${it.name}`}>
+              <button type="button" className="attach-tile-x" onClick={() => remove(it.key)} data-tip={tr('Remove')} aria-label={tr('Remove {name}', { name: it.name })}>
                 <I.close />
               </button>
             </span>
@@ -258,26 +260,26 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
         }
         if (it.pickOnly && it.pick) {
           return (
-            <span key={it.key} className="attach picked" data-tip={`Element from the preview: ${it.pick.selector}`}>
+            <span key={it.key} className="attach picked" data-tip={tr('Element from the preview: {selector}', { selector: it.pick.selector })}>
               <span className="attach-icon"><I.pick /></span>
               <span className="attach-text">
-                <span className="attach-name">{it.pick.area ? `Area ${it.pick.area.width}×${it.pick.area.height}` : <>&lt;{it.pick.tag}&gt;{it.pick.text ? ` ${it.pick.text.slice(0, 40)}` : ''}</>}</span>
-                <span className="attach-meta">{it.pick.comment ? `“${it.pick.comment.slice(0, 60)}”` : 'Element, no screenshot'}</span>
+                <span className="attach-name">{it.pick.area ? tr('Area {w}×{h}', { w: it.pick.area.width, h: it.pick.area.height }) : <>{/* i18n-ignore */}&lt;{it.pick.tag}&gt;{it.pick.text ? ` ${it.pick.text.slice(0, 40)}` : ''}</>}</span>
+                <span className="attach-meta">{it.pick.comment ? `“${it.pick.comment.slice(0, 60)}”` : tr('Element, no screenshot')}</span>
               </span>
-              <button type="button" className="attach-x" onClick={() => remove(it.key)} aria-label="Remove the element">
+              <button type="button" className="attach-x" onClick={() => remove(it.key)} aria-label={tr('Remove the element')}>
                 <I.close />
               </button>
             </span>
           );
         }
         return (
-          <span key={it.key} className={`attach ${it.error ? 'bad' : ''}`} title={it.error ?? it.upload?.path ?? 'Uploading…'}>
+          <span key={it.key} className={`attach ${it.error ? 'bad' : ''}`} title={it.error ?? it.upload?.path ?? tr('Uploading…')}>
             <span className="attach-icon"><I.clip /></span>
             <span className="attach-text">
               <span className="attach-name">{it.name}</span>
               <span className="attach-meta">{status}</span>
             </span>
-            <button type="button" className="attach-x" onClick={() => remove(it.key)} aria-label={`Remove ${it.name}`}>
+            <button type="button" className="attach-x" onClick={() => remove(it.key)} aria-label={tr('Remove {name}', { name: it.name })}>
               <I.close />
             </button>
           </span>
@@ -289,11 +291,11 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
     </div>
   ) : null;
 
-  const overlay = dragging ? <div className="drop-overlay">Drop files to attach</div> : null;
+  const overlay = dragging ? <div className="drop-overlay">{tr('Drop files to attach')}</div> : null;
 
   const previews = images.map((it) => it.preview!);
   // Per image number: the short name of the element it shows, when it is a pick (RefChips draws it as an element).
-  const pickNames = images.map((it) => (it.pick ? (it.pick.area ? "area" : pickName(it.pick.selector, 12)) : undefined));
+  const pickNames = images.map((it) => (it.pick ? (it.pick.area ? tr("area") : pickName(it.pick.selector, 12)) : undefined));
   return { add, addPick, restore, items, ready, uploading, compose, settled, clear, removeImages, dropProps, onPaste, pick, picker, chips, overlay, previews, pickNames };
 }
 
@@ -325,6 +327,7 @@ const MIRROR = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpa
  * lands, Esc cancels, and `onMove` gets the new text (moveRef: it lands on a word edge). A click puts the cursor after it.
  */
 export function RefChips({ target, text, images, picks = [], onMove }: { target: React.RefObject<HTMLTextAreaElement | null>; text: string; images: string[]; picks?: (string | undefined)[]; onMove?: (text: string, caret: number) => void }) {
+  const tr = useT();
   const box = useRef<HTMLDivElement>(null);
   const parts = refParts(text);
   const on = parts.some((p) => typeof p !== 'string' && images[p.n - 1]);
@@ -436,7 +439,7 @@ export function RefChips({ target, text, images, picks = [], onMove }: { target:
             ) : (
               <span className="ref-chip">
                 <img src={src} alt="" />
-                {`image #${p.n}`}
+                {tr('image #{n}', { n: p.n })}
               </span>
             )}
           </mark>

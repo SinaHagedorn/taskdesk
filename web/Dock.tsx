@@ -6,7 +6,7 @@ import { ArtifactCards, artifactsIn } from "./Artifact.tsx";
 import { useEffect, useRef, useState } from "react";
 import { answerText, answered, emptyPage, pagesOf, pickOn, type PageState } from "./multiask.ts";
 import { modKey } from "./keys.ts";
-import { archiveLabel } from "./view.ts";
+import { archiveKey } from "./view.ts";
 import {
   ExplainBtn,
   LinkChips,
@@ -29,12 +29,15 @@ import { I } from "./icons.tsx";
 import { MacCmd } from "./Mac.tsx";
 import { Md } from "./md.tsx";
 import { canDo, onlyText, type OwnerAction } from "./team.ts";
-import { remindAtOf, whenText } from "./when.ts";
+import { remindAtOf } from "./when.ts";
+import { useT, useTN, whenAt } from "./i18n.ts";
 
 /** A number key (1–9) for the focused open card (App.tsx sends it). */
 export const DOCK_KEY = "taskdesk:dock-key";
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
 const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
+/** An option's label with " + note" when the reply box holds text (withNoteLabel of dock.ts, in the person's language). */
+const noteLabel = (tr: (k: string, v?: Record<string, string | number>) => string, label: string, note: string) => (withNoteLabel(label, note) === label ? label : tr("{label} + note", { label }));
 
 export type DockProps = {
   task: Task;
@@ -62,11 +65,12 @@ export type DockProps = {
 /** The open card, the last thing in the chat's stream: only ever one (web/dock.ts). The open question, else a
  *  proposal, else the done card. Nothing when nothing waits for the person. */
 export function OpenCards(p: DockProps) {
+  const tr = useT();
   const { dock } = p;
   if (dock.asks.length) {
     const ask = dock.asks[0];
     return (
-      <section className="dock" aria-label="Needs you">
+      <section className="dock" aria-label={tr("Needs you")}>
         {ask.offer && ask.options.length >= 2 && !ask.commands.length ? <DockOffer key={ask.id} p={p} ask={ask} /> : <DockAsk key={ask.id} p={p} ask={ask} />}
       </section>
     );
@@ -75,7 +79,7 @@ export function OpenCards(p: DockProps) {
   const body = split ? <DockSplit key={split.id} p={p} ask={split} /> : dock.proposal ? <DockProposal key={dock.proposal.id} p={p} ask={dock.proposal} /> : dock.done ? <DockDone key={dock.done.id} p={p} done={dock.done} /> : null;
   if (!body) return null;
   return (
-    <section className="dock" aria-label={dock.done ? "Done" : "Taskdesk suggests"}>
+    <section className="dock" aria-label={dock.done ? tr("Done") : tr("Taskdesk suggests")}>
       {body}
     </section>
   );
@@ -104,6 +108,8 @@ function CardText({ text, className }: { text: string; className?: string }) {
 
 /** The shown question: the keys and the reply box answer it. */
 function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
+  const tr = useT();
+  const tn = useTN();
   const on = true;
   const { task } = p;
   const note = p.note.trim();
@@ -144,7 +150,7 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
             <span className="card-icon">
               <I.lock />
             </span>
-            Needs your passkey
+            {tr("Needs your passkey")}
           </span>
         </div>
       )}
@@ -175,11 +181,11 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
                 <div className={`dock-cmd${run ? (ok ? " ok" : " failed") : ""}`} key={c.command + ci}>
                   <span className="dock-cmd-label">
                     {c.label}
-                    {c.secret && <span className="badge">secret</span>}
-                    {run && <span className={`cmd-state ${ok ? "ok" : "failed"}`}>{ok ? <I.check /> : "✗"} exit {run.exitCode}</span>}
+                    {c.secret && <span className="badge">{tr("secret")}</span>}
+                    {run && <span className={`cmd-state ${ok ? "ok" : "failed"}`}>{ok ? <I.check /> : "✗"} {tr("exit {code}", { code: run.exitCode ?? "" })}</span>}
                   </span>
                   <code title={c.command}>{c.command}</code>
-                  <button type="button" className="icon-btn sm" onClick={() => navigator.clipboard.writeText(c.command)} data-tip="Copy" aria-label="Copy the command">
+                  <button type="button" className="icon-btn sm" onClick={() => navigator.clipboard.writeText(c.command)} data-tip={tr("Copy")} aria-label={tr("Copy the command")}>
                     <I.copy />
                   </button>
                   <button
@@ -187,9 +193,9 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
                     className={`btn sm ${ok ? "" : "primary"}`}
                     disabled={!canDo(task, "command")}
                     onClick={() => p.onCommand(c, { askId: ask.id, index: ci })}
-                    data-tip={tipFor(task, "command", `Runs in the terminal; the agent gets the result${on && n <= 9 ? ` · ${n}` : ""}`)}
+                    data-tip={tipFor(task, "command", `${tr("Runs in the terminal; the agent gets the result")}${on && n <= 9 ? ` · ${n}` : ""}`)}
                   >
-                    {run ? <I.repeat /> : <I.play />} {run ? "Again" : "Run"} {on && n <= 9 && <kbd>{n}</kbd>}
+                    {run ? <I.repeat /> : <I.play />} {run ? tr("Again") : tr("Run")} {on && n <= 9 && <kbd>{n}</kbd>}
                   </button>
                 </div>
               );
@@ -199,19 +205,19 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
         {approval && (
           <div className="approval-box">
             <div className="approval-what">
-              <strong>{approval.label || "This approval"}</strong> waits for your passkey
+              {tn("{what} waits for your passkey", { what: <strong>{approval.label || tr("This approval")}</strong> })}
             </div>
             <button
               type="button"
               className="btn primary approval-btn"
               disabled={!canDo(task, "command")}
               onClick={() => openApproval(approval.url)}
-              data-tip={tipFor(task, "command", `Opens ${hostOf(approval.url)} in a small window on this device${on && an <= 9 ? ` · ${an}` : ""}`)}
+              data-tip={tipFor(task, "command", `${tr("Opens {host} in a small window on this device", { host: hostOf(approval.url) })}${on && an <= 9 ? ` · ${an}` : ""}`)}
             >
-              <I.lock /> Approve with passkey {on && an <= 9 && <kbd>{an}</kbd>}
+              <I.lock /> {tr("Approve with passkey")} {on && an <= 9 && <kbd>{an}</kbd>}
             </button>
             <div className="approval-hint">
-              {hostOf(approval.url)} · {approval.check ? "this card closes by itself once you approved" : "tap Approved below when you are done"}
+              {hostOf(approval.url)} · {approval.check ? tr("this card closes by itself once you approved") : tr("tap Approved below when you are done")}
             </div>
           </div>
         )}
@@ -222,9 +228,9 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
               className="btn sm primary"
               disabled={!canDo(task, "browser")}
               onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:browser", { detail: ask.browser }))}
-              data-tip={tipFor(task, "browser", "Sign in in the server browser · ⇧B")}
+              data-tip={tipFor(task, "browser", tr("Sign in in the server browser · ⇧B"))}
             >
-              Open the server browser <kbd>⇧B</kbd>
+              {tr("Open the server browser")} <kbd>⇧B</kbd>
             </button>
           </div>
         )}
@@ -241,14 +247,14 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
                   onClick={() => pick(cmds + k)}
                   data-hint={on && cmds + k < 9 ? "option" : undefined}
                   data-hint-key={String(cmds + k + 1)}
-                  data-tip={note ? "Sends this option with your text from the reply box as a note" : undefined}
+                  data-tip={note ? tr("Sends this option with your text from the reply box as a note") : undefined}
                 >
                   {on && cmds + k < 9 && <kbd>{cmds + k + 1}</kbd>}
                   <span className="opt-text">
-                    <span className="opt-label">{withNoteLabel(o.label, note)}</span>
+                    <span className="opt-label">{noteLabel(tr, o.label, note)}</span>
                     {o.description && <span className="opt-desc">{o.description}</span>}
                   </span>
-                  {k === 0 && recommendedTag && <span className="dock-rec">Recommended</span>}
+                  {k === 0 && recommendedTag && <span className="dock-rec">{tr("Recommended")}</span>}
                 </button>
                 {multi && <PickBox on={picks.picked.includes(k)} n={cmds + k + 1} keys={on} onToggle={() => picks.toggle(k)} />}
                 <ExplainBtn n={cmds + k + 1} keys={on} what="option" asked={explained.asked.includes(i)} onExplain={() => explained.explain(i)} />
@@ -261,7 +267,7 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
         <LinkChips links={ask.links} />
         {text && (
           <button type="button" className="dock-write" onClick={p.onWrite}>
-            <kbd>↵</kbd> Write your answer
+            <kbd>↵</kbd> {tr("Write your answer")}
           </button>
         )}
       </div>
@@ -272,6 +278,7 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
 /** A card with several questions, like Claude's: one page per question with "‹ 1 of 3 ›", radio buttons or tick
  *  boxes, Other with a text field, Skip, and Next / Submit (⌘↵). Number keys pick on the shown page. */
 function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; onRunCmd: (k: number) => void; onSend: (reply: string) => void }) {
+  const tr = useT();
   const pages = pagesOf(ask);
   const [at, setAt] = useState(0);
   const [states, setStates] = useState<PageState[]>(() => pages.map(emptyPage));
@@ -365,27 +372,25 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
       <div className="ask-page-head">
         <Md text={page.question} className="dock-q" />
         <span className="ask-page-nav">
-          <button type="button" className="icon-btn sm" disabled={at === 0} onClick={() => go(-1)} aria-label="Previous question" data-tip="Previous question">
+          <button type="button" className="icon-btn sm" disabled={at === 0} onClick={() => go(-1)} aria-label={tr("Previous question")} data-tip={tr("Previous question")}>
             <I.back />
           </button>
-          <span className="ask-page-n">
-            {at + 1} of {pages.length}
-          </span>
-          <button type="button" className="icon-btn sm" disabled={last} onClick={() => go(1)} aria-label="Next question" data-tip="Next question">
+          <span className="ask-page-n">{tr("{n} of {count}", { n: at + 1, count: pages.length })}</span>
+          <button type="button" className="icon-btn sm" disabled={last} onClick={() => go(1)} aria-label={tr("Next question")} data-tip={tr("Next question")}>
             <I.forward />
           </button>
         </span>
       </div>
       <div className="ask-page-opts" role={page.multi ? "group" : "radiogroup"}>
         {page.options.map((o, k) => row(k, o.label, o.description))}
-        {row(-1, "Other")}
+        {row(-1, tr("Other"))}
         {st.other !== null && (
           <textarea
             ref={otherRef}
             rows={1}
             className="ask-other"
             value={st.other}
-            placeholder="Write your own answer"
+            placeholder={tr("Write your own answer")}
             onChange={(e) => set({ ...st, other: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -398,11 +403,11 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
         )}
       </div>
       <div className="ask-page-foot">
-        <button type="button" className="btn" disabled={sent} onClick={() => next(true)} data-tip="Skip this question">
-          Skip
+        <button type="button" className="btn" disabled={sent} onClick={() => next(true)} data-tip={tr("Skip this question")}>
+          {tr("Skip")}
         </button>
-        <button type="button" className="btn primary" disabled={!ok || sent} onClick={() => next()} data-tip={last ? "Send all answers" : "Next question"}>
-          {sent ? "Sent" : last ? "Submit" : "Next"} {!sent && <kbd>⌘↵</kbd>}
+        <button type="button" className="btn primary" disabled={!ok || sent} onClick={() => next()} data-tip={last ? tr("Send all answers") : tr("Next question")}>
+          {sent ? tr("Sent") : last ? tr("Submit") : tr("Next##step")} {!sent && <kbd>⌘↵</kbd>}
         </button>
       </div>
     </div>
@@ -431,13 +436,14 @@ export function useModEnter(on: boolean, f: () => void) {
 /** A next-step box (ask_user `offer`), like Claude's: a short recap, one question, the action (⌘↵) and Not now; the ×
  *  is Not now too. */
 function DockOffer({ p, ask }: { p: DockProps; ask: AskEv }) {
+  const tr = useT();
   const [yes, no] = ask.options;
   const send = (o: typeof yes) => p.onPick(o.reply || o.label, ask.id, "");
   useDockKey(true, (n) => (n === 1 ? send(yes) : n === 2 ? send(no) : undefined));
   useModEnter(true, () => send(yes));
   return (
     <div className="dock-card offer">
-      <button type="button" className="icon-btn sm offer-x" onClick={() => send(no)} aria-label="Not now" data-tip="Not now · 2">
+      <button type="button" className="icon-btn sm offer-x" onClick={() => send(no)} aria-label={tr("Not now")} data-tip={tr("Not now · 2")}>
         <I.close />
       </button>
       {ask.context && <Md text={ask.context} className="offer-recap" />}
@@ -457,6 +463,7 @@ function DockOffer({ p, ask }: { p: DockProps; ask: AskEv }) {
 /** A suggested task (propose_split), like Claude's: "Suggested task", the title and the start of the brief; Start
  *  task (1) splits it off, Do it here (2) keeps it in this task; Options shows the whole brief and why, or copies it. */
 function DockSplit({ p, ask }: { p: DockProps; ask: AskEv }) {
+  const tr = useT();
   const [menu, setMenu] = useState(false);
   const [whole, setWhole] = useState(false);
   const { title = "", brief = "" } = ask.proposal ?? {};
@@ -467,7 +474,7 @@ function DockSplit({ p, ask }: { p: DockProps; ask: AskEv }) {
   useDockKey(true, (n) => (n === 1 ? send(start) : n === 2 ? send(here) : undefined));
   return (
     <div className="dock-card split-card">
-      <div className="split-head">Suggested task</div>
+      <div className="split-head">{tr("Suggested task")}</div>
       <div className="split-body">
         <div className="split-title">{title}</div>
         <div className={`split-brief${whole ? " whole" : ""}`}>
@@ -478,25 +485,25 @@ function DockSplit({ p, ask }: { p: DockProps; ask: AskEv }) {
       <div className="split-foot">
         <span className="rowmenu">
           <button type="button" className="btn ghost" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
-            Options
+            {tr("Options")}
           </button>
           {menu && (
             <span className="rowmenu-list" role="menu">
               <button type="button" role="menuitem" onClick={() => (setMenu(false), setWhole((w) => !w))}>
-                {whole ? "Show less" : "Show the whole brief and why"}
+                {whole ? tr("Show less") : tr("Show the whole brief and why")}
               </button>
               <button type="button" role="menuitem" onClick={() => (setMenu(false), void navigator.clipboard.writeText(`${title}\n\n${brief}`))}>
-                Copy the brief
+                {tr("Copy the brief")}
               </button>
             </span>
           )}
         </span>
         <span className="split-btns">
-          <button type="button" className="btn" onClick={() => send(here)} data-tip="Keep it in this task: the agent does it here · 2">
-            Do it here <kbd>2</kbd>
+          <button type="button" className="btn" onClick={() => send(here)} data-tip={tr("Keep it in this task: the agent does it here · 2")}>
+            {tr("Do it here")} <kbd>2</kbd>
           </button>
-          <button type="button" className="btn primary" onClick={() => send(start)} data-tip="Start it as a task of its own, in the same folder · 1">
-            Start task <kbd>1</kbd>
+          <button type="button" className="btn primary" onClick={() => send(start)} data-tip={tr("Start it as a task of its own, in the same folder · 1")}>
+            {tr("Start task")} <kbd>1</kbd>
           </button>
         </span>
       </div>
@@ -506,6 +513,7 @@ function DockSplit({ p, ask }: { p: DockProps; ask: AskEv }) {
 
 /** The agent's suggested reminders: small bell chips ("🔔 Fri 9:35"). */
 function RemindChips({ task, items, onRemind }: { task: Task; items: { at: string; reply?: string; from: RemindFrom }[]; onRemind: (until: number | null, from?: RemindFrom) => void }) {
+  const tr = useT();
   return (
     <div className="dock-reminds">
       {items.map((r, k) => {
@@ -519,7 +527,7 @@ function RemindChips({ task, items, onRemind }: { task: Task; items: { at: strin
             onClick={() => until !== null && onRemind(until, r.from)}
             data-tip={tipFor(task, "remind", remindTip(r.at, r.reply))}
           >
-            <I.bell /> {until === null ? "Passed" : whenText(until)}
+            <I.bell /> {until === null ? tr("Passed") : whenAt(until)}
           </button>
         );
       })}
@@ -533,6 +541,7 @@ const PROPOSAL_ICON: Partial<Record<NonNullable<AskEv["proposal"]>["kind"], type
  *  plain buttons, the last one (Not now, Keep separate, …) quiet on the right and rare ones (`more`) in a ⋯ menu.
  *  Every choice keeps its key 1–9 (proposalButtons in dock.ts). */
 function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
+  const tr = useT();
   const Icon = PROPOSAL_ICON[ask.proposal!.kind] ?? I.split;
   // An approved Mac command waits or runs: its buttons are done.
   const opts = ask.proposal?.kind === "mac" && ask.mac?.[0] ? [] : ask.options;
@@ -555,7 +564,7 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
           <Icon />
         </span>
         <span className="dock-suggest-text">
-          <span className="dock-suggest-k">Taskdesk suggests</span>
+          <span className="dock-suggest-k">{tr("Taskdesk suggests")}</span>
           <span className="dock-suggest-q" title={ask.question}>
             {ask.question.replace(/\s+/g, " ")}
           </span>
@@ -574,7 +583,7 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
       {(opts.length > 0 || ask.mac?.[0]) && (
         <div className="dock-suggest-btns">
           {b.main.map((x, k) => btn(x, k === 0 ? " primary" : ""))}
-          {ask.proposal?.kind === "mac" && ask.mac?.[0] && <span className="hint">{ask.mac[0].state === "queued" ? "Waits for your computer" : "Runs on your computer…"}</span>}
+          {ask.proposal?.kind === "mac" && ask.mac?.[0] && <span className="hint">{ask.mac[0].state === "queued" ? tr("Waits for your computer") : tr("Runs on your computer…")}</span>}
           <span className="dock-suggest-end">
             {b.decline && btn(b.decline, " ghost")}
             {b.more.length > 0 && <SuggestMore items={b.more} onPick={pick} />}
@@ -587,6 +596,7 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
 
 /** The ⋯ menu of a suggestion card: its rare choices, each with its key. Opens upward (the card sits above the reply box). */
 function SuggestMore<O extends { label: string; description?: string }>({ items, onPick }: { items: { o: O; key: number }[]; onPick: (o: O) => void }) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -599,7 +609,7 @@ function SuggestMore<O extends { label: string; description?: string }>({ items,
   }, [open]);
   return (
     <span className="rowmenu" ref={ref}>
-      <button type="button" className="btn sm ghost dock-suggest-more" aria-label="More choices" aria-haspopup="menu" aria-expanded={open} data-tip={`More: ${items.map((x) => x.o.label).join(", ")}`} onClick={() => setOpen((v) => !v)}>
+      <button type="button" className="btn sm ghost dock-suggest-more" aria-label={tr("More choices")} aria-haspopup="menu" aria-expanded={open} data-tip={tr("More: {list}", { list: items.map((x) => x.o.label).join(", ") })} onClick={() => setOpen((v) => !v)}>
         <I.more />
       </button>
       {open && (
@@ -617,6 +627,7 @@ function SuggestMore<O extends { label: string; description?: string }>({ items,
 }
 
 function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
+  const tr = useT();
   const { task } = p;
   const note = p.note.trim();
   const steps = done.nextSteps ?? [];
@@ -633,7 +644,7 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
   const kindTag = (kind: string) =>
     kind === "new" ? (
       <span className="step-kind kind-new">
-        <I.plus /> New task
+        <I.plus /> {tr("New task")}
       </span>
     ) : null;
   const canArchive = canDo(task, "archive");
@@ -646,7 +657,7 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
         {todos.length > 0 && (
           <div className="dock-todos">
             {todos.map((t, i) => (
-              <button type="button" key={t.text + i} className={`todo ${t.done ? "done" : ""}`} onClick={() => p.onTodo(i, !t.done)} data-tip={t.done ? "Mark as open" : "Mark as done"}>
+              <button type="button" key={t.text + i} className={`todo ${t.done ? "done" : ""}`} onClick={() => p.onTodo(i, !t.done)} data-tip={t.done ? tr("Mark as open") : tr("Mark as done")}>
                 <span className="todo-box">{t.done && <I.check />}</span>
                 <span className="todo-text">{t.text}</span>
               </button>
@@ -662,11 +673,11 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
                   type="button"
                   className={`dock-opt${k === 0 ? " first" : ""}`}
                   onClick={() => p.onNext(i, note)}
-                  data-tip={steps[i].kind === "new" ? `Archives this task and starts a new task in the same folder · ${k + 1}` : `The agent goes on with this here · ${k + 1}`}
+                  data-tip={steps[i].kind === "new" ? `${tr("Archives this task and starts a new task in the same folder")} · ${k + 1}` : `${tr("The agent goes on with this here")} · ${k + 1}`}
                 >
                   {k < 9 && <kbd>{k + 1}</kbd>}
                   <span className="opt-text">
-                    <span className="opt-label">{withNoteLabel(steps[i].label, note)}</span>
+                    <span className="opt-label">{noteLabel(tr, steps[i].label, note)}</span>
                     {stepText(steps[i]) && <span className="opt-desc">{stepText(steps[i])}</span>}
                   </span>
                   {kindTag(steps[i].kind)}
@@ -686,9 +697,9 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
             disabled={!canArchive}
             onClick={p.onArchive}
             data-hint="archive"
-            data-tip={tipFor(task, "archive", openTodos ? `${archiveLabel(task)}; the open to-dos stay in To-dos · E` : `${archiveLabel(task)} · E`)}
+            data-tip={tipFor(task, "archive", openTodos ? tr("{action}; the open to-dos stay in To-dos · E", { action: tr(archiveKey(task)) }) : `${tr(archiveKey(task))} · E`)}
           >
-            <I.archive /> {archiveLabel(task)} <kbd>E</kbd>
+            <I.archive /> {tr(archiveKey(task))} <kbd>E</kbd>
           </button>
           {s.remind.length > 0 && <RemindChips task={task} items={s.remind.map((i) => ({ at: steps[i].at ?? "", reply: steps[i].reply, from: { step: i } }))} onRemind={p.onRemind} />}
           <LinkChips links={done.links} />

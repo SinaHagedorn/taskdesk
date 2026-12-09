@@ -1,4 +1,5 @@
 import type { Reaction } from './reactions.ts';
+import { serverText, t as tr } from './i18n.ts';
 // Client side of the Taskdesk service.
 import type { FeatureSettings } from './features.ts';
 import { withUndo } from './undoapi.ts';
@@ -21,8 +22,8 @@ export type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' |
 /** The Now line of a working task: a wait for a heavy-job slot comes first (it explains why nothing moves). */
 export function nowLine(t: Pick<Task, "busy" | "now" | "heavyWait">): { text: string; step?: number; of?: number; title?: string } | null {
   if (!t.busy) return null;
-  if (t.heavyWait) return { text: `Waiting for a heavy-job slot (${t.heavyWait.inUse} of ${t.heavyWait.slots} in use)`, title: `This server runs at most ${t.heavyWait.slots} heavy commands at once (type checks, linters, tests, builds). Waiting: ${t.heavyWait.label}` };
-  return t.now ?? null;
+  if (t.heavyWait) return { text: tr('Waiting for a heavy-job slot ({inUse} of {slots} in use)', { inUse: t.heavyWait.inUse, slots: t.heavyWait.slots }), title: tr('This server runs at most {slots} heavy commands at once (type checks, linters, tests, builds). Waiting: {label}', { slots: t.heavyWait.slots, label: t.heavyWait.label }) };
+  return t.now ? { ...t.now, text: serverText(t.now.text) } : null;
 }
 
 export type Task = {
@@ -748,7 +749,7 @@ const rawApi = {
     const res = await fetch('/api/chromebridge/download', { headers: { 'x-taskdesk': '1' } });
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(data.error ?? `Download failed (HTTP ${res.status})`);
+      throw new Error(data.error ?? tr('Download failed (HTTP {status})', { status: res.status }));
     }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);

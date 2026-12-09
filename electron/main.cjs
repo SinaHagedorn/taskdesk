@@ -28,6 +28,9 @@ const setupClaim = require('./setupclaim.cjs');
 const setupPageMod = require('./setuppage.cjs');
 const setupWatch = require('./setupwatch.cjs');
 const localService = require('./localservice.cjs');
+// L(key, vars): a text of the app's own menus, dialogs and pages in the person's language (i18n.cjs; the page tells it).
+const i18n = require('./i18n.cjs');
+const L = i18n.t;
 
 const MAC = process.platform === 'darwin';
 const WIN = process.platform === 'win32';
@@ -105,6 +108,9 @@ function setPref(key, value) {
     console.log('[prefs] could not save:', err.message);
   }
 }
+// The menus, dialogs and start pages follow the language the page uses (web/i18n.ts tells it through preload's
+// setLanguage); kept in prefs.json so the start page before the server answers speaks it too.
+i18n.setLang(readPrefs().lang);
 let win = null;
 let dict = null;
 
@@ -321,8 +327,8 @@ function warnSecureDns(url) {
     if (err || !approval.secureDnsBlocks(text, url)) return;
     secureDnsWarned = true;
     new Notification({
-      title: 'Chrome cannot open this approval page',
-      body: 'Chrome’s Secure DNS uses a public resolver that does not know tailnet names. In Chrome › Settings › Privacy and security › Use secure DNS, pick “OS default”.',
+      title: L('Chrome cannot open this approval page'),
+      body: L('Chrome’s Secure DNS uses a public resolver that does not know tailnet names. In Chrome › Settings › Privacy and security › Use secure DNS, pick “OS default”.'),
     }).show();
   });
 }
@@ -373,7 +379,7 @@ ipcMain.handle('server:join', (e, code) => {
       void joinServer(value);
       return { ok: true };
     }
-    if (!/^https:\/\//i.test(value)) throw new Error('This is not a join code. It starts with taskdesk://join.');
+    if (!/^https:\/\//i.test(value)) throw new Error(L('This is not a join code. It starts with taskdesk://join.'));
     server.write(SERVER_FILE, value);
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
@@ -390,6 +396,13 @@ ipcMain.handle('server:setup', (e) => {
 });
 // The window lost the server (web/App.tsx's bottom bar): is this computer offline, or only the server? netcheck.cjs.
 ipcMain.handle('net:check', (e) => (fromTaskdesk(e) ? netReport(true) : null));
+// The page's language (web/i18n.ts, at start and on every change): the menus and dialogs follow it.
+ipcMain.on('app:lang', (e, lang) => {
+  if (!fromTaskdesk(e)) return;
+  const next = i18n.langOf(lang);
+  if (readPrefs().lang !== next) setPref('lang', next);
+  if (i18n.setLang(next)) menu();
+});
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
 // The window asks for the update's progress after a reload (the service restarts during an update on a Mac).
 ipcMain.handle('update:progress', (e) => (fromTaskdesk(e) ? updProgress : null));
@@ -455,7 +468,7 @@ const onOwnPage = () => {
 
 function showOffline(state) {
   if (!win || setupOpen) return;
-  state = { ...state, setupLabel: readSetup() ? 'Back to your server setup' : 'Set up a new server' };
+  state = { ...state, setupLabel: readSetup() ? L('Back to your server setup') : L('Set up a new server') };
   if (showingOffline && win.webContents.getURL().startsWith('data:')) {
     win.webContents.executeJavaScript(`window.tdState && window.tdState(${JSON.stringify(state)})`).catch(() => {});
     return;
@@ -677,7 +690,7 @@ async function checkServiceVersion() {
   const n = serverVersion.oldServiceNotice(URL, status, body);
   if (!n || !win || !serverVersion.dueOnce(VERSION_SEEN_FILE, URL)) return;
   console.log('[version] the service is older than this app');
-  const buttons = n.command ? ['Copy the command', 'OK'] : ['OK'];
+  const buttons = n.command ? [L('Copy the command'), L('OK')] : [L('OK')];
   const { response } = await dialog.showMessageBox(win, { type: 'info', message: n.message, detail: n.detail, buttons, defaultId: buttons.length - 1, noLink: true });
   if (n.command && response === 0) clipboard.writeText(n.command);
 }
@@ -907,7 +920,7 @@ function openPrivate() {
     return;
   }
   const b = halves().left;
-  privateWin = new BrowserWindow({ ...mainWindowOptions({ ...b, x: b.x + 40, y: b.y + 40 }, path.join(__dirname, 'activate-preload.cjs')), title: 'Taskdesk · Private' });
+  privateWin = new BrowserWindow({ ...mainWindowOptions({ ...b, x: b.x + 40, y: b.y + 40 }, path.join(__dirname, 'activate-preload.cjs')), title: L('Taskdesk · Private') });
   taskbarDetails(privateWin);
   privateWin.once('ready-to-show', () => privateWin?.show());
   privateWin.webContents.setWindowOpenHandler(({ url }) => {
@@ -1001,7 +1014,7 @@ function windowsUpdateState(s, version) {
   else if (s === 'downloading') sendUpdate({ where: 'windows', phase: 'downloading', version, received: updProgress?.received || 0, total: updProgress?.total || 0 });
   else if (s === 'ready') sendUpdate({ where: 'windows', phase: 'restarting', version });
   else if (s === 'latest') sendUpdate({ where: 'windows', phase: 'latest' });
-  else if (s === 'error') sendUpdate({ where: 'windows', phase: 'failed', message: 'The download stopped. It tries again by itself within 5 minutes.' });
+  else if (s === 'error') sendUpdate({ where: 'windows', phase: 'failed', message: L('The download stopped. It tries again by itself within 5 minutes.') });
 }
 
 // Taskdesk › Update Now: brings ~/.taskdesk/app to the newest trunk at once (scripts/update-mac.sh, without --auto: it
@@ -1015,7 +1028,7 @@ function updateNow(done = () => {}) {
     // No download here, but the page waits for the panel's answer: up to date, or the check failed.
     const tell = (r) => {
       if (r === 'latest') sendUpdate({ where: 'windows', phase: 'latest' });
-      else if (r === 'error') sendUpdate({ where: 'windows', phase: 'failed', message: 'Could not reach GitHub. It checks again by itself within 5 minutes.' });
+      else if (r === 'error') sendUpdate({ where: 'windows', phase: 'failed', message: L('Could not reach GitHub. It checks again by itself within 5 minutes.') });
       done(r);
     };
     void upd.now().then(tell, () => tell('error'));
@@ -1030,7 +1043,7 @@ function updateNow(done = () => {}) {
       (r) => {
         if (r === 'restarting') sendUpdate({ where: 'windows', phase: 'restarting', version: upd.version() || undefined });
         else if (r === 'latest') sendUpdate({ where: 'windows', phase: 'latest' });
-        else if (r === 'error') sendUpdate({ where: 'windows', phase: 'failed', message: 'Could not reach GitHub for the newest version.' });
+        else if (r === 'error') sendUpdate({ where: 'windows', phase: 'failed', message: L('Could not reach GitHub for the newest version.') });
         done(r);
       },
       () => {
@@ -1046,7 +1059,7 @@ function updateNow(done = () => {}) {
   sendUpdate({ where: 'mac', phase: 'starting' });
   execFile('/bin/bash', [script, '--now'], (err) => {
     console.log('[update]', err ? `could not start: ${err.message}` : 'started');
-    if (err) sendUpdate({ where: 'mac', phase: 'failed', message: 'Could not start the update.' });
+    if (err) sendUpdate({ where: 'mac', phase: 'failed', message: L('Could not start the update.') });
     else watchMacUpdate(since);
     done(!err);
   });
@@ -1060,16 +1073,20 @@ function cmd(id) {
 }
 // A single key (H, E, …) is handled by the page, so the menu only names it in the label. A real accelerator
 // would fire on macOS also while the person types in the reply box (registerAccelerator: false works only on Linux and Windows).
-const item = (label, id, accelerator, local = false) =>
-  local ? { label: `${label} (${platform.keyLabel(accelerator)})`, click: () => cmd(id) } : { label, accelerator: platform.accel(accelerator), click: () => cmd(id) };
+const item = (en, id, accelerator, local = false) => {
+  const label = L(en);
+  return local ? { label: `${label} (${platform.keyLabel(accelerator)})`, click: () => cmd(id) } : { label, accelerator: platform.accel(accelerator), click: () => cmd(id) };
+};
+// A role item (Quit, Reload, …): English keeps Electron's own label (and its submenu); other languages name it.
+const role = (r, en, extra = {}) => (i18n.getLang() === 'en' ? { role: r, ...extra } : { role: r, label: L(en), ...extra });
 
 // "Run on your computer" on Windows and Linux (computeragent.cjs): this app is the computer's end of the server's
 // channel while it shows a server. The Mac's local service does this on a Mac (server/macagent.ts).
 let computer = null;
 function computerLabel() {
   const s = computer?.status().state;
-  const word = s === 'connected' ? 'connected' : s === 'waiting-for-ok' ? 'waiting for your OK in Settings › Your computer' : s === 'connecting' ? 'connecting…' : 'offline';
-  return `This computer: ${word}`;
+  const word = s === 'connected' ? L('connected') : s === 'waiting-for-ok' ? L('waiting for your OK in Settings › Your computer') : s === 'connecting' ? L('connecting…') : L('offline');
+  return L('This computer: {state}', { state: word });
 }
 /** The local OK (no Touch ID here): a dialog naming the task and the exact command; unanswered = not allowed. */
 async function confirmOnComputer({ task, command, kind, timeoutMs }) {
@@ -1082,8 +1099,8 @@ async function confirmOnComputer({ task, command, kind, timeoutMs }) {
       if (parent.isMinimized()) parent.restore();
       parent.flashFrame(true);
     }
-    if (Notification.isSupported()) new Notification({ title: 'Taskdesk asks', body: message }).show();
-    const opts = { type: 'question', title: 'Run on this computer?', message, detail, buttons: ['Allow for this task', 'Don’t allow'], defaultId: 1, cancelId: 1, noLink: true, signal: ac.signal };
+    if (Notification.isSupported()) new Notification({ title: L('Taskdesk asks'), body: message }).show();
+    const opts = { type: 'question', title: L('Run on this computer?'), message, detail, buttons: [L('Allow for this task'), L('Don’t allow')], defaultId: 1, cancelId: 1, noLink: true, signal: ac.signal };
     const r = parent ? await dialog.showMessageBox(parent, opts) : await dialog.showMessageBox(opts);
     return r.response === 0 && !ac.signal.aborted;
   } catch (err) {
@@ -1126,11 +1143,12 @@ let upd = null;
 function updateLabel() {
   const s = upd?.state();
   const v = upd?.version();
-  if (s === 'ready') return `Restart to Update${v ? ` to ${v}` : ''} (${platform.keyLabel('Shift+U')})`;
-  if (s === 'checking') return 'Checking for Updates…';
-  if (s === 'downloading') return `Downloading${v ? ` ${v}` : ''}…`;
-  if (s === 'available') return `Download Taskdesk${v ? ` ${v}` : ''}… (${platform.keyLabel('Shift+U')})`;
-  return `Update Now (${platform.keyLabel('Shift+U')})`;
+  const key = platform.keyLabel('Shift+U');
+  if (s === 'ready') return v ? L('Restart to Update to {version} ({key})', { version: v, key }) : L('Restart to Update ({key})', { key });
+  if (s === 'checking') return L('Checking for Updates…');
+  if (s === 'downloading') return v ? L('Downloading {version}…', { version: v }) : L('Downloading…');
+  if (s === 'available') return v ? L('Download Taskdesk {version}… ({key})', { version: v, key }) : L('Download Taskdesk… ({key})', { key });
+  return L('Update Now ({key})', { key });
 }
 
 function menu() {
@@ -1141,53 +1159,68 @@ function menu() {
     item('Connectors…', 'connectors', 'Shift+M', true),
     // The computer's own page and "I'm closing my computer" (server/closing.ts) only while the window shows a server:
     // a Mac's own local service has no server to run on or tasks elsewhere to move. The page's keys are ⇧D and ⇧D, then C.
-    ...(MAC && !PRIVATE_URL ? [] : [item('Your Computer…', 'mac', 'Shift+D', true), item('I\'m Closing My Computer…', 'closing-computer', 'Shift+D, C', true)]),
+    ...(MAC && !PRIVATE_URL ? [] : [item('Your Computer…', 'mac', 'Shift+D', true), item("I'm Closing My Computer…", 'closing-computer', 'Shift+D, C', true)]),
   ];
   const template = [
     ...(MAC ? [] : [{
-      label: 'File',
+      label: L('File'),
       submenu: [
         item('New Task', 'new', 'Cmd+N'),
         item('Command Palette…', 'palette', 'Cmd+K'),
         { type: 'separator' },
         ...appItems,
         { type: 'separator' },
-        { label: 'Change Server…', click: () => changeServer() },
-        { label: 'Set Up a New Server…', click: () => openSetup(null) },
-        ...(computer ? [{ label: computerLabel(), enabled: false }, ...(computer.grants().size ? [{ label: 'Ask Again for Every Task', click: () => (computer.forgetGrants(), menu()) }] : [])] : []),
+        { label: L('Change Server…'), click: () => changeServer() },
+        { label: L('Set Up a New Server…'), click: () => openSetup(null) },
+        ...(computer ? [{ label: computerLabel(), enabled: false }, ...(computer.grants().size ? [{ label: L('Ask Again for Every Task'), click: () => (computer.forgetGrants(), menu()) }] : [])] : []),
         ...(upd && upd.state() !== 'off' ? [{ type: 'separator' }, { label: updateLabel(), click: () => updateNow() }] : []),
         { type: 'separator' },
-        { role: 'quit', label: WIN ? 'Exit' : 'Quit' },
+        { role: 'quit', label: WIN ? L('Exit') : L('Quit') },
       ],
     }]),
     ...(!MAC ? [] : [{
       label: 'Taskdesk',
       submenu: [
-        { role: 'about' },
-        { label: `Update Now (${platform.keyLabel('Shift+U')})`, click: () => updateNow() },
+        role('about', 'About Taskdesk'),
+        { label: L('Update Now ({key})', { key: platform.keyLabel('Shift+U') }), click: () => updateNow() },
         { type: 'separator' },
         ...appItems,
         { type: 'separator' },
-        { role: 'hide' },
-        { role: 'hideOthers' },
+        role('hide', 'Hide Taskdesk'),
+        role('hideOthers', 'Hide Others'),
         { type: 'separator' },
-        { role: 'quit' },
+        role('quit', 'Quit Taskdesk'),
       ],
     },
     {
-      label: 'File',
+      label: L('File'),
       submenu: [
         item('New Task', 'new', 'Cmd+N'),
-        ...(PRIVATE_URL ? [{ label: 'New Private Task (Only This Computer)…', click: () => openPrivate() }] : []),
+        ...(PRIVATE_URL ? [{ label: L('New Private Task (Only This Computer)…'), click: () => openPrivate() }] : []),
         item('Command Palette…', 'palette', 'Cmd+K'),
         { type: 'separator' },
-        { label: 'Change Server…', click: () => changeServer() },
-        { label: 'Set Up a New Server…', click: () => openSetup(null) },
+        { label: L('Change Server…'), click: () => changeServer() },
+        { label: L('Set Up a New Server…'), click: () => openSetup(null) },
       ],
     }]),
-    { role: 'editMenu' },
+    i18n.getLang() === 'en'
+      ? { role: 'editMenu' }
+      : {
+          label: L('Edit'),
+          submenu: [
+            role('undo', 'Undo'),
+            role('redo', 'Redo'),
+            { type: 'separator' },
+            role('cut', 'Cut'),
+            role('copy', 'Copy'),
+            role('paste', 'Paste'),
+            ...(MAC ? [role('pasteAndMatchStyle', 'Paste and Match Style')] : []),
+            role('delete', 'Delete'),
+            role('selectAll', 'Select All'),
+          ],
+        },
     {
-      label: 'Task',
+      label: L('Task'),
       submenu: [
         // The same names and keys as ⌘K (commands in web/App.tsx).
         item('Write a Reply', 'reply', 'Enter', true),
@@ -1210,7 +1243,7 @@ function menu() {
       ],
     },
     {
-      label: 'Go',
+      label: L('Go'),
       submenu: [
         // Same names and order as the tabs of the web app (TABS in web/App.tsx), so ⌘1 to ⌘5 open the same view.
         item('Needs You', 'tab-input', 'Cmd+1'),
@@ -1227,32 +1260,32 @@ function menu() {
       ],
     },
     {
-      label: 'View',
+      label: L('View'),
       submenu: [
         item('Details Panel', 'panel', 'Cmd+\\'),
         item('Preview', 'artifact', 'V', true),
-        { label: 'Dictation', submenu: dict ? dict.menu() : [] },
+        { label: L('Dictation'), submenu: dict ? dict.menu() : [] },
         { type: 'separator' },
-        { role: 'reload' },
-        { role: 'toggleDevTools' },
+        role('reload', 'Reload'),
+        role('toggleDevTools', 'Toggle Developer Tools'),
         { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
+        role('resetZoom', 'Actual Size'),
+        role('zoomIn', 'Zoom In'),
+        role('zoomOut', 'Zoom Out'),
       ],
     },
     {
-      label: 'Window',
+      label: L('Window'),
       submenu: [
-        ...(PRIVATE_URL ? [{ label: 'Private Sessions (Only This Computer)', accelerator: 'Alt+Cmd+P', click: () => openPrivate() }, { type: 'separator' }] : []),
-        { role: 'minimize' },
-        { role: 'close' },
+        ...(PRIVATE_URL ? [{ label: L('Private Sessions (Only This Computer)'), accelerator: 'Alt+Cmd+P', click: () => openPrivate() }, { type: 'separator' }] : []),
+        role('minimize', 'Minimize'),
+        role('close', 'Close Window'),
       ],
     },
     // Report a Bug (⇧Q, ⌘K): the page's report dialog (web/BugReport.tsx), with a picture of the window (window:capture).
     MAC
-      ? { label: 'Help', role: 'help', submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true)] }
-      : { label: 'Help', submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true), { type: 'separator' }, { role: 'about' }] },
+      ? { label: L('Help'), role: 'help', submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true)] }
+      : { label: L('Help'), submenu: [item('Report a Bug…', 'report-bug', 'Shift+Q', true), item('Keyboard Shortcuts', 'help', '?', true), { type: 'separator' }, role('about', 'About Taskdesk')] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -1314,9 +1347,9 @@ async function confirmJoin(code, { expect = '' } = {}) {
   const current = MESH ? new globalThis.URL(MESH.control || 'https://x').host : server.read(SERVER_FILE) ? new globalThis.URL(URL).host : '';
   const { response } = await dialog.showMessageBox(win, {
     type: 'question',
-    message: `Join the Taskdesk server at ${host}?`,
-    detail: `${expect ? `${expect}\n\n` : ''}This computer joins that server's Taskdesk network, and Taskdesk opens on it${current && current !== host ? ` instead of ${current}` : ''}. Only join a server you set up yourself, with a code you made in Settings › Taskdesk network or a setup you started.`,
-    buttons: [`Join ${host}`, 'Cancel'],
+    message: L('Join the Taskdesk server at {host}?', { host }),
+    detail: `${expect ? `${expect}\n\n` : ''}${current && current !== host ? L("This computer joins that server's Taskdesk network, and Taskdesk opens on it instead of {current}.", { current }) : L("This computer joins that server's Taskdesk network, and Taskdesk opens on it.")} ${L('Only join a server you set up yourself, with a code you made in Settings › Taskdesk network or a setup you started.')}`,
+    buttons: [L('Join {host}', { host }), L('Cancel')],
     defaultId: 0,
     cancelId: 1,
     noLink: true,
@@ -1374,7 +1407,7 @@ function changeServer() {
   showingOffline = false;
   showOffline({
     ...connect.pageState({ url: URL, reason: { kind: 'starting' }, mac: MAC, selfService: SELF_SERVICE, changing: true }),
-    body: 'Paste the join link of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Taskdesk network. Taskdesk starts again on it. On a tailnet, the server’s https address works too.',
+    body: L('Paste the join link of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Taskdesk network. Taskdesk starts again on it. On a tailnet, the server’s https address works too.'),
   });
 }
 
@@ -1570,9 +1603,9 @@ function offerMoveToApplications() {
   setPref('moveAsked', true);
   const r = dialog.showMessageBoxSync({
     type: 'question',
-    message: 'Move Taskdesk to your Applications folder?',
-    detail: 'Taskdesk keeps working in the background from there, starts at login and updates itself.',
-    buttons: ['Move to Applications', 'Not now'],
+    message: L('Move Taskdesk to your Applications folder?'),
+    detail: L('Taskdesk keeps working in the background from there, starts at login and updates itself.'),
+    buttons: [L('Move to Applications'), L('Not now')],
     defaultId: 0,
     cancelId: 1,
   });
@@ -1734,7 +1767,7 @@ app.whenReady().then(() => {
         if (!Notification.isSupported()) return;
         // The package carries our repository (scripts/desktop-linux.mjs): the system's updates bring the new version.
         const cmd = LINUX_KIND === 'rpm' ? 'sudo dnf upgrade' : 'sudo apt update && sudo apt upgrade';
-        const n = new Notification({ title: `Taskdesk ${version} is out`, body: `Your system's updates install it (${cmd}). Click for the release notes.` });
+        const n = new Notification({ title: L('Taskdesk {version} is out', { version }), body: L("Your system's updates install it ({command}). Click for the release notes.", { command: cmd }) });
         n.on('click', () => void shell.openExternal(page));
         n.show();
       },

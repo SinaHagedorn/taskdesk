@@ -3,6 +3,7 @@
 // `widget` (one tile per title, its versions inside), pages it opened in the preview, images and videos, and pull
 // requests. Pure, tested in web/artifacts.test.ts; drawn by web/Artifacts.tsx.
 import { previewName } from './previews.ts';
+import { t } from './i18n.ts';
 import { widgetVersions, type WidgetVersion } from './widget.ts';
 
 export type ArtifactItem =
@@ -50,8 +51,8 @@ export function collectArtifacts(events: Ev[], previews: { url: string; label: s
 
 /** The small line under a tile's title, like Conductor's "v1", "PNG", "#2583". */
 export function artifactMeta(it: ArtifactItem): string {
-  if (it.kind === 'page') return it.versions.length > 1 ? `v${it.versions.length} · Page` : 'Page';
-  if (it.kind === 'preview') return 'Preview';
+  if (it.kind === 'page') return it.versions.length > 1 ? `v${it.versions.length} · ${t('Page')}` : t('Page');
+  if (it.kind === 'preview') return t('Preview');
   if (it.kind === 'media') return (it.path.split('.').pop() ?? '').toUpperCase();
-  return 'Pull request';
+  return t('Pull request');
 }

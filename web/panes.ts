@@ -6,11 +6,11 @@ export type PaneId = "side" | "panel" | "pane";
 
 export const PANES: Record<PaneId, { cssVar: string; key: string; min: number; max: number; edge: "right" | "left"; label: string }> = {
   // The task list: its right edge.
-  side: { cssVar: "--side-w", key: "paneW:side", min: 200, max: 520, edge: "right", label: "Sidebar width" },
+  side: { cssVar: "--side-w", key: "paneW:side", min: 200, max: 520, edge: "right", label: "Sidebar width" }, // i18n-ignore: translated where shown
   // The details panel: its left edge.
-  panel: { cssVar: "--panel-w", key: "paneW:panel", min: 220, max: 560, edge: "left", label: "Details panel width" },
+  panel: { cssVar: "--panel-w", key: "paneW:panel", min: 220, max: 560, edge: "left", label: "Details panel width" }, // i18n-ignore: translated where shown
   // Preview, side pane or docked browser: its left edge.
-  pane: { cssVar: "--pane-w", key: "paneW:pane", min: 320, max: 4000, edge: "left", label: "Preview width" },
+  pane: { cssVar: "--pane-w", key: "paneW:pane", min: 320, max: 4000, edge: "left", label: "Preview width" }, // i18n-ignore: translated where shown
 };
 
 /** The chat never gets narrower than this by a drag. */

@@ -59,7 +59,7 @@ export function splitDiff(diff: string): FileDiff[] {
       continue;
     }
     if (/^(index |new file mode|deleted file mode|similarity index|rename from|rename to|old mode|new mode|Binary files)/.test(line)) {
-      if (line.startsWith('Binary files')) cur.lines.push({ kind: 'meta', text: 'Binary file' });
+      if (line.startsWith('Binary files')) cur.lines.push({ kind: 'meta', text: 'Binary file' }); // i18n-ignore: translated where shown (SidePane.tsx)
       continue;
     }
     if (line.startsWith('@@')) cur.lines.push({ kind: 'hunk', text: line });

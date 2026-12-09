@@ -4,6 +4,8 @@
 // electron/updater.cjs) and a server an admin updates (server/serverupdate.ts, also from the Linux desktop app and the
 // browser). Pure, tested in updateprogress.test.ts.
 
+import { t as tr, uiLocale } from './i18n.ts';
+
 export type UpdatePhase =
   | 'starting' // asked, nothing reported yet
   | 'waiting' // the server waits for a moment without a working task
@@ -52,23 +54,23 @@ export const ended = (f: UpdateFeed | null | undefined) => !!f && ENDED.includes
 export const AUTO_HIDE_MS = 2000;
 export const autoHideMs = (f: UpdateFeed | null | undefined): number | null => (f && ended(f) && f.phase !== 'failed' ? AUTO_HIDE_MS : null);
 
-// The steps of each kind, and which step each phase belongs to.
+// The steps of each kind, and which step each phase belongs to. English here; updateView translates them.
 const STEPS: Record<UpdateFeed['where'], { label: string; phases: UpdatePhase[] }[]> = {
   mac: [
-    { label: 'Download', phases: ['starting', 'downloading'] },
-    { label: 'Install', phases: ['installing'] },
-    { label: 'Build', phases: ['building', 'app'] },
-    { label: 'Restart', phases: ['restarting'] },
+    { label: 'Download', phases: ['starting', 'downloading'] }, // i18n-ignore
+    { label: 'Install', phases: ['installing'] }, // i18n-ignore
+    { label: 'Build', phases: ['building', 'app'] }, // i18n-ignore
+    { label: 'Restart', phases: ['restarting'] }, // i18n-ignore
   ],
   windows: [
-    { label: 'Check', phases: ['starting'] },
-    { label: 'Download', phases: ['downloading'] },
-    { label: 'Restart', phases: ['restarting'] },
+    { label: 'Check', phases: ['starting'] }, // i18n-ignore
+    { label: 'Download', phases: ['downloading'] }, // i18n-ignore
+    { label: 'Restart', phases: ['restarting'] }, // i18n-ignore
   ],
   server: [
-    { label: 'Start', phases: ['starting', 'waiting'] },
-    { label: 'Install', phases: ['downloading', 'installing', 'building'] },
-    { label: 'Restart', phases: ['restarting'] },
+    { label: 'Start', phases: ['starting', 'waiting'] }, // i18n-ignore
+    { label: 'Install', phases: ['downloading', 'installing', 'building'] }, // i18n-ignore
+    { label: 'Restart', phases: ['restarting'] }, // i18n-ignore
   ],
 };
 
@@ -101,18 +103,18 @@ export function phasePercent(f: UpdateFeed): number | null {
 
 export function updateView(f: UpdateFeed): UpdateView {
   const steps = STEPS[f.where];
-  const where = f.where === 'server' ? 'this server' : 'this computer';
+  const server = f.where === 'server';
   const version = f.version ? ` ${f.version}` : '';
   if (f.phase === 'latest' || f.phase === 'ready' || f.phase === 'failed') {
     const done = f.phase !== 'failed';
     return {
-      title: f.phase === 'latest' ? 'Up to date' : done ? `Updated${version}` : 'Update failed',
-      line: f.phase === 'latest' ? `Taskdesk is up to date on ${where}` : done ? (f.where === 'windows' ? 'Restarting into the new version…' : 'The new version loads in a moment') : LINES.failed,
+      title: f.phase === 'latest' ? tr('Up to date') : done ? tr('Updated{version}', { version }) : tr('Update failed'),
+      line: f.phase === 'latest' ? (server ? tr('Taskdesk is up to date on this server') : tr('Taskdesk is up to date on this computer')) : done ? (f.where === 'windows' ? tr('Restarting into the new version…') : tr('The new version loads in a moment')) : tr(LINES.failed),
       detail: f.message,
       percent: 100,
       moving: false,
       tone: done ? 'done' : 'failed',
-      steps: steps.map((s) => ({ label: s.label, state: done ? 'done' : 'todo' })),
+      steps: steps.map((s) => ({ label: tr(s.label), state: done ? 'done' : 'todo' })),
     };
   }
   let at = steps.findIndex((s) => s.phases.includes(f.phase));
@@ -121,16 +123,16 @@ export function updateView(f: UpdateFeed): UpdateView {
   // Each step is an equal share of the bar; a step without its own percent shows a third of its share, moving.
   const percent = clamp(((at + (own ?? 33) / 100) / steps.length) * 100);
   let detail = f.message;
-  if (f.phase === 'downloading' && f.total) detail = `${mb(f.received || 0)} of ${mb(f.total)}`;
+  if (f.phase === 'downloading' && f.total) detail = tr('{received} of {total}', { received: mb(f.received || 0), total: mb(f.total) });
   else if (f.phase === 'downloading' && own !== null) detail = `${Math.round(own)} %`;
   return {
-    title: `Updating ${where}${version}`,
-    line: LINES[f.phase],
+    title: server ? tr('Updating this server{version}', { version }) : tr('Updating this computer{version}', { version }),
+    line: tr(LINES[f.phase]),
     detail,
     percent,
     moving: own === null,
     tone: 'busy',
-    steps: steps.map((s, i) => ({ label: s.label, state: i < at ? 'done' : i === at ? 'now' : 'todo' })),
+    steps: steps.map((s, i) => ({ label: tr(s.label), state: i < at ? 'done' : i === at ? 'now' : 'todo' })),
   };
 }
 
@@ -167,8 +169,8 @@ export function serverFeed(
   if (s.state === 'waiting') {
     // "2 tasks working · by 14:32 at the latest"
     const parts: string[] = [];
-    if (s.working) parts.push(`${s.working} ${s.working === 1 ? 'task' : 'tasks'} working`);
-    if (s.waitUntil) parts.push(`by ${new Date(s.waitUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} at the latest`);
+    if (s.working) parts.push(tr(s.working === 1 ? '{n} task working' : '{n} tasks working', { n: s.working }));
+    if (s.waitUntil) parts.push(tr('by {time} at the latest', { time: new Date(s.waitUntil).toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit' }) }));
     return { ...base, phase: 'waiting', message: parts.length ? parts.join(' · ') : s.message };
   }
   if (s.state === 'updating') return { ...base, phase: 'installing', message: s.message };

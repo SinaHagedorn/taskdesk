@@ -33,6 +33,13 @@ test('translate: German text, English fallback, placeholders filled', () => {
   assert.equal(translate('en', 'No task here matches “{q}”.', { q: 'x' }), 'No task here matches “x”.');
 });
 
+test('a context after ## picks the German but shows the plain English', () => {
+  assert.equal(translate('en', 'Archive##verb'), 'Archive');
+  assert.equal(translate('de', 'Archive##verb'), 'Archivieren');
+  assert.equal(translate('de', 'Archive'), 'Archiv');
+  assert.equal(translate('de', 'Unknown##ctx'), 'Unknown');
+});
+
 test('langOf: only en and de', () => {
   assert.equal(langOf('de'), 'de');
   assert.equal(langOf('fr'), 'en');

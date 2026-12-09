@@ -1,6 +1,7 @@
 // Shared UI parts in the app's shadcn-style look (docs/ui.md). Plain React and CSS, no component library.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { I } from "./icons.tsx";
+import { useT } from "./i18n.ts";
 
 // The shared parts: one import for every page (docs/design-system.md).
 export { Button, IconButton, Badge, Kbd, Switch, Icon, Spinner, type IconName } from "./ui/parts.tsx";
@@ -9,10 +10,11 @@ export type { ButtonVariant, ButtonSize, BadgeTone } from "./ui/classes.ts";
 
 /** An ⓘ next to a title: its help text shows in a small card on hover or keyboard focus, so the page keeps one short
  *  line. The card stays open while the pointer moves into it (links inside it can be clicked). */
-export function InfoTip({ children, label = "More info", side = "start" }: { children: ReactNode; label?: string; side?: "start" | "end" }) {
+export function InfoTip({ children, label, side = "start" }: { children: ReactNode; label?: string; side?: "start" | "end" }) {
+  const tr = useT();
   return (
     <span className={`infotip ${side}`}>
-      <button type="button" className="infotip-btn" aria-label={label}>
+      <button type="button" className="infotip-btn" aria-label={label ?? tr("More info")}>
         <I.info />
       </button>
       <span className="infotip-card" role="tooltip">
@@ -30,6 +32,7 @@ export type SelectOption = { value: string; label: ReactNode; /** shorter text f
 /** Our dropdown (docs/ui.md rule 2): a button with the current choice and a chevron, a list in a small card below.
  *  Keys: Enter, Space or ↓ open it; ↑ ↓ move, Enter picks, Esc closes; typing a letter jumps to the next match. */
 export function Select({ value, options, onChange, ariaLabel, className = "", disabled, placeholder, tip, invalid }: { value: string; options: SelectOption[]; onChange: (v: string) => void; ariaLabel: string; className?: string; disabled?: boolean; placeholder?: string; tip?: string; invalid?: boolean }) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const box = useRef<HTMLSpanElement>(null);
@@ -94,7 +97,7 @@ export function Select({ value, options, onChange, ariaLabel, className = "", di
         <span id={`${uid}n`} hidden>
           {ariaLabel}
         </span>
-        <span id={`${uid}v`} className={`select-val ${cur ? "" : "ph"}`}>{cur ? (cur.short ?? cur.label) : (placeholder ?? "Choose…")}</span>
+        <span id={`${uid}v`} className={`select-val ${cur ? "" : "ph"}`}>{cur ? (cur.short ?? cur.label) : (placeholder ?? tr("Choose…"))}</span>
         <I.chevronDown />
       </button>
       {open && (

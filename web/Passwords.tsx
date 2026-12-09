@@ -9,6 +9,7 @@ import { api } from "./api.ts";
 import { OwnVaults } from "./PasswordVaults.tsx";
 import { useSiteLogins } from "./Mac.tsx";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
+import { useT, useTN } from "./i18n.ts";
 
 type Manager = "onepassword" | "bitwarden" | "keepassxc";
 const LABEL: Record<Manager, string> = { onepassword: "1Password", bitwarden: "Bitwarden", keepassxc: "KeePassXC" };
@@ -32,29 +33,33 @@ const FIELDS: Record<Manager, [string, string, boolean, boolean?][]> = {
     ["keyFile", "Key file path on this server", false, true],
   ],
 };
-const HOW: Record<Manager, React.ReactNode> = {
-  onepassword: (
-    <>
-      In 1Password: Developer › Service accounts › New, with “Read items” on one vault (
-      <a href="https://developer.1password.com/docs/service-accounts/get-started" target="_blank" rel="noreferrer">
-        how
-      </a>
-      ).
-    </>
-  ),
-  bitwarden: (
-    <>
-      Bitwarden or a self-hosted Vaultwarden: Account settings › Security › Keys › View API key (
-      <a href="https://bitwarden.com/help/personal-api-key/" target="_blank" rel="noreferrer">
-        how
-      </a>
-      ). Best a separate account for agents, with only the folder or collection they may use. Only items in the folder, collection or organization you name are ever read.
-    </>
-  ),
-  keepassxc: <>A KeePass database (.kdbx) on this server, e.g. one you keep in sync with KeePassXC. Only entries in the group you name are ever read; the recycle bin and old versions never.</>,
-};
+// Translated at render (howOf), so a language change shows at once.
+function howOf(m: Manager, tr: (k: string) => string, tn: ReturnType<typeof useTN>): React.ReactNode {
+  if (m === "onepassword")
+    return tn("In 1Password: Developer › Service accounts › New, with “Read items” on one vault ({how}).", {
+      how: (
+        <a href="https://developer.1password.com/docs/service-accounts/get-started" target="_blank" rel="noreferrer">
+          {tr("how")}
+        </a>
+      ),
+    });
+  if (m === "bitwarden")
+    return tn(
+      "Bitwarden or a self-hosted Vaultwarden: Account settings › Security › Keys › View API key ({how}). Best a separate account for agents, with only the folder or collection they may use. Only items in the folder, collection or organization you name are ever read.",
+      {
+        how: (
+          <a href="https://bitwarden.com/help/personal-api-key/" target="_blank" rel="noreferrer">
+            {tr("how")}
+          </a>
+        ),
+      },
+    );
+  return tr("A KeePass database (.kdbx) on this server, e.g. one you keep in sync with KeePassXC. Only entries in the group you name are ever read; the recycle bin and old versions never.");
+}
 
 export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
+  const tr = useT();
+  const tn = useTN();
   const [page, reload] = useSiteLogins();
   const [manager, setManager] = useState<Manager>("onepassword");
   const [vals, setVals] = useState<Record<string, string>>({});
@@ -64,12 +69,12 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
   // Read from the fields when a button is pressed too (an agent's computer use may set a value without an input event).
   const refs = useRef<Record<string, HTMLInputElement | null>>({});
 
-  if (!page) return <SetTitle title="Passwords" />;
+  if (!page) return <SetTitle title={tr("Passwords")} />;
   if (!page.available)
     return (
       <>
-        <SetTitle title="Passwords" />
-        <SetGroup note="Website logins from your password manager work when agents run on a server.">{null}</SetGroup>
+        <SetTitle title={tr("Passwords")} />
+        <SetGroup note={tr("Website logins from your password manager work when agents run on a server.")}>{null}</SetGroup>
       </>
     );
 
@@ -86,8 +91,8 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
   };
   const add = () => {
     const missing = fields.find(([k, , , optional]) => !optional && !valOf(k));
-    if (missing) return setError(`${missing[1]} is missing.`);
-    if (manager === "keepassxc" && !valOf("password") && !valOf("keyFile")) return setError("A password or a key file is needed.");
+    if (missing) return setError(tr("{field} is missing.", { field: tr(missing[1]) }));
+    if (manager === "keepassxc" && !valOf("password") && !valOf("keyFile")) return setError(tr("A password or a key file is needed."));
     const n = valOf("name");
     setBusy(true);
     setError("");
@@ -104,7 +109,7 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
       .then((r) => {
         setVals({});
         for (const k of Object.keys(refs.current)) if (refs.current[k]) refs.current[k]!.value = "";
-        flash(`${r.vault.name} added: ${r.vault.items ?? 0} logins agents can use.`);
+        flash(tr("{name} added: {n} logins agents can use.", { name: r.vault.name, n: r.vault.items ?? 0 }));
         reload();
       })
       .catch((e) => setError((e as Error).message))
@@ -118,43 +123,43 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
     setDrop(null);
     api
       .siteLoginsRemove(slug)
-      .then(() => (flash(m === "onepassword" ? `${vault} removed. Delete its service account in 1Password too.` : m === "bitwarden" ? `${vault} removed. Rotate the API key in Bitwarden too.` : `${vault} removed.`), reload()))
+      .then(() => (flash(m === "onepassword" ? tr("{name} removed. Delete its service account in 1Password too.", { name: vault }) : m === "bitwarden" ? tr("{name} removed. Rotate the API key in Bitwarden too.", { name: vault }) : tr("{name} removed.", { name: vault })), reload()))
       .catch((e) => flash((e as Error).message));
   };
 
-  const tierText = (t: string) => (t === "free" ? "Fills at once" : t === "request" ? "Asks you each time" : "Asks you per item");
+  const tierText = (t: string) => tr(t === "free" ? "Fills at once" : t === "request" ? "Asks you each time" : "Asks you per item");
   const connected = page.vaults.filter((v) => v.manager !== "taskdesk");
   return (
     <>
-      <SetTitle title="Passwords" />
+      <SetTitle title={tr("Passwords")} />
       <OwnVaults flash={flash} />
       <SetGroup
-        title="Connected password managers"
-        note="Logins stay in that app and Taskdesk reads them from there. Agents never see a password or a card number: Taskdesk types them into the page. Copy a connected vault into one of yours above to stop depending on it."
+        title={tr("Connected password managers")}
+        note={tr("Logins stay in that app and Taskdesk reads them from there. Agents never see a password or a card number: Taskdesk types them into the page. Copy a connected vault into one of yours above to stop depending on it.")}
       >
-        {connected.length === 0 && <SetRow label="None connected">Optional: add one below</SetRow>}
+        {connected.length === 0 && <SetRow label={tr("None connected")}>{tr("Optional: add one below")}</SetRow>}
         {connected.map((v) => ({ ...v, manager: (v.manager ?? "onepassword") as Manager })).map((v) => (
-          <SetRow key={v.slug} label={v.name} tip={v.tier === "free" ? "Free: agents use these logins without asking you" : "On request: you approve on your phone or computer (fingerprint or face)"}>
+          <SetRow key={v.slug} label={v.name} tip={tr(v.tier === "free" ? "Free: agents use these logins without asking you" : "On request: you approve on your phone or computer (fingerprint or face)")}>
             <span className="muted small">
               {LABEL[v.manager ?? "onepassword"]} · {tierText(v.tier)}
-              {v.items !== null ? ` · ${v.items} logins` : ""}
+              {v.items !== null ? ` · ${tr("{n} logins", { n: v.items })}` : ""}
             </span>
             <button type="button" className={`btn sm ${drop === v.slug ? "danger" : "ghost"}`} onClick={() => remove(v.slug, v.name, v.manager ?? "onepassword")} onBlur={() => setDrop(null)}>
-              {drop === v.slug ? "Click again to remove" : "Remove"}
+              {tr(drop === v.slug ? "Click again to remove" : "Remove")}
             </button>
           </SetRow>
         ))}
       </SetGroup>
 
       <SetGroup
-        title="Connect a vault that fills at once"
+        title={tr("Connect a vault that fills at once")}
         note={
           <>
-            {HOW[manager]} Put only logins there that agents may use without asking you. Passwords and keys are checked, kept on this server only, and never shown or sent back.
+            {howOf(manager, tr, tn)} {tr("Put only logins there that agents may use without asking you. Passwords and keys are checked, kept on this server only, and never shown or sent back.")}
           </>
         }
       >
-        <div className="seg" role="radiogroup" aria-label="Password manager">
+        <div className="seg" role="radiogroup" aria-label={tr("Password manager")}>
           {(Object.keys(LABEL) as Manager[]).map((m) => (
             <button
               type="button"
@@ -186,22 +191,22 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
                 else add();
               }}
               className="plain"
-              placeholder={optional ? `${placeholder} (optional)` : placeholder}
+              placeholder={optional ? tr("{field} (optional)", { field: tr(placeholder) }) : tr(placeholder)}
               spellCheck={false}
               autoComplete={secret ? "new-password" : "off"}
-              aria-label={placeholder}
+              aria-label={tr(placeholder)}
             />
           ))}
-          <button type="button" className="btn sm primary" style={fields.length > 2 ? { justifySelf: "end" } : undefined} disabled={busy} onClick={add} aria-label="Add the vault">
-            {busy ? "Checking…" : "Add"} <kbd>↵</kbd>
+          <button type="button" className="btn sm primary" style={fields.length > 2 ? { justifySelf: "end" } : undefined} disabled={busy} onClick={add} aria-label={tr("Add the vault")}>
+            {tr(busy ? "Checking…" : "Add")} <kbd>↵</kbd>
           </button>
         </div>
         {error && <div className="field-error">{error}</div>}
       </SetGroup>
 
-      <SetGroup title="More">
-        <SetRow label="Vaults that ask you each time, and cards" tip="Their tokens stay sealed to your phone (and your computer once paired): the server cannot open them alone">
-          Phone app › Settings › Protected › Website logins
+      <SetGroup title={tr("More")}>
+        <SetRow label={tr("Vaults that ask you each time, and cards")} tip={tr("Their tokens stay sealed to your phone (and your computer once paired): the server cannot open them alone")}>
+          {tr("Phone app › Settings › Protected › Website logins")}
         </SetRow>
       </SetGroup>
     </>

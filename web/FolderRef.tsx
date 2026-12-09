@@ -3,11 +3,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api.ts";
 import { I } from "./icons.tsx";
+import { useT } from "./i18n.ts";
 import { folderLabel, homePath, matchFolders } from "./folderrefs.ts";
 
 type Row = { label: string; name: string; where: string; section: string };
 
 export function FolderRefPicker({ base, onPick, onClose }: { base: string; onPick: (label: string) => void; onClose: () => void }) {
+  const tr = useT();
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   const [subs, setSubs] = useState<string[] | null>(null);
@@ -41,14 +43,14 @@ export function FolderRefPicker({ base, onPick, onClose }: { base: string; onPic
   const rows = useMemo<Row[]>(() => {
     const inside = matchFolders(subs ?? [], q).map((p) => {
       const parts = p.split("/");
-      return { label: folderLabel(p), name: parts[parts.length - 1], where: parts.slice(0, -1).join("/"), section: `In ${baseName}` };
+      return { label: folderLabel(p), name: parts[parts.length - 1], where: parts.slice(0, -1).join("/"), section: tr("In {folder}", { folder: baseName }) };
     });
     const out = matchFolders(others.map(homePath), q, 20).map((p) => {
       const parts = p.split("/");
-      return { label: folderLabel(p), name: parts[parts.length - 1], where: parts.slice(0, -1).join("/"), section: "Other folders" };
+      return { label: folderLabel(p), name: parts[parts.length - 1], where: parts.slice(0, -1).join("/"), section: tr("Other folders") };
     });
     return [...inside, ...out];
-  }, [subs, others, q, baseName]);
+  }, [subs, others, q, baseName, tr]);
   useEffect(() => setActive(0), [q]);
   useEffect(() => {
     listRef.current?.querySelector(".pick-row.on")?.scrollIntoView({ block: "nearest" });
@@ -58,12 +60,12 @@ export function FolderRefPicker({ base, onPick, onClose }: { base: string; onPic
   return (
     <>
       <div className="pick-scrim" onMouseDown={onClose} />
-      <div ref={boxRef} className={`pick ${place?.up === false ? "" : "up"}`} style={place ? undefined : { opacity: 0 }} role="dialog" aria-label="Reference a folder">
+      <div ref={boxRef} className={`pick ${place?.up === false ? "" : "up"}`} style={place ? undefined : { opacity: 0 }} role="dialog" aria-label={tr("Reference a folder")}>
         <input
           ref={inputRef}
           autoFocus
           className="pick-search"
-          placeholder="Reference a folder: type to search"
+          placeholder={tr("Reference a folder: type to search")}
           value={q}
           spellCheck={false}
           onChange={(e) => setQ(e.target.value)}
@@ -89,8 +91,8 @@ export function FolderRefPicker({ base, onPick, onClose }: { base: string; onPic
           }}
         />
         <div className="pick-list" ref={listRef} style={place ? { maxHeight: place.max } : undefined}>
-          {subs === null && <div className="pick-empty">Loading folders…</div>}
-          {subs !== null && rows.length === 0 && <div className="pick-empty">{q ? "No folder matches." : "No folders here."}</div>}
+          {subs === null && <div className="pick-empty">{tr("Loading folders…")}</div>}
+          {subs !== null && rows.length === 0 && <div className="pick-empty">{q ? tr("No folder matches.") : tr("No folders here.")}</div>}
           {rows.map((r, i) => {
             const head = r.section !== lastSection ? r.section : null;
             lastSection = r.section;

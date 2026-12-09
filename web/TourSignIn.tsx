@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { wsUrl } from './api.ts';
 import { TerminalPane, type TermSpec } from './Terminal.tsx';
 import { tourSignIn, type BrowserProvider } from './tourSignIn.ts';
+import { useT } from './i18n.ts';
 
 export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = true, cancel, onConnected, onRetry }: {
   provider: BrowserProvider;
@@ -14,6 +15,7 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
   onConnected: () => void;
   onRetry: () => void;
 }) {
+  const tr = useT();
   const [link, setLink] = useState<ReturnType<typeof tourSignIn>>(null);
   const [exit, setExit] = useState<number | null>(null);
   const [disconnected, setDisconnected] = useState(false);
@@ -84,32 +86,32 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
   return (
     <>
       {exit === 0 ? (
-        <p className="tm-note" role="status">Sign-in complete. Checking your connection…</p>
+        <p className="tm-note" role="status">{tr('Sign-in complete. Checking your connection…')}</p>
       ) : exit !== null || disconnected ? (
         <div className="tm-actions">
-          <p className="tm-note" role="alert">Sign-in didn’t finish. You can try again.</p>
-          <button type="button" className="btn sm" onClick={onRetry}>Try again</button>
+          <p className="tm-note" role="alert">{tr('Sign-in didn’t finish. You can try again.')}</p>
+          <button type="button" className="btn sm" onClick={onRetry}>{tr('Try again')}</button>
         </div>
       ) : link ? (
         <>
           <div className="tm-actions">
-            <a className="btn primary" href={link.url} target="_blank" rel="noreferrer" data-here="">Open sign-in page</a>
+            <a className="btn primary" href={link.url} target="_blank" rel="noreferrer" data-here="">{tr('Open sign-in page')}</a>
             <CopySignInLink key={link.url} url={link.url} />
             {link.code && <CopySignInLink key={link.code} code={link.code} />}
           </div>
-          <p className="tm-note">{link.code ? 'Enter this one-time code on the sign-in page.' : 'Finish signing in in your browser. Taskdesk checks the connection automatically.'}</p>
+          <p className="tm-note">{link.code ? tr('Enter this one-time code on the sign-in page.') : tr('Finish signing in in your browser. Taskdesk checks the connection automatically.')}</p>
           {link.pasteCode && (
             <details className="tm-alternatives">
-              <summary>Use a sign-in code instead</summary>
+              <summary>{tr('Use a sign-in code instead')}</summary>
               <form className="tm-row" onSubmit={submit}>
-                <input aria-label="Authorization code" placeholder="Code from the sign-in page" autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
-                <button className="btn" disabled={!code.trim()}>{submitted ? 'Send again' : 'Confirm code'}</button>
+                <input aria-label={tr('Authorization code')} placeholder={tr('Code from the sign-in page')} autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
+                <button className="btn" disabled={!code.trim()}>{submitted ? tr('Send again') : tr('Confirm code')}</button>
               </form>
             </details>
           )}
         </>
       ) : (
-        <p className="tm-note" role="status">Getting your sign-in link…</p>
+        <p className="tm-note" role="status">{tr('Getting your sign-in link…')}</p>
       )}
       {terminal && spec.id && (
         <div className="tm-term"><TerminalPane key={spec.id} spec={spec} onClose={onRetry} /></div>

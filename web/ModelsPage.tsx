@@ -15,23 +15,25 @@ import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, sortByRank } from './team.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
+import { t, useT } from './i18n.ts';
 import { NO_PROVIDER, byVendor, fullest, providerGroups, providerLimit, vendorOrder, type Section, type Win } from './vendors.ts';
 
 /** Automatic's modes (server/modelroute.ts, RouteMode). */
 const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
-  economy: { label: 'Economy', tip: 'More tasks on the fast model (Sonnet, the Codex default, Gemini Flash): only clearly hard work gets the strong one' },
-  balanced: { label: 'Balanced', tip: 'The fast model only when the router is sure the task is small; in doubt the strong one (Opus, the most capable GPT, Gemini Pro)' },
-  quality: { label: 'Quality', tip: 'Every task on the strong model (Opus, the most capable GPT, Gemini Pro)' },
+  economy: { label: 'Economy', tip: 'More tasks on the fast model (Sonnet, the Codex default, Gemini Flash): only clearly hard work gets the strong one' }, // i18n-ignore: translated where shown
+  balanced: { label: 'Balanced', tip: 'The fast model only when the router is sure the task is small; in doubt the strong one (Opus, the most capable GPT, Gemini Pro)' }, // i18n-ignore: translated where shown
+  quality: { label: 'Quality', tip: 'Every task on the strong model (Opus, the most capable GPT, Gemini Pro)' }, // i18n-ignore: translated where shown
 };
 
 /** The one usage that limits now: the fullest window, as a bar; every window in the tooltip (`head` first). `caps`: a
  * usage cap per window name (%), drawn as a mark on the bar of that window. */
 function UsageBar({ wins, head, caps }: { wins: Win[]; head?: string; caps?: Record<string, number | null | undefined> }) {
+  const tr = useT();
   const w = fullest(wins);
   if (!w) return <span className="mrow-usage" />;
   const pct = Math.max(0, Math.min(100, Math.round(w.pct)));
   const cap = caps?.[w.name] ?? null;
-  const lines = wins.map((x) => `${x.name}: ${Math.round(x.pct)} % used${caps?.[x.name] ? ` (cap ${caps[x.name]} %)` : ''}${x.resetsAt ? `, ${resetText(x.resetsAt)}` : ''}`);
+  const lines = wins.map((x) => `${caps?.[x.name] ? tr('{name}: {pct} % used (cap {cap} %)', { name: tr(x.name), pct: Math.round(x.pct), cap: caps[x.name] ?? '' }) : tr('{name}: {pct} % used', { name: tr(x.name), pct: Math.round(x.pct) })}${x.resetsAt ? `, ${resetText(x.resetsAt)}` : ''}`);
   return (
     <span className="mrow-usage" title={[head, ...lines].filter(Boolean).join('\n')}>
       <span className={`mbar ${pct >= 90 || (cap && pct >= cap) ? 'full' : ''}`}>
@@ -39,7 +41,7 @@ function UsageBar({ wins, head, caps }: { wins: Win[]; head?: string; caps?: Rec
         {cap ? <i className="mbar-cap" style={{ left: `${cap}%` }} /> : null}
       </span>
       <span className="mrow-pct">
-        {pct} % · {w.name}
+        {pct} % · {tr(w.name)}
       </span>
     </span>
   );
@@ -47,18 +49,20 @@ function UsageBar({ wins, head, caps }: { wins: Win[]; head?: string; caps?: Rec
 
 /** A Claude account's 5-hour and weekly windows (an account with only a weekly limit shows no 5-hour one). */
 function Usage({ a }: { a: TeamAccount }) {
+  const tr = useT();
   const u = a.usage;
-  if (!u) return <span className="mrow-usage muted">{a.hasToken ? 'not checked yet' : ''}</span>;
+  if (!u) return <span className="mrow-usage muted">{a.hasToken ? tr('not checked yet') : ''}</span>;
   const wins = [u.noFiveHour ? null : u.fiveHour ? { name: '5 h', ...u.fiveHour } : null, u.sevenDay ? { name: 'week', ...u.sevenDay } : null].filter(Boolean) as Win[];
   return <UsageBar wins={wins} caps={{ '5 h': a.cap?.fiveHour, week: a.cap?.sevenDay }} />;
 }
 
 /** The text of an account's usage cap, e.g. "5 h 80 % · week 90 %"; empty when it has none. */
 const capText = (cap: TeamAccount['cap']) =>
-  [cap?.fiveHour ? `5 h ${cap.fiveHour} %` : '', cap?.sevenDay ? `week ${cap.sevenDay} %` : ''].filter(Boolean).join(' · ');
+  [cap?.fiveHour ? `5 h ${cap.fiveHour} %` : '', cap?.sevenDay ? t('week {pct} %', { pct: cap.sevenDay }) : ''].filter(Boolean).join(' · ');
 
 /** The usage cap of a Claude account: up to how much of each window its tasks use; then they go on with the next account. */
 function CapForm({ a, onSave, onCancel }: { a: TeamAccount; onSave: (cap: { fiveHour: number | null; sevenDay: number | null }) => void; onCancel: () => void }) {
+  const tr = useT();
   const [five, setFive] = useState(a.cap?.fiveHour ? String(a.cap.fiveHour) : '');
   const [week, setWeek] = useState(a.cap?.sevenDay ? String(a.cap.sevenDay) : '');
   const num = (v: string) => (v.trim() ? Number(v) : null);
@@ -71,45 +75,46 @@ function CapForm({ a, onSave, onCancel }: { a: TeamAccount; onSave: (cap: { five
   };
   return (
     <div className="mrow-form cap-form">
-      <span className="muted small">Stop using this account at</span>
+      <span className="muted small">{tr("Stop using this account at")}</span>
       <label>
-        <input className="plain" inputMode="numeric" autoFocus value={five} onChange={(e) => setFive(e.target.value)} onKeyDown={keys} placeholder="–" aria-label="5-hour cap in percent" />
-        % of 5 h
+        <input className="plain" inputMode="numeric" autoFocus value={five} onChange={(e) => setFive(e.target.value)} onKeyDown={keys} placeholder="–" aria-label={tr("5-hour cap in percent")} />
+        {tr("% of 5 h")}
       </label>
       <label>
-        <input className="plain" inputMode="numeric" value={week} onChange={(e) => setWeek(e.target.value)} onKeyDown={keys} placeholder="–" aria-label="Weekly cap in percent" />
-        % of the week
+        <input className="plain" inputMode="numeric" value={week} onChange={(e) => setWeek(e.target.value)} onKeyDown={keys} placeholder="–" aria-label={tr("Weekly cap in percent")} />
+        {tr("% of the week")}
       </label>
       <span className="mrow-fill" />
       <button type="button" className="btn sm ghost" onClick={onCancel}>
-        Cancel
+        {tr("Cancel")}
       </button>
-      <button type="button" className="btn sm primary" disabled={invalid} onClick={save} data-tip="Empty: no cap, up to the limit">
-        Save
+      <button type="button" className="btn sm primary" disabled={invalid} onClick={save} data-tip={tr("Empty: no cap, up to the limit")}>
+        {tr("Save")}
       </button>
     </div>
   );
 }
 
 function accountState(a: TeamAccount): { text: string; tone: '' | 'now' | 'bad' } | null {
-  if (a.expired) return { text: 'Sign-in expired', tone: 'bad' };
-  if (!a.hasToken) return { text: 'No token', tone: 'bad' };
-  if (a.problem) return { text: 'Skipped', tone: 'bad' };
-  if (a.limitedUntil) return { text: `Limited · ${resetText(a.limitedUntil)}`, tone: 'bad' };
-  if (a.capped) return { text: `At its cap${a.capped.until ? ` · ${resetText(a.capped.until)}` : ''}`, tone: 'bad' };
-  if (a.active) return { text: 'In use', tone: 'now' };
+  if (a.expired) return { text: t('Sign-in expired'), tone: 'bad' };
+  if (!a.hasToken) return { text: t('No token'), tone: 'bad' };
+  if (a.problem) return { text: t('Skipped'), tone: 'bad' };
+  if (a.limitedUntil) return { text: t('Limited · {reset}', { reset: resetText(a.limitedUntil) }), tone: 'bad' };
+  if (a.capped) return { text: a.capped.until ? t('At its cap · {reset}', { reset: resetText(a.capped.until) }) : t('At its cap'), tone: 'bad' };
+  if (a.active) return { text: t('In use'), tone: 'now' };
   return null;
 }
 
 function providerState(p: ProviderStatus, limit: { resetsAt: number | null } | null): { text: string; tone: 'ok' | 'bad' } {
-  if (!p.ready) return { text: 'Not ready', tone: 'bad' };
-  if (limit) return { text: limit.resetsAt ? `Limited · ${resetText(limit.resetsAt)}` : 'Limited', tone: 'bad' };
-  return { text: 'Ready', tone: 'ok' };
+  if (!p.ready) return { text: t('Not ready'), tone: 'bad' };
+  if (limit) return { text: limit.resetsAt ? t('Limited · {reset}', { reset: resetText(limit.resetsAt) }) : t('Limited'), tone: 'bad' };
+  return { text: t('Ready'), tone: 'ok' };
 }
 
 /** `onSignIn`: opens a provider's own sign-in (Codex: ChatGPT, Antigravity: Google) in the app's terminal; it runs as
  * the person on a shared server. */
 export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void; onSaved: (message: string) => void; onSignIn?: (label: string, call: () => Promise<{ terminalId: string }>) => void }) {
+  const tr = useT();
   const cached = useModels();
   const [accounts, setAccounts] = useState<TeamAccount[] | null>(null);
   const [providers, setProviders] = useState<ProviderStatus[]>(() => cached.providers);
@@ -164,11 +169,11 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     if (m === mode) return;
     const was = mode;
     setMode(m);
-    record(`Automatic: ${ROUTE_MODE_INFO[m].label}`, () => {
+    record(tr('Automatic: {mode}', { mode: tr(ROUTE_MODE_INFO[m].label) }), () => {
       setMode(was);
       return api.saveSettings({ routeMode: was });
     });
-    api.saveSettings({ routeMode: m }).then(() => onSaved(`Automatic: ${ROUTE_MODE_INFO[m].label}.`), (e) => (setMode(was), fail(e)));
+    api.saveSettings({ routeMode: m }).then(() => onSaved(tr('Automatic: {mode}.', { mode: tr(ROUTE_MODE_INFO[m].label) })), (e) => (setMode(was), fail(e)));
   };
   useEffect(() => {
     if (!addOpen) return;
@@ -184,7 +189,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   type Shown = Section & { list: ProviderStatus[] };
   const sections: Shown[] = vendorOrder([
     ...((accounts ?? []).length ? [{ id: 'claude' as const, label: 'Claude', ready: usable.length > 0, list: [] }] : []),
-    ...byVendor(others).map(({ vendor, providers: list }) => ({ id: vendor.id, label: vendor.label, ready: list.some((p) => p.ready), list })),
+    ...byVendor(others).map(({ vendor, providers: list }) => ({ id: vendor.id, label: tr(vendor.label), ready: list.some((p) => p.ready), list })),
   ]);
   // The Add list: Claude among the vendors, by name.
   const addSections = vendorOrder([
@@ -202,18 +207,18 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     );
     if (ids.join() === usable.map((a) => a.id).join()) return;
     const before = usable.map((a) => a.id);
-    record('Changed the order of the Claude accounts', () => api.accountOrder(before).then(() => load()));
+    record(tr('Changed the order of the Claude accounts'), () => api.accountOrder(before).then(() => load()));
     setAccounts((all) => all && all.map((a) => (ids.includes(a.id) ? { ...a, rank: ids.indexOf(a.id) } : a)));
     api.accountOrder(ids).then(() => load(), fail);
   };
   const removeAccount = (a: TeamAccount) => {
     // Instant: the row goes at once; a failure reloads the list with the error.
     setAccounts((l) => l?.filter((x) => x.id !== a.id) ?? l);
-    api.accountRemove(a.id).then(() => onSaved(`${a.name} removed.`), fail).finally(() => load());
+    api.accountRemove(a.id).then(() => onSaved(tr('{name} removed.', { name: a.name })), fail).finally(() => load());
   };
   const removeProvider = (p: ProviderStatus) => {
     setProviders((l) => l.filter((x) => x.id !== p.id));
-    api.removeProvider(p.id).then(() => onSaved(`${p.name} removed.`), fail).finally(providersChanged);
+    api.removeProvider(p.id).then(() => onSaved(tr('{name} removed.', { name: p.name })), fail).finally(providersChanged);
   };
   const pickDefault = (p: { provider: string; model: string }) => {
     setPicker(false);
@@ -221,7 +226,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     setCachedUse(p);
     api
       .use(p.provider, p.model)
-      .then((r) => (void refreshModels(), onSaved(`New tasks run on ${modelName(models, providers, p)}.${r.resumed ? ` ${r.resumed} waiting task${r.resumed > 1 ? 's go' : ' goes'} on.` : ''}`)))
+      .then((r) => (void refreshModels(), onSaved(`${tr('New tasks run on {model}.', { model: modelName(models, providers, p) })}${r.resumed ? ` ${r.resumed > 1 ? tr('{n} waiting tasks go on.', { n: r.resumed }) : tr('{n} waiting task goes on.', { n: r.resumed })}` : ''}`)))
       .catch((e) => (void refreshModels(), fail(e)));
   };
   const saveKey = (p: ProviderStatus) => {
@@ -229,7 +234,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     setBusy(true);
     api
       .setProviderKey(p.id, keyValue.trim())
-      .then((st) => (setKeyFor(null), setKeyValue(''), st.ready ? onSaved(`${st.name}: key saved.`) : setError(`${st.name}: ${st.status}`), providersChanged()))
+      .then((st) => (setKeyFor(null), setKeyValue(''), st.ready ? onSaved(tr('{name}: key saved.', { name: st.name })) : setError(`${st.name}: ${st.status}`), providersChanged()))
       .catch(fail)
       .finally(() => setBusy(false));
   };
@@ -266,7 +271,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       .accountCap(a.id, cap)
       .then((r) => {
         load();
-        onSaved(r.cap ? `${a.name}: tasks stop using it at ${capText(r.cap)}` : `${a.name}: no usage cap`);
+        onSaved(r.cap ? tr('{name}: tasks stop using it at {cap}', { name: a.name, cap: capText(r.cap) }) : tr('{name}: no usage cap', { name: a.name }));
       }, fail);
   };
 
@@ -276,15 +281,15 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     const items: Item[] = [
       ...(pos >= 0 && usable.length > 1
         ? [
-            { label: 'Move up', icon: '↑', disabled: pos === 0, run: () => reorder(a.id, -1) },
-            { label: 'Move down', icon: '↓', disabled: pos === usable.length - 1, run: () => reorder(a.id, 1) },
+            { label: tr('Move up'), icon: '↑', disabled: pos === 0, run: () => reorder(a.id, -1) },
+            { label: tr('Move down'), icon: '↓', disabled: pos === usable.length - 1, run: () => reorder(a.id, 1) },
           ]
         : []),
-      ...(canManage && a.problem ? [{ label: 'Check again', run: () => api.accountCheck(a.id).then(() => load(), fail) }] : []),
-      ...(canManage && (a.expired || !a.hasToken) ? [{ label: 'Sign in again', run: () => setAdding({ again: a }) }] : []),
-      ...(canManage ? [{ label: a.cap ? `Usage cap (${capText(a.cap)})` : 'Usage cap', run: () => setCapFor((s) => (s === a.id ? null : a.id)) }] : []),
-      ...(admin ? [{ label: 'Sharing', run: () => setSharing((s) => (s === a.id ? null : a.id)) }] : []),
-      ...(canManage ? [{ label: 'Remove', danger: true, confirm: 'Click again to remove', run: () => removeAccount(a) }] : []),
+      ...(canManage && a.problem ? [{ label: tr('Check again'), run: () => api.accountCheck(a.id).then(() => load(), fail) }] : []),
+      ...(canManage && (a.expired || !a.hasToken) ? [{ label: tr('Sign in again'), run: () => setAdding({ again: a }) }] : []),
+      ...(canManage ? [{ label: a.cap ? tr('Usage cap ({cap})', { cap: capText(a.cap) }) : tr('Usage cap'), run: () => setCapFor((s) => (s === a.id ? null : a.id)) }] : []),
+      ...(admin ? [{ label: tr('Sharing'), run: () => setSharing((s) => (s === a.id ? null : a.id)) }] : []),
+      ...(canManage ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => removeAccount(a) }] : []),
     ];
     return (
       <div key={a.id} className={`mrow ${a.mayUse ? '' : 'off'}`}>
@@ -303,7 +308,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     );
   };
 
-  const signIn = (p: ProviderStatus) => onSignIn?.(`${p.name}: sign in${p.signIn ? ` with ${p.signIn}` : ''}`, () => api.providerLogin(p.id));
+  const signIn = (p: ProviderStatus) => onSignIn?.(p.signIn ? tr('{name}: sign in with {with}', { name: p.name, with: p.signIn }) : tr('{name}: sign in', { name: p.name }), () => api.providerLogin(p.id));
 
   const providerRow = (p: ProviderStatus) => {
     const kindLabel = KIND_INFO.find((k) => k.kind === p.kind)?.label;
@@ -314,17 +319,17 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     // The providers are shared by everyone of a server: only an admin edits or removes one; each person's key is their own.
     const items: Item[] = [
       // A provider with a sign-in of its own (Codex, Antigravity): sign in with the person's own subscription, no key.
-      ...(onSignIn && p.loginCommand && signsIn(p) ? [{ label: p.ready ? 'Sign in again' : `Sign in${p.signIn ? ` with ${p.signIn}` : ''}`, run: () => signIn(p) }] : []),
-      ...(admin ? [{ label: 'Edit', run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', models: p.models.join(' ') }) }] : []),
-      ...(p.key ? [{ label: p.ready ? 'Replace key' : 'Enter key', run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
-      ...(admin ? [{ label: 'Remove', danger: true, confirm: 'Click again to remove', run: () => removeProvider(p) }] : []),
+      ...(onSignIn && p.loginCommand && signsIn(p) ? [{ label: p.ready ? tr('Sign in again') : p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), run: () => signIn(p) }] : []),
+      ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', models: p.models.join(' ') }) }] : []),
+      ...(p.key ? [{ label: p.ready ? tr('Replace key') : tr('Enter key'), run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
+      ...(admin ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => removeProvider(p) }] : []),
     ];
     return (
       <div key={p.id} className="mrow">
         <div className="mrow-main">
           <Logo kind={p.kind} size={16} />
           <span className="mrow-name">{p.name}</span>
-          {p.name !== kindLabel && <span className="muted small">{kindLabel}</span>}
+          {p.name !== kindLabel && <span className="muted small">{tr(kindLabel ?? "")}</span>}
           <span className={`badge ${st.tone}`}>{st.text}</span>
           <span className="mrow-fill" />
           {groups.length === 1 ? <UsageBar wins={groups[0].wins} head={p.status} /> : <span className="mrow-usage muted small">{p.status}</span>}
@@ -335,7 +340,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
             {groups.map((g) => (
               <div key={g.group} className="mrow-sub">
                 <span className="mrow-sub-name">{g.group}</span>
-                {g.limited && <span className="badge bad">Limited{g.limitedUntil ? ` · ${resetText(g.limitedUntil)}` : ''}</span>}
+                {g.limited && <span className="badge bad">{g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}</span>}
                 <span className="mrow-fill" />
                 <UsageBar wins={g.wins} />
               </div>
@@ -354,40 +359,40 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                 if (e.key === 'Enter') (e.preventDefault(), saveKey(p));
                 if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), setKeyFor(null));
               }}
-              placeholder={`Your ${p.name} key`}
+              placeholder={tr('Your {name} key', { name: p.name })}
               autoComplete="off"
-              aria-label={`Your key for ${p.name}`}
+              aria-label={tr('Your key for {name}', { name: p.name })}
             />
             <button type="button" className="btn sm ghost" onClick={() => setKeyFor(null)}>
-              Cancel
+              {tr('Cancel')}
             </button>
             <button type="button" className="btn sm primary" disabled={!keyValue.trim() || busy} onClick={() => saveKey(p)}>
-              Save
+              {tr('Save')}
             </button>
           </div>
         )}
         {editing && (
           <div className="mrow-form models-edit">
             <label>
-              Name
+              {tr('Name')}
               <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} spellCheck={false} />
             </label>
             {urlEditable(p) && (
               <label>
-                Address
+                {tr('Address')}
                 <input value={edit.baseUrl} onChange={(e) => setEdit({ ...edit, baseUrl: e.target.value })} placeholder="https://…" spellCheck={false} />
               </label>
             )}
             <label>
-              Models shown first in the model picker (space-separated)
+              {tr('Models shown first in the model picker (space-separated)')}
               <textarea rows={3} value={edit.models} onChange={(e) => setEdit({ ...edit, models: e.target.value })} spellCheck={false} />
             </label>
             <div className="mrow-actions">
               <button type="button" className="btn sm ghost" onClick={() => setEdit(null)}>
-                Cancel
+                {tr('Cancel')}
               </button>
               <button type="button" className="btn sm primary" disabled={busy} onClick={saveEdit}>
-                Save
+                {tr('Save')}
               </button>
             </div>
           </div>
@@ -399,14 +404,14 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   return (
     <Surface onClose={onClose} className="acct-dialog models-page">
       <div className="mpage-head">
-        <h2>AI models</h2>
+        <h2>{tr('AI models')}</h2>
         <span className="mrow-fill" />
-        <button type="button" className={`btn sm ghost ${loading ? 'busy' : ''}`} onClick={() => !loading && load(true)} data-tip="Check the usage again · R">
-          {loading ? <span className="spin sm" /> : <I.refresh />} Refresh
+        <button type="button" className={`btn sm ghost ${loading ? 'busy' : ''}`} onClick={() => !loading && load(true)} data-tip={tr('Check the usage again · R')}>
+          {loading ? <span className="spin sm" /> : <I.refresh />} {tr('Refresh')}
         </button>
         <span className="rowmenu" ref={addRef}>
-          <button type="button" className="btn sm primary" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((o) => !o)} data-tip="Add an AI provider · A">
-            <I.plus /> Add
+          <button type="button" className="btn sm primary" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((o) => !o)} data-tip={tr('Add an AI provider · A')}>
+            <I.plus /> {tr('Add')}
           </button>
           {addOpen && (
             <span className="rowmenu-list" role="menu">
@@ -415,12 +420,12 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                   {i > 0 && <span className="rowmenu-sep" />}
                   {sec.id === 'claude' ? (
                     <button type="button" role="menuitem" onClick={() => (setAddOpen(false), setAdding({}))}>
-                      <Logo kind="claude" size={14} /> Claude account
+                      <Logo kind="claude" size={14} /> {tr('Claude account')}
                     </button>
                   ) : (
                     sec.kinds.map((k) => (
                       <button key={k.kind} type="button" role="menuitem" onClick={() => (setAddOpen(false), setAddKind(k.kind))}>
-                        <Logo kind={k.kind} size={14} /> {k.label}
+                        <Logo kind={k.kind} size={14} /> {tr(k.label)}
                       </button>
                     ))
                   )}
@@ -433,15 +438,15 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
       <div className="mrow mrow-default">
         <div className="mrow-main">
-          <span className="mrow-name">New tasks use</span>
+          <span className="mrow-name">{tr('New tasks use')}</span>
           <span className="mrow-fill" />
           <span className="rowmenu">
-            <button type="button" className="models-select" onClick={() => setPicker((o) => !o)} data-tip="The model new tasks start on · M" aria-haspopup="dialog">
+            <button type="button" className="models-select" onClick={() => setPicker((o) => !o)} data-tip={tr('The model new tasks start on · M')} aria-haspopup="dialog">
               {current && (() => {
                 const kind = providers.find((p) => p.id === current.provider)?.kind ?? cached.providerKind(current.provider);
                 return kind ? <Logo kind={kind} size={14} /> : null;
               })()}
-              {current ? (models.length || providers.length ? modelName(models, providers, current) : cached.label(current)) : 'Model'} <span className="muted">▾</span>
+              {current ? (models.length || providers.length ? modelName(models, providers, current) : cached.label(current)) : tr('Model')} <span className="muted">▾</span>
             </button>
             {picker && (
               <span className="mpicker">
@@ -452,12 +457,12 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         </div>
         {isAutoPick(current) && (
           <div className="mrow-main mrow-mode">
-            <span className="mrow-name muted">Automatic leans to</span>
+            <span className="mrow-name muted">{tr('Automatic leans to')}</span>
             <span className="mrow-fill" />
-            <span className="seg" role="radiogroup" aria-label="Automatic leans to">
+            <span className="seg" role="radiogroup" aria-label={tr('Automatic leans to')}>
               {(Object.keys(ROUTE_MODE_INFO) as RouteMode[]).map((m) => (
-                <button key={m} type="button" role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} data-tip={ROUTE_MODE_INFO[m].tip} onClick={() => pickMode(m)}>
-                  {ROUTE_MODE_INFO[m].label}
+                <button key={m} type="button" role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} data-tip={tr(ROUTE_MODE_INFO[m].tip)} onClick={() => pickMode(m)}>
+                  {tr(ROUTE_MODE_INFO[m].label)}
                 </button>
               ))}
             </span>
@@ -478,7 +483,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         sec.id === 'claude' ? (
           <div key="claude" className="mgroup">
             <div className="mgroup-head">
-              Claude <span className="muted">· tasks use the first account with room</span>
+              Claude <span className="muted">· {tr('tasks use the first account with room')}</span>
             </div>
             {usable.map((a, i) => accountRow(a, i))}
             {notShared.map((a) => accountRow(a, -1))}
@@ -487,13 +492,13 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           <div key={sec.id} className="mgroup">
             <div className="mgroup-head">{sec.label}</div>
             {sec.list.map(providerRow)}
-            {sec.list.some((p) => p.kind === 'openrouter') && <p className="mgroup-note">Hosted open models run on other companies' servers. Keep customer data out of tasks on them.</p>}
+            {sec.list.some((p) => p.kind === 'openrouter') && <p className="mgroup-note">{tr("Hosted open models run on other companies' servers. Keep customer data out of tasks on them.")}</p>}
           </div>
         ),
       )}
       {accounts && !sections.length && (
         <div className="mgroup">
-          <div className="mrow muted">{NO_PROVIDER}</div>
+          <div className="mrow muted">{tr(NO_PROVIDER)}</div>
         </div>
       )}
       {adding && (
@@ -525,9 +530,9 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
       <div className="dialog-bar">
         <span className="composer-hint">
-          <span className="hint-item"><kbd>A</kbd> add</span>
-          <span className="hint-item"><kbd>M</kbd> default</span>
-          <span className="hint-item"><kbd>O</kbd> next subscription</span>
+          <span className="hint-item"><kbd>A</kbd> {tr('add')}</span>
+          <span className="hint-item"><kbd>M</kbd> {tr('default')}</span>
+          <span className="hint-item"><kbd>O</kbd> {tr('next subscription')}</span>
         </span>
         <span className="mrow-fill" />
         <CloseButton onClose={onClose} />

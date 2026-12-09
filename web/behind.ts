@@ -1,6 +1,7 @@
 // The sidebar's "This server runs an older Taskdesk" notice (server/serverversion.ts says how far behind it is).
 // Pure, tested in behind.test.ts.
 import type { VersionInfo } from "./api.ts";
+import { t as tr } from "./i18n.ts";
 
 /** The one root command that updates a server and sets up its update timer (scripts/update-server.sh). */
 export const UPDATE_COMMAND = "sudo /opt/taskdesk-deploy/scripts/update-server.sh";
@@ -25,24 +26,21 @@ export type BehindInput = {
   updating?: boolean;
 };
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
 /** What the notice says, or null when the running version is recent enough (or nothing is known). */
 export function behindNotice(i: BehindInput): BehindNotice | null {
   const b = i.version?.behind;
   if (!b?.stale || i.updating) return null;
-  const where = i.server ? "This server" : "This computer";
-  const title = `${where} runs an older Taskdesk`;
-  const age = b.days > 0 ? `, ${plural(b.days, "day")} older` : "";
-  const gap = `${plural(b.commits, "change")} behind${age}`;
-  if (!i.server) return { title, meta: gap, action: "update", tip: "Its automatic update did not run. Update now (⇧U) fetches the newest Taskdesk." };
+  const title = i.server ? tr("This server runs an older Taskdesk") : tr("This computer runs an older Taskdesk");
+  const changes = b.commits === 1 ? tr("{n} change behind", { n: b.commits }) : tr("{n} changes behind", { n: b.commits });
+  const gap = b.days > 0 ? (b.days === 1 ? tr("{changes}, {n} day older", { changes, n: b.days }) : tr("{changes}, {n} days older", { changes, n: b.days })) : changes;
+  if (!i.server) return { title, meta: gap, action: "update", tip: tr("Its automatic update did not run. Update now (⇧U) fetches the newest Taskdesk.") };
   // With the update timer everyone of the server can update it now; without it only an admin, as root.
-  if (i.installed) return { title, meta: gap, action: "update", tip: "Update now (⇧U). Settings › Care › Server updates shows why it fell behind (automatic updates off, or a failed update)." };
-  if (!i.admin) return { title, meta: `${gap} · ask an admin to update it`, action: "none", tip: "The apps show what the server runs: a new app on an old server still shows the old Taskdesk. This server has no update timer yet: an admin sets it up once as root." };
+  if (i.installed) return { title, meta: gap, action: "update", tip: tr("Update now (⇧U). Settings › Care › Server updates shows why it fell behind (automatic updates off, or a failed update).") };
+  if (!i.admin) return { title, meta: tr("{gap} · ask an admin to update it", { gap }), action: "none", tip: tr("The apps show what the server runs: a new app on an old server still shows the old Taskdesk. This server has no update timer yet: an admin sets it up once as root.") };
   return {
     title,
-    meta: `${gap} · run once as root: ${UPDATE_COMMAND}`,
+    meta: tr("{gap} · run once as root: {command}", { gap, command: UPDATE_COMMAND }),
     action: "copy",
-    tip: "This server has no update timer yet. The command updates it once and sets up automatic updates; after that ⇧U and Settings › Care › Server updates work.",
+    tip: tr("This server has no update timer yet. The command updates it once and sets up automatic updates; after that ⇧U and Settings › Care › Server updates work."),
   };
 }

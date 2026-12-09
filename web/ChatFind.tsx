@@ -4,6 +4,7 @@
 // opens at its end); ↵ goes up to older matches, ⇧↵ down to newer ones, esc closes.
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { I } from "./icons.tsx";
+import { useT } from "./i18n.ts";
 import { OPEN_FIND, findCount, matchesIn, stepMatch } from "./find.ts";
 
 const ALL = "taskdesk-find";
@@ -42,6 +43,7 @@ export function ChatFind(props: {
   version: unknown;
   onClose: () => void;
 }) {
+  const tr = useT();
   const [query, setQuery] = useState("");
   const [current, setCurrent] = useState(-1);
   const [ranges, setRanges] = useState<Range[]>([]);
@@ -96,6 +98,9 @@ export function ChatFind(props: {
 
   const step = (s: 1 | -1) => setCurrent((c) => stepMatch(c, ranges.length, s));
   const count = findCount(current, ranges.length, query);
+  // find.ts gives the English counter ("3 of 12", "No results"); shown in the person's language.
+  const countOf = /^(\d+) of (\d+)$/.exec(count);
+  const shownCount = count === "No results" ? tr("No results") : countOf ? tr("{n} of {count}", { n: countOf[1], count: countOf[2] }) : count;
 
   return (
     <div className="chat-find" role="search">
@@ -105,8 +110,8 @@ export function ChatFind(props: {
       <input
         ref={input}
         value={query}
-        placeholder="Find in this task"
-        aria-label="Find in this task"
+        placeholder={tr("Find in this task")}
+        aria-label={tr("Find in this task")}
         spellCheck={false}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
@@ -124,18 +129,18 @@ export function ChatFind(props: {
           }
         }}
       />
-      <span className={`chat-find-count${count === "No results" ? " none" : ""}`}>{count}</span>
-      <button className="icon-btn" disabled={!ranges.length} onClick={() => step(-1)} data-tip="Older · ↵" aria-label="Older match">
+      <span className={`chat-find-count${count === "No results" ? " none" : ""}`}>{shownCount}</span>
+      <button className="icon-btn" disabled={!ranges.length} onClick={() => step(-1)} data-tip={tr("Older · ↵")} aria-label={tr("Older match")}>
         <span className="chat-find-up">
           <I.chevron />
         </span>
       </button>
-      <button className="icon-btn" disabled={!ranges.length} onClick={() => step(1)} data-tip="Newer · ⇧↵" aria-label="Newer match">
+      <button className="icon-btn" disabled={!ranges.length} onClick={() => step(1)} data-tip={tr("Newer · ⇧↵")} aria-label={tr("Newer match")}>
         <span className="chat-find-down">
           <I.chevron />
         </span>
       </button>
-      <button className="icon-btn" onClick={props.onClose} data-tip="Close · esc" aria-label="Close find">
+      <button className="icon-btn" onClick={props.onClose} data-tip={tr("Close · esc")} aria-label={tr("Close find")}>
         <I.close />
       </button>
     </div>

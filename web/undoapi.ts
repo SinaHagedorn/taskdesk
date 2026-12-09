@@ -4,8 +4,10 @@
 // Calls that only read or open something (a terminal, a preview, a ticket) are not listed and record nothing.
 // The places of a click that record a real inverse themselves (archive, rename, model, to-dos, …) call api without an
 // entry here. Tested in undoapi.test.ts.
+// The texts are thunks (`() => t("…")`): translated at the click in the person's language, never at import time.
 
 import { recordCant, record, history, type UndoStep } from "./undo.ts";
+import { t } from "./i18n.ts";
 
 type Fn = (...a: never[]) => Promise<unknown>;
 type Entry = {
@@ -19,186 +21,186 @@ type Entry = {
   inverse?: (api: Record<string, Fn>, args: unknown[], result: unknown) => (() => unknown) | null;
 };
 
-const MESSAGE = "The agent already has it.";
-const SECURITY = "Security settings change only by a new click, never by Undo.";
-const SECRET = "A key or sign-in went to the server; change it again where you set it.";
+const MESSAGE = () => t("The agent already has it.");
+const SECURITY = () => t("Security settings change only by a new click, never by Undo.");
+const SECRET = () => t("A key or sign-in went to the server; change it again where you set it.");
 
 const setupBack: Record<string, string> = { done: "undone", undone: "done", skip: "unskip", decline: "unskip" };
 
 export const UNDO_TABLE: Record<string, Entry> = {
   // Tasks and the agent. Archive, unarchive and reminders record at the click (App.tsx remember).
   action: {
-    what: (a) => (a[1] === "stop" ? "Stopped the agent" : a[1] === "unschedule" ? "Ended the workflow" : "Deleted a task"),
+    what: (a) => (a[1] === "stop" ? t("Stopped the agent") : a[1] === "unschedule" ? t("Ended the workflow") : t("Deleted a task")),
     skip: (a) => !["stop", "unschedule", "delete"].includes(String(a[1])),
-    why: (a) => (a[1] === "unschedule" ? "Ask the task's agent to schedule it again." : "The task is gone."),
+    why: (a) => (a[1] === "unschedule" ? t("Ask the task's agent to schedule it again.") : t("The task is gone.")),
     inverse: (api, a) => (a[1] === "stop" ? () => api.action(...([a[0], "resume"] as never[])) : null),
   },
   setContext: {
-    what: (a) => (a[1] === "full" ? "Context window 1M" : "Context window 400k"),
+    what: (a) => (a[1] === "full" ? t("Context window 1M") : t("Context window 400k")),
     inverse: (api, a) => () => api.setContext(...([a[0], a[1] === "full" ? "default" : "full"] as never[])),
   },
   todo: {
-    what: (a) => (a[2] ? "Ticked a to-do" : "Unticked a to-do"),
+    what: (a) => (a[2] ? t("Ticked a to-do") : t("Unticked a to-do")),
     inverse: (api, a) => () => api.todo(...([a[0], a[1], !a[2]] as never[])),
   },
-  editCardTodo: { what: "Changed a to-do of a card", why: "Change it again on the card." },
-  cancelQueued: { what: "Took back a message", why: "Write it again." },
-  command: { what: "Ran a command", why: "It already ran." },
-  replyVoice: { what: "Sent a voice message", why: MESSAGE },
-  explain: { what: "Asked the agent to explain an option", why: MESSAGE },
-  next: { what: "Picked a next step", why: MESSAGE },
-  nextMany: { what: "Picked next steps", why: MESSAGE },
-  compact: { what: "Compacted the session", why: "The summary already replaced the conversation." },
-  rewind: { what: "Rewound the task", why: "The later messages and file changes are gone from the session." },
-  startNow: { what: "Started a waiting task now", why: "Its turn already started; stop it with X." },
-  setPlace: { what: "Moved a task to another place", why: "It moved with a handover; move it back with ⇧P." },
-  brief: { what: "Asked for a brief", why: MESSAGE },
-  replyBugCard: { what: "Answered the bug report card", why: "The answer is already sent." },
-  bugSend: { what: "Sent a bug report", why: "The report is already sent." },
-  bugGithub: { what: "Took a bug report to GitHub", why: "A task already started on it; stop it with X." },
+  editCardTodo: { what: () => t("Changed a to-do of a card"), why: () => t("Change it again on the card.") },
+  cancelQueued: { what: () => t("Took back a message"), why: () => t("Write it again.") },
+  command: { what: () => t("Ran a command"), why: () => t("It already ran.") },
+  replyVoice: { what: () => t("Sent a voice message"), why: MESSAGE },
+  explain: { what: () => t("Asked the agent to explain an option"), why: MESSAGE },
+  next: { what: () => t("Picked a next step"), why: MESSAGE },
+  nextMany: { what: () => t("Picked next steps"), why: MESSAGE },
+  compact: { what: () => t("Compacted the session"), why: () => t("The summary already replaced the conversation.") },
+  rewind: { what: () => t("Rewound the task"), why: () => t("The later messages and file changes are gone from the session.") },
+  startNow: { what: () => t("Started a waiting task now"), why: () => t("Its turn already started; stop it with X.") },
+  setPlace: { what: () => t("Moved a task to another place"), why: () => t("It moved with a handover; move it back with ⇧P.") },
+  brief: { what: () => t("Asked for a brief"), why: MESSAGE },
+  replyBugCard: { what: () => t("Answered the bug report card"), why: () => t("The answer is already sent.") },
+  bugSend: { what: () => t("Sent a bug report"), why: () => t("The report is already sent.") },
+  bugGithub: { what: () => t("Took a bug report to GitHub"), why: () => t("A task already started on it; stop it with X.") },
   fixSystem: {
-    what: "Started an agent to free up this computer",
+    what: () => t("Started an agent to free up this computer"),
     inverse: (api, _a, t) => {
       const id = (t as { id?: string } | null)?.id;
       return id ? async () => { await api.action(...([id, "stop"] as never[])).catch(() => {}); await api.action(...([id, "delete"] as never[])); } : null;
     },
   },
   // Bots and workflows
-  takeBot: { what: "Answered the Bot offer", why: "The answer is already sent." },
-  endBot: { what: "Ended a Bot", why: "Make it a Bot again in Hire a Bot (⇧N)." },
-  unscheduleJob: { what: "Ended a workflow job", why: "Ask the task's agent to schedule it again." },
-  pauseJob: { what: "Paused a workflow job", inverse: (api, a) => () => api.resumeJob(...([a[0], a[1]] as never[])) },
-  resumeJob: { what: "Resumed a workflow job", inverse: (api, a) => () => api.pauseJob(...([a[0], a[1]] as never[])) },
-  runJob: { what: "Ran a workflow now", why: "The run already started." },
-  moveJob: { what: "Moved a workflow job", why: "Move it back in the panel." },
+  takeBot: { what: () => t("Answered the Bot offer"), why: () => t("The answer is already sent.") },
+  endBot: { what: () => t("Ended a Bot"), why: () => t("Make it a Bot again in Hire a Bot (⇧N).") },
+  unscheduleJob: { what: () => t("Ended a workflow job"), why: () => t("Ask the task's agent to schedule it again.") },
+  pauseJob: { what: () => t("Paused a workflow job"), inverse: (api, a) => () => api.resumeJob(...([a[0], a[1]] as never[])) },
+  resumeJob: { what: () => t("Resumed a workflow job"), inverse: (api, a) => () => api.pauseJob(...([a[0], a[1]] as never[])) },
+  runJob: { what: () => t("Ran a workflow now"), why: () => t("The run already started.") },
+  moveJob: { what: () => t("Moved a workflow job"), why: () => t("Move it back in the panel.") },
   // Setup checklist: ticks and skips go back.
   setupItem: {
-    what: (a) => ({ done: "Ticked a setup item", undone: "Unticked a setup item", skip: "Put a setup item off", decline: "Said no to a setup item", unskip: "Brought a setup item back" })[String(a[1])] ?? "Changed a setup item",
-    why: "Change it again in the checklist.",
+    what: (a) => ({ done: t("Ticked a setup item"), undone: t("Unticked a setup item"), skip: t("Put a setup item off"), decline: t("Said no to a setup item"), unskip: t("Brought a setup item back") })[String(a[1])] ?? t("Changed a setup item"),
+    why: () => t("Change it again in the checklist."),
     inverse: (api, a) => {
       const back = setupBack[String(a[1])];
       return back ? () => api.setupItem(...([a[0], back] as never[])) : null;
     },
   },
-  githubStarNow: { what: "Starred Taskdesk on GitHub", why: "Unstar it on GitHub." },
-  githubStarDismiss: { what: "Closed the GitHub star prompt", why: "It is not shown again." },
+  githubStarNow: { what: () => t("Starred Taskdesk on GitHub"), why: () => t("Unstar it on GitHub.") },
+  githubStarDismiss: { what: () => t("Closed the GitHub star prompt"), why: () => t("It is not shown again.") },
   // Places and providers
   addPlace: {
-    what: "Added a place",
+    what: () => t("Added a place"),
     inverse: (api, _a, p) => {
       const id = (p as { id?: string } | null)?.id;
       return id ? () => api.removePlace(...([id] as never[])) : null;
     },
   },
-  removePlace: { what: "Removed a place", why: "Add it again in Places (⇧P)." },
+  removePlace: { what: () => t("Removed a place"), why: () => t("Add it again in Places (⇧P).") },
   addProvider: {
-    what: "Added a provider",
+    what: () => t("Added a provider"),
     inverse: (api, _a, p) => {
       const id = (p as { id?: string } | null)?.id;
       return id ? () => api.removeProvider(...([id] as never[])) : null;
     },
   },
-  removeProvider: { what: "Removed a provider", why: "Add it again in Models; its key is gone." },
-  updateProvider: { what: "Changed a provider", why: "Change it again in Models." },
-  providerKey: { what: "Saved a provider key", why: SECRET },
-  setProviderKey: { what: "Saved a provider key", why: SECRET },
-  providerLogin: { what: "Signed in to a provider", why: SECRET },
+  removeProvider: { what: () => t("Removed a provider"), why: () => t("Add it again in Models; its key is gone.") },
+  updateProvider: { what: () => t("Changed a provider"), why: () => t("Change it again in Models.") },
+  providerKey: { what: () => t("Saved a provider key"), why: SECRET },
+  setProviderKey: { what: () => t("Saved a provider key"), why: SECRET },
+  providerLogin: { what: () => t("Signed in to a provider"), why: SECRET },
   // Claude accounts
-  loginAccount: { what: "Signed in to Claude", why: SECRET },
-  addAccount: { what: "Added a Claude account", why: SECRET },
-  accountRemove: { what: "Removed a Claude account", why: "Add it again with ⇧A." },
-  accountSharing: { what: "Changed who may use an account", why: "Change it again on the account." },
-  accountRelogin: { what: "Started a new sign-in for an account", why: SECRET },
-  usagePlan: { what: "Set an account's plan", why: "Pick the plan again on the Usage page." },
+  loginAccount: { what: () => t("Signed in to Claude"), why: SECRET },
+  addAccount: { what: () => t("Added a Claude account"), why: SECRET },
+  accountRemove: { what: () => t("Removed a Claude account"), why: () => t("Add it again with ⇧A.") },
+  accountSharing: { what: () => t("Changed who may use an account"), why: () => t("Change it again on the account.") },
+  accountRelogin: { what: () => t("Started a new sign-in for an account"), why: SECRET },
+  usagePlan: { what: () => t("Set an account's plan"), why: () => t("Pick the plan again on the Usage page.") },
   // Server
-  setServerUpdate: { what: "Changed server updates", why: "An update cannot be taken back; change the setting again." },
+  setServerUpdate: { what: () => t("Changed server updates"), why: () => t("An update cannot be taken back; change the setting again.") },
   // WhatsApp
-  whatsappLink: { what: "Linked WhatsApp", why: "Unlink it in Settings › Personal assistant › WhatsApp." },
-  whatsappUnlink: { what: "Unlinked WhatsApp", why: "Link it again with a new QR code." },
-  whatsappAllow: { what: "Changed who may write on WhatsApp", why: "Change the list again in Settings › Personal assistant › WhatsApp." },
-  whatsappInvite: { what: "Made a WhatsApp invite", why: "The code is out; it runs out after 24 h." },
-  whatsappNewChat: { what: "Started a new WhatsApp chat", why: "The old chat is in the chat log." },
+  whatsappLink: { what: () => t("Linked WhatsApp"), why: () => t("Unlink it in Settings › Personal assistant › WhatsApp.") },
+  whatsappUnlink: { what: () => t("Unlinked WhatsApp"), why: () => t("Link it again with a new QR code.") },
+  whatsappAllow: { what: () => t("Changed who may write on WhatsApp"), why: () => t("Change the list again in Settings › Personal assistant › WhatsApp.") },
+  whatsappInvite: { what: () => t("Made a WhatsApp invite"), why: () => t("The code is out; it runs out after 24 h.") },
+  whatsappNewChat: { what: () => t("Started a new WhatsApp chat"), why: () => t("The old chat is in the chat log.") },
   // Passwords and website logins
-  siteLoginsAddFree: { what: "Added a password vault", why: SECRET },
-  siteLoginsAddFreeOther: { what: "Added a password vault", why: SECRET },
-  siteLoginsRemove: { what: "Removed a password vault", why: SECRET },
-  siteLoginsRemoveMac: { what: "Removed a vault of your computer", why: SECRET },
-  passwordVault: { what: "Made a password vault", why: SECRET },
-  passwordLevel: { what: "Changed a vault's level", why: SECURITY },
-  passwordDeleteVault: { what: "Deleted a password vault", why: SECRET },
-  passwordItem: { what: "Saved a password", why: "Its old values are in the item's history." },
+  siteLoginsAddFree: { what: () => t("Added a password vault"), why: SECRET },
+  siteLoginsAddFreeOther: { what: () => t("Added a password vault"), why: SECRET },
+  siteLoginsRemove: { what: () => t("Removed a password vault"), why: SECRET },
+  siteLoginsRemoveMac: { what: () => t("Removed a vault of your computer"), why: SECRET },
+  passwordVault: { what: () => t("Made a password vault"), why: SECRET },
+  passwordLevel: { what: () => t("Changed a vault's level"), why: SECURITY },
+  passwordDeleteVault: { what: () => t("Deleted a password vault"), why: SECRET },
+  passwordItem: { what: () => t("Saved a password"), why: () => t("Its old values are in the item's history.") },
   passwordDeleteItem: {
-    what: (a) => (a[2] === false ? "Deleted a password for good" : "Put a password in the archive"),
-    why: "It is deleted for good.",
+    what: (a) => (a[2] === false ? t("Deleted a password for good") : t("Put a password in the archive")),
+    why: () => t("It is deleted for good."),
     inverse: (api, a) => (a[2] === false ? null : () => api.passwordRestoreItem(...([a[0], a[1]] as never[]))),
   },
-  passwordRestoreItem: { what: "Restored a password", inverse: (api, a) => () => api.passwordDeleteItem(...([a[0], a[1], true] as never[])) },
-  passwordMove: { what: "Moved a password", why: "Move it back in Passwords." },
-  passwordImport: { what: "Imported passwords", why: "Delete them in Passwords." },
-  passwordCopy: { what: "Copied a vault", why: "Delete the copy in Passwords." },
-  passwordStopSync: { what: "Stopped a vault's sync", why: "Copy it in again to sync." },
+  passwordRestoreItem: { what: () => t("Restored a password"), inverse: (api, a) => () => api.passwordDeleteItem(...([a[0], a[1], true] as never[])) },
+  passwordMove: { what: () => t("Moved a password"), why: () => t("Move it back in Passwords.") },
+  passwordImport: { what: () => t("Imported passwords"), why: () => t("Delete them in Passwords.") },
+  passwordCopy: { what: () => t("Copied a vault"), why: () => t("Delete the copy in Passwords.") },
+  passwordStopSync: { what: () => t("Stopped a vault's sync"), why: () => t("Copy it in again to sync.") },
   // Your computer and the phone
-  macPairing: { what: "Paired a computer", why: SECURITY },
-  macUnpair: { what: "Unpaired a computer", why: SECURITY },
-  macPrimary: { what: "Changed the default computer", why: "Pick it again in ⇧D." },
-  macAuto: { what: "Changed “Run without asking”", why: SECURITY },
-  macClosing: { what: "Moved tasks off your computer", why: "They go on on the server; move one back with ⇧P." },
-  macGuard: { what: "Changed the Mac guard", why: SECURITY },
-  macGuardForget: { what: "Forgot the phone", why: SECURITY },
-  cuaGrant: { what: "Gave Cua Driver a permission", why: SECURITY },
-  meshJoin: { what: "Made a join code", why: SECURITY },
-  meshRemove: { what: "Removed a device", why: SECURITY },
+  macPairing: { what: () => t("Paired a computer"), why: SECURITY },
+  macUnpair: { what: () => t("Unpaired a computer"), why: SECURITY },
+  macPrimary: { what: () => t("Changed the default computer"), why: () => t("Pick it again in ⇧D.") },
+  macAuto: { what: () => t("Changed “Run without asking”"), why: SECURITY },
+  macClosing: { what: () => t("Moved tasks off your computer"), why: () => t("They go on on the server; move one back with ⇧P.") },
+  macGuard: { what: () => t("Changed the Mac guard"), why: SECURITY },
+  macGuardForget: { what: () => t("Forgot the phone"), why: SECURITY },
+  cuaGrant: { what: () => t("Gave Cua Driver a permission"), why: SECURITY },
+  meshJoin: { what: () => t("Made a join code"), why: SECURITY },
+  meshRemove: { what: () => t("Removed a device"), why: SECURITY },
   // Published pages: public at once, so no Undo (Unpublish is the way back; a page unpublished needs Publish again).
-  publish: { what: "Published a page", why: "It was public at once; Unpublish it in its full screen." },
-  unpublish: { what: "Unpublished a page", why: "Its link is gone; Publish it again for a new link." },
+  publish: { what: () => t("Published a page"), why: () => t("It was public at once; Unpublish it in its full screen.") },
+  unpublish: { what: () => t("Unpublished a page"), why: () => t("Its link is gone; Publish it again for a new link.") },
   // Connectors and keys
-  saveConnectors: { what: "Changed the connectors", why: "Change them again in ⇧M." },
-  kitAdd: { what: "Added a connector", why: "Remove it in Connectors." },
-  kitRemove: { what: "Removed a connector", why: "Add it again in Connectors." },
-  kitLogin: { what: "Signed in a connector", why: SECRET },
-  setKey: { what: "Saved a key", why: SECRET },
-  deleteKey: { what: "Deleted a key", why: SECRET },
-  replaceSecret: { what: "Replaced a key", why: SECRET },
-  loginAgain: { what: "Signed in again", why: SECRET },
+  saveConnectors: { what: () => t("Changed the connectors"), why: () => t("Change them again in ⇧M.") },
+  kitAdd: { what: () => t("Added a connector"), why: () => t("Remove it in Connectors.") },
+  kitRemove: { what: () => t("Removed a connector"), why: () => t("Add it again in Connectors.") },
+  kitLogin: { what: () => t("Signed in a connector"), why: SECRET },
+  setKey: { what: () => t("Saved a key"), why: SECRET },
+  deleteKey: { what: () => t("Deleted a key"), why: SECRET },
+  replaceSecret: { what: () => t("Replaced a key"), why: SECRET },
+  loginAgain: { what: () => t("Signed in again"), why: SECRET },
   // Server browser
-  browserRoute: { what: "Changed where a site goes out", why: "Change it again in the browser's settings." },
-  setSensitiveSites: { what: "Changed the sensitive sites", why: "Change the list again." },
-  macBrowserSettings: { what: "Changed the Taskdesk Chrome settings", why: "Change them again." },
-  macBrowserSend: { what: "Sent a login to the server", why: SECRET },
-  macBrowserShare: { what: "Changed sharing of your Chrome", why: SECURITY },
+  browserRoute: { what: () => t("Changed where a site goes out"), why: () => t("Change it again in the browser's settings.") },
+  setSensitiveSites: { what: () => t("Changed the sensitive sites"), why: () => t("Change the list again.") },
+  macBrowserSettings: { what: () => t("Changed the Taskdesk Chrome settings"), why: () => t("Change them again.") },
+  macBrowserSend: { what: () => t("Sent a login to the server"), why: SECRET },
+  macBrowserShare: { what: () => t("Changed sharing of your Chrome"), why: SECURITY },
   // The Inbox. Done, snooze, drafts, channels added, levels, styles, rules and drafts' settings record a real inverse at
   // the click (InboxPage.tsx).
-  inboxSend: { what: "Sent a message", why: "It went out already." },
-  inboxResearch: { what: "Asked the agent for research and a draft", why: MESSAGE },
-  inboxStudyStyle: { what: "Started a study of your writing style", why: "The agent already works on it." },
-  inboxRemoveSource: { what: "Removed a channel", why: "Its conversations went with it; add the channel again to read them." },
-  inboxRemoveThread: { what: "Removed a conversation", why: "It comes back with the channel's next sync." },
+  inboxSend: { what: () => t("Sent a message"), why: () => t("It went out already.") },
+  inboxResearch: { what: () => t("Asked the agent for research and a draft"), why: MESSAGE },
+  inboxStudyStyle: { what: () => t("Started a study of your writing style"), why: () => t("The agent already works on it.") },
+  inboxRemoveSource: { what: () => t("Removed a channel"), why: () => t("Its conversations went with it; add the channel again to read them.") },
+  inboxRemoveThread: { what: () => t("Removed a conversation"), why: () => t("It comes back with the channel's next sync.") },
   // Chat
-  react: { what: (a) => (a[3] ? "Reacted to a message" : "Took back a reaction"), inverse: (api, a) => () => api.react(...([a[0], a[1], a[2], !a[3]] as never[])) },
-  sendNow: { what: "Sent a waiting message now", why: MESSAGE },
-  slashOut: { what: "Ran a slash command", why: "It already ran." },
+  react: { what: (a) => (a[3] ? t("Reacted to a message") : t("Took back a reaction")), inverse: (api, a) => () => api.react(...([a[0], a[1], a[2], !a[3]] as never[])) },
+  sendNow: { what: () => t("Sent a waiting message now"), why: MESSAGE },
+  slashOut: { what: () => t("Ran a slash command"), why: () => t("It already ran.") },
   // Messengers (Telegram, Slack, Discord, Email)
-  channelSetup: { what: "Set up a messenger", why: SECRET },
-  channelLink: { what: "Made a link code", why: "The code is out; it runs out by itself." },
-  channelAllow: { what: "Changed who may write", why: "Change the list again on the messenger's page." },
-  channelUnlink: { what: "Unlinked a messenger", why: "Link it again with a new code." },
+  channelSetup: { what: () => t("Set up a messenger"), why: SECRET },
+  channelLink: { what: () => t("Made a link code"), why: () => t("The code is out; it runs out by itself.") },
+  channelAllow: { what: () => t("Changed who may write"), why: () => t("Change the list again on the messenger's page.") },
+  channelUnlink: { what: () => t("Unlinked a messenger"), why: () => t("Link it again with a new code.") },
   // Sign-ins, approvals and the browser connection
-  authorizeOpenRouter: { what: "Signed in to OpenRouter", why: SECRET },
-  addAccountCancel: { what: "Cancelled adding an account", why: "Add it again with ⇧A." },
-  siteLoginsAskMac: { what: "Asked your computer for an approval", why: "The request is out; deny it there." },
-  siteLoginsAskPhone: { what: "Asked your phone for an approval", why: "The request is out; deny it there." },
-  siteLoginsDeny: { what: "Denied a login request", why: SECURITY },
-  macForgetRefused: { what: "Forgot a refused computer", why: SECURITY },
-  chromeBridgeInstall: { what: "Installed the browser connection", why: SECURITY },
-  chromeBridgeReload: { what: "Reloaded the browser connection", why: "It already reloaded." },
-  chromeBridgeCode: { what: "Made a browser connection code", why: SECURITY },
-  chromeBridgeRotate: { what: "Made a new browser connection key", why: SECURITY },
-  webPushSubscribe: { what: "Turned on notifications in this browser", why: "Turn them off again in Settings › Notifications." },
-  webPushRemove: { what: "Turned off notifications in this browser", why: "Turn them on again in Settings › Notifications." },
-  onboardingFinish: { what: "Finished the welcome tour", why: "Open it again with ⌘K › Welcome tour." },
+  authorizeOpenRouter: { what: () => t("Signed in to OpenRouter"), why: SECRET },
+  addAccountCancel: { what: () => t("Cancelled adding an account"), why: () => t("Add it again with ⇧A.") },
+  siteLoginsAskMac: { what: () => t("Asked your computer for an approval"), why: () => t("The request is out; deny it there.") },
+  siteLoginsAskPhone: { what: () => t("Asked your phone for an approval"), why: () => t("The request is out; deny it there.") },
+  siteLoginsDeny: { what: () => t("Denied a login request"), why: SECURITY },
+  macForgetRefused: { what: () => t("Forgot a refused computer"), why: SECURITY },
+  chromeBridgeInstall: { what: () => t("Installed the browser connection"), why: SECURITY },
+  chromeBridgeReload: { what: () => t("Reloaded the browser connection"), why: () => t("It already reloaded.") },
+  chromeBridgeCode: { what: () => t("Made a browser connection code"), why: SECURITY },
+  chromeBridgeRotate: { what: () => t("Made a new browser connection key"), why: SECURITY },
+  webPushSubscribe: { what: () => t("Turned on notifications in this browser"), why: () => t("Turn them off again in Settings › Notifications.") },
+  webPushRemove: { what: () => t("Turned off notifications in this browser"), why: () => t("Turn them on again in Settings › Notifications.") },
+  onboardingFinish: { what: () => t("Finished the welcome tour"), why: () => t("Open it again with ⌘K › Welcome tour.") },
   // To-do labels (the To-dos page)
-  importLinear: { what: "Imported from Linear", why: "Delete the to-dos you do not want." },
-  deleteIssueLabel: { what: "Deleted a label", why: "Make it again; to-dos lost it." },
+  importLinear: { what: () => t("Imported from Linear"), why: () => t("Delete the to-dos you do not want.") },
+  deleteIssueLabel: { what: () => t("Deleted a label"), why: () => t("Make it again; to-dos lost it.") },
 };
 
 /** Change calls whose place of the click records the step itself (with a real inverse where there is one): the
@@ -226,12 +228,12 @@ export function withUndo<T extends Record<string, unknown>>(raw: T, table: Recor
     out[name] = (...args: unknown[]) => {
       if (e.skip?.(args)) return (fn as (...a: unknown[]) => Promise<unknown>)(...args);
       const what = typeof e.what === "function" ? e.what(args) : e.what;
-      const why = (typeof e.why === "function" ? e.why(args) : e.why) || "This cannot be taken back.";
+      const why = (typeof e.why === "function" ? e.why(args) : e.why) || t("This cannot be taken back.");
       let inv: (() => unknown) | null = null;
       let done = false;
       const step: UndoStep | null = e.inverse
         ? record(what, () => {
-            if (!done) throw new Error("It has not finished yet.");
+            if (!done) throw new Error(t("It has not finished yet."));
             if (!inv) throw new Error(why);
             return inv();
           })

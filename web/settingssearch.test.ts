@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { catalogEntries, hitWhere, markParts, searchSettings, settingsRows, SETTINGS_INDEX, type SearchCtx } from "./settingssearch.ts";
+import { englishOf } from "./i18n.ts";
 import type { SettingsId } from "./Settings.tsx";
 
 const SECTIONS: { id: SettingsId; label: string }[] = [
@@ -85,8 +86,11 @@ test("every fixed label of a settings row in web/ is in the index", () => {
   const missing: string[] = [];
   for (const f of readdirSync(new URL(".", import.meta.url)).filter((f) => f.endsWith(".tsx"))) {
     const src = readFileSync(new URL(f, import.meta.url), "utf8");
-    for (const m of src.matchAll(/<(?:SetRow|SetSwitch|SetGroup|SetTitle)\b[^>]*?\b(?:label|title)="([^"]*)"/g)) {
-      if (!skip.has(m[1]) && !known.has(m[1]) && !SECTIONS.some((s) => s.label === m[1])) missing.push(`${f}: ${m[1]}`);
+    // A plain label="…" or a translated one, label={tr("…")} / label={t("…")} (web/i18n.ts: the English text is the key).
+    for (const m of src.matchAll(/<(?:SetRow|SetSwitch|SetGroup|SetTitle)\b[^>]*?\b(?:label|title)=(?:"([^"]*)"|\{\s*(?:tr|t)\(\s*(["'])((?:(?!\2)[^\\])*)\2\s*[,)])/g)) {
+      const label = englishOf(m[1] ?? m[3] ?? "");
+      // A label with {name} in it is no fixed label (it was a template before the translation).
+      if (!/\{\w+\}/.test(label) && !skip.has(label) && !known.has(label) && !SECTIONS.some((s) => s.label === label)) missing.push(`${f}: ${label}`);
     }
   }
   assert.deepEqual(missing, [], "add these rows to SETTINGS_INDEX in web/settingssearch.ts (or to skip here when they are no setting)");

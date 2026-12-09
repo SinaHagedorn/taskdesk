@@ -12,6 +12,7 @@ import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
 import { FrameHost, framePlace, frameShot, frameSrc, isFilePreview } from "./framehost.ts";
 import { pickScript, type Picked } from "./picker.ts";
 import { isTyping } from "./typing.ts";
+import { t, useT, useTN } from "./i18n.ts";
 
 /** A picked element for a task's reply box (Chat listens): `{ taskId, pick, file }`, `file` its screenshot or null. */
 export const PICKED_EVENT = "taskdesk:picked";
@@ -32,6 +33,7 @@ const desktop: ChromeImport | undefined = app?.chromeProfiles && app.useChromeSi
 
 /** Copy the claude.ai sign-in of a Chrome profile into the preview session. */
 function ChromeSignIn({ onDone }: { onDone: (profile: string) => void }) {
+  const tr = useT();
   const [profiles, setProfiles] = useState<ChromeProfile[] | null>(null);
   const [dir, setDir] = useState("");
   const [busy, setBusy] = useState(false);
@@ -53,8 +55,8 @@ function ChromeSignIn({ onDone }: { onDone: (profile: string) => void }) {
   }, []);
 
   if (!desktop) return null;
-  if (!profiles) return <span className="preview-signin muted">Looking for Chrome sign-ins…</span>;
-  if (!profiles.length) return <span className="preview-signin muted">No Chrome profile is signed in to claude.ai.</span>;
+  if (!profiles) return <span className="preview-signin muted">{tr("Looking for Chrome sign-ins…")}</span>;
+  if (!profiles.length) return <span className="preview-signin muted">{tr("No Chrome profile is signed in to claude.ai.")}</span>;
 
   const go = async () => {
     setBusy(true);
@@ -62,17 +64,17 @@ function ChromeSignIn({ onDone }: { onDone: (profile: string) => void }) {
     const r = await desktop.useChromeSignIn(dir).catch((e: unknown) => ({ ok: false, error: String(e) }));
     setBusy(false);
     if (r.ok) onDone(profiles.find((p) => p.dir === dir)?.name ?? dir);
-    else setError(r.error || "The sign-in could not be copied.");
+    else setError(r.error || tr("The sign-in could not be copied."));
   };
 
   return (
     <span className="preview-signin">
-      <span>Use the sign-in of Chrome profile</span>
-      <Select value={dir} onChange={setDir} disabled={busy} ariaLabel="Chrome profile" options={profiles.map((p) => ({ value: p.dir, label: `${p.name}${p.lastUsed ? " (last used)" : ""}` }))} />
+      <span>{tr("Use the sign-in of Chrome profile")}</span>
+      <Select value={dir} onChange={setDir} disabled={busy} ariaLabel={tr("Chrome profile")} options={profiles.map((p) => ({ value: p.dir, label: p.lastUsed ? tr("{name} (last used)", { name: p.name }) : p.name }))} />
       <button type="button" className="btn sm primary" onClick={go} disabled={busy || !dir}>
-        {busy ? "Copying…" : "Use Chrome sign-in"}
+        {busy ? tr("Copying…") : tr("Use Chrome sign-in")}
       </button>
-      {busy && <span className="preview-hint">If macOS asks for Keychain access, click “Allow”, not “Always Allow”.</span>}
+      {busy && <span className="preview-hint">{tr("If macOS asks for Keychain access, click “Allow”, not “Always Allow”.")}</span>}
       {error && <span className="preview-error">{error}</span>}
     </span>
   );
@@ -122,7 +124,11 @@ export function viewArtifact(l: Link) {
   window.dispatchEvent(new CustomEvent("taskdesk:artifact", { detail: l }));
 }
 
+/** "Open in Chrome" or "Open in the server browser" (mode.ts `linkTarget`), one key each. */
+const openIn = (tr: (key: string) => string) => (linkTarget() === "Chrome" ? tr("Open in Chrome") : tr("Open in the server browser"));
+
 export function ArtifactCards({ items }: { items: Link[] }) {
+  const tr = useT();
   if (!items.length) return null;
   return (
     <div className="artifacts">
@@ -138,17 +144,18 @@ export function ArtifactCards({ items }: { items: Link[] }) {
             title={a.url}
           >
             <span className="artifact-title">
-              {a.label && a.label !== a.url ? a.label : "Claude artifact"}
+              {a.label && a.label !== a.url ? a.label : tr("Claude artifact")}
             </span>
+            {/* i18n-ignore */}
             <span className="artifact-sub">claude.ai · {shortId(a.url)}</span>
           </button>
           <button
             type="button"
             className="btn primary sm"
             onClick={() => viewArtifact(a)}
-            data-tip={inElectron ? "Show next to the chat" : `Open in ${linkTarget()}`}
+            data-tip={inElectron ? tr("Show next to the chat") : openIn(tr)}
           >
-            View
+            {tr("View")}
           </button>
           <a
             className="icon-btn"
@@ -156,7 +163,7 @@ export function ArtifactCards({ items }: { items: Link[] }) {
             target="_blank"
             rel="noreferrer"
             data-here=""
-            data-tip={`Open in ${linkTarget()}`}
+            data-tip={openIn(tr)}
           >
             <I.external />
           </a>
@@ -206,8 +213,10 @@ async function shotOf(wv: WebviewEl, p: Picked, n: number): Promise<File | null>
 
 /** `onFail`: whether the page failed to load (App forgets such a preview on close, so no chip points to a dead page). */
 export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; taskId: string }) {
+  const tr = useT();
+  const tn = useTN();
   const ref = useRef<WebviewEl | null>(null);
-  const [title, setTitle] = useState(preview.label || "Claude artifact");
+  const [title, setTitle] = useState(preview.label || t("Claude artifact"));
   const shown = canPreview(preview.url);
   // A task's files: an <iframe> that talks with the page's own script (framehost.ts), not a webview.
   const framed = inFrame(preview.url);
@@ -549,10 +558,10 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
           {title}
         </span>
         {loading && <span className="spin sm" />}
-        <button type="button" className="icon-btn" disabled={!nav.back} onClick={() => go("back")} data-tip="Back · ⌘[ or ⌘←" aria-label="Back">
+        <button type="button" className="icon-btn" disabled={!nav.back} onClick={() => go("back")} data-tip={tr("Back · ⌘[ or ⌘←")} aria-label={tr("Back")}>
           <I.back />
         </button>
-        <button type="button" className="icon-btn" disabled={!nav.forward} onClick={() => go("forward")} data-tip="Forward · ⌘] or ⌘→" aria-label="Forward">
+        <button type="button" className="icon-btn" disabled={!nav.forward} onClick={() => go("forward")} data-tip={tr("Forward · ⌘] or ⌘→")} aria-label={tr("Forward")}>
           <I.forward />
         </button>
         <button
@@ -560,8 +569,8 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
           className="icon-btn"
           disabled={!nav.away}
           onClick={() => go("start")}
-          data-tip="Back to the page the agent opened · ⌘↑"
-          aria-label="Back to the page the agent opened"
+          data-tip={tr("Back to the page the agent opened · ⌘↑")}
+          aria-label={tr("Back to the page the agent opened")}
         >
           <I.home />
         </button>
@@ -570,8 +579,8 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
             type="button"
             className={`icon-btn${account ? " on" : ""}`}
             onClick={() => setAccount((a) => !a)}
-            data-tip="Change claude.ai account"
-            aria-label="Change claude.ai account"
+            data-tip={tr("Change claude.ai account")}
+            aria-label={tr("Change claude.ai account")}
           >
             <I.user />
           </button>
@@ -582,22 +591,22 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
             className={`icon-btn${picking ? " on" : ""}`}
             disabled={!ready || (framed && !talks)}
             onClick={togglePick}
-            data-tip={picking ? "Stop picking · esc" : "Pick an element for your reply · P"}
-            aria-label={picking ? "Stop picking" : "Pick an element for your reply"}
+            data-tip={picking ? tr("Stop picking · esc") : tr("Pick an element for your reply · P")}
+            aria-label={picking ? tr("Stop picking") : tr("Pick an element for your reply")}
             aria-pressed={picking}
           >
             <I.pick />
           </button>
         )}
-        <button type="button" className="icon-btn" disabled={!ready} onClick={() => reload()} data-tip="Reload" aria-label="Reload">
+        <button type="button" className="icon-btn" disabled={!ready} onClick={() => reload()} data-tip={tr("Reload")} aria-label={tr("Reload")}>
           <I.reload />
         </button>
         <button
           type="button"
           className="icon-btn"
           onClick={() => window.open(current(), "_blank")}
-          data-tip="Open in Chrome"
-          aria-label="Open in Chrome"
+          data-tip={tr("Open in Chrome")}
+          aria-label={tr("Open in Chrome")}
         >
           <I.external />
         </button>
@@ -605,31 +614,36 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
           type="button"
           className={`icon-btn${full ? " on" : ""}`}
           onClick={() => setFull((f) => !f)}
-          data-tip={full ? "Back next to the chat · ⇧V or Esc" : "Full screen · ⇧V"}
-          aria-label={full ? "Exit full screen" : "Full screen"}
+          data-tip={full ? tr("Back next to the chat · ⇧V or Esc") : tr("Full screen · ⇧V")}
+          aria-label={full ? tr("Exit full screen") : tr("Full screen")}
           aria-pressed={full}
         >
           {full ? <I.shrink /> : <I.expand />}
         </button>
-        <button type="button" className="icon-btn" onClick={onClose} data-tip="Close preview · V" aria-label="Close preview">
+        <button type="button" className="icon-btn" onClick={onClose} data-tip={tr("Close preview · V")} aria-label={tr("Close preview")}>
           <I.close />
         </button>
       </div>
       {picking && (
         <div className="preview-note pick-note">
           <span>
-            <b>Click an element or drag over an area</b>, then say what to change. <kbd>↑</kbd> <kbd>↓</kbd>: parent, child · <kbd>esc</kbd>: stop
+            {tn("{click}, then say what to change. {up} {down}: parent, child · {esc}: stop", {
+              click: <b>{tr("Click an element or drag over an area")}</b>,
+              up: <kbd>↑</kbd>,
+              down: <kbd>↓</kbd>,
+              esc: <kbd>esc</kbd>,
+            })}
           </span>
           <button type="button" className="btn sm" onClick={stopPick}>
-            Done
+            {tr("Done")}
           </button>
         </div>
       )}
       {(signIn || account) && (
         <div className="preview-note">
-          {signIn && !desktop && "Sign in to claude.ai once here. Taskdesk keeps this sign-in for all artifacts."}
-          {signIn && desktop && "This artifact needs a claude.ai sign-in. "}
-          {account && !signIn && "Show the artifact with another claude.ai account. "}
+          {signIn && !desktop && tr("Sign in to claude.ai once here. Taskdesk keeps this sign-in for all artifacts.")}
+          {signIn && desktop && `${tr("This artifact needs a claude.ai sign-in.")} `}
+          {account && !signIn && `${tr("Show the artifact with another claude.ai account.")} `}
           <ChromeSignIn
             onDone={(name) => {
               setDone(name);
@@ -638,29 +652,29 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
               reload();
             }}
           />
-          {signIn && desktop && <span className="muted"> Or sign in on the page below.</span>}
+          {signIn && desktop && <span className="muted"> {tr("Or sign in on the page below.")}</span>}
         </div>
       )}
       {done && !signIn && !account && (
         <div className="preview-note ok" onAnimationEnd={() => setDone("")}>
-          Signed in with Chrome profile “{done}”.
+          {tr("Signed in with Chrome profile “{name}”.", { name: done })}
         </div>
       )}
       {shown && failed && (
         <div className="preview-note">
           {/^https?:\/\/(localhost|127\.0\.0\.1)/.test(preview.url)
-            ? `This page on your computer does not answer (${failed}). Is its server still running? `
-            : `This page did not load (${failed}). `}
+            ? `${tr("This page on your computer does not answer ({error}). Is its server still running?", { error: failed })} `
+            : `${tr("This page did not load ({error}).", { error: failed })} `}
           <button type="button" className="btn sm" onClick={() => reload()}>
-            Reload
+            {tr("Reload")}
           </button>
         </div>
       )}
       {!shown && (
         <div className="preview-note">
-          This page can't be shown here.{" "}
+          {tr("This page can't be shown here.")}{" "}
           <button type="button" className="btn sm primary" onClick={() => window.open(preview.url, "_blank")}>
-            Open in Chrome
+            {tr("Open in Chrome")}
           </button>
         </div>
       )}
@@ -697,6 +711,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
 /** The comment field at a pick in the preview: a dashed frame on what was picked and a field below it (above when
  *  there is no room). ↵ adds the pick with the comment (empty is fine), esc or a click outside drops it. */
 function PickComment({ pick, view, onDone }: { pick: Picked; view: HTMLElement | null; onDone: (note: string | null) => void }) {
+  const tr = useT();
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => {
@@ -713,7 +728,7 @@ function PickComment({ pick, view, onDone }: { pick: Picked; view: HTMLElement |
   const left = Math.max(v.left + 8, Math.min(x, v.right - W - 8));
   const below = y + h + 8 + 56 < v.bottom;
   const top = below ? y + h + 8 : Math.max(v.top + 8, y - 8 - 56);
-  const what = pick.area ? "this area" : `<${pick.tag}>`;
+  const what = pick.area ? tr("this area") : `<${pick.tag}>`;
   const send = () => onDone(text.trim());
   return (
     <div className="pick-comment-layer" onMouseDown={(e) => e.target === e.currentTarget && onDone(null)}>
@@ -726,8 +741,8 @@ function PickComment({ pick, view, onDone }: { pick: Picked; view: HTMLElement |
           ref={input}
           rows={1}
           value={text}
-          placeholder={`Comment on ${what} (optional)`}
-          aria-label="Comment for the agent"
+          placeholder={tr("Comment on {what} (optional)", { what })}
+          aria-label={tr("Comment for the agent")}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -740,7 +755,7 @@ function PickComment({ pick, view, onDone }: { pick: Picked; view: HTMLElement |
             }
           }}
         />
-        <button type="button" className="pick-comment-send" onClick={send} data-tip="Add to your reply · ↵" aria-label="Add to your reply">
+        <button type="button" className="pick-comment-send" onClick={send} data-tip={tr("Add to your reply · ↵")} aria-label={tr("Add to your reply")}>
           <I.arrowUp />
         </button>
       </div>

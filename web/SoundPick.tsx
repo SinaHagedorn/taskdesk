@@ -2,11 +2,12 @@
 // device); "Add a sound…" shares an audio file (MP3, WAV, M4A, …) with everyone on this Taskdesk; × removes a sound
 // you added.
 import { useEffect, useRef, useState } from "react";
-import { t as tr } from "./i18n.ts";
+import { useT } from "./i18n.ts";
 import { I } from "./icons.tsx";
 import { addOwnSound, loadSharedSounds, pickedSound, pickSound, playSound, removeOwnSound, soundChoices } from "./sound.ts";
 
 export function SoundPick({ flash }: { flash: (text: string) => void }) {
+  const tr = useT();
   const [, redraw] = useState(0);
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -24,7 +25,7 @@ export function SoundPick({ flash }: { flash: (text: string) => void }) {
     try {
       const s = await addOwnSound(f);
       playSound(s.id);
-      flash(`“${s.name}” plays when a task needs you, and everyone on this Taskdesk can pick it now.`);
+      flash(tr("“{name}” plays when a task needs you, and everyone on this Taskdesk can pick it now.", { name: s.name }));
     } catch (e) {
       flash((e as Error).message);
     }
@@ -38,13 +39,13 @@ export function SoundPick({ flash }: { flash: (text: string) => void }) {
           <span key={c.id} className={`sound-chip ${c.id === picked ? "on" : ""}`}>
             <button type="button" role="radio" aria-checked={c.id === picked} onClick={() => pick(c.id)} data-tip={c.own ? (c.mine ? tr("Pick and play · you shared it") : tr("Pick and play · shared on this Taskdesk")) : tr("Pick and play")}>
               {c.id === picked && <I.check />}
-              <span className="sound-name">{c.name}</span>
+              <span className="sound-name">{c.own ? c.name : tr(c.name)}</span>
             </button>
             {c.removable && (
               <button
                 type="button"
                 className="sound-x"
-                aria-label={`${tr("Remove")} ${c.name}`}
+                aria-label={`${tr("Remove")} ${c.own ? c.name : tr(c.name)}`}
                 data-tip={tr("Remove this sound for everyone")}
                 onClick={() => {
                   void removeOwnSound(c.id).then(

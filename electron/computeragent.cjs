@@ -26,6 +26,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
+const { t: L } = require('./i18n.cjs');
 
 const OUTPUT_MAX = 20_000;
 const FILE_MAX = 200_000;
@@ -591,10 +592,12 @@ function shouldRun({ platform = process.platform, url, env = process.env, mesh =
 
 /** The local question's text (main.cjs shows it in a dialog). */
 function confirmText({ task, command, kind }) {
-  const what = kind === 'spawn' ? (/^claude\b/.test(command) ? 'start an agent session' : command === 'cua-driver mcp' ? 'use the apps on this computer in the background (Cua Driver)' : 'run a step') : kind === 'action' ? 'use a file' : 'run a command';
+  const message = kind === 'spawn'
+    ? (/^claude\b/.test(command) ? L('A Taskdesk agent wants to start an agent session on this computer.') : command === 'cua-driver mcp' ? L('A Taskdesk agent wants to use the apps on this computer in the background (Cua Driver) on this computer.') : L('A Taskdesk agent wants to run a step on this computer.'))
+    : kind === 'action' ? L('A Taskdesk agent wants to use a file on this computer.') : L('A Taskdesk agent wants to run a command on this computer.');
   return {
-    message: `A Taskdesk agent wants to ${what} on this computer.`,
-    detail: `Task: ${task.title || task.id || 'unknown'}\n\n${command.length > 1500 ? `${command.slice(0, 1500)}…` : command}\n\nAllow lets this task's agent use this computer for the next ${GRANT_MS / 3_600_000} hours. "Run on my computer without asking" in Settings › Your computer turns these questions off.`,
+    message,
+    detail: `${L('Task: {title}', { title: task.title || task.id || L('unknown') })}\n\n${command.length > 1500 ? `${command.slice(0, 1500)}…` : command}\n\n${L(`Allow lets this task's agent use this computer for the next {hours} hours. "Run on my computer without asking" in Settings › Your computer turns these questions off.`, { hours: GRANT_MS / 3_600_000 })}`,
   };
 }
 

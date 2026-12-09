@@ -12,12 +12,13 @@ import {
   type SavedDefault,
 } from './defaultModel.ts';
 import { I } from './icons.tsx';
+import { getLang, translate, useT } from './i18n.ts';
 
 export type Pick = ModelPick;
 export { AUTO_PICK, isAutoPick };
 
 const key = (p: Pick) => `${p.provider}\u0000${p.model}`;
-const AUTO_ROW = { provider: 'auto', id: 'auto', label: 'Automatic', typed: false };
+const AUTO_ROW = { provider: 'auto', id: 'auto', label: 'Automatic', typed: false }; // i18n-ignore: translated where shown
 
 /** "Opus 5.5", "qwen3-coder · OpenRouter": what a task runs on, short. */
 export function modelName(models: Model[], providers: ProviderStatus[], p: Pick) {
@@ -45,6 +46,7 @@ export function ModelPicker({
   auto?: boolean;
   className?: string;
 }) {
+  const tr = useT();
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -64,13 +66,13 @@ export function ModelPicker({
     const target = only ?? (current.provider && current.provider !== 'claude' ? current.provider : providers.find((p) => p.id !== 'claude')?.id);
     const typed =
       q.trim() && target && target !== 'claude' && !models.some((m) => m.provider === target && m.id === q.trim()) && /^[\w.:/@-]+$/.test(q.trim())
-        ? [{ provider: target, id: q.trim(), label: `Use “${q.trim()}”`, typed: true }]
+        ? [{ provider: target, id: q.trim(), label: tr('Use “{id}”', { id: q.trim() }), typed: true }]
         : [];
     const listed = [...(auto && !only && (!needle || 'automatic auto'.includes(needle)) ? [AUTO_ROW] : []), ...shown.map((m) => ({ ...m, typed: false }))];
     // The typed id first only when the lists have nothing like it.
     return listed.length ? [...listed, ...typed] : typed;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [models, providers, q, only, auto, current.provider]);
+  }, [models, providers, q, only, auto, current.provider, tr]);
 
   useEffect(() => {
     const i = rows.findIndex((r) => key({ provider: r.provider, model: r.id }) === key(current));
@@ -83,11 +85,11 @@ export function ModelPicker({
 
   let last = '';
   return (
-    <div className={className} role="dialog" aria-label="Choose a model" onMouseDown={(e) => e.stopPropagation()}>
+    <div className={className} role="dialog" aria-label={tr('Choose a model')} onMouseDown={(e) => e.stopPropagation()}>
       <input
         autoFocus
         className="pick-search"
-        placeholder={only && only !== 'claude' ? 'Search models, or type a model id' : 'Search models'}
+        placeholder={only && only !== 'claude' ? tr('Search models, or type a model id') : tr('Search models')}
         value={q}
         spellCheck={false}
         onChange={(e) => setQ(e.target.value)}
@@ -105,7 +107,7 @@ export function ModelPicker({
         }}
       />
       <div className="pick-list" ref={listRef}>
-        {rows.length === 0 && <div className="pick-empty">No model matches.</div>}
+        {rows.length === 0 && <div className="pick-empty">{tr('No model matches.')}</div>}
         {rows.map((r, i) => {
           const head = !only && !r.typed && r.provider !== 'auto' && r.provider !== last ? name(r.provider) : null;
           if (!r.typed) last = r.provider;
@@ -115,12 +117,12 @@ export function ModelPicker({
                 <div className="pick-section">
                   {(() => { const kind = providers.find((x) => x.id === r.provider)?.kind ?? (r.provider === 'claude' ? 'claude' : undefined); return kind ? <Logo kind={kind} size={13} /> : null; })()}
                   {head}
-                  {!ready(r.provider) && <span className="pick-warn"> · not ready</span>}
+                  {!ready(r.provider) && <span className="pick-warn"> · {tr('not ready')}</span>}
                 </div>
               )}
               <button type="button" className={`pick-row ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => onPick({ provider: r.provider, model: r.id })}>
-                <span className="pick-name">{r.label}</span>
-                {r.provider === 'auto' && <span className="pick-path">Your subscriptions, strong or fast model per task</span>}
+                <span className="pick-name">{r.provider === 'auto' ? tr(r.label) : r.label}</span>
+                {r.provider === 'auto' && <span className="pick-path">{tr('Your subscriptions, strong or fast model per task')}</span>}
                 {!r.typed && r.label !== r.id && r.id && r.provider !== 'claude' && r.provider !== 'auto' && <span className="pick-path">{r.id}</span>}
                 {key({ provider: r.provider, model: r.id }) === key(current) && (
                   <span className="pick-check">
@@ -267,20 +269,21 @@ export function useModels() {
       const name = formatModelName(cache.models, cache.providers, { provider: t.provider || 'claude', model: t.model }, saved);
       // Automatic: the model it runs on now, always ("Sonnet 5.5 · Auto"); "Automatic · picking…" for the 2 s before.
       if (!t.route || (t.provider && t.provider !== 'claude')) return name;
-      return t.route.pick === 'pending' ? 'Automatic · picking…' : `${name} · Auto`;
+      return t.route.pick === 'pending' ? translate(getLang(), 'Automatic · picking…') : `${name} · Auto`;
     },
   };
 }
 
 /** What the task runs on; a click opens "Model of this task" (⌘K → Model). */
 export function ModelLabel({ task, button }: { task: Task; button?: boolean }) {
+  const tr = useT();
   const { taskLabel, providerKind } = useModels();
   const text = taskLabel(task);
   // The provider's small logo in front of the name, so Claude, Codex, Gemini … tell apart at a glance.
   const logo = <Logo kind={providerKind(task.provider) ?? (task.provider || 'claude')} size={12} />;
   if (!button) return <span className="model-label">{logo}{text}</span>;
   return (
-    <button type="button" className="link-btn model-btn" data-tip="Change the model of this task · ⌘K → Model" onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'model' }))}>
+    <button type="button" className="link-btn model-btn" data-tip={tr('Change the model of this task · ⌘K → Model')} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'model' }))}>
       {logo}
       {text}
     </button>

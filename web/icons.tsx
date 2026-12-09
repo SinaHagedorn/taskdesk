@@ -1,6 +1,7 @@
 // Small line icons (lucide-style, 16px).
 import type { RowMark as RowMarkKind } from './rowstatus.ts';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useT } from './i18n.ts';
 
 function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
   return (
@@ -515,7 +516,8 @@ export function RowMark({ mark }: { mark: RowMarkKind }) {
       if (--waveUsers <= 0 && waveTimer) { clearInterval(waveTimer); waveTimer = undefined; }
     };
   }, [mark]);
-  const label = ROW_MARK_LABEL[mark];
+  const tr = useT();
+  const label = tr(ROW_MARK_LABEL[mark]);
   const inner =
     mark === 'working' ? null
     : mark === 'question' ? '?'
@@ -537,7 +539,9 @@ export function RowMark({ mark }: { mark: RowMarkKind }) {
     </span>
   );
 }
-const ROW_MARK_LABEL: Record<RowMarkKind, string> = {
+// English here, translated at render.
+const ROW_MARK_LABEL: Record<RowMarkKind, string> = { // i18n-ignore
+  // i18n-ignore
   working: 'Working', question: 'Needs you', passkey: 'Waits for your passkey', error: 'Error', limit: 'Limit',
   done: 'Done', later: 'Later', workflow: 'Workflow', archived: 'Archived', idle: 'Idle',
 };

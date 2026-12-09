@@ -167,15 +167,20 @@ export function parseWhen(text: string, nowMs = Date.now()): number | null {
   return null;
 }
 
-export const whenText = (ms: number, nowMs = Date.now()) => {
+/** Translates a text for the web (web/i18n.ts useT); the default gives the English text, as the server needs it. */
+export type Tr = (key: string, vars?: Record<string, string | number>) => string;
+const plain: Tr = (k, v) => (v ? k.replace(/\{(\w+)\}/g, (m, x: string) => (x in v ? String(v[x]) : m)) : k);
+
+/** `locale`: the UI language's locale for weekday and month names (undefined: the system's, as the server needs). */
+export const whenText = (ms: number, nowMs = Date.now(), tr: Tr = plain, locale?: string) => {
   const d = new Date(ms);
   const now = new Date(nowMs);
-  const timeStr = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(d);
+  const timeStr = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(d);
   const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
-  if (sameDay(d, now)) return `today ${timeStr}`;
-  if (sameDay(d, new Date(nowMs + DAY))) return `tomorrow ${timeStr}`;
-  if (ms - nowMs < 6 * DAY) return `${new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(d)} ${timeStr}`;
-  return new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(d);
+  if (sameDay(d, now)) return tr('today {time}', { time: timeStr });
+  if (sameDay(d, new Date(nowMs + DAY))) return tr('tomorrow {time}', { time: timeStr });
+  if (ms - nowMs < 6 * DAY) return `${new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(d)} ${timeStr}`;
+  return new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(d);
 };
 
 // ── Autocomplete (like Superhuman): "2d" → "In 2 days"; "2" → in 2 hours, 2 days, 2 weeks, … and 2 PM / 2 AM;
@@ -313,9 +318,9 @@ export function remindAtOf(at: string, nowMs = Date.now()): number | null {
 export function cardPresets(nowMs = Date.now()): { label: string; at: number }[] {
   const now = new Date(nowMs);
   return [
-    { label: 'In 1 h', at: nowMs + HOUR },
-    { label: 'In 3 h', at: nowMs + 3 * HOUR },
-    { label: 'Tomorrow 9:00', at: at(new Date(nowMs + DAY), 9).getTime() },
-    { label: 'Monday 9:00', at: at(nextWeekday(now, 1), 9).getTime() },
+    { label: 'In 1 h', at: nowMs + HOUR }, // i18n-ignore: translated where shown
+    { label: 'In 3 h', at: nowMs + 3 * HOUR }, // i18n-ignore: translated where shown
+    { label: 'Tomorrow 9:00', at: at(new Date(nowMs + DAY), 9).getTime() }, // i18n-ignore: translated where shown
+    { label: 'Monday 9:00', at: at(nextWeekday(now, 1), 9).getTime() }, // i18n-ignore: translated where shown
   ];
 }

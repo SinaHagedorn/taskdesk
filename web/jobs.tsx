@@ -2,14 +2,15 @@
 // routes/tasks.ts). The panel's Scheduled list and Bot settings show the buttons; ⇧F and ⇧Z (App.tsx) and ⌘K run them.
 import { api, type Task, type WorkflowJob } from './api.ts';
 import { isMine } from './team.ts';
+import { t, t as tr, useT } from './i18n.ts';
 
 const flash = (m: string) => window.dispatchEvent(new CustomEvent('taskdesk:flash', { detail: m }));
 
 /** Run now: a wake-up at once, without the gate; the schedule stays. */
 export function runJobNow(task: Task, job: WorkflowJob) {
-  if (task.busy) return flash('The agent is working: run it when this turn has ended.');
+  if (task.busy) return flash(tr('The agent is working: run it when this turn has ended.'));
   api.runJob(task.id, job.id).then(
-    () => flash('Run started.'),
+    () => flash(tr('Run started.')),
     (e: Error) => flash(e.message),
   );
 }
@@ -17,7 +18,7 @@ export function runJobNow(task: Task, job: WorkflowJob) {
 /** Pause or resume one scheduled run. */
 export function toggleJob(task: Task, job: WorkflowJob) {
   (job.paused ? api.resumeJob(task.id, job.id) : api.pauseJob(task.id, job.id)).then(
-    () => flash(job.paused ? 'Resumed.' : 'Paused: it does not run until you resume it.'),
+    () => flash(job.paused ? tr('Resumed.') : tr('Paused: it does not run until you resume it.')),
     (e: Error) => flash(e.message),
   );
 }
@@ -25,11 +26,11 @@ export function toggleJob(task: Task, job: WorkflowJob) {
 /** ⇧Z: pauses every run of the task, or resumes them all when all are paused. */
 export function toggleAllJobs(task: Task) {
   const jobs = task.workflow?.jobs ?? [];
-  if (!jobs.length) return flash('This task has no scheduled runs.');
+  if (!jobs.length) return flash(tr('This task has no scheduled runs.'));
   const resume = jobs.every((j) => j.paused);
   const todo = jobs.filter((j) => !!j.paused === resume);
   Promise.all(todo.map((j) => (resume ? api.resumeJob(task.id, j.id) : api.pauseJob(task.id, j.id)))).then(
-    () => flash(resume ? 'Scheduled runs resumed.' : 'Scheduled runs paused.'),
+    () => flash(resume ? tr('Scheduled runs resumed.') : tr('Scheduled runs paused.')),
     (e: Error) => flash(e.message),
   );
 }
@@ -38,23 +39,24 @@ export function toggleAllJobs(task: Task) {
 export function runNextNow(task: Task) {
   const jobs = task.workflow?.jobs ?? [];
   const job = [...jobs].sort((a, b) => Number(!!a.paused) - Number(!!b.paused) || a.nextRunAt - b.nextRunAt)[0];
-  if (!job) return flash('This task has no scheduled runs.');
+  if (!job) return flash(tr('This task has no scheduled runs.'));
   runJobNow(task, job);
 }
 
 /** Why a job is paused: by hand, or after failed runs (countFailure in runner.ts). */
-export const pausedTip = (j: WorkflowJob) => ((j.failures ?? 0) >= 3 ? `Paused after ${j.failures} failed runs in a row` : 'Paused: it does not run until you resume it');
+export const pausedTip = (j: WorkflowJob) => ((j.failures ?? 0) >= 3 ? t('Paused after {n} failed runs in a row', { n: j.failures ?? 0 }) : t('Paused: it does not run until you resume it'));
 
 /** The two buttons of one scheduled run. */
 export function JobButtons({ task, job }: { task: Task; job: WorkflowJob }) {
+  const tr = useT();
   const mine = isMine(task);
   return (
     <span className="job-btns">
-      <button type="button" className="link-btn" disabled={!mine || !!task.busy} data-tip={task.busy ? 'The agent is working' : 'Run now: a run at once, without the gate; the schedule stays · ⇧F'} onClick={() => runJobNow(task, job)}>
-        Run now
+      <button type="button" className="link-btn" disabled={!mine || !!task.busy} data-tip={task.busy ? tr('The agent is working') : tr('Run now: a run at once, without the gate; the schedule stays · ⇧F')} onClick={() => runJobNow(task, job)}>
+        {tr('Run now')}
       </button>
-      <button type="button" className="link-btn" disabled={!mine} data-tip={job.paused ? 'Resume: it runs on its schedule again · ⇧Z' : 'Pause: no runs until you resume it · ⇧Z'} onClick={() => toggleJob(task, job)}>
-        {job.paused ? 'Resume' : 'Pause'}
+      <button type="button" className="link-btn" disabled={!mine} data-tip={job.paused ? tr('Resume: it runs on its schedule again · ⇧Z') : tr('Pause: no runs until you resume it · ⇧Z')} onClick={() => toggleJob(task, job)}>
+        {job.paused ? tr('Resume') : tr('Pause')}
       </button>
     </span>
   );

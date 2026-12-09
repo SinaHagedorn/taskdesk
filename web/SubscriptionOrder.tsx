@@ -14,17 +14,23 @@ import { Logo } from "./Logo.tsx";
 import { RowMenu } from "./RowMenu.tsx";
 import { moveInOrder } from "./team.ts";
 import { record } from "./undo.ts";
+import { useT } from "./i18n.ts";
 
 export const FALLBACK_INFO: Record<
   Fallback["by"],
   { label: string; tip: string }
 > = {
+  // English here (the keys); translated where they show.
   order: {
+    // i18n-ignore
     label: "Your order",
+    // i18n-ignore
     tip: "Automatic starts on the first subscription with room; at a limit the next one takes over · O",
   },
   room: {
+    // i18n-ignore
     label: "Most room left",
+    // i18n-ignore
     tip: "Automatic starts on the subscription with the most usage left; at a limit the one with the most left takes over · O",
   },
 };
@@ -58,6 +64,7 @@ export const SubscriptionOrder = forwardRef<
   { providers, claudeReady, rev, section, onSaved, onError },
   ref,
 ) {
+  const tr = useT();
   const [subs, setSubs] = useState<string[]>([]);
   const [fb, setFb] = useState<Fallback>({ by: "order", order: [] });
   const load = useCallback(() => {
@@ -97,14 +104,14 @@ export const SubscriptionOrder = forwardRef<
     by !== fb.by &&
     save(
       { ...fb, by },
-      `Next subscription: ${FALLBACK_INFO[by].label.toLowerCase()}`,
+      by === "order" ? tr("Next subscription: your order") : tr("Next subscription: most room left"),
     );
   const move = (id: string, delta: number) => {
     const ids = moveInOrder(ready, id, delta);
     if (ids.join() !== ready.join())
       save(
         { ...fb, order: [...ids, ...subs.filter((x) => !ids.includes(x))] },
-        "Changed the order of your subscriptions",
+        tr("Changed the order of your subscriptions"),
       );
   };
   useImperativeHandle(ref, () => ({
@@ -114,17 +121,17 @@ export const SubscriptionOrder = forwardRef<
   if (ready.length < 2) return null;
   return (
     <>
-      {section && <div className="acct-section">Your subscriptions</div>}
+      {section && <div className="acct-section">{tr("Your subscriptions")}</div>}
       <div className="mgroup">
-        {!section && <div className="mgroup-head">Your subscriptions</div>}
+        {!section && <div className="mgroup-head">{tr("Your subscriptions")}</div>}
         <div className="mrow">
           <div className="mrow-main mrow-mode">
-            <span className="mrow-name muted">Next one</span>
+            <span className="mrow-name muted">{tr("Next one")}</span>
             <span className="mrow-fill" />
             <span
               className="seg"
               role="radiogroup"
-              aria-label="Which subscription goes next"
+              aria-label={tr("Which subscription goes next")}
             >
               {(Object.keys(FALLBACK_INFO) as Fallback["by"][]).map((by) => (
                 <button
@@ -133,10 +140,10 @@ export const SubscriptionOrder = forwardRef<
                   role="radio"
                   aria-checked={fb.by === by}
                   className={fb.by === by ? "on" : ""}
-                  data-tip={FALLBACK_INFO[by].tip}
+                  data-tip={tr(FALLBACK_INFO[by].tip)}
                   onClick={() => pick(by)}
                 >
-                  {FALLBACK_INFO[by].label}
+                  {tr(FALLBACK_INFO[by].label)}
                 </button>
               ))}
             </span>
@@ -156,13 +163,13 @@ export const SubscriptionOrder = forwardRef<
                   label={name}
                   items={[
                     {
-                      label: "Move up",
+                      label: tr("Move up"),
                       icon: "↑",
                       disabled: i === 0,
                       run: () => move(id, -1),
                     },
                     {
-                      label: "Move down",
+                      label: tr("Move down"),
                       icon: "↓",
                       disabled: i === ready.length - 1,
                       run: () => move(id, 1),
@@ -174,12 +181,9 @@ export const SubscriptionOrder = forwardRef<
           );
         })}
         <p className="mgroup-note">
-          Automatic picks among these, and when one runs out the next takes
-          over:{" "}
           {fb.by === "room"
-            ? "the one with the most usage left (your order breaks ties)"
-            : "the first one in this order with room"}
-          . Pay-per-use providers and local models only run when you pick them.
+            ? tr("Automatic picks among these, and when one runs out the next takes over: the one with the most usage left (your order breaks ties). Pay-per-use providers and local models only run when you pick them.")
+            : tr("Automatic picks among these, and when one runs out the next takes over: the first one in this order with room. Pay-per-use providers and local models only run when you pick them.")}
         </p>
       </div>
     </>

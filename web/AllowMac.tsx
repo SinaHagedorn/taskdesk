@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type CuaPermissions } from './api.ts';
 import { I } from './icons.tsx';
+import { useT } from './i18n.ts';
 
 type Kind = 'accessibility' | 'inputMonitoring' | 'microphone';
 type Own = Record<Kind, boolean | null>;
@@ -36,6 +37,7 @@ type Row = { key: string; label: string; why: string; on: boolean | null; act?: 
 
 /** `only="computer"`: just computer use (Cua Driver's two permissions), for the tour's yes to computer use. */
 export function AllowMac({ only }: { only?: 'computer' } = {}) {
+  const tr = useT();
   const [own, setOwn] = useState<Own | null>(null);
   const [cua, setCua] = useState<CuaPermissions | null | 'none'>(null);
   const [notify, setNotify] = useState(typeof Notification === 'undefined' ? null : Notification.permission);
@@ -53,16 +55,16 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
 
   const ask = (kind: string) => void app()?.askPermission?.(kind).then(load);
   const rows: Row[] = [
-    { key: 'ax', label: 'Accessibility', why: 'Taskdesk pastes dictated text into other apps and puts Chrome next to its window.', on: own?.accessibility ?? null, act: () => ask('accessibility') },
-    { key: 'im', label: 'Input Monitoring', why: 'Taskdesk sees the fn key, so you can hold it and speak.', on: own?.inputMonitoring ?? null, act: () => ask('inputMonitoring') },
-    { key: 'mic', label: 'Microphone', why: 'Dictation: your voice becomes text on this computer.', on: own?.microphone ?? null, act: () => ask('microphone') },
+    { key: 'ax', label: tr('Accessibility'), why: tr('Taskdesk pastes dictated text into other apps and puts Chrome next to its window.'), on: own?.accessibility ?? null, act: () => ask('accessibility') },
+    { key: 'im', label: tr('Input Monitoring'), why: tr('Taskdesk sees the fn key, so you can hold it and speak.'), on: own?.inputMonitoring ?? null, act: () => ask('inputMonitoring') },
+    { key: 'mic', label: tr('Microphone'), why: tr('Dictation: your voice becomes text on this computer.'), on: own?.microphone ?? null, act: () => ask('microphone') },
     {
       key: 'notify',
-      label: 'Notifications',
-      why: 'A note when a task needs you.',
+      label: tr('Notifications'),
+      why: tr('A note when a task needs you.'),
       on: notify === null ? null : notify === 'granted',
       act: () => void Notification.requestPermission().then((p) => setNotify(p)),
-      note: notify === 'denied' ? 'Blocked: allow Taskdesk in System Settings › Notifications.' : undefined,
+      note: notify === 'denied' ? tr('Blocked: allow Taskdesk in System Settings › Notifications.') : undefined,
     },
   ];
   if (only === 'computer') rows.length = 0;
@@ -70,17 +72,17 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
     const both = cua.accessibility && cua.screenRecording;
     rows.push({
       key: 'cua',
-      label: 'Computer use (Cua Driver)',
-      why: 'Agents click and type in apps in the background, never with your mouse. Cua Driver needs Accessibility (press buttons, type) and Screen Recording (see the app).',
+      label: tr('Computer use (Cua Driver)'),
+      why: tr('Agents click and type in apps in the background, never with your mouse. Cua Driver needs Accessibility (press buttons, type) and Screen Recording (see the app).'),
       on: !cua.installed ? false : both,
       act: cua.installed ? () => void cuaGrant().then(setCua).catch(() => {}) : undefined,
-      actLabel: 'Allow…',
-      note: !cua.installed ? 'Not installed yet: run ./scripts/install.sh again.' : both ? undefined : `Still off: ${[cua.accessibility ? '' : 'Accessibility', cua.screenRecording ? '' : 'Screen Recording'].filter(Boolean).join(' and ')}. The Allow window shows each switch.`,
+      actLabel: tr('Allow…'),
+      note: !cua.installed ? tr('Not installed yet: run ./scripts/install.sh again.') : both ? undefined : !cua.accessibility && !cua.screenRecording ? tr('Still off: Accessibility and Screen Recording. The Allow window shows each switch.') : tr('Still off: {what}. The Allow window shows each switch.', { what: cua.accessibility ? tr('Screen Recording') : tr('Accessibility') }),
     });
   }
 
   if (only === 'computer' && cua === 'none')
-    rows.push({ key: 'cua', label: 'Computer use (Cua Driver)', why: 'Agents click and type in apps in the background with Cua Driver.', on: false, note: 'Cua Driver is not on this computer yet. The setup checklist installs it and asks for its two permissions there.' });
+    rows.push({ key: 'cua', label: tr('Computer use (Cua Driver)'), why: tr('Agents click and type in apps in the background with Cua Driver.'), on: false, note: tr('Cua Driver is not on this computer yet. The setup checklist installs it and asks for its two permissions there.') });
 
   return (
     <ul className="tour-checks">
@@ -94,7 +96,7 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
           </span>
           {!r.on && r.act && (
             <button type="button" className="btn tour-check-act" onClick={r.act}>
-              {r.actLabel ?? 'Allow'}
+              {r.actLabel ?? tr('Allow')}
             </button>
           )}
         </li>

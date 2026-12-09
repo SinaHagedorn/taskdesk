@@ -8,15 +8,17 @@ import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
 import { getMe, initial, myId, personColor, personName } from './team.ts';
 import { isTyping } from './typing.ts';
+import { useT } from './i18n.ts';
 
 /** A small round badge with the person's initial in their colour. */
 export function Avatar({ person, size = 18, title }: { person: string | null | undefined; size?: number; title?: string }) {
+  const tr = useT();
   const company = person === 'company';
   return (
     <span
       className={`avatar ${company ? 'company' : ''}`}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.55), ...(company ? {} : { background: personColor(person) }) }}
-      title={title ?? (company ? 'Company' : personName(person))}
+      title={title ?? (company ? tr('Company') : personName(person))}
       aria-hidden={!title}
     >
       {company ? <I.server /> : initial(person)}
@@ -49,6 +51,7 @@ export const typing = () => isTyping();
 // --- Claude accounts ------------------------------------------------------------------------------------------------
 
 export function Sharing({ a, onSaved, onError, onChange }: { a: TeamAccount; onSaved: () => void; onError: (m: string) => void; onChange: (change: { owner?: string; sharedWith?: string[] }) => void }) {
+  const tr = useT();
   const people = getMe().people ?? [];
   const everyone = a.sharedWith.includes('*');
   // Instant: the chips change at once (onChange); a failure reloads the real state and shows the error.
@@ -60,23 +63,23 @@ export function Sharing({ a, onSaved, onError, onChange }: { a: TeamAccount; onS
   return (
     <div className="team-sharing" onClick={(e) => e.stopPropagation()}>
       <div className="team-sharing-row">
-        <span className="muted">Owner</span>
+        <span className="muted">{tr("Owner")}</span>
         {['company', ...people.map((p) => p.id)].map((o) => (
           <button type="button" key={o} className={`mcp-chip ${a.owner === o ? 'on' : ''}`} onClick={() => a.owner !== o && save({ owner: o })}>
-            <Avatar person={o} size={14} /> {o === 'company' ? 'Company' : personName(o)}
+            <Avatar person={o} size={14} /> {o === 'company' ? tr('Company') : personName(o)}
           </button>
         ))}
       </div>
       <div className="team-sharing-row">
-        <span className="muted">Shared with</span>
+        <span className="muted">{tr("Shared with")}</span>
         <button type="button" className={`mcp-chip ${everyone ? 'on' : ''}`} onClick={() => save({ sharedWith: everyone ? [] : ['*'] })}>
-          Everyone
+          {tr('Everyone')}
         </button>
         {people
           .filter((p) => p.id !== a.owner)
           .map((p) => (
             <button type="button" key={p.id} disabled={everyone} className={`mcp-chip ${!everyone && a.sharedWith.includes(p.id) ? 'on' : ''}`}
-              data-tip={everyone ? 'Everyone may use it already' : undefined} onClick={() => toggle(p.id)}>
+              data-tip={everyone ? tr('Everyone may use it already') : undefined} onClick={() => toggle(p.id)}>
               <Avatar person={p.id} size={14} /> {personName(p.id)}
             </button>
           ))}
@@ -87,6 +90,7 @@ export function Sharing({ a, onSaved, onError, onChange }: { a: TeamAccount; onS
 
 /** Add a Claude account (or sign one in again): its email address, then Claude's sign-in page, then the code it shows. No name: accounts show as their email. */
 export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { again?: TeamAccount; openBrowser?: boolean; onDone: (message: string) => void; onCancel: () => void }) {
+  const tr = useT();
   const [email, setEmail] = useState('');
   const loginTab = useRef<Window | null>(null);
   const opened = useRef(false);
@@ -115,7 +119,7 @@ export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { a
   );
   const startWithEmail = () => {
     const value = emailNow().trim();
-    if (!isEmail(value)) return setError('Enter the email address of the Claude account.');
+    if (!isEmail(value)) return setError(tr('Enter the email address of the Claude account.'));
     setEmail(value);
     if (openBrowser) {
       opened.current = false;
@@ -144,7 +148,7 @@ export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { a
     return () => clearTimeout(t);
   }, [flow, state, busy]);
   useEffect(() => {
-    if (state === 'done') onDone(again ? `${again.name} is signed in again.` : `${emailNow().trim().toLowerCase()} added. Everyone's tasks can use it.`);
+    if (state === 'done') onDone(again ? tr('{name} is signed in again.', { name: again.name }) : tr("{email} added. Everyone's tasks can use it.", { email: emailNow().trim().toLowerCase() }));
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   const cancel = () => {
     loginTab.current?.close();
@@ -153,7 +157,7 @@ export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { a
   };
   const sendCode = () => {
     const value = codeNow().trim();
-    if (!flow || !value) return setError(flow ? 'Paste the code from the sign-in page first.' : '');
+    if (!flow || !value) return setError(flow ? tr('Paste the code from the sign-in page first.') : '');
     setBusy(true);
     api
       .addAccountCode(flow.id, value)
@@ -168,7 +172,7 @@ export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { a
   return (
     <div className="team-add" onMouseDown={(e) => e.stopPropagation()}>
       <div className="team-add-head">
-        {again ? `Sign ${again.name} in again` : 'Add a Claude account'}
+        {again ? tr('Sign {name} in again', { name: again.name }) : tr('Add a Claude account')}
         <span className="team-steps">
           {[1, 2, 3].map((n) => (
             <span key={n} className={n <= step ? 'on' : ''} />
@@ -188,35 +192,35 @@ export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { a
               if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), cancel());
             }}
             className="plain"
-            placeholder="Email of the Claude account"
+            placeholder={tr("Email of the Claude account")}
             spellCheck={false}
             autoComplete="off"
-            aria-label="Email of the Claude account"
+            aria-label={tr("Email of the Claude account")}
           />
-          <button type="button" className="btn sm primary" disabled={busy} onClick={startWithEmail} aria-label="Continue to Claude's sign-in page">
-            {busy ? 'Starting…' : 'Next'} <kbd>↵</kbd>
+          <button type="button" className="btn sm primary" disabled={busy} onClick={startWithEmail} aria-label={tr("Continue to Claude's sign-in page")}>
+            {busy ? tr('Starting…') : tr('Next##step')} <kbd>↵</kbd>
           </button>
         </div>
       )}
       {flow && (state === 'starting' || (state === 'url' && !flow.url)) && (
         <div className="muted small">
-          <span className="spin sm" /> Getting the sign-in link from Claude…
+          <span className="spin sm" /> {tr("Getting the sign-in link from Claude…")}
         </div>
       )}
       {flow && state === 'url' && flow.url && (
         <>
           <div className="team-add-step">
             <span className="team-step-n">1</span>
-            <span>Open Claude’s sign-in page and allow access with the account you want to add.</span>
+            <span>{tr("Open Claude’s sign-in page and allow access with the account you want to add.")}</span>
             {/* data-here: always this device's browser, never the server browser (claude.ai shows a captcha there, and the person signs in themselves). */}
             <a className="btn sm primary" href={flow.url} target="_blank" rel="noreferrer" data-here="">
-              Open sign-in page <I.external />
+              {tr("Open sign-in page")} <I.external />
             </a>
             <CopySignInLink key={flow.url} url={flow.url} />
           </div>
           <div className="team-add-step">
             <span className="team-step-n">2</span>
-            <span>Paste the code it shows:</span>
+            <span>{tr("Paste the code it shows:")}</span>
           </div>
           <div className="team-keyform">
             <input
@@ -225,32 +229,32 @@ export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { a
               value={code}
               onChange={(e) => setCode(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), sendCode())}
-              placeholder="Code from the sign-in page"
+              placeholder={tr("Code from the sign-in page")}
               spellCheck={false}
               autoComplete="off"
-              aria-label="Code"
+              aria-label={tr("Code")}
             />
-            <button type="button" className="btn sm primary" disabled={busy} onClick={sendCode} aria-label="Finish adding the account">
-              {busy ? 'Checking…' : 'Finish'} <kbd>↵</kbd>
+            <button type="button" className="btn sm primary" disabled={busy} onClick={sendCode} aria-label={tr("Finish adding the account")}>
+              {busy ? tr('Checking…') : tr('Finish')} <kbd>↵</kbd>
             </button>
           </div>
         </>
       )}
       {flow && state === 'code-sent' && (
         <div className="muted small">
-          <span className="spin sm" /> Checking the code…
+          <span className="spin sm" /> {tr("Checking the code…")}
         </div>
       )}
-      {flow && (state === 'failed' || state === 'cancelled') && <div className="field-error">{flow.message || 'The sign-in did not finish.'}</div>}
+      {flow && (state === 'failed' || state === 'cancelled') && <div className="field-error">{flow.message || tr('The sign-in did not finish.')}</div>}
       {error && <div className="field-error">{error}</div>}
       <div className="dialog-bar">
         {flow && state === 'failed' && (
           <button type="button" className="btn sm" onClick={() => (setFlow(null), again && start({ account: again.id }))}>
-            Try again
+            {tr('Try again')}
           </button>
         )}
         <button type="button" className="btn sm ghost" onClick={cancel}>
-          Cancel
+          {tr('Cancel')}
         </button>
       </div>
     </div>

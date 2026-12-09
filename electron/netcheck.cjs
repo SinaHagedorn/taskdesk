@@ -11,6 +11,8 @@
 // It runs only while the server does not answer (web/App.tsx asks through preload's netCheck, main.cjs for its offline
 // page), at most every few seconds, and sends nothing but these requests. Tests: netcheck.test.cjs.
 
+const { t: L } = require('./i18n.cjs');
+
 const CHECK_HOST = 'connectivitycheck.gstatic.com';
 const CHECK_URL = `http://${CHECK_HOST}/generate_204`;
 const PING_IP = '1.1.1.1';
@@ -55,12 +57,12 @@ const SERVER = {
   unknown: ['Can’t reach the Taskdesk server', 'Your internet works, but the server does not answer.'],
 };
 
-/** The texts for a verdict, with the server's reason when only the server fails. Pure. */
+/** The texts for a verdict, with the server's reason when only the server fails, in the person's language. Pure. */
 function textOf(verdict, server) {
-  if (verdict !== 'server') return { title: TITLES[verdict], hint: HINTS[verdict] };
+  if (verdict !== 'server') return { title: L(TITLES[verdict]), hint: L(HINTS[verdict]) };
   const [title, hint] = SERVER[server?.reason] || SERVER.unknown;
   const status = server?.reason === 'http' && server.status ? ` (HTTP ${server.status})` : '';
-  return { title: title + status, hint };
+  return { title: L(title) + status, hint: L(hint) };
 }
 
 /** What the person reads: title, hint and one row per check. `results.server`: true, false or probeServer's answer. Pure. */
@@ -75,7 +77,7 @@ function reportOf(results, at = Date.now()) {
     ...textOf(verdict, srv),
     at,
     checks: [
-      { id: 'network', label: 'Network', state: mark(flat.network) },
+      { id: 'network', label: L('Network'), state: mark(flat.network) },
       { id: 'dns', label: 'DNS', state: mark(flat.dns) },
       { id: 'internet', label: 'Internet', state: mark(flat.internet) },
       { id: 'ping', label: 'Ping', state: mark(flat.ping) },

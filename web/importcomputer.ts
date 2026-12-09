@@ -1,5 +1,6 @@
 // Import from your computer: the rules the list follows in the tour and in Settings alike (web/ImportComputer.tsx).
 import type { ImportPart, ImportPartId, ImportResult } from "./api.ts";
+import { t } from "./i18n.ts";
 
 /** Parts that start unticked everywhere, whatever the scan says: a password file is the person's own choice. */
 export const NEVER_TICKED: ImportPartId[] = ["passwords"];
@@ -17,7 +18,7 @@ export function partKeys(parts: ImportPart[]): Partial<Record<ImportPartId, stri
 
 /** The tour's one primary button: import and go on while something is ticked, else go on. After an import: go on. */
 export function tourButton(o: { ticked: number; busy: boolean; results: ImportResult[] | null }): { label: string; keys: string; action: "import" | "next" | "wait" } {
-  if (o.busy) return { label: "Importing…", keys: "", action: "wait" };
-  if (o.results || o.ticked === 0) return { label: "Continue", keys: "↵", action: "next" };
-  return { label: "Import and continue", keys: "⌘↵", action: "import" };
+  if (o.busy) return { label: t("Importing…"), keys: "", action: "wait" };
+  if (o.results || o.ticked === 0) return { label: t("Continue"), keys: "↵", action: "next" };
+  return { label: t("Import and continue"), keys: "⌘↵", action: "import" };
 }

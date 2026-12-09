@@ -7,7 +7,7 @@ export type Vendor = 'google' | 'openai' | 'open';
 export const VENDORS: { id: Vendor; label: string }[] = [
   { id: 'google', label: 'Google' },
   { id: 'openai', label: 'OpenAI' },
-  { id: 'open', label: 'Open source' },
+  { id: 'open', label: 'Open source' }, // i18n-ignore: translated where shown
 ];
 
 export const vendorOf = (kind: ProviderKind): Vendor => (kind === 'antigravity' ? 'google' : kind === 'codex' ? 'openai' : 'open');

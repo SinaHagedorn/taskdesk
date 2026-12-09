@@ -105,14 +105,14 @@ export function cheapModelOf(kind: string, models: string[], cheapOpen?: string)
 
 export function cleanState(v: unknown): ThreadState {
   if (typeof v === "string" && (THREAD_STATES as string[]).includes(v)) return v as ThreadState;
-  throw new Error(`state must be one of ${THREAD_STATES.join(", ")}`);
+  throw new Error(`state must be one of ${THREAD_STATES.join(", ")}`); // i18n-ignore: an API error of the service (server/routes/inbox.ts)
 }
 
 export function cleanLevel(v: unknown): Level {
   if (v === undefined || v === null) return 1;
   const n = Number(v);
   if (n === 0 || n === 1 || n === 2 || n === 3) return n;
-  throw new Error("level must be 0, 1, 2 or 3");
+  throw new Error("level must be 0, 1, 2 or 3"); // i18n-ignore: an API error of the service (server/routes/inbox.ts)
 }
 
 export const lastAt = (t: Pick<InboxThread, "lastAt" | "updatedAt" | "messages">) => t.lastAt ?? t.messages.at(-1)?.at ?? t.updatedAt;
@@ -122,9 +122,9 @@ export const sortThreads = <T extends Pick<InboxThread, "lastAt" | "updatedAt" |
 
 /** The list's sections, in this order; Done and snoozed threads are in their own view. */
 export const GROUPS: { state: ThreadState; label: string }[] = [
-  { state: "needs", label: "Needs you" },
-  { state: "draft", label: "Drafts ready" },
-  { state: "handled", label: "Handled by the agent" },
+  { state: "needs", label: "Needs you" }, // i18n-ignore: translated where shown
+  { state: "draft", label: "Drafts ready" }, // i18n-ignore: translated where shown
+  { state: "handled", label: "Handled by the agent" }, // i18n-ignore: translated where shown
   { state: "fyi", label: "FYI" },
 ];
 
@@ -217,10 +217,10 @@ export function snoozeChoices(now: number): { label: string; until: number }[] {
     return x.getTime();
   })();
   return [
-    { label: "In 3 hours", until: now + 3 * 3600e3 },
-    ...(evening - now > 3600e3 ? [{ label: "This evening", until: evening }] : []),
-    { label: "Tomorrow 8:00", until: at(1, 8) },
-    { label: "Next week", until: monday },
+    { label: "In 3 hours", until: now + 3 * 3600e3 }, // i18n-ignore: translated where shown
+    ...(evening - now > 3600e3 ? [{ label: "This evening", until: evening }] : []), // i18n-ignore: translated where shown
+    { label: "Tomorrow 8:00", until: at(1, 8) }, // i18n-ignore: translated where shown
+    { label: "Next week", until: monday }, // i18n-ignore: translated where shown
   ];
 }
 

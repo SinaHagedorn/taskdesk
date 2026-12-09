@@ -14,6 +14,8 @@
 // Browsers get the same notifications through Web Push (webpush.ts), for people who use only the web UI.
 import { viewOf, type View, needsPerson, quietAway, type PeopleTask } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
+import { serverTextIn } from '../web/i18n/server.ts';
+import { getSettings } from './settings.ts';
 import fs from 'node:fs';
 import http2 from 'node:http2';
 import path from 'node:path';
@@ -451,11 +453,23 @@ function badgeFor(person: string | null): number {
 /** The browsers (Web Push, webpush.ts) of the person a task belongs to: the same rule as the phones. */
 export const browsersFor = (task: Pick<Task, 'owner'> & PeopleTask) => (s: WebSub) => s.person === null || needsPerson(task, s.person);
 
+/** A push text in the person's app language (Settings › Language): the server's own words in German from
+ *  web/i18n/de/server.ts, the agent's words as they are. `message` and `previewOf` stay English (they compare). */
+function inLang(person: string | null, text: string): string {
+  try {
+    return serverTextIn(getSettings(person).language, text);
+  } catch {
+    return text;
+  }
+}
+
 export async function notifyTask(task: Task, before?: View): Promise<number> {
   const events = getEvents(task.id);
   const kind = kindOf(task, events, before);
   const devices = pushConfigured() ? devicesFor(task).filter((d) => wants(d, kind)) : [];
-  const { title, body } = message(task, events);
+  const said = message(task, events);
+  const title = inLang(task.owner ?? null, said.title);
+  const body = inLang(task.owner ?? null, said.body);
   // A priority task (web/priority.ts) gets through Focus: time-sensitive on iOS, `urgent` and `priority` on Android.
   const prio = isPriority(task);
   const web = notifyBrowsers(browsersFor(task), { title: prio ? `⚡ ${title}` : title, body, tag: task.id, taskId: task.id, urgent: prio || kind === 'approval' });
@@ -464,7 +478,7 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
   let sent = await web;
   for (const d of devices) {
     const alert: Record<string, string> = { title: prio ? `⚡ ${title}` : title, body };
-    if (card?.kind === 'ask' && card.answerLabel) alert.subtitle = `Recommended: ${card.answerLabel}`;
+    if (card?.kind === 'ask' && card.answerLabel) alert.subtitle = inLang(task.owner ?? null, `Recommended: ${card.answerLabel}`);
     const payload = {
       aps: { alert, sound: 'default', badge: badgeFor(d.person), 'thread-id': task.id, category: categoryOf(card), ...(prio ? { 'interruption-level': 'time-sensitive' } : {}) },
       taskId: task.id,
@@ -494,6 +508,8 @@ export async function retractTask(task: Task): Promise<number> {
 
 /** A notification about the person, not a task (a broken login): to their phones only; a tap opens Logins. */
 export async function notifyPerson(person: string, title: string, body: string): Promise<number> {
+  title = inLang(person, title);
+  body = inLang(person, body);
   const web = notifyBrowsers((s) => s.person === person, { title, body, tag: 'logins' });
   if (!pushConfigured()) return web;
   let sent = await web;
@@ -507,6 +523,8 @@ export async function notifyPerson(person: string, title: string, body: string):
  *  only (single-user: every phone); a tap opens the request on the phone (Protected or Your Mac), where Face ID decides. Time-sensitive, so a Focus mode lets it through when allowed. */
 export async function notifyVault(person: string | null, title: string, body: string, grantId: string, open: 'vault' | 'mac' = 'vault'): Promise<number> {
   if (!pushConfigured()) return 0;
+  title = inLang(person, title);
+  body = inLang(person, body);
   let sent = 0;
   for (const d of liveDevices().filter((x) => (person === null || x.person === null || x.person === person) && wants(x, 'approval'))) {
     if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default', 'interruption-level': 'time-sensitive' }, open, grant: grantId }, `vault-${grantId}`)) sent++;

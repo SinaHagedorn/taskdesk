@@ -1,11 +1,16 @@
 // The app's own date and time pickers (instead of the browser's native date and time inputs, which look different in
 // every browser): DatePick is a button that opens a month calendar with quick days; TimePick is a Select with times.
+// Labels and placeholders come in English (the callers' keys) and are translated here.
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { I } from "./icons.tsx";
 import { Select } from "./ui.tsx";
+import { langLocale, useLang, useT } from "./i18n.ts";
 import { dayKey, dayLabel, monthGrid, parseDay as parse, plusDays as plus, timeOptions } from "./calendar.ts";
 
 export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "Set date", className = "" }: { value: string; onChange: (v: string) => void; ariaLabel?: string; placeholder?: string; className?: string }) {
+  const tr = useT();
+  const [lang] = useLang();
+  const loc = lang === "en" ? undefined : langLocale(lang);
   const [open, setOpen] = useState(false);
   const sel = parse(value);
   const today = new Date();
@@ -25,7 +30,7 @@ export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "S
     if (open) grid.current?.focus();
   }, [open]);
   const days = useMemo(() => monthGrid(month), [month]);
-  const weekdays = useMemo(() => Array.from({ length: 7 }, (_, i) => plus(new Date(2024, 0, 1), i).toLocaleDateString(undefined, { weekday: "narrow" })), []);
+  const weekdays = useMemo(() => Array.from({ length: 7 }, (_, i) => plus(new Date(2024, 0, 1), i).toLocaleDateString(loc, { weekday: "narrow" })), [loc]);
   // Fixed position from the button, so a scrolling or clipping parent (the to-do panel) never cuts the calendar off:
   // below the button when it fits, else above; kept inside the window.
   const place = () => {
@@ -97,18 +102,18 @@ export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "S
       <button type="button" className="select-btn" aria-haspopup="dialog" aria-expanded={open} aria-labelledby={`${uid}n ${uid}v`} onClick={() => (open ? setOpen(false) : show())} onKeyDown={(e) => !open && e.key === "ArrowDown" && (e.preventDefault(), show())}>
         <I.calendar />
         <span id={`${uid}n`} hidden>
-          {ariaLabel}
+          {tr(ariaLabel)}
         </span>
-        <span id={`${uid}v`} className={`select-val ${value ? "" : "ph"}`}>{value ? dayLabel(value) : placeholder}</span>
+        <span id={`${uid}v`} className={`select-val ${value ? "" : "ph"}`}>{value ? dayLabel(value) : tr(placeholder)}</span>
       </button>
       {open && (
-        <div className="date-pop" role="dialog" aria-label={ariaLabel} style={{ left: at.left, top: at.top }}>
+        <div className="date-pop" role="dialog" aria-label={tr(ariaLabel)} style={{ left: at.left, top: at.top }}>
           <div className="date-head">
-            <button type="button" className="date-nav" aria-label="Previous month" onClick={() => shiftMonth(-1)}>
+            <button type="button" className="date-nav" aria-label={tr("Previous month")} onClick={() => shiftMonth(-1)}>
               <span className="flip"><I.chevron /></span>
             </button>
-            <b>{month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</b>
-            <button type="button" className="date-nav" aria-label="Next month" onClick={() => shiftMonth(1)}>
+            <b>{month.toLocaleDateString(loc, { month: "long", year: "numeric" })}</b>
+            <button type="button" className="date-nav" aria-label={tr("Next month")} onClick={() => shiftMonth(1)}>
               <I.chevron />
             </button>
           </div>
@@ -128,10 +133,10 @@ export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "S
           </div>
           <div className="date-quick">
             {quick.map(([l, d]) => (
-              <button type="button" key={l} className={value === dayKey(d) ? "on" : ""} onClick={() => pick(d)}>{l}</button>
+              <button type="button" key={l} className={value === dayKey(d) ? "on" : ""} onClick={() => pick(d)}>{tr(l)}</button>
             ))}
             {value && (
-              <button type="button" className="clear" onClick={() => pick(null)}>Clear</button>
+              <button type="button" className="clear" onClick={() => pick(null)}>{tr("Clear")}</button>
             )}
           </div>
         </div>
@@ -141,6 +146,7 @@ export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "S
 }
 
 export function TimePick({ value, onChange, ariaLabel = "Time", empty = "No time", disabled }: { value: string; onChange: (v: string) => void; ariaLabel?: string; empty?: string; disabled?: boolean }) {
-  const opts = [{ value: "", label: empty }, ...timeOptions(value).map((t) => ({ value: t, label: t }))];
-  return <Select className="time-pick" value={value} options={opts} onChange={onChange} ariaLabel={ariaLabel} disabled={disabled} />;
+  const tr = useT();
+  const opts = [{ value: "", label: tr(empty) }, ...timeOptions(value).map((t) => ({ value: t, label: t }))];
+  return <Select className="time-pick" value={value} options={opts} onChange={onChange} ariaLabel={tr(ariaLabel)} disabled={disabled} />;
 }

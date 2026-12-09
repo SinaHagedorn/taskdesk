@@ -3,7 +3,7 @@
 // (accounts, connectors, Your Mac, places, iPhone pairing, Taskdesk Chrome), drawn inside <Embedded> so they keep
 // their own state and calls; App passes them in `panes`. The small switches live here and call App's toggles.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { t as tr } from "./i18n.ts";
+import { useT } from "./i18n.ts";
 import { api } from "./api.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
@@ -74,6 +74,7 @@ export function Settings({
   jump?: { find: string; at: number } | null;
   children: ReactNode;
 }) {
+  const tr = useT();
   const navRef = useRef<HTMLElement>(null);
   const paneRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -212,17 +213,17 @@ export function Settings({
     else groups.push({ name: s.group, items: [s] });
   }
   return (
-    <div className="settings" role="dialog" aria-label="Settings">
+    <div className="settings" role="dialog" aria-label={tr("Settings")}>
       <div className="settings-top">
-        <button type="button" className="page-back" onClick={onClose} data-tip={`${tr("Back")} · esc`}>
+        <button type="button" className="page-back" onClick={onClose} data-tip={tr("Back · esc")}>
           <I.back />
           <span>{tr("Back")}</span>
         </button>
         <h1>{tr("Settings")}</h1>
       </div>
       <div className="settings-body">
-        <nav className="settings-nav" ref={navRef} aria-label="Sections">
-          <label className={`settings-search ${q ? "on" : ""}`} data-tip="Search all settings · / or ⌘F">
+        <nav className="settings-nav" ref={navRef} aria-label={tr("Sections")}>
+          <label className={`settings-search ${q ? "on" : ""}`} data-tip={tr("Search all settings · / or ⌘F")}>
             <I.search />
             <input
               ref={searchRef}
@@ -231,7 +232,7 @@ export function Settings({
               onKeyDown={searchKey}
               placeholder={tr("Search settings")}
               spellCheck={false}
-              aria-label="Search settings"
+              aria-label={tr("Search settings")}
               role="combobox"
               aria-expanded={!!q.trim()}
               aria-controls="settings-hits"
@@ -241,8 +242,8 @@ export function Settings({
               <button
                 type="button"
                 className="search-clear"
-                aria-label="Clear search"
-                data-tip="Clear · esc"
+                aria-label={tr("Clear search")}
+                data-tip={tr("Clear · esc")}
                 onClick={(e) => {
                   e.preventDefault();
                   setQ("");
@@ -256,8 +257,8 @@ export function Settings({
             )}
           </label>
           {q.trim() ? (
-            <div className="settings-hits" id="settings-hits" role="listbox" aria-label="Settings found">
-              {hits.length === 0 && <div className="settings-none">Nothing found for “{q.trim()}”.</div>}
+            <div className="settings-hits" id="settings-hits" role="listbox" aria-label={tr("Settings found")}>
+              {hits.length === 0 && <div className="settings-none">{tr("Nothing found for “{q}”.", { q: q.trim() })}</div>}
               {hits.map((h, i) => (
                 <button
                   type="button"
@@ -271,9 +272,9 @@ export function Settings({
                   onClick={() => open(i)}
                 >
                   <span className="settings-hit-label">
-                    {markParts(h.label, q).map(([t, m], j) => (m ? <mark key={j}>{t}</mark> : <span key={j}>{t}</span>))}
+                    {markParts(tr(h.label), q).map(([t, m], j) => (m ? <mark key={j}>{t}</mark> : <span key={j}>{t}</span>))}
                   </span>
-                  <span className="settings-hit-where">{hitWhere(h)}</span>
+                  <span className="settings-hit-where">{hitWhere(h, (x) => tr(x))}</span>
                 </button>
               ))}
             </div>
@@ -302,7 +303,7 @@ export function Settings({
         <div className="settings-pane" ref={paneRef}>
           <div className="settings-pane-inner" key={current.id}>
             {parent && (
-              <button type="button" className="page-back set-parent" onClick={() => onSection(parent.id)} data-tip={`${tr("Back to")} ${tr(parent.label)}`}>
+              <button type="button" className="page-back set-parent" onClick={() => onSection(parent.id)} data-tip={tr("Back to {section}", { section: tr(parent.label) })}>
                 <I.back />
                 <span>{tr(parent.label)}</span>
               </button>
@@ -318,22 +319,23 @@ export function Settings({
 /** A block of rows in one quiet box (the Models page's look): an optional head inside the box, an optional short
  *  note at its foot. `tip`: what the block is for, on hover of the head (no paragraphs on the page). */
 export function SetGroup({ title, tip, note, actions, children }: { title?: ReactNode; tip?: string; note?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  const tr = useT();
   return (
     <div className="mgroup set-group">
       {title && (
-        <div className="mgroup-head" data-tip={tip}>
+        <div className="mgroup-head" data-tip={tip && tr(tip)}>
           <span className="mgroup-text">
             <span className="mgroup-title">
               {typeof title === "string" ? tr(title) : title}
-              {note && !shortNote(note) && <InfoTip>{note}</InfoTip>}
+              {note && !shortNote(note) && <InfoTip>{typeof note === "string" ? tr(note) : note}</InfoTip>}
             </span>
-            {note && shortNote(note) && <span className="mgroup-sub">{note}</span>}
+            {note && shortNote(note) && <span className="mgroup-sub">{typeof note === "string" ? tr(note) : note}</span>}
           </span>
           {actions && <span className="mgroup-actions">{actions}</span>}
         </div>
       )}
       {children}
-      {note && !title && <p className="mgroup-note">{note}</p>}
+      {note && !title && <p className="mgroup-note">{typeof note === "string" ? tr(note) : note}</p>}
     </div>
   );
 }
@@ -341,6 +343,7 @@ export function SetGroup({ title, tip, note, actions, children }: { title?: Reac
 /** One switch row: the label left, the switch right; the whole row toggles. `tip` says what it does: an ⓘ after the
  *  label shows it on hover or focus (a click on the ⓘ does not toggle the switch). */
 export function SetSwitch({ label, on, onChange, keys, disabled, tip }: { label: string; on: boolean; onChange: (on: boolean) => void; keys?: string; disabled?: boolean; tip?: string }) {
+  const tr = useT();
   return (
     <label className={`mrow set-row ${disabled ? "off" : ""}`} data-tip={!tip && keys ? keys : undefined}>
       <span className="set-label">
@@ -355,6 +358,7 @@ export function SetSwitch({ label, on, onChange, keys, disabled, tip }: { label:
 
 /** The ⓘ of a settings row: its tip in a small card. Inside a switch row's label a click must not toggle the switch. */
 function RowInfo({ tip }: { tip: string }) {
+  const tr = useT();
   return (
     <span className="set-info" onClick={(e) => e.preventDefault()}>
       <InfoTip>{tr(tip)}</InfoTip>
@@ -364,6 +368,7 @@ function RowInfo({ tip }: { tip: string }) {
 
 /** A row with a value or a button on the right. */
 export function SetRow({ label, sub, tip, children }: { label: ReactNode; sub?: ReactNode; tip?: string; children?: ReactNode }) {
+  const tr = useT();
   return (
     <div className="mrow set-row">
       {sub ? (
@@ -387,6 +392,7 @@ export function SetRow({ label, sub, tip, children }: { label: ReactNode; sub?: 
 
 /** A section's head: its title, and the page's actions on the right (the one primary action last). */
 export function SetTitle({ title, sub, info, children }: { title: string; sub?: ReactNode; info?: ReactNode; children?: ReactNode }) {
+  const tr = useT();
   return (
     <div className={`mpage-head ${sub ? "with-sub" : ""}`}>
       <span className="mpage-text">
@@ -404,6 +410,7 @@ export function SetTitle({ title, sub, info, children }: { title: string; sub?: 
 
 /** Server mode: where a link of a card or a message opens. The same choice the link popup remembers (links.ts), kept for good here. */
 export function LinkWhere() {
+  const tr = useT();
   const [how, setHow] = useState<LinkHow | null>(() => linkChoice());
   const pick = (h: LinkHow | null) => {
     if (h) rememberLinkChoice(h, "forever");
@@ -416,10 +423,10 @@ export function LinkWhere() {
     ["here", "This device"],
   ];
   return (
-    <div className="seg" role="radiogroup" aria-label="Open links">
+    <div className="seg" role="radiogroup" aria-label={tr("Open links")}>
       {opts.map(([h, label]) => (
         <button type="button" key={label} role="radio" aria-checked={how === h} className={how === h ? "on" : ""} onClick={() => pick(h)}>
-          {label}
+          {tr(label)}
         </button>
       ))}
     </div>
@@ -428,6 +435,7 @@ export function LinkWhere() {
 
 /** Browser notifications of this browser (the Mac app has none; the iPhone has its own switch). */
 export function BrowserNotify({ onChange }: { onChange: (on: boolean) => void }) {
+  const tr = useT();
   const [state, setState] = useState(() => canNotify());
   const ask = () =>
     void Notification.requestPermission().then((p) => {
@@ -446,22 +454,22 @@ export function BrowserNotify({ onChange }: { onChange: (on: boolean) => void })
     return () => window.removeEventListener("focus", on);
   }, []);
   return (
-    <SetRow label="This browser" tip="A system notification when a task needs you and this tab is in the background">
+    <SetRow label={tr("This browser")} tip={tr("A system notification when a task needs you and this tab is in the background")}>
       {state === "on" ? (
-        <span className="badge ok">On</span>
+        <span className="badge ok">{tr("On")}</span>
       ) : state === "ask" ? (
         <button type="button" className="btn sm primary" onClick={ask}>
-          Turn on
+          {tr("Turn on")}
         </button>
       ) : typeof Notification === "undefined" || !window.isSecureContext ? (
-        <span className="muted">Not possible on this page</span>
+        <span className="muted">{tr("Not possible on this page")}</span>
       ) : (
         <>
-          <span className="badge bad" data-tip="To allow: the icon left of the address › Notifications › Allow, then reload">
-            Blocked
+          <span className="badge bad" data-tip={tr("To allow: the icon left of the address › Notifications › Allow, then reload")}>
+            {tr("Blocked")}
           </span>
-          <button type="button" className="btn sm ghost" onClick={recheck} data-tip="Read the browser's permission again">
-            Check again
+          <button type="button" className="btn sm ghost" onClick={recheck} data-tip={tr("Read the browser's permission again")}>
+            {tr("Check again")}
           </button>
         </>
       )}
@@ -472,6 +480,7 @@ export function BrowserNotify({ onChange }: { onChange: (on: boolean) => void })
 /** Web Push of this browser (web/webpush.ts): notifications also with no Taskdesk tab open. Shown once the browser's
  *  notifications are on. */
 export function WebPushRow() {
+  const tr = useT();
   const [endpoint, setEndpoint] = useState<string | null | undefined>(undefined);
   const [note, setNote] = useState("");
   const on = (force = false) =>
@@ -487,10 +496,10 @@ export function WebPushRow() {
   if (!webPushPossible() || canNotify() !== "on") return null;
   const test = () => {
     if (!endpoint) return;
-    setNote("Sending…");
+    setNote(tr("Sending…"));
     api
       .webPushTest(endpoint)
-      .then((r) => setNote(r.ok ? "Sent. It should show in a few seconds." : `The push service refused it (${r.status}).`))
+      .then((r) => setNote(r.ok ? tr("Sent. It should show in a few seconds.") : tr("The push service refused it ({status}).", { status: r.status })))
       .catch((e) => setNote((e as Error).message));
   };
   const off = () =>
@@ -498,22 +507,22 @@ export function WebPushRow() {
       .then(() => setEndpoint(null))
       .catch((e) => setNote((e as Error).message));
   return (
-    <SetRow label="With no tab open" tip="Web Push: a notification also when no Taskdesk tab is open. End to end encrypted; the browser's push service sees only ciphertext">
+    <SetRow label={tr("With no tab open")} tip={tr("Web Push: a notification also when no Taskdesk tab is open. End to end encrypted; the browser's push service sees only ciphertext")}>
       {endpoint === undefined ? (
         <span className="muted">…</span>
       ) : endpoint ? (
         <>
-          <span className="badge ok">On</span>
-          <button type="button" className="btn sm ghost" onClick={test} data-tip="A test notification to this browser">
-            Send a test
+          <span className="badge ok">{tr("On")}</span>
+          <button type="button" className="btn sm ghost" onClick={test} data-tip={tr("A test notification to this browser")}>
+            {tr("Send a test")}
           </button>
-          <button type="button" className="btn sm ghost" onClick={off} data-tip="No notifications here while no tab is open">
-            Turn off
+          <button type="button" className="btn sm ghost" onClick={off} data-tip={tr("No notifications here while no tab is open")}>
+            {tr("Turn off")}
           </button>
         </>
       ) : (
         <button type="button" className="btn sm primary" onClick={() => void on(true)}>
-          Turn on
+          {tr("Turn on")}
         </button>
       )}
       {note && <span className="muted">{note}</span>}
@@ -523,6 +532,7 @@ export function WebPushRow() {
 
 /** The name agents use for you (single user; with several people it comes from the team list). */
 export function NameField({ onSaved }: { onSaved: (m: string) => void }) {
+  const tr = useT();
   const [name, setName] = useState<string | null>(null);
   const [saved, setSaved] = useState("");
   useEffect(() => {
@@ -541,12 +551,12 @@ export function NameField({ onSaved }: { onSaved: (m: string) => void }) {
       .saveSettings({ name: n })
       .then(() => {
         setSaved(n);
-        onSaved(`Agents call you ${n} from their next turn.`);
+        onSaved(tr("Agents call you {name} from their next turn.", { name: n }));
       })
       .catch((e) => onSaved((e as Error).message));
   };
   return (
-    <SetRow label="Your name">
+    <SetRow label={tr("Your name")}>
       <input
         className="set-input"
         value={name ?? ""}
@@ -555,7 +565,7 @@ export function NameField({ onSaved }: { onSaved: (m: string) => void }) {
         onBlur={save}
         onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
         spellCheck={false}
-        aria-label="Your name"
+        aria-label={tr("Your name")}
       />
     </SetRow>
   );

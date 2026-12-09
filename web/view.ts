@@ -80,3 +80,5 @@ export function needsPerson(t: PeopleTask, person: string): boolean {
 
 /** Archive on a task with a schedule sends it back to Scheduled (its runs go on): the buttons say so. */
 export const archiveLabel = (t: ViewTask) => (t.workflow?.jobs.length ? 'Back to Scheduled' : 'Archive');
+/** The same as a translation key for the web (web/i18n.ts): "Archive##verb" reads "Archive" in English, the verb in German. */
+export const archiveKey = (t: ViewTask) => (t.workflow?.jobs.length ? 'Back to Scheduled' : 'Archive##verb');

@@ -5,23 +5,30 @@
 /** What the phone and the web know of a server's updates (GET /api/server-update, the fields the words need). */
 export type UpdateFacts = { installed?: boolean; state?: string; pending?: boolean; auto?: boolean };
 export type Tone = "ok" | "now" | "warn";
+import { t as tr } from "./i18n.ts";
 
 /** The update state as a badge: "Up to date", "Updating…", "New version waits", "Last update failed", … */
 export function updateLabel(s: UpdateFacts | null | undefined): { text: string; tone: Tone } | null {
+  const u = updateLabelEn(s);
+  return u && { ...u, text: tr(u.text) };
+}
+
+/** The same in English (the words the rules compare). */
+function updateLabelEn(s: UpdateFacts | null | undefined): { text: string; tone: Tone } | null {
   if (!s) return null;
-  if (!s.installed) return { text: "Not set up", tone: "warn" };
-  if (s.pending) return { text: "Starting…", tone: "now" };
+  if (!s.installed) return { text: "Not set up", tone: "warn" }; // i18n-ignore (English for the rules; updateLabel translates)
+  if (s.pending) return { text: "Starting…", tone: "now" }; // i18n-ignore (English for the rules; updateLabel translates)
   switch (s.state) {
     case "updating":
-      return { text: "Updating…", tone: "now" };
+      return { text: "Updating…", tone: "now" }; // i18n-ignore (English for the rules; updateLabel translates)
     case "waiting":
-      return { text: "New version waits", tone: "now" };
+      return { text: "New version waits", tone: "now" }; // i18n-ignore (English for the rules; updateLabel translates)
     case "failed":
-      return { text: "Last update failed", tone: "warn" };
+      return { text: "Last update failed", tone: "warn" }; // i18n-ignore (English for the rules; updateLabel translates)
     case "off":
-      return { text: "Paused", tone: "warn" };
+      return { text: "Paused", tone: "warn" }; // i18n-ignore (English for the rules; updateLabel translates)
     default:
-      return { text: "Up to date", tone: "ok" };
+      return { text: "Up to date", tone: "ok" }; // i18n-ignore (English for the rules; updateLabel translates)
   }
 }
 
@@ -29,19 +36,19 @@ export function updateLabel(s: UpdateFacts | null | undefined): { text: string; 
 export function behindLabel(b: { commits?: number } | null | undefined): string | null {
   const n = b?.commits ?? 0;
   if (n <= 0) return null;
-  return `${n} ${n === 1 ? "change" : "changes"} behind`;
+  return n === 1 ? tr("{n} change behind", { n }) : tr("{n} changes behind", { n });
 }
 
 /** The Settings row's short state: offline first, then an update that needs a look, then far behind, else Connected. */
 export function serverSummary(f: { offline?: boolean; update?: UpdateFacts | null; behind?: { commits?: number; stale?: boolean } | null }): string {
-  if (f.offline) return "Offline";
-  const u = updateLabel(f.update);
-  if (u && u.text !== "Up to date" && u.text !== "Not set up" && u.text !== "Paused") return u.text;
-  if (f.behind?.stale) return behindLabel(f.behind) ?? "Connected";
-  return "Connected";
+  if (f.offline) return tr("Offline");
+  const u = updateLabelEn(f.update);
+  if (u && u.text !== "Up to date" && u.text !== "Not set up" && u.text !== "Paused") return tr(u.text);
+  if (f.behind?.stale) return behindLabel(f.behind) ?? tr("Connected");
+  return tr("Connected");
 }
 
 /** How the app reaches the server: its own node on the Taskdesk network, or Tailscale. */
 export function connectionWord(mesh: boolean): string {
-  return mesh ? "Taskdesk network" : "Tailscale";
+  return mesh ? tr("Taskdesk network") : "Tailscale";
 }

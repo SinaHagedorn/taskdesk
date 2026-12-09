@@ -5,6 +5,7 @@
  * caller's `.catch` keeps what it showed before.
  */
 export function asList<T>(value: unknown, what: string): T[] {
+  // i18n-ignore: never shown, the caller's .catch keeps what it showed before
   if (!Array.isArray(value)) throw new Error(`The service sent no ${what}`);
   return value as T[];
 }

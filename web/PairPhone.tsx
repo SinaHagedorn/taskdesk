@@ -9,12 +9,15 @@ import QRCode from 'qrcode';
 import { api } from './api.ts';
 import { here } from './mode.ts';
 import { CloseButton, Surface } from './surface.tsx';
+import { useT, useTN } from './i18n.ts';
 
 // The server's pairing section. The old address on purpose: a server that is not updated yet knows only this one, a
 // newer one sends it on to #/settings/phone (route.ts).
 const SERVER_PAIRING = '#settings=iphone';
 
 export function PairPhone({ onClose, serverHost }: { onClose: () => void; serverHost?: string | null }) {
+  const tr = useT();
+  const tn = useTN();
   const [showLocal, setShowLocal] = useState(!serverHost);
   const [link, setLink] = useState<{ url: string; host: string; port: number } | null>(null);
   const [qr, setQr] = useState('');
@@ -49,18 +52,18 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
   }, [onClose]);
 
   const openInApp = showLocal && link && (
-    <a className="btn sm primary" href={link.url} data-tip="On the phone itself: opens the connection in the Taskdesk app">
-      Open in the app
+    <a className="btn sm primary" href={link.url} data-tip={tr("On the phone itself: opens the connection in the Taskdesk app")}>
+      {tr("Open in the app")}
     </a>
   );
   return (
     <Surface onClose={onClose} className="pair-dialog">
       <div className="mpage-head">
-        <h2>Phone app</h2>
+        <h2>{tr("Phone app")}</h2>
         <span className="mrow-fill" />
         {serverHost ? (
-          <a className="btn sm primary" href={`${serverHost.startsWith('http') ? serverHost : `https://${serverHost}`}/${SERVER_PAIRING}`} target="_blank" rel="noreferrer" data-tip="Your phone connects to the server, where your tasks run">
-            Open the server's code
+          <a className="btn sm primary" href={`${serverHost.startsWith('http') ? serverHost : `https://${serverHost}`}/${SERVER_PAIRING}`} target="_blank" rel="noreferrer" data-tip={tr("Your phone connects to the server, where your tasks run")}>
+            {tr("Open the server's code")}
           </a>
         ) : (
           openInApp
@@ -70,11 +73,11 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
         <div className="mgroup">
           <div className="mrow set-row">
             <span className="set-label">
-              Connects to <span className="mono">{serverHost.replace(/^https?:\/\//, '')}</span>
+              {tn("Connects to {host}", { host: <span className="mono">{serverHost.replace(/^https?:\/\//, '')}</span> })}
             </span>
             {!showLocal && (
-              <button type="button" className="btn sm ghost" onClick={() => setShowLocal(true)} data-tip="Connects the phone to this computer's private side only (private sessions)">
-                Show this computer's code
+              <button type="button" className="btn sm ghost" onClick={() => setShowLocal(true)} data-tip={tr("Connects the phone to this computer's private side only (private sessions)")}>
+                {tr("Show this computer's code")}
               </button>
             )}
             {showLocal && openInApp}
@@ -83,16 +86,16 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
       )}
       {showLocal && (
         <div className="mgroup">
-          <div className="mgroup-head" data-tip={`The phone must be on the same Tailscale network as ${here()}${link ? `; the app connects to ${link.host}:${link.port}` : ''}`}>
-            {serverHost ? "This computer's private side: scan" : 'Scan'} it on the phone app's start screen, then confirm in the app
+          <div className="mgroup-head" data-tip={link ? tr('The phone must be on the same Tailscale network as {where}; the app connects to {host}:{port}', { where: tr(here()), host: link.host, port: link.port }) : tr('The phone must be on the same Tailscale network as {where}', { where: tr(here()) })}>
+            {serverHost ? tr("This computer's private side: scan it on the phone app's start screen, then confirm in the app") : tr("Scan it on the phone app's start screen, then confirm in the app")}
           </div>
-          <p className="mgroup-note">iPhone: the Camera app opens the code too. Android: scan it on the app's own start screen, not with the camera app.</p>
+          <p className="mgroup-note">{tr("iPhone: the Camera app opens the code too. Android: scan it on the app's own start screen, not with the camera app.")}</p>
           {error ? (
             <div className="mrow field-error">{error}</div>
           ) : (
-            <div className="mrow pair-qr">{qr ? <img src={qr} width={220} height={220} alt="Connection code for the Taskdesk phone app" /> : <span className="skel-line w40" />}</div>
+            <div className="mrow pair-qr">{qr ? <img src={qr} width={220} height={220} alt={tr("Connection code for the Taskdesk phone app")} /> : <span className="skel-line w40" />}</div>
           )}
-          {!error && <p className="mgroup-note pair-warn">Keep this code private: whoever scans it controls your tasks.</p>}
+          {!error && <p className="mgroup-note pair-warn">{tr("Keep this code private: whoever scans it controls your tasks.")}</p>}
         </div>
       )}
       <div className="dialog-bar">

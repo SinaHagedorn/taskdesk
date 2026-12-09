@@ -4,6 +4,7 @@
 import type { Issue, IssueFields } from './api.ts';
 export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 'canceled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
+// The names stay English here (the server uses them); the web translates them where it shows them.
 export const STATUS_NAMES: Record<IssueStatus, string> = { backlog: 'Todo', todo: 'To do', progress: 'Doing', review: 'To check', done: 'Done', canceled: "Won't do" };
 export const PRIORITY_NAMES = ['No priority', 'Urgent', 'High', 'Medium', 'Low'];
 
@@ -29,10 +30,10 @@ export function groupKeyFor(name: string, taken: string[]): string {
 
 export type LaneId = 'backlog' | 'people' | 'agents' | 'done';
 export const LANES: { id: LaneId; name: string }[] = [
-  { id: 'backlog', name: 'Todo' },
-  { id: 'people', name: 'I do it' },
-  { id: 'agents', name: 'Agent does it' },
-  { id: 'done', name: 'Done' },
+  { id: 'backlog', name: 'Todo' }, // i18n-ignore: translated where shown
+  { id: 'people', name: 'I do it' }, // i18n-ignore: translated where shown
+  { id: 'agents', name: 'Agent does it' }, // i18n-ignore: translated where shown
+  { id: 'done', name: 'Done' }, // i18n-ignore: translated where shown
 ];
 
 type Laned = { status: IssueStatus; assignee: string | null };
@@ -59,9 +60,9 @@ export function dropInto(lane: LaneId, i: Laned, me: string): { status?: IssueSt
  *  list with the backlog) or Agents (what agents do). Kept per device. */
 export type Who = 'mine' | 'all' | 'agents';
 export const WHO: { id: Who; name: string; tip: string }[] = [
-  { id: 'mine', name: 'Mine', tip: 'What I do myself' },
-  { id: 'all', name: 'All', tip: 'Everything: mine, the team’s, the agents’ and what nobody does yet' },
-  { id: 'agents', name: 'Agents', tip: 'What agents do' },
+  { id: 'mine', name: 'Mine', tip: 'What I do myself' }, // i18n-ignore: translated where shown
+  { id: 'all', name: 'All', tip: 'Everything: mine, the team’s, the agents’ and what nobody does yet' }, // i18n-ignore: translated where shown
+  { id: 'agents', name: 'Agents', tip: 'What agents do' }, // i18n-ignore: translated where shown
 ];
 /** A saved filter read back; anything else is Mine. The old "only mine" switch ("1") was Mine, its off was All. */
 export function cleanWho(v: string | null | undefined, old?: string | null): Who {
@@ -148,18 +149,22 @@ export function issueBack(i: Issue, f: IssueFields): IssueFields {
   return b;
 }
 
+/** Translates a text for the web (web/i18n.ts useT); the default gives the English text. */
+export type Tr = (key: string, vars?: Record<string, string | number>) => string;
+const plain: Tr = (k, v) => (v ? k.replace(/\{(\w+)\}/g, (m, x: string) => (x in v ? String(v[x]) : m)) : k);
+
 /** What a change did, for the toast: "Moved “Buy milk” to Done". */
-export function issueChangeText(i: Issue, f: IssueFields): string {
+export function issueChangeText(i: Issue, f: IssueFields, tr: Tr = plain): string {
   const q = `“${i.text.length > 40 ? `${i.text.slice(0, 39)}…` : i.text}”`;
-  if (f.status !== undefined && f.status !== i.status) return `Moved ${q} to ${STATUS_NAMES[f.status]}`;
-  if (f.assignee !== undefined && f.assignee !== i.assignee) return `Changed who does ${q}`;
-  if (f.title !== undefined) return `Renamed ${q}`;
-  if (f.notes !== undefined) return `Changed the notes of ${q}`;
-  if (f.priority !== undefined) return `Changed the priority of ${q}`;
-  if (f.labels !== undefined) return `Changed the labels of ${q}`;
-  if (f.group !== undefined) return `Moved ${q} to another group`;
-  if (f.due !== undefined) return `Changed the due date of ${q}`;
-  if (f.remind !== undefined) return `Changed the reminders of ${q}`;
-  if (f.order !== undefined) return `Moved ${q}`;
-  return `Changed ${q}`;
+  if (f.status !== undefined && f.status !== i.status) return tr('Moved {q} to {status}', { q, status: tr(STATUS_NAMES[f.status]) });
+  if (f.assignee !== undefined && f.assignee !== i.assignee) return tr('Changed who does {q}', { q });
+  if (f.title !== undefined) return tr('Renamed {q}', { q });
+  if (f.notes !== undefined) return tr('Changed the notes of {q}', { q });
+  if (f.priority !== undefined) return tr('Changed the priority of {q}', { q });
+  if (f.labels !== undefined) return tr('Changed the labels of {q}', { q });
+  if (f.group !== undefined) return tr('Moved {q} to another group', { q });
+  if (f.due !== undefined) return tr('Changed the due date of {q}', { q });
+  if (f.remind !== undefined) return tr('Changed the reminders of {q}', { q });
+  if (f.order !== undefined) return tr('Moved {q}', { q });
+  return tr('Changed {q}', { q });
 }

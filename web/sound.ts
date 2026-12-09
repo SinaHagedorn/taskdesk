@@ -4,6 +4,7 @@
 // device's choice. The desktop app may play any time (Electron needs no click first); a browser only after the person
 // clicked or typed in the page once, so the context is made, or resumed, at the first gesture.
 import { plainApi, type SharedSound } from "./api.ts";
+import { t } from "./i18n.ts";
 
 export const SOUND_OFF_KEY = "needsYouSoundOff";
 const PICK_KEY = "needsYouSound";
@@ -18,7 +19,7 @@ type Tone = { freq: number; at: number; dur: number; type?: OscillatorType; to?:
 const BUILTIN: { id: string; name: string; tones: Tone[] }[] = [
   {
     id: "chime",
-    name: "Chime",
+    name: "Chime", // i18n-ignore: SoundPick shows the built-in names translated
     tones: [
       { freq: 659.25, at: 0, dur: 0.6 },
       { freq: 880, at: 0.12, dur: 0.6 },
@@ -27,7 +28,7 @@ const BUILTIN: { id: string; name: string; tones: Tone[] }[] = [
   { id: "pop", name: "Pop", tones: [{ freq: 880, to: 330, at: 0, dur: 0.12, vol: 0.35 }] },
   {
     id: "ding",
-    name: "Ding",
+    name: "Ding", // i18n-ignore
     tones: [
       { freq: 1318.5, at: 0, dur: 1.1, type: "triangle" },
       { freq: 2637, at: 0, dur: 0.5, vol: 0.05 },
@@ -35,7 +36,7 @@ const BUILTIN: { id: string; name: string; tones: Tone[] }[] = [
   },
   {
     id: "marimba",
-    name: "Marimba",
+    name: "Marimba", // i18n-ignore
     tones: [
       { freq: 523.25, at: 0, dur: 0.3 },
       { freq: 2093, at: 0, dur: 0.08, vol: 0.06 },
@@ -45,7 +46,7 @@ const BUILTIN: { id: string; name: string; tones: Tone[] }[] = [
   },
   {
     id: "arpeggio",
-    name: "Arpeggio",
+    name: "Arpeggio", // i18n-ignore
     tones: [
       { freq: 523.25, at: 0, dur: 0.35, type: "triangle" },
       { freq: 659.25, at: 0.09, dur: 0.35, type: "triangle" },
@@ -55,7 +56,7 @@ const BUILTIN: { id: string; name: string; tones: Tone[] }[] = [
   },
   {
     id: "knock",
-    name: "Knock",
+    name: "Knock", // i18n-ignore
     tones: [
       { freq: 220, to: 120, at: 0, dur: 0.09, vol: 0.5 },
       { freq: 220, to: 120, at: 0.16, dur: 0.09, vol: 0.5 },
@@ -123,14 +124,14 @@ export function pickSound(id: string) {
 
 /** Share a sound file with everyone on this Taskdesk; it becomes this device's pick. Throws with a reason to show. */
 export async function addOwnSound(file: File): Promise<SharedSound> {
-  if (file.size > OWN_MAX) throw new Error(`That file is ${Math.round(file.size / 1000)} KB; a sound can be at most ${OWN_MAX / 1000} KB.`);
+  if (file.size > OWN_MAX) throw new Error(t("That file is {size} KB; a sound can be at most {max} KB.", { size: Math.round(file.size / 1000), max: OWN_MAX / 1000 }));
   // Only what this browser can play.
   const c = context();
   if (c) {
     try {
       await c.decodeAudioData(await file.arrayBuffer());
     } catch {
-      throw new Error("That file is not a sound this app can play (try MP3, WAV or M4A).");
+      throw new Error(t("That file is not a sound this app can play (try MP3, WAV or M4A)."));
     }
   }
   const sound = await plainApi.addSound(file);

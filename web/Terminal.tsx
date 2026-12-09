@@ -6,6 +6,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { wsUrl } from './api.ts';
 import { linksIn, signInFrom, type SignIn } from './termlinks.ts';
+import { useT } from './i18n.ts';
 
 const openUrl = (url: string) => window.open(url, '_blank', 'noopener');
 
@@ -13,6 +14,7 @@ const openUrl = (url: string) => window.open(url, '_blank', 'noopener');
 export type TermSpec = { id: string; label: string; autoClose?: boolean; token?: string };
 
 export function TerminalPane({ spec, onClose }: { spec: TermSpec; onClose: () => void }) {
+  const tr = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [exit, setExit] = useState<number | null>(null);
   // A sign-in link (and a device code) in the output: shown above it as a button and a copy line (web/termlinks.ts).
@@ -92,40 +94,40 @@ export function TerminalPane({ spec, onClose }: { spec: TermSpec; onClose: () =>
     <div className="term">
       <div className="term-head">
         <span className="term-title">{spec.label}</span>
-        {!spec.id && <span className="term-starting">Starting…</span>}
+        {!spec.id && <span className="term-starting">{tr("Starting…")}</span>}
         {exit !== null && (
           <span className={exit === 0 ? 'term-ok' : 'term-bad'}>
-            {exit === 0 ? (spec.autoClose ? 'Done. The agent continues.' : 'Done.') : `Failed (exit ${exit})`}
+            {exit === 0 ? (spec.autoClose ? tr('Done. The agent continues.') : tr('Done.')) : tr('Failed (exit {code})', { code: exit })}
           </span>
         )}
-        <button type="button" className="btn ghost sm" onClick={onClose} data-tip="Close terminal · ⌃`">
-          Close
+        <button type="button" className="btn ghost sm" onClick={onClose} data-tip={tr("Close terminal · ⌃`")}>
+          {tr("Close")}
         </button>
       </div>
       {signIn && exit === null && (
         <div className="term-signin">
           <button type="button" className="btn primary sm" onClick={() => openUrl(signIn.url)} data-tip={signIn.url}>
-            Open sign-in page
+            {tr("Open sign-in page")}
           </button>
           <CopySignInLink key={signIn.url} url={signIn.url} />
           {signIn.code ? (
             <>
-              <span className="term-signin-text">then enter</span>
+              <span className="term-signin-text">{tr("then enter")}</span>
               <button
                 type="button"
                 className="term-code"
-                data-tip="Copy the code"
+                data-tip={tr("Copy the code")}
                 onClick={() => {
                   void navigator.clipboard?.writeText(signIn.code!).then(() => setCopied(true));
                   setTimeout(() => setCopied(false), 1600);
                 }}
               >
                 {signIn.code}
-                <span className="term-code-copy">{copied ? 'Copied' : 'Copy'}</span>
+                <span className="term-code-copy">{copied ? tr('Copied') : tr('Copy')}</span>
               </button>
             </>
           ) : (
-            <span className="term-signin-text">Sign in there, then come back here.</span>
+            <span className="term-signin-text">{tr("Sign in there, then come back here.")}</span>
           )}
         </div>
       )}

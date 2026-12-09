@@ -5,6 +5,7 @@ import { I } from './icons.tsx';
 import { isServerMode, linkTarget } from './mode.ts';
 import { linkChoice, openLink, openLinkAs, previewLink } from './links.ts';
 import { LinkChoicePopup } from './LinkChoice.tsx';
+import { useT, useTN } from './i18n.ts';
 
 /** Links the agent offered (newest card first), then other web links from the agent's recent messages. */
 export function taskLinks(events: ChatEvent[]): Link[] {
@@ -25,6 +26,8 @@ export function taskLinks(events: ChatEvent[]): Link[] {
 }
 
 export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => void }) {
+  const tr = useT();
+  const tn = useTN();
   const [active, setActive] = useState(0);
   const server = isServerMode();
   // Server mode: a link without a remembered choice asks where to open it, in the same popup as a card's link chip.
@@ -76,9 +79,9 @@ export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => v
   return (
     <div className="scrim" onMouseDown={onClose}>
       <div className="dialog links-dialog" onMouseDown={(e) => e.stopPropagation()}>
-        <h2>Links</h2>
+        <h2>{tr('Links')}</h2>
         {links.length === 0 ? (
-          <p className="muted">This task has no links yet.</p>
+          <p className="muted">{tr('This task has no links yet.')}</p>
         ) : (
           <div className="pick-list">
             {links.map((l, i) => (
@@ -109,19 +112,19 @@ export function LinkPicker({ links, onClose }: { links: Link[]; onClose: () => v
           <span className="composer-hint">
           {server ? (
             <>
-              <span className="hint-item"><kbd>1</kbd>–<kbd>9</kbd> or <kbd>↵</kbd> open</span>
-              {linkChoice() ? <span className="hint-item"><kbd>⌥↵</kbd> choose again</span> : null}
+              <span className="hint-item">{tn('{range} or {enter} open', { range: <><kbd>1</kbd>–<kbd>9</kbd></>, enter: <kbd>↵</kbd> })}</span>
+              {linkChoice() ? <span className="hint-item"><kbd>⌥↵</kbd> {tr('choose again')}</span> : null}
             </>
           ) : (
             <>
-              <span className="hint-item"><kbd>1</kbd>–<kbd>9</kbd> open in {linkTarget()}</span>
-              <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd><kbd>↵</kbd> choose</span>
+              <span className="hint-item">{tn('{range} open in {target}', { range: <><kbd>1</kbd>–<kbd>9</kbd></>, target: tr(linkTarget()) })}</span>
+              <span className="hint-item"><kbd>↑</kbd><kbd>↓</kbd><kbd>↵</kbd> {tr('choose')}</span>
             </>
           )}
           </span>
           <span style={{ flex: 1 }} />
           <button type="button" className="btn ghost" onClick={onClose}>
-            Close <kbd>esc</kbd>
+            {tr('Close')} <kbd>esc</kbd>
           </button>
         </div>
       </div>

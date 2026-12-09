@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { I } from "./icons.tsx";
+import { useT } from "./i18n.ts";
 
 /** A file on the server goes through /media; a local preview (blob:, data:) is used as it is. */
 export const mediaSrc = (p: string) => (/^(blob|data):/.test(p) ? p : `/media?path=${encodeURIComponent(p)}`);
@@ -14,6 +15,7 @@ const MAX = 5;
  *  `from`: where the clicked preview sits; the image grows out of it. `names`: shown names when `paths` are local
  *  previews (blob: URLs, the composer's files before they are sent). */
 export function Lightbox({ paths, names, start, from, onClose }: { paths: string[]; names?: string[]; start: number; from?: DOMRect | null; onClose: () => void }) {
+  const tr = useT();
   const [index, setIndex] = useState(start);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -72,24 +74,24 @@ export function Lightbox({ paths, names, start, from, onClose }: { paths: string
         </span>
         {!isVideo(path) && (
           <>
-            <button type="button" className="lightbox-btn" onClick={() => zoomTo(zoom / 1.5)} data-tip="Zoom out · −" aria-label="Zoom out">−</button>
-            <button type="button" className="lightbox-btn" onClick={() => zoomTo(1)} data-tip="Fit · 0" aria-label="Fit">{Math.round(zoom * 100)}%</button>
-            <button type="button" className="lightbox-btn" onClick={() => zoomTo(zoom * 1.5)} data-tip="Zoom in · +" aria-label="Zoom in">+</button>
+            <button type="button" className="lightbox-btn" onClick={() => zoomTo(zoom / 1.5)} data-tip={tr("Zoom out · −")} aria-label={tr("Zoom out")}>−</button>
+            <button type="button" className="lightbox-btn" onClick={() => zoomTo(1)} data-tip={tr("Fit · 0")} aria-label={tr("Fit")}>{Math.round(zoom * 100)}%</button>
+            <button type="button" className="lightbox-btn" onClick={() => zoomTo(zoom * 1.5)} data-tip={tr("Zoom in · +")} aria-label={tr("Zoom in")}>+</button>
           </>
         )}
-        <a className="lightbox-btn" href={mediaSrc(path)} download={name} data-tip="Download" aria-label="Download">
+        <a className="lightbox-btn" href={mediaSrc(path)} download={name} data-tip={tr("Download")} aria-label={tr("Download")}>
           <I.download />
         </a>
-        <button type="button" className="lightbox-btn" onClick={onClose} data-tip="Close · esc" aria-label="Close">
+        <button type="button" className="lightbox-btn" onClick={onClose} data-tip={tr("Close · esc")} aria-label={tr("Close")}>
           <I.close />
         </button>
       </div>
       {many && (
         <>
-          <button type="button" className="lightbox-nav prev" onClick={(e) => (e.stopPropagation(), go(-1))} data-tip="Previous · ←" aria-label="Previous">
+          <button type="button" className="lightbox-nav prev" onClick={(e) => (e.stopPropagation(), go(-1))} data-tip={tr("Previous · ←")} aria-label={tr("Previous")}>
             <I.back />
           </button>
-          <button type="button" className="lightbox-nav next" onClick={(e) => (e.stopPropagation(), go(1))} data-tip="Next · →" aria-label="Next">
+          <button type="button" className="lightbox-nav next" onClick={(e) => (e.stopPropagation(), go(1))} data-tip={tr("Next · →")} aria-label={tr("Next##step")}>
             <I.back />
           </button>
         </>
@@ -137,7 +139,7 @@ export function Lightbox({ paths, names, start, from, onClose }: { paths: string
               key={p}
               className={`lightbox-strip-item${i === index ? " on" : ""}`}
               onClick={() => show(i)}
-              aria-label={`Show ${nameOf(i)}`}
+              aria-label={tr("Show {name}", { name: nameOf(i) })}
               aria-current={i === index}
             >
               {isVideo(p) ? <video src={mediaSrc(p)} preload="metadata" muted playsInline /> : <img src={mediaSrc(p)} alt="" draggable={false} />}

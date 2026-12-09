@@ -7,6 +7,7 @@ import { CloseButton, Surface } from './surface.tsx';
 import { tabForUrl } from './tabpick.ts';
 import { isTyping } from './typing.ts';
 import { recordCant } from './undo.ts';
+import { t, uiLocale, useT } from './i18n.ts';
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
@@ -64,6 +65,7 @@ export function ServerBrowser({
   /** A task's title (the agent pointer's label). */
   taskTitle?: (id: string) => string | undefined;
 }) {
+  const tr = useT();
   const pane = useRef<HTMLElement>(null);
   const parkedRef = useRef(parked);
   parkedRef.current = parked;
@@ -296,7 +298,7 @@ export function ServerBrowser({
         const s = new WebSocket(wsUrl(path));
         ws.current = s;
         s.onopen = () => {
-          setStatus('Connected');
+          setStatus('Connected'); // i18n-ignore: translated where it shows
           setError(null);
           if (fitRef.current) setTimeout(() => sendFit(true), 50);
           const r = stage.current?.getBoundingClientRect();
@@ -308,7 +310,7 @@ export function ServerBrowser({
         s.onclose = () => {
           stopVideo();
           if (closed) return;
-          setStatus('Disconnected, connecting again…');
+          setStatus('Disconnected, connecting again…'); // i18n-ignore: translated where it shows
           retry = setTimeout(() => void connect(), 2000);
         };
         s.onmessage = (e) => {
@@ -369,7 +371,7 @@ export function ServerBrowser({
             if (stage.current && typeof m.c === 'string' && /^[a-z-]+$/.test(m.c)) stage.current.style.setProperty('--bp-cursor', m.c);
           } else if (m.t === 'picked') {
             if (m.info) setPicked({ info: m.info as PickInfo, shot: (m.shot as string | null) ?? null, at: pickAt.current });
-            else setError('Nothing to pick there.');
+            else setError(tr('Nothing to pick there.'));
           } else if (m.t === 'notice') {
             setError(m.text);
             setTimeout(() => setError((cur) => (cur === m.text ? null : cur)), 8000);
@@ -652,7 +654,7 @@ export function ServerBrowser({
         files.push(up.path);
       }
       await api.reply(taskId, notesMessage(list, files), 'continue');
-      recordCant('Sent picked elements to the agent', 'The agent already has them.');
+      recordCant(t('Sent picked elements to the agent'), t('The agent already has them.'));
     } catch (e) {
       setError((e as Error).message);
       setNotes((cur) => [...list, ...cur]);
@@ -723,7 +725,7 @@ export function ServerBrowser({
     if (!taskId || !d.path) return;
     setDlSent((cur) => new Set(cur).add(d.id));
     await api.reply(taskId, `The server browser downloaded a file: ${d.path} (${d.name}, ${bytes(d.received)}).`, 'continue').then(
-      () => void recordCant(`Sent ${d.name} to the agent`, 'The agent already has it.'),
+      () => void recordCant(t('Sent {name} to the agent', { name: d.name }), t('The agent already has it.')),
       (e: Error) => setError(e.message),
     );
   };
@@ -747,23 +749,23 @@ export function ServerBrowser({
       className={docked ? 'preview browser-dock' : 'browser-pane'}
       hidden={parked}
       role={docked ? 'complementary' : 'dialog'}
-      aria-label="Server browser"
+      aria-label={tr('Server browser')}
     >
       <div className="bp-bar">
-        <button type="button" className="icon-btn" onClick={() => send({ t: 'back' })} data-tip="Back · ⌘[" aria-label="Back">
+        <button type="button" className="icon-btn" onClick={() => send({ t: 'back' })} data-tip={tr('Back · ⌘[')} aria-label={tr('Back')}>
           ←
         </button>
-        <button type="button" className="icon-btn hide-narrow" onClick={() => send({ t: 'forward' })} data-tip="Forward · ⌘]" aria-label="Forward">
+        <button type="button" className="icon-btn hide-narrow" onClick={() => send({ t: 'forward' })} data-tip={tr('Forward · ⌘]')} aria-label={tr('Forward')}>
           →
         </button>
-        <button type="button" className="icon-btn" onClick={() => send({ t: 'reload' })} data-tip="Reload" aria-label="Reload">
+        <button type="button" className="icon-btn" onClick={() => send({ t: 'reload' })} data-tip={tr('Reload')} aria-label={tr('Reload')}>
           ↻
         </button>
         <input
           ref={addr}
           className="bp-address"
           value={address}
-          placeholder="Search or type an address"
+          placeholder={tr('Search or type an address')}
           list="bp-suggest"
           autoCapitalize="off"
           autoCorrect="off"
@@ -792,8 +794,8 @@ export function ServerBrowser({
         </datalist>
         {/* Only on touch screens: a computer has its own keyboard. */}
         {!docked && coarse && (
-          <button type="button" className="btn sm" onClick={() => kbd.current?.focus()} data-tip="Open the keyboard (phone)">
-            Keys
+          <button type="button" className="btn sm" onClick={() => kbd.current?.focus()} data-tip={tr('Open the keyboard (phone)')}>
+            {tr('Keys')}
           </button>
         )}
         {myDownloads.length > 0 && (
@@ -801,9 +803,9 @@ export function ServerBrowser({
             type="button"
             className={`btn sm bp-dl-chip ${dlOpen ? 'primary' : ''}`}
             onClick={toggleFiles}
-            data-tip="Files the pages downloaded: save them here or send them to the agent · ⌘⇧J"
+            data-tip={tr('Files the pages downloaded: save them here or send them to the agent · ⌘⇧J')}
           >
-            <span aria-hidden="true">↓</span> {myDownloads[0].state === 'progress' ? `${pct(myDownloads[0])}` : 'Files'}
+            <span aria-hidden="true">↓</span> {myDownloads[0].state === 'progress' ? `${pct(myDownloads[0])}` : tr('Files')}
             {dlNew > 0 && <span className="bp-count">{dlNew}</span>}
           </button>
         )}
@@ -812,18 +814,18 @@ export function ServerBrowser({
             type="button"
             className={`btn sm ${stepsOpen ? 'primary' : ''}`}
             onClick={toggleSteps}
-            data-tip="The agent's last steps, with a picture of the page after each · ⌘⇧Y"
+            data-tip={tr("The agent's last steps, with a picture of the page after each · ⌘⇧Y")}
           >
-            Steps <span className="bp-count">{mySteps.length}</span>
+            {tr('Steps')} <span className="bp-count">{mySteps.length}</span>
           </button>
         )}
         <button
           type="button"
           className={`btn sm ${picking ? 'primary' : ''}`}
           onClick={() => togglePick()}
-          data-tip="Pick an element and tell the agent what to change · ⌘⇧C"
+          data-tip={tr('Pick an element and tell the agent what to change · ⌘⇧C')}
         >
-          Pick
+          {tr('Pick')}
         </button>
         <button
           type="button"
@@ -832,22 +834,22 @@ export function ServerBrowser({
             setFit(!fit);
             sendFit(!fit, true);
           }}
-          data-tip={coarse ? (fit ? 'Request the desktop website' : 'Request the mobile website') : docked ? 'Lay the page out for this pane (agents see the same size while it is on)' : 'Lay the page out for this screen'}
+          data-tip={tr(coarse ? (fit ? 'Request the desktop website' : 'Request the mobile website') : docked ? 'Lay the page out for this pane (agents see the same size while it is on)' : 'Lay the page out for this screen')}
         >
-          {coarse ? (fit ? 'Desktop site' : 'Mobile site') : 'Fit'}
+          {tr(coarse ? (fit ? 'Desktop site' : 'Mobile site') : 'Fit')}
         </button>
         {onDock && (
-          <button type="button" className="icon-btn" onClick={() => onDock(!docked)} data-tip={docked ? 'Full screen · ⇧V' : 'Dock right of the chat · ⇧V'} aria-label={docked ? 'Full screen' : 'Dock'}>
+          <button type="button" className="icon-btn" onClick={() => onDock(!docked)} data-tip={tr(docked ? 'Full screen · ⇧V' : 'Dock right of the chat · ⇧V')} aria-label={tr(docked ? 'Full screen' : 'Dock')}>
             {docked ? <I.expand /> : <I.dock />}
           </button>
         )}
         {docked ? (
-          <button type="button" className="icon-btn" onClick={onClose} data-tip="Close the browser · ⇧B" aria-label="Close">
+          <button type="button" className="icon-btn" onClick={onClose} data-tip={tr('Close the browser · ⇧B')} aria-label={tr('Close')}>
             <I.close />
           </button>
         ) : (
-          <button type="button" className="btn sm primary" onClick={onClose} data-tip="Close the browser · esc">
-            Done
+          <button type="button" className="btn sm primary" onClick={onClose} data-tip={tr('Close the browser · esc')}>
+            {tr('Done')}
           </button>
         )}
       </div>
@@ -855,13 +857,13 @@ export function ServerBrowser({
       {(
         <div className="bp-tabs">
           {tabs.map((t) => (
-            <span key={t.id} className={`bp-tab ${t.id === state?.active ? 'on' : ''} ${t.task && t.task !== taskId ? 'other' : ''}`} title={t.task && t.task !== taskId ? 'A tab of another task' : undefined}>
+            <span key={t.id} className={`bp-tab ${t.id === state?.active ? 'on' : ''} ${t.task && t.task !== taskId ? 'other' : ''}`} title={t.task && t.task !== taskId ? tr('A tab of another task') : undefined}>
               {t.signin && (
                 <button
                   type="button"
                   className={`bp-lock ${t.signin}`}
-                  aria-label={t.signin === 'filled' ? 'Login filled' : 'Sign-in page'}
-                  data-tip={t.signin === 'filled' ? 'Login filled: ready to sign in' : 'Sign-in page, login not filled yet'}
+                  aria-label={tr(t.signin === 'filled' ? 'Login filled' : 'Sign-in page')}
+                  data-tip={tr(t.signin === 'filled' ? 'Login filled: ready to sign in' : 'Sign-in page, login not filled yet')}
                   onClick={() => {
                     if (t.id !== state?.active) showTab(t.id);
                   }}
@@ -870,14 +872,14 @@ export function ServerBrowser({
                 </button>
               )}
               <button type="button" onClick={() => showTab(t.id)} onAuxClick={(e) => e.button === 1 && send({ t: 'closetab', id: t.id })} title={t.title || t.url}>
-                {t.title || t.url || 'New tab'}
+                {t.title || t.url || tr('New tab')}
               </button>
-              <button type="button" className="bp-x" aria-label="Close tab" data-tip="Close tab · ⌘W" onClick={() => send({ t: 'closetab', id: t.id })}>
+              <button type="button" className="bp-x" aria-label={tr('Close tab')} data-tip={tr('Close tab · ⌘W')} onClick={() => send({ t: 'closetab', id: t.id })}>
                 <I.close />
               </button>
             </span>
           ))}
-          <button type="button" className="bp-tab" onClick={() => send({ t: 'newtab', task: taskId })} aria-label="New tab">
+          <button type="button" className="bp-tab" onClick={() => send({ t: 'newtab', task: taskId })} aria-label={tr('New tab')}>
             +
           </button>
         </div>
@@ -901,9 +903,9 @@ export function ServerBrowser({
         <div className="bp-overlay top">
           {state?.fileChooser && (
             <div className="bp-banner">
-              <span>The page asks for {state.fileChooser.multiple ? 'files' : 'a file'}.</span>
+              <span>{tr(state.fileChooser.multiple ? 'The page asks for files.' : 'The page asks for a file.')}</span>
               <label className="btn sm">
-                Choose…
+                {tr('Choose…')}
                 <input
                   type="file"
                   hidden
@@ -917,7 +919,7 @@ export function ServerBrowser({
                 />
               </label>
               <button type="button" className="btn sm" onClick={() => send({ t: 'files', ids: [] })}>
-                Cancel
+                {tr('Cancel')}
               </button>
             </div>
           )}
@@ -927,8 +929,8 @@ export function ServerBrowser({
               <span className={`bp-dot ${state.paused ? '' : 'live'}`} />
               <span className="bp-activity-text">
                 {state.paused
-                  ? 'Agents are paused'
-                  : `Agent${state.agentAction && state.agentAction.task !== taskId ? ' of another task' : ''}: ${toolLabel(state.agentAction?.tool)}`}
+                  ? tr('Agents are paused')
+                  : `${tr(state.agentAction && state.agentAction.task !== taskId ? 'Agent of another task' : 'Agent')}: ${toolLabel(state.agentAction?.tool)}`}
               </span>
               <button
                 type="button"
@@ -937,16 +939,16 @@ export function ServerBrowser({
                   send({ t: 'pause', on: true, ...(taskId ? { task: taskId } : {}) });
                   stage.current?.focus({ preventScroll: true });
                 }}
-                data-tip="Take over: the agents wait, the tab is yours until you hand it back"
+                data-tip={tr('Take over: the agents wait, the tab is yours until you hand it back')}
               >
-                Take over
+                {tr('Take over')}
               </button>
             </div>
           )}
         </div>
         <img
           ref={img}
-          alt="Server browser"
+          alt={tr('Server browser')}
           draggable={false}
           style={videoOn ? { display: 'none' } : undefined}
           onPointerDown={onDown}
@@ -979,7 +981,7 @@ export function ServerBrowser({
           autoCapitalize="off"
           autoCorrect="off"
           spellCheck={false}
-          aria-label="Keyboard"
+          aria-label={tr('Keyboard')}
           onInput={(e) => {
             const v = (e.target as HTMLTextAreaElement).value;
             if (v) send({ t: 'text', text: v });
@@ -993,7 +995,7 @@ export function ServerBrowser({
             </svg>
             {agentCur.kind === 'press' && <span key={agentCur.n} className="bp-agent-ring" />}
             <span className="bp-agent-label">
-              {(agentCur.task && taskTitle?.(agentCur.task)) || 'Agent'}
+              {(agentCur.task && taskTitle?.(agentCur.task)) || tr('Agent')}
               {agentCur.text ? <em> “{agentCur.text}”</em> : null}
             </span>
           </div>
@@ -1005,7 +1007,7 @@ export function ServerBrowser({
               {error}
             </div>
           ) : (
-            <div className="bp-loading" aria-label="Loading">
+            <div className="bp-loading" aria-label={tr('Loading')}>
               <span />
             </div>
           ))}
@@ -1026,20 +1028,20 @@ export function ServerBrowser({
           />
         )}
         {dlOpen && myDownloads.length > 0 && (
-          <div className="bp-dl-menu" role="list" aria-label="Downloads">
+          <div className="bp-dl-menu" role="list" aria-label={tr('Downloads')}>
             {myDownloads.map((d) => (
               <div key={d.id} className="bp-dl" role="listitem">
                 <span className="bp-dl-name" title={d.url}>
                   <strong>{d.name}</strong>
-                  <span>{d.state === 'progress' ? `Downloading… ${pct(d)}` : d.state === 'canceled' ? 'Canceled' : `${bytes(d.received)} · ${ago(d.at)}`}</span>
+                  <span>{d.state === 'progress' ? `${tr('Downloading…')} ${pct(d)}` : d.state === 'canceled' ? tr('Canceled') : `${bytes(d.received)} · ${ago(d.at)}`}</span>
                 </span>
                 {d.state === 'done' && (
                   <>
-                    <button type="button" className="btn sm" onClick={() => send({ t: 'getdownload', id: d.id })} data-tip="Save the file on this device">
-                      Save
+                    <button type="button" className="btn sm" onClick={() => send({ t: 'getdownload', id: d.id })} data-tip={tr('Save the file on this device')}>
+                      {tr('Save')}
                     </button>
-                    <button type="button" className="btn sm primary" disabled={!taskId || dlSent.has(d.id)} onClick={() => void sendDownload(d)} data-tip={taskId ? 'Tell this task’s agent where the file is' : 'Open a task first'}>
-                      {dlSent.has(d.id) ? 'Sent' : 'Send to agent'}
+                    <button type="button" className="btn sm primary" disabled={!taskId || dlSent.has(d.id)} onClick={() => void sendDownload(d)} data-tip={tr(taskId ? 'Tell this task’s agent where the file is' : 'Open a task first')}>
+                      {tr(dlSent.has(d.id) ? 'Sent' : 'Send to agent')}
                     </button>
                   </>
                 )}
@@ -1050,10 +1052,10 @@ export function ServerBrowser({
         {stepView && (
           <div className="bp-stepview" onClick={() => setStepView(null)}>
             <figure onClick={(e) => e.stopPropagation()}>
-              {stepView.thumb ? <img src={`data:image/jpeg;base64,${stepView.thumb}`} alt="" /> : <div className="bp-step-none">No picture</div>}
+              {stepView.thumb ? <img src={`data:image/jpeg;base64,${stepView.thumb}`} alt="" /> : <div className="bp-step-none">{tr('No picture')}</div>}
               <figcaption>
                 <span>
-                  <strong>{(taskId !== stepView.task && taskTitle?.(stepView.task)) || 'Agent'}</strong>: {toolLabel(stepView.tool)} · {ago(stepView.at)}
+                  <strong>{(taskId !== stepView.task && taskTitle?.(stepView.task)) || tr('Agent')}</strong>: {toolLabel(stepView.tool)} · {ago(stepView.at)}
                   <br />
                   <code>{stepView.url}</code>
                 </span>
@@ -1066,11 +1068,11 @@ export function ServerBrowser({
                       setStepView(null);
                     }}
                   >
-                    Show this tab
+                    {tr('Show this tab')}
                   </button>
                 )}
-                <button type="button" className="btn sm primary" onClick={() => setStepView(null)} data-tip="Back to the live page · esc">
-                  Live page
+                <button type="button" className="btn sm primary" onClick={() => setStepView(null)} data-tip={tr('Back to the live page · esc')}>
+                  {tr('Live page')}
                 </button>
               </figcaption>
             </figure>
@@ -1078,7 +1080,7 @@ export function ServerBrowser({
         )}
         <div className="bp-overlay bottom">
           {stepsOpen && mySteps.length > 0 && (
-            <div className="bp-steps" role="list" aria-label="Agent steps">
+            <div className="bp-steps" role="list" aria-label={tr('Agent steps')}>
               {[...mySteps].reverse().map((st) => (
                 <button key={st.id} type="button" role="listitem" className={`bp-step ${stepView?.id === st.id ? 'on' : ''}`} onClick={() => setStepView(stepView?.id === st.id ? null : st)} title={st.url}>
                   {st.thumb ? <img src={`data:image/jpeg;base64,${st.thumb}`} alt="" /> : <span className="bp-step-none" />}
@@ -1091,11 +1093,11 @@ export function ServerBrowser({
           {state?.manualPause && (
             <div className="bp-takeover">
               <span className="bp-dot" />
-              <strong>You have the browser.</strong>
-              <span className="bp-takeover-sub">Agents wait.</span>
+              <strong>{tr('You have the browser.')}</strong>
+              <span className="bp-takeover-sub">{tr('Agents wait.')}</span>
               <input
                 value={handNote}
-                placeholder="Note for the agent (optional): e.g. I signed in"
+                placeholder={tr('Note for the agent (optional): e.g. I signed in')}
                 onChange={(e) => setHandNote(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
@@ -1104,51 +1106,51 @@ export function ServerBrowser({
                   }
                 }}
               />
-              <button type="button" className="btn sm primary" onClick={handBack} data-tip="The agents go on; your note goes to the agent's task">
-                Hand back
+              <button type="button" className="btn sm primary" onClick={handBack} data-tip={tr("The agents go on; your note goes to the agent's task")}>
+                {tr('Hand back')}
               </button>
             </div>
           )}
           {pagePins.length > 0 && !picking && !picked && (
             <div className="bp-pinbar">
               <span className="bp-pinbar-head">
-                {pagePins.length} {pagePins.length === 1 ? 'pin' : 'pins'} on this page
+                {tr(pagePins.length === 1 ? '{n} pin on this page' : '{n} pins on this page', { n: pagePins.length })}
               </span>
               <span className="bp-pinlist">
                 {pagePins.map((p) => (
-                  <span key={p.id} className="bp-pin" title={p.note || '(no note)'}>
+                  <span key={p.id} className="bp-pin" title={p.note || tr('(no note)')}>
                     <b>{p.n}</b>
-                    <span className="bp-pin-note">{p.note || '(no note)'}</span>
-                    <button type="button" aria-label={`Pin ${p.n} is fixed`} data-tip="Fixed: remove this pin" onClick={() => send({ t: 'unpin', id: p.id })}>
+                    <span className="bp-pin-note">{p.note || tr('(no note)')}</span>
+                    <button type="button" aria-label={tr('Pin {n} is fixed', { n: p.n })} data-tip={tr('Fixed: remove this pin')} onClick={() => send({ t: 'unpin', id: p.id })}>
                       ✓
                     </button>
                   </span>
                 ))}
               </span>
-              <button type="button" className="btn sm" onClick={() => send({ t: 'unpin', task: taskId, url: state?.url })} data-tip="Remove all pins of this page">
-                All fixed
+              <button type="button" className="btn sm" onClick={() => send({ t: 'unpin', task: taskId, url: state?.url })} data-tip={tr('Remove all pins of this page')}>
+                {tr('All fixed')}
               </button>
             </div>
           )}
-          {picking && <div className="bp-pickhint">Click an element (or ↵ for the outlined one) · esc cancels</div>}
+          {picking && <div className="bp-pickhint">{tr('Click an element (or ↵ for the outlined one) · esc cancels')}</div>}
           {notes.length > 0 && !picked && (
             <div className="bp-notes">
               <span>
-                {notes.length} {notes.length === 1 ? 'note' : 'notes'} for the agent
+                {tr(notes.length === 1 ? '{n} note for the agent' : '{n} notes for the agent', { n: notes.length })}
               </span>
               <button type="button" className="btn sm" onClick={() => setNotes([])}>
-                Clear
+                {tr('Clear')}
               </button>
-              <button type="button" className="btn sm primary" onClick={() => void sendNotes(notes)} disabled={!taskId} data-tip={taskId ? 'Send them to this task’s agent · ⌘↵' : 'Open a task first'}>
-                Send to agent
+              <button type="button" className="btn sm primary" onClick={() => void sendNotes(notes)} disabled={!taskId} data-tip={tr(taskId ? 'Send them to this task’s agent · ⌘↵' : 'Open a task first')}>
+                {tr('Send to agent')}
               </button>
             </div>
           )}
         </div>
       </div>
       <div className="bp-status">
-        {error && framed ? <span className="field-error">{error}</span> : <span>{error ? 'Not connected' : state && !state.running ? 'The server browser is not running.' : state?.title || status}</span>}
-        <span className="hint">{docked ? 'Click into the page to type.' : 'Click into the page first. Sign-ins stay in the server’s profile; never in Taskdesk.'}</span>
+        {error && framed ? <span className="field-error">{error}</span> : <span>{error ? tr('Not connected') : state && !state.running ? tr('The server browser is not running.') : state?.title || tr(status)}</span>}
+        <span className="hint">{tr(docked ? 'Click into the page to type.' : 'Click into the page first. Sign-ins stay in the server’s profile; never in Taskdesk.')}</span>
       </div>
     </aside>
   );
@@ -1156,14 +1158,14 @@ export function ServerBrowser({
 
 /** An agent's browser tool as a short phrase for the activity line. */
 export function toolLabel(tool: string | undefined): string {
-  const t = (tool ?? '').replace(/^mcp__\w+__/, '');
+  const name = (tool ?? '').replace(/^mcp__\w+__/, '');
   const words: Record<string, string> = {
     navigate_page: 'opening a page', new_page: 'opening a tab', click: 'clicking', fill: 'typing', fill_form: 'filling a form', type_text: 'typing',
     press_key: 'pressing a key', hover: 'pointing', take_snapshot: 'reading the page', take_screenshot: 'looking at the page', wait_for: 'waiting for the page',
     evaluate_script: 'running a script', select_page: 'switching tabs', close_page: 'closing a tab', upload_file: 'uploading a file', drag: 'dragging',
     list_pages: 'looking at the tabs', handle_dialog: 'answering a dialog', emulate: 'changing the view', resize_page: 'resizing the page',
   };
-  return words[t] ?? (t ? t.replace(/_/g, ' ') : 'using this browser');
+  return words[name] ? t(words[name]) : name ? name.replace(/_/g, ' ') : t('using this browser');
 }
 
 /** Addresses this task visited (newest first), for the address bar's suggestions. */
@@ -1222,7 +1224,7 @@ type Step = { id: number; task: string; tool: string; at: number; url: string; t
 /** "now", "12 s ago", "3 min ago", "2 h ago". */
 function ago(at: number): string {
   const s = Math.max(0, Math.round((Date.now() - at) / 1000));
-  return s < 5 ? 'now' : s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+  return s < 5 ? t('now') : s < 60 ? t('{n} s ago', { n: s }) : s < 3600 ? t('{n} min ago', { n: Math.round(s / 60) }) : t('{n} h ago', { n: Math.round(s / 3600) });
 }
 type AgentCursor = { kind: string; x?: number; y?: number; text?: string; task?: string | null };
 
@@ -1252,6 +1254,7 @@ export function notesMessage(list: { info: PickInfo; note: string }[], files: st
 
 /** After a pick: the element and a field for what should change. ↵ adds the note, ⌘↵ sends all notes now. */
 function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; stage: HTMLElement | null; canSend: boolean; onCancel: () => void; onAdd: (note: string, now: boolean) => void }) {
+  const tr = useT();
   const [note, setNote] = useState('');
   const W = 320;
   const sw = stage?.clientWidth ?? 600;
@@ -1272,7 +1275,7 @@ function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; 
         autoFocus
         rows={3}
         value={note}
-        placeholder="What should change here?"
+        placeholder={tr('What should change here?')}
         onChange={(e) => setNote(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
@@ -1288,14 +1291,14 @@ function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; 
       />
       <div className="bp-pickrow">
         <button type="button" className="btn sm" onClick={onCancel}>
-          Cancel
+          {tr('Cancel')}
         </button>
         <span className="spacer" />
-        <button type="button" className="btn sm" onClick={() => onAdd(note, false)} data-tip="Add it; pick more, then send them together · ↵">
-          Add
+        <button type="button" className="btn sm" onClick={() => onAdd(note, false)} data-tip={tr('Add it; pick more, then send them together · ↵')}>
+          {tr('Add')}
         </button>
-        <button type="button" className="btn sm primary" disabled={!canSend} onClick={() => onAdd(note, true)} data-tip={canSend ? 'Send to this task’s agent now · ⌘↵' : 'Open a task first'}>
-          Send
+        <button type="button" className="btn sm primary" disabled={!canSend} onClick={() => onAdd(note, true)} data-tip={tr(canSend ? 'Send to this task’s agent now · ⌘↵' : 'Open a task first')}>
+          {tr('Send')}
         </button>
       </div>
     </div>
@@ -1304,6 +1307,7 @@ function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; 
 
 /** Mac: the Taskdesk Chrome profile, "Send login to server" and sharing it with the server's agents. */
 export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onDone: (m: string) => void }) {
+  const tr = useT();
   const [st, setSt] = useState<MacBrowserStatus | null>(null);
   const [sites, setSites] = useState<SiteInfo[]>([]);
   const [site, setSite] = useState('');
@@ -1361,31 +1365,31 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
           }
         }}
       >
-        <h2>Taskdesk Chrome and the server</h2>
+        <h2>{tr('Taskdesk Chrome and the server')}</h2>
         <p className="hint">
-          A Chrome profile of its own, never your personal one. Sign in there to sites the server browser cannot sign in to (passkeys, fingerprint), then send that one site’s login to the server.
+          {tr('A Chrome profile of its own, never your personal one. Sign in there to sites the server browser cannot sign in to (passkeys, fingerprint), then send that one site’s login to the server.')}
         </p>
         <div className="fields">
           <label>
-            Server (Taskdesk over Tailscale)
+            {tr('Server (Taskdesk over Tailscale)')}
             <input value={server} placeholder="https://myserver.tail0000.ts.net" onChange={(e) => setServer(e.target.value)} onBlur={() => server !== st?.server && quiet(() => api.macBrowserSettings({ server }))} />
           </label>
         </div>
         <div className="row">
           <button type="button" className="btn sm" disabled={busy} onClick={() => void run(async () => (await api.macBrowserOpen(), await load()))}>
-            {st?.running ? 'Show the Taskdesk Chrome' : 'Open the Taskdesk Chrome'}
+            {tr(st?.running ? 'Show the Taskdesk Chrome' : 'Open the Taskdesk Chrome')}
           </button>
-          <span className="hint">{st?.running ? 'Running' : 'Not running'}</span>
+          <span className="hint">{tr(st?.running ? 'Running' : 'Not running')}</span>
         </div>
         {st?.running && (
           <>
             <div className="fields">
               <label>
-                Site to send
+                {tr('Site to send')}
                 <input list="td-sites" value={site} placeholder="stripe.com" onChange={(e) => setSite(e.target.value.trim())} />
                 <datalist id="td-sites">
                   {sites.map((s) => (
-                    <option key={s.site} value={s.site}>{`${s.cookies} cookies`}</option>
+                    <option key={s.site} value={s.site}>{tr('{n} cookies', { n: s.cookies })}</option>
                   ))}
                 </datalist>
               </label>
@@ -1393,7 +1397,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
             {blocked && <div className="field-error">{blocked}</div>}
             {names && !blocked && (
               <div className="hint">
-                {names.length ? `${names.length} cookies: ${names.map((n) => n.name).slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''}` : 'No cookies for this site in the Taskdesk Chrome.'} Values are never shown or logged.
+                {names.length ? `${tr('{n} cookies', { n: names.length })}: ${names.map((n) => n.name).slice(0, 12).join(', ')}${names.length > 12 ? ', …' : ''}` : tr('No cookies for this site in the Taskdesk Chrome.')} {tr('Values are never shown or logged.')}
               </div>
             )}
             <div className="row">
@@ -1404,20 +1408,21 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
                 onClick={() =>
                   void run(async () => {
                     const r = await api.macBrowserSend(site);
-                    onDone(`Sent ${r.cookies} cookies for ${r.site} to the server${r.check?.signedOut ? ', but the site still shows a sign-in page there' : ''}.`);
+                    onDone(tr(r.check?.signedOut ? 'Sent {n} cookies for {site} to the server, but the site still shows a sign-in page there.' : 'Sent {n} cookies for {site} to the server.', { n: r.cookies, site: r.site }));
                   })
                 }
               >
-                Send login to server{names?.length ? ` (${names.length} cookies)` : ''}
+                {tr('Send login to server')}{names?.length ? ` (${tr('{n} cookies', { n: names.length })})` : ''}
               </button>
             </div>
           </>
         )}
-        <h2>Share with the server’s agents</h2>
-        <p className="hint">Off by default. While on, agents on the server can use this Taskdesk Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours.</p>
+        <h2>{tr('Share with the server’s agents')}</h2>
+        <p className="hint">{tr('Off by default. While on, agents on the server can use this Taskdesk Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours.')}</p>
         <div className="fields">
           <label>
-            SSH to the server as
+            {tr('SSH to the server as')}
+            {/* i18n-ignore */}
             <input value={ssh} placeholder="taskdesk@myserver" onChange={(e) => setSsh(e.target.value)} onBlur={() => ssh !== st?.ssh && quiet(() => api.macBrowserSettings({ ssh }))} />
           </label>
         </div>
@@ -1432,9 +1437,9 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
               quiet(() => api.macBrowserShare(on));
             }}
           >
-            {st?.share.on ? 'Stop sharing' : 'Share with the server'}
+            {tr(st?.share.on ? 'Stop sharing' : 'Share with the server')}
           </button>
-          <span className="hint">{st?.share.on && st.share.until ? `On until ${new Date(st.share.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : st?.share.error ?? 'Off'}</span>
+          <span className="hint">{st?.share.on && st.share.until ? tr('On until {time}', { time: new Date(st.share.until).toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit' }) }) : st?.share.error ?? tr('Off')}</span>
         </div>
         {error && <div className="field-error">{error}</div>}
         <div className="dialog-bar">

@@ -1,5 +1,6 @@
 // Report a bug (docs/bug-reports.md): the pure parts of the web's report dialog (web/BugReport.tsx), tested in
 // bugreport.test.ts. Which client this is, what the dialog sends, and the picture of the window.
+import { t as tr } from './i18n.ts';
 
 export type Parts = { system: boolean; errors: boolean; steps: boolean; screenshot: boolean };
 export type ClientInfo = { platform: string; version?: string; device?: string; screen?: string; userAgent?: string };
@@ -78,9 +79,9 @@ export async function takeScreenshot(): Promise<string | null> {
 
 /** The words of a sent report's state, for the toast and the list. */
 export function statusText(status: string): string {
-  if (status === 'sent') return 'Sent to the Taskdesk team';
-  if (status === 'kept') return 'Kept: Taskdesk sends it when the team’s server answers';
-  if (status === 'refused') return 'Refused by the team’s server';
-  if (status === 'github') return 'Taken to GitHub';
-  return 'Sending';
+  if (status === 'sent') return tr('Sent to the Taskdesk team');
+  if (status === 'kept') return tr('Kept: Taskdesk sends it when the team’s server answers');
+  if (status === 'refused') return tr('Refused by the team’s server');
+  if (status === 'github') return tr('Taken to GitHub');
+  return tr('Sending');
 }

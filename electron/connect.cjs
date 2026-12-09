@@ -1,5 +1,6 @@
 // The Mac app's connection to the Taskdesk service: retry timing, why it failed, and the page shown meanwhile.
-// Pure functions (no Electron), tested in connect.test.cjs.
+// Pure functions (no Electron), tested in connect.test.cjs. Texts in the person's language (i18n.cjs).
+const { t: L, esc, getLang } = require('./i18n.cjs');
 
 /** The address the offline page navigates to when the person clicks Retry; main.cjs catches it. */
 const RETRY_URL = 'taskdesk-retry://now';
@@ -67,7 +68,8 @@ const TEXT = {
 
 function textOf(state) {
   const t = TEXT[state.kind] || TEXT.unreachable;
-  return { title: t.title, body: state.kind === 'error' && state.status ? `${t.body} (HTTP ${state.status})` : t.body };
+  const body = t.body ? L(t.body) : '';
+  return { title: L(t.title), body: state.kind === 'error' && state.status ? `${body} (HTTP ${state.status})` : body };
 }
 
 /** The page state the offline page renders: everything it shows, as plain JSON. `privateSide`: this Mac has its own
@@ -87,11 +89,11 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
   // The app's own service on its first half minute (the first start, or right after login): a calm start screen, no
   // error words, no Retry and no server offer yet; only when it takes longer the help and the second choice show.
   const calm = Boolean(selfService && reason.kind === 'starting' && !changing && attempt < CALM_ATTEMPTS);
-  if (calm) body = 'This takes a few seconds.';
+  if (calm) body = L('This takes a few seconds.');
   // The check names the exact cause (no internet, DNS, Tailscale off, refused, …): it wins over the general text.
   if (net && net.verdict !== 'ok' && reason.kind !== 'error') {
     title = net.title;
-    body = `${net.hint} Taskdesk connects again by itself. Your tasks keep running on the server.`;
+    body = `${net.hint} ${L('Taskdesk connects again by itself. Your tasks keep running on the server.')}`;
   }
   let host = url;
   try {
@@ -132,7 +134,13 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
 /** The offline page as a data: URL. It updates itself through window.tdState(state) without a reload. */
 function offlinePage(state) {
   const json = JSON.stringify(state).replace(/</g, '\\u003c');
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Taskdesk</title><style>
+  const h = (key) => esc(L(key));
+  // The script's own words, in the person's language.
+  const words = JSON.stringify({
+    works: L('works'), fails: L('fails'), skip: L('not checked'), starting: L('Starting…'), connecting: L('Connecting…'),
+    again: L('Trying again in {n} s'), attempt: L('attempt {n}'),
+  }).replace(/</g, '\\u003c');
+  const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>Taskdesk</title><style>
   :root { --bg:#fafaf8; --ink:#2b2724; --muted:#857d76; --line:#e7e3de; --accent:#d97757; --ok:#5b9a6b; --bad:#c2554a; --btn:#2b2724; --btnink:#fafaf8; }
   @media (prefers-color-scheme: dark) { :root { --bg:#1d1b1a; --ink:#ece8e3; --muted:#9a928b; --line:#36322f; --btn:#ece8e3; --btnink:#1d1b1a; } }
   * { box-sizing:border-box }
@@ -180,18 +188,19 @@ function offlinePage(state) {
   <h1 id="t"></h1><p id="b"></p>
   <div class="checks" id="k" hidden></div>
   <div class="next" id="n"></div>
-  <button id="r" type="button">Retry now<kbd>↵</kbd></button>
-  <div id="m" hidden><p class="alt">Tasks on this Mac don’t need the server.</p><button id="mb" type="button" class="alt-btn">Use this Mac<kbd>M</kbd></button></div>
-  <form id="f" hidden><input id="u" type="text" placeholder="taskdesk://join?…" spellcheck="false" autocomplete="off" aria-label="Join link of your Taskdesk server" title="The join link from your server’s setup. On a tailnet, the server’s https address works too."><button type="submit">Connect</button></form>
-  <div id="su" hidden><p class="alt">No server yet? One with any cloud provider sets itself up, no SSH needed.</p><button id="sub" type="button" class="alt-btn">Set up a new server<kbd>N</kbd></button></div>
-  <button id="c" type="button" class="alt-btn" hidden>Cancel<kbd>Esc</kbd></button>
-  <div id="cs" hidden><button id="csb" type="button" class="alt-btn" title="Connect to another server, or join one with a code">Change server<kbd>S</kbd></button></div>
-  <div id="s2" hidden><p class="alt">Taskdesk runs on a server already? Connect to it with its address or a join code.</p><button id="s2b" type="button" class="alt-btn">Connect to a server instead<kbd>S</kbd></button></div>
+  <button id="r" type="button">${h('Retry now')}<kbd>↵</kbd></button>
+  <div id="m" hidden><p class="alt">${h('Tasks on this Mac don’t need the server.')}</p><button id="mb" type="button" class="alt-btn">${h('Use this Mac')}<kbd>M</kbd></button></div>
+  <form id="f" hidden><input id="u" type="text" placeholder="taskdesk://join?…" spellcheck="false" autocomplete="off" aria-label="${h('Join link of your Taskdesk server')}" title="${h('The join link from your server’s setup. On a tailnet, the server’s https address works too.')}"><button type="submit">${h('Connect')}</button></form>
+  <div id="su" hidden><p class="alt">${h('No server yet? One with any cloud provider sets itself up, no SSH needed.')}</p><button id="sub" type="button" class="alt-btn">${h('Set up a new server')}<kbd>N</kbd></button></div>
+  <button id="c" type="button" class="alt-btn" hidden>${h('Cancel')}<kbd>Esc</kbd></button>
+  <div id="cs" hidden><button id="csb" type="button" class="alt-btn" title="${h('Connect to another server, or join one with a code')}">${h('Change server')}<kbd>S</kbd></button></div>
+  <div id="s2" hidden><p class="alt">${h('Taskdesk runs on a server already? Connect to it with its address or a join code.')}</p><button id="s2b" type="button" class="alt-btn">${h('Connect to a server instead')}<kbd>S</kbd></button></div>
   <div class="host" id="h"></div>
-  <details id="d" hidden><summary>Still stuck?</summary>Restart the service in Terminal:<code>launchctl kickstart -k gui/$(id -u)/dev.taskdesk.service</code></details>
+  <details id="d" hidden><summary>${h('Still stuck?')}</summary>${h('Restart the service in Terminal:')}<code>launchctl kickstart -k gui/$(id -u)/dev.taskdesk.service</code></details>
 </div>
 <script>
   let s = ${json}, retrying = false;
+  const W = ${words};
   const $ = (id) => document.getElementById(id);
   function retry() { if (retrying) return; retrying = true; render(); location.href = ${JSON.stringify(RETRY_URL)}; }
   function render() {
@@ -208,13 +217,14 @@ function offlinePage(state) {
     $('s2').hidden = !s.server2;
     $('k').hidden = !s.checks;
     $('k').innerHTML = '';
-    for (const c of s.checks || []) { const e = document.createElement('span'); e.className = c.state; e.textContent = c.label; e.title = c.label + ': ' + (c.state === 'ok' ? 'works' : c.state === 'fail' ? 'fails' : 'not checked'); $('k').append(e); }
+    for (const c of s.checks || []) { const e = document.createElement('span'); e.className = c.state; e.textContent = c.label; e.title = c.label + ': ' + (c.state === 'ok' ? W.works : c.state === 'fail' ? W.fails : W.skip); $('k').append(e); }
     const left = s.nextAt ? Math.max(0, Math.ceil((s.nextAt - Date.now()) / 1000)) : 0;
     $('r').hidden = !!s.calm;
-    $('n').innerHTML = s.calm ? '<span class="spin"></span>Starting…'
-      : retrying || s.kind === 'connecting' || !s.nextAt || left === 0
-      ? '<span class="spin"></span>Connecting…'
-      : 'Trying again in ' + left + ' s' + (s.attempt > 1 ? ' · attempt ' + s.attempt : '');
+    $('n').innerHTML = '';
+    if (s.calm || retrying || s.kind === 'connecting' || !s.nextAt || left === 0) {
+      const sp = document.createElement('span'); sp.className = 'spin';
+      $('n').append(sp, s.calm ? W.starting : W.connecting);
+    } else $('n').textContent = W.again.replace('{n}', left) + (s.attempt > 1 ? ' · ' + W.attempt.replace('{n}', s.attempt) : '');
   }
   window.tdState = (next) => { s = next; retrying = false; render(); };
   $('r').onclick = retry;

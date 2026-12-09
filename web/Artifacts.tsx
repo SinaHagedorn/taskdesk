@@ -8,12 +8,14 @@ import { I } from './icons.tsx';
 import { Lightbox, mediaSrc } from './Lightbox.tsx';
 import { ago } from './md.tsx';
 import { FullView, WidgetThumb } from './Widget.tsx';
+import { t, useT } from './i18n.ts';
 import { artifactMeta, collectArtifacts, type ArtifactItem } from './artifacts.ts';
 
 const FIRST = 6;
 
 export function ArtifactsPanel({ task, events, onPreview }: { task: Task; events: ChatEvent[] | undefined; onPreview?: (p: { url: string; label: string }) => void }) {
   const items = useMemo(() => collectArtifacts((events ?? []) as Parameters<typeof collectArtifacts>[0], task.previews ?? []).filter((it) => it.kind !== 'preview' || onPreview), [events, task.previews, onPreview]);
+  const tr = useT();
   const [all, setAll] = useState(false);
   const [page, setPage] = useState<Extract<ArtifactItem, { kind: 'page' }> | null>(null);
   const [media, setMedia] = useState<{ path: string; from: DOMRect } | null>(null);
@@ -28,7 +30,7 @@ export function ArtifactsPanel({ task, events, onPreview }: { task: Task; events
   return (
     <section className="art-panel">
       <h3>
-        Artifacts <span className="pcount">{items.length}</span>
+        {tr('Artifacts')} <span className="pcount">{items.length}</span>
       </h3>
       <div className="art-grid">
         {shown.map((it) => (
@@ -38,14 +40,14 @@ export function ArtifactsPanel({ task, events, onPreview }: { task: Task; events
             </span>
             <span className="art-title">{it.title}</span>
             <span className="art-meta">
-              {artifactMeta(it)} · {ago(it.at) === 'now' ? 'just now' : `${ago(it.at)} ago`}
+              {artifactMeta(it)} · {ago(it.at) === tr('now') ? tr('just now') : tr('{t} ago', { t: ago(it.at) })}
             </span>
           </button>
         ))}
       </div>
       {items.length > FIRST && (
         <button type="button" className="art-more" onClick={() => setAll((a) => !a)}>
-          {all ? 'Show fewer' : `Show all ${items.length}`}
+          {all ? tr('Show fewer') : tr('Show all {n}', { n: items.length })}
         </button>
       )}
       {page && <FullView id={page.versions[page.versions.length - 1].id} taskId={task.id} title={page.title} versions={page.versions} onClose={() => setPage(null)} />}
@@ -55,10 +57,10 @@ export function ArtifactsPanel({ task, events, onPreview }: { task: Task; events
 }
 
 function tip(it: ArtifactItem) {
-  if (it.kind === 'page') return 'Open full screen';
-  if (it.kind === 'preview') return `${it.url} · opens next to the chat`;
+  if (it.kind === 'page') return t('Open full screen');
+  if (it.kind === 'preview') return t('{url} · opens next to the chat', { url: it.url });
   if (it.kind === 'media') return it.path;
-  return `${it.repo}#${it.number} · opens on GitHub`;
+  return t('{pr} · opens on GitHub', { pr: `${it.repo}#${it.number}` });
 }
 
 function Thumb({ it }: { it: ArtifactItem }): ReactElement {

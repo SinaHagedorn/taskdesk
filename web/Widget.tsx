@@ -9,6 +9,7 @@ import { PublishButton } from "./Publish.tsx";
 import { ago } from "./md.tsx";
 import { commentsText, embedAspect, fileName, readWidgetMsg, widgetDoc, type Picked, type WidgetComment, type WidgetTheme, type WidgetVersion } from "./widget.ts";
 import { isTyping } from "./typing.ts";
+import { useT } from "./i18n.ts";
 
 function theme(): WidgetTheme {
   const cs = getComputedStyle(document.documentElement);
@@ -60,7 +61,7 @@ function Frame({ html, id, taskId, fill, picking, onPick, frameRef }: FrameProps
     <iframe
       ref={ref}
       className="wdg-frame"
-      title="Widget"
+      title="Widget" // i18n-ignore: the same word in German
       sandbox="allow-scripts"
       srcDoc={doc}
       style={fill ? undefined : { height }}
@@ -80,6 +81,7 @@ function download(title: string, html: string) {
 
 export function FullView({ id: startId, taskId, title, versions, onClose }: { id: string; taskId: string; title: string; versions: WidgetVersion[]; onClose: () => void }) {
   // Like Conductor's top bar: the title, which version ("Latest" or vN, oldest is v1) and when it was made.
+  const tr = useT();
   const [id, setId] = useState(startId);
   const cur = versions.find((v) => v.id === id) ?? versions[versions.length - 1];
   const html = cur.html;
@@ -131,24 +133,24 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
       <div className="wdg-full-head">
         <span className="wdg-full-title">{title}</span>
         {versions.length > 1 ? (
-          <select className="wdg-ver" value={cur.id} onChange={(e) => { tell({ unpinAll: true }); setComments([]); setOpen(null); setId(e.target.value); }} aria-label="Version">
+          <select className="wdg-ver" value={cur.id} onChange={(e) => { tell({ unpinAll: true }); setComments([]); setOpen(null); setId(e.target.value); }} aria-label={tr("Version")}>
             {versions.map((v, i) => (
-              <option key={v.id} value={v.id}>{i === versions.length - 1 ? "Latest" : `v${i + 1}`}</option>
+              <option key={v.id} value={v.id}>{i === versions.length - 1 ? tr("Latest") : `v${i + 1}`}</option>
             ))}
           </select>
         ) : (
-          <span className="wdg-ver-one">Latest</span>
+          <span className="wdg-ver-one">{tr("Latest")}</span>
         )}
-        <span className="wdg-made">{latest ? "Created" : "Made"} {ago(cur.at) === "now" ? "just now" : `${ago(cur.at)} ago`}</span>
+        <span className="wdg-made">{ago(cur.at) === tr("now") ? (latest ? tr("Created just now") : tr("Made just now")) : latest ? tr("Created {t} ago", { t: ago(cur.at) }) : tr("Made {t} ago", { t: ago(cur.at) })}</span>
         <span className="wdg-spacer" />
         <PublishButton taskId={taskId} title={title} event={cur.id} />
-        <button type="button" className={`icon-btn${picking ? " on" : ""}`} onClick={() => setPicking((p) => !p)} aria-pressed={picking} data-tip={picking ? "Commenting: click an element · C" : "Comment on an element · C"} aria-label="Comment">
+        <button type="button" className={`icon-btn${picking ? " on" : ""}`} onClick={() => setPicking((p) => !p)} aria-pressed={picking} data-tip={picking ? tr("Commenting: click an element · C") : tr("Comment on an element · C")} aria-label={tr("Comment")}>
           <I.message />
         </button>
-        <button type="button" className="icon-btn" onClick={() => download(title, html)} data-tip="Download" aria-label="Download">
+        <button type="button" className="icon-btn" onClick={() => download(title, html)} data-tip={tr("Download")} aria-label={tr("Download")}>
           <I.download />
         </button>
-        <button type="button" className="icon-btn" onClick={onClose} data-tip="Close · Esc" aria-label="Close">
+        <button type="button" className="icon-btn" onClick={onClose} data-tip={tr("Close · Esc")} aria-label={tr("Close")}>
           <I.close />
         </button>
       </div>
@@ -174,15 +176,15 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
               autoFocus
               rows={2}
               value={text}
-              placeholder="What should change here?"
+              placeholder={tr("What should change here?")}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); }
               }}
             />
             <div className="wdg-note-row">
-              <button type="button" className="icon-btn sm" onClick={() => drop(open.n)} data-tip="Delete" aria-label="Delete"><I.trash /></button>
-              <button type="button" className="btn sm primary" onClick={save}>Save ↵</button>
+              <button type="button" className="icon-btn sm" onClick={() => drop(open.n)} data-tip={tr("Delete")} aria-label={tr("Delete")}><I.trash /></button>
+              <button type="button" className="btn sm primary" onClick={save}>{tr("Save ↵")}</button>
             </div>
           </div>
         )}
@@ -193,11 +195,11 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
                 <li key={c.n}>
                   <span className="wdg-pin">{c.n}</span>
                   <span className="wdg-c-text"><b>{c.label}</b> {c.text}</span>
-                  <button type="button" className="icon-btn sm" onClick={() => drop(c.n)} aria-label="Delete"><I.close /></button>
+                  <button type="button" className="icon-btn sm" onClick={() => drop(c.n)} aria-label={tr("Delete")}><I.close /></button>
                 </li>
               ))}
             </ol>
-            <button type="button" className="btn primary" onClick={toReply}>Add {comments.length === 1 ? "comment" : `${comments.length} comments`} to reply</button>
+            <button type="button" className="btn primary" onClick={toReply}>{comments.length === 1 ? tr("Add comment to reply") : tr("Add {n} comments to reply", { n: comments.length })}</button>
           </div>
         )}
       </div>
@@ -208,6 +210,7 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
 export function WidgetCard({ id, taskId, title, html, folded, aspect, at, versions }: { id: string; taskId: string; title: string; html: string; folded?: boolean; aspect?: string; at?: number; versions?: WidgetVersion[] }) {
   const all = versions?.some((v) => v.id === id) ? versions : [...(versions ?? []), { id, at: at ?? Date.now(), html }];
   const n = all.findIndex((v) => v.id === id);
+  const tr = useT();
   const [open, setOpen] = useState(!folded);
   const [full, setFull] = useState(false);
   const shape = embedAspect(html, aspect);
@@ -215,18 +218,18 @@ export function WidgetCard({ id, taskId, title, html, folded, aspect, at, versio
     <div className={`wdg${shape ? " wdg-page" : ""}`}>
       <div className="wdg-card">
         <div className="wdg-head">
-          <button type="button" className="wdg-open" onClick={() => setFull(true)} data-tip="Open full screen">
+          <button type="button" className="wdg-open" onClick={() => setFull(true)} data-tip={tr("Open full screen")}>
             <I.artifact />
             <span className="wdg-title">{title}</span>
-            {all.length > 1 && <span className="wdg-vtag">{n === all.length - 1 ? "Latest" : `v${n + 1}`}</span>}
+            {all.length > 1 && <span className="wdg-vtag">{n === all.length - 1 ? tr("Latest") : `v${n + 1}`}</span>}
           </button>
-          <button type="button" className="icon-btn sm" onClick={() => download(title, html)} data-tip="Download" aria-label="Download">
+          <button type="button" className="icon-btn sm" onClick={() => download(title, html)} data-tip={tr("Download")} aria-label={tr("Download")}>
             <I.download />
           </button>
-          <button type="button" className="icon-btn sm" onClick={() => setFull(true)} data-tip="Full screen, comment on it" aria-label="Full screen">
+          <button type="button" className="icon-btn sm" onClick={() => setFull(true)} data-tip={tr("Full screen, comment on it")} aria-label={tr("Full screen")}>
             <I.expand />
           </button>
-          <button type="button" className={`icon-btn sm wdg-fold${open ? " open" : ""}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} data-tip={open ? "Fold" : "Show"} aria-label={open ? "Fold" : "Show"}>
+          <button type="button" className={`icon-btn sm wdg-fold${open ? " open" : ""}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} data-tip={open ? tr("Fold") : tr("Show")} aria-label={open ? tr("Fold") : tr("Show")}>
             <I.chevron />
           </button>
         </div>

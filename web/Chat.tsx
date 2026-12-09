@@ -21,7 +21,7 @@ import {
   type RewindPreview,
   type Task,
 } from "./api.ts";
-import { remindAtOf, whenText } from "./when.ts";
+import { remindAtOf } from "./when.ts";
 import { pickName, splitPicks, type PickedShown } from "./picker.ts";
 import { ArtifactCards, artifactsIn, isArtifact, PICKED_EVENT, type PickedDetail } from "./Artifact.tsx";
 import { I } from "./icons.tsx";
@@ -39,7 +39,7 @@ import { MacCmd, SiteLoginRequests } from "./Mac.tsx";
 import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { askIsOpen, belowCardFrom, cardAnswers, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
-import { archiveLabel } from "./view.ts";
+import { archiveKey } from "./view.ts";
 import { OpenCards } from "./Dock.tsx";
 import { closeAnswered } from "./approval.ts";
 import { ChatFind } from "./ChatFind.tsx";
@@ -49,6 +49,7 @@ import { OPEN_FIND } from "./find.ts";
 import { FolderRefPicker } from "./FolderRef.tsx";
 import { atTrigger, insertFolder } from "./folderrefs.ts";
 import { QUICK_EMOJI, reactionChips } from "./reactions.ts";
+import { getLang, serverText, uiLocale, translate, useT, useTN, whenAt } from "./i18n.ts";
 import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
 import { isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
@@ -65,7 +66,7 @@ import { toItems, type Ev, type Item, type Tool } from "./chatitems.ts";
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
 function explainText(text: string): string {
   const m = /"([^"]+)"/.exec(text);
-  return m ? `Explain “${m[1]}”` : "Explain";
+  return m ? translate(getLang(), "Explain “{text}”", { text: m[1] }) : translate(getLang(), "Explain");
 }
 
 const itemKey = (it: Item) => (it.type === "tools" ? it.id : it.ev.id);
@@ -121,9 +122,11 @@ function groupLabel(tools: Tool[]) {
   for (const t of tools)
     counts.set(verbKey(t), (counts.get(verbKey(t)) ?? 0) + 1);
   const parts = [...counts].map(([k, n]) =>
-    n === 1 ? VERB[k][0] : VERB[k][1].replace("{n}", String(n)),
+    n === 1 ? translate(getLang(), VERB[k][0]) : translate(getLang(), VERB[k][1], { n }),
   );
   const text = parts.join(", ");
+  // German keeps its nouns capitalized; only English is lower-cased after the first word.
+  if (getLang() !== "en") return text;
   return (
     text.charAt(0) +
     text
@@ -135,13 +138,14 @@ function groupLabel(tools: Tool[]) {
 }
 
 function toolTitle(t: Tool) {
-  if (t.kind === "command") return t.where === "mac" ? `On the computer${t.approvedBy ? ` (${t.approvedBy})` : ""}` : "You ran";
+  if (t.kind === "command") return t.where === "mac" ? `${translate(getLang(), "On the computer")}${t.approvedBy ? ` (${t.approvedBy})` : ""}` : translate(getLang(), "You ran");
   if (t.name.startsWith("mcp__"))
     return t.name.replace(/^mcp__/, "").replace(/__/, " · ");
   return t.name;
 }
 
 function ToolRow({ t }: { t: Tool }) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const failed = t.kind === "tool" ? t.isError : t.exitCode !== 0;
   const running = t.kind === "tool" && t.result === undefined;
@@ -168,11 +172,11 @@ function ToolRow({ t }: { t: Tool }) {
         <div className="trow-detail">
           {t.kind === "tool" && <pre>{t.input}</pre>}
           {t.kind === "tool" && t.result !== undefined && (
-            <pre className="out">{t.result || "(no output)"}</pre>
+            <pre className="out">{t.result || tr("(no output)")}</pre>
           )}
           {t.kind === "command" && (
             <pre className="out">
-              {t.secret ? "(output hidden: secret)" : t.output || "(no output)"}
+              {t.secret ? tr("(output hidden: secret)") : t.output || tr("(no output)")}
             </pre>
           )}
         </div>
@@ -185,17 +189,18 @@ function ToolRow({ t }: { t: Tool }) {
  *  itself. Closed it is one line with the sizes; a click shows the summary the agent keeps from now on (the row comes
  *  with the boundary, so a first version of it has no summary yet). */
 function CompactRow({ ev }: { ev: Ev<"compact"> }) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const sizes = (
     <span className="trow-sum">
-      {ev.after === undefined ? `${kTok(ev.before)} tokens` : `${kTok(ev.before)} → ${kTok(ev.after)} tokens`}
+      {ev.after === undefined ? tr("{n} tokens", { n: kTok(ev.before) }) : tr("{before} → {after} tokens", { before: kTok(ev.before), after: kTok(ev.after) })}
     </span>
   );
-  const name = <span className="trow-name">{ev.trigger === "manual" ? "Compacted" : "Auto-compacted"}</span>;
+  const name = <span className="trow-name">{ev.trigger === "manual" ? tr("Compacted") : tr("Auto-compacted")}</span>;
   if (!ev.summary) return <div className="trow compact"><div className="trow-line">{name}{sizes}</div></div>;
   return (
     <div className="trow compact">
-      <button type="button" className="trow-line" onClick={() => setOpen(!open)} data-tip={open ? "Hide the summary" : "Show the summary the agent keeps"}>
+      <button type="button" className="trow-line" onClick={() => setOpen(!open)} data-tip={open ? tr("Hide the summary") : tr("Show the summary the agent keeps")}>
         {name}
         {sizes}
         <span className={open ? "chev down" : "chev"}>
@@ -214,6 +219,7 @@ function CompactRow({ ev }: { ev: Ev<"compact"> }) {
 }
 
 function ToolGroup({ tools, live }: { tools: Tool[]; live: boolean }) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const added = tools.reduce(
     (n, t) => n + (t.kind === "tool" ? (t.added ?? 0) : 0),
@@ -242,7 +248,7 @@ function ToolGroup({ tools, live }: { tools: Tool[]; live: boolean }) {
             {removed > 0 && <span className="del">−{removed}</span>}
           </span>
         )}
-        {failed && <span className="fail-dot" title="A step failed" />}
+        {failed && <span className="fail-dot" title={tr("A step failed")} />}
         {running ? (
           <span className="spin sm" />
         ) : (
@@ -308,10 +314,10 @@ function withRefChips(body: string, refs: Map<number, string>, picks: Map<number
       if (!f) return `[image #${p.n}]`;
       const pick = picks.get(p.n);
       if (pick) {
-        const tip = esc(`Element from the preview: ${pick.selector || pick.what}${pick.source ? ` · ${pick.source}` : ""} · Click to see it`);
+        const tip = esc(`${translate(getLang(), "Element from the preview: {selector}", { selector: pick.selector || pick.what })}${pick.source ? ` · ${pick.source}` : ""} · ${translate(getLang(), "Click to see it")}`);
         return `<span class="img-ref pick-ref" data-n="${p.n}" data-tip="${tip}">${PICK_SVG}${esc(pickName(pick.selector || pick.what))}</span>`;
       }
-      return `<span class="img-ref" data-n="${p.n}" data-tip="Open image #${p.n}"><img src="${mediaSrc(f)}" alt="">image #${p.n}</span>`;
+      return `<span class="img-ref" data-n="${p.n}" data-tip="${esc(translate(getLang(), "Open image #{n}", { n: p.n }))}"><img src="${mediaSrc(f)}" alt="">${esc(translate(getLang(), "image #{n}", { n: p.n }))}</span>`;
     })
     .join("");
 }
@@ -320,7 +326,8 @@ function withRefChips(body: string, refs: Map<number, string>, picks: Map<number
  *  `source` is the quoted message's whole text: its attached images show as a thumbnail on the right, and each
  *  "[image #n]" of the excerpt reads "Image n" with an image icon instead of the raw label. */
 export function QuoteBlock({ quote, source, onClick, onRemove }: { quote: Quote; source?: string; onClick?: () => void; onRemove?: () => void }) {
-  const who = quote.who === "the agent's message" ? "Agent" : quote.who === "my message" ? "You" : quote.who.replace(/'s message$/, "");
+  const tr = useT();
+  const who = quote.who === "the agent's message" ? tr("Agent") : quote.who === "my message" ? tr("You") : quote.who.replace(/'s message$/, "");
   const { files, refs } = splitAttachments(source ?? "");
   const images = files.filter((f) => /\.(png|jpe?g|gif|webp)$/i.test(f));
   const parts = refParts(quote.excerpt);
@@ -337,7 +344,7 @@ export function QuoteBlock({ quote, source, onClick, onRemove }: { quote: Quote;
           ) : (
             <span key={i} className="quote-img">
               <I.image size={13} />
-              Image {p.n}
+              {tr("Image {n}", { n: p.n })}
             </span>
           ),
         )}
@@ -347,7 +354,7 @@ export function QuoteBlock({ quote, source, onClick, onRemove }: { quote: Quote;
   return (
     <div className={`msg-quote${onRemove ? " in-composer" : ""}`}>
       {onClick ? (
-        <button type="button" className="quote-main" onClick={onClick} data-tip="Show this message">
+        <button type="button" className="quote-main" onClick={onClick} data-tip={tr("Show this message")}>
           {inner}
         </button>
       ) : (
@@ -360,7 +367,7 @@ export function QuoteBlock({ quote, source, onClick, onRemove }: { quote: Quote;
         </span>
       )}
       {onRemove && (
-        <button type="button" className="icon-btn sm quote-x" onClick={onRemove} data-tip="Remove the quote · esc" aria-label="Remove the quote">
+        <button type="button" className="icon-btn sm quote-x" onClick={onRemove} data-tip={tr("Remove the quote · esc")} aria-label={tr("Remove the quote")}>
           <I.close />
         </button>
       )}
@@ -397,12 +404,13 @@ function AgentCites({ ev, events, onJump }: { ev: ChatEvent & { text: string }; 
 
 /** The elements a message picked in the preview: one row each (its image number, the element, where it is written). */
 function PickedList({ picks }: { picks: PickedShown[] }) {
+  const tr = useT();
   return (
     <div className="msg-picks">
       {picks.map((p, i) => (
         <div key={i} className="msg-pick" data-tip={[p.selector, p.url].filter(Boolean).join(" · ")}>
           <I.pick />
-          {p.n > 0 && <span className="msg-pick-n">image #{p.n}</span>}
+          {p.n > 0 && <span className="msg-pick-n">{tr("image #{n}", { n: p.n })}</span>}
           <span className="msg-pick-what">{p.what}</span>
           {p.source && <code className="msg-pick-src">{p.source}</code>}
         </div>
@@ -413,6 +421,7 @@ function PickedList({ picks }: { picks: PickedShown[] }) {
 
 /** The person's message: the text, then attached images and videos as previews, other files as names. */
 function UserMsg({ text, author, label, voice, children, onQuote, quoteSource }: { text: string; author?: string; label?: string; voice?: VoiceMeta; children?: ReactNode; onQuote?: (q: Quote) => void; quoteSource?: (q: Quote) => string | undefined }) {
+  useT(); // re-render on a language change (the image chips' texts)
   const { body: withPicks, files, refs } = splitAttachments(text);
   // Elements picked in the preview (picker.ts): a short list under the text, never the block the agent reads.
   const { body: whole, picks } = splitPicks(withPicks);
@@ -478,6 +487,7 @@ function UserMsg({ text, author, label, voice, children, onQuote, quoteSource }:
 /** A preview image downscaled in high quality to the size it shows at (Chrome's own downscale of a big screenshot
  *  into a card is soft). The full file stays for the lightbox. */
 function SharpImg({ src, alt, onOpen }: { src: string; alt: string; onOpen: (from: DOMRect) => void }) {
+  const tr = useT();
   const ref = useRef<HTMLImageElement>(null);
   const [shown, setShown] = useState(src);
   const done = useRef(0);
@@ -520,7 +530,7 @@ function SharpImg({ src, alt, onOpen }: { src: string; alt: string; onOpen: (fro
     };
   }, [src]);
   return (
-    <button type="button" className="media-thumb" onClick={(e) => onOpen((e.currentTarget.querySelector("img") ?? e.currentTarget).getBoundingClientRect())} data-tip="Open full size" aria-label={`Open ${alt} full size`}>
+    <button type="button" className="media-thumb" onClick={(e) => onOpen((e.currentTarget.querySelector("img") ?? e.currentTarget).getBoundingClientRect())} data-tip={tr("Open full size")} aria-label={tr("Open {name} full size", { name: alt })}>
       <img ref={ref} src={shown} alt={alt} onLoad={mediaLoaded} draggable={false} />
       <span className="media-expand" aria-hidden="true">
         <I.expand />
@@ -532,6 +542,7 @@ function SharpImg({ src, alt, onOpen }: { src: string; alt: string; onOpen: (fro
 /** `tiles`: the person's own attachments, a row of small previews (like the composer's) instead of full-width ones.
  * `picked`: the message has elements from the preview; their screenshots (element-<n>.png) show whole, not cut. */
 export function MediaList({ paths, tiles, picked }: { paths: string[]; tiles?: boolean; picked?: boolean }) {
+  const tr = useT();
   const [open, setOpen] = useState<number | null>(null);
   const [from, setFrom] = useState<DOMRect | null>(null);
   if (!paths.length) return null;
@@ -552,7 +563,7 @@ export function MediaList({ paths, tiles, picked }: { paths: string[]; tiles?: b
                 setOpen(i);
               }}
               data-tip={name}
-              aria-label={`Open ${name} full size`}
+              aria-label={tr("Open {name} full size", { name })}
             >
               <img src={mediaSrc(p)} alt={name} onLoad={mediaLoaded} draggable={false} />
             </button>
@@ -596,6 +607,7 @@ export function MediaList({ paths, tiles, picked }: { paths: string[]; tiles?: b
 }
 
 export function LinkChips({ links: all }: { links: Link[] }) {
+  const tr = useT();
   // Artifacts get their own card above.
   const links = all.filter((l) => !isArtifact(l.url));
   if (!links.length) return null;
@@ -603,7 +615,7 @@ export function LinkChips({ links: all }: { links: Link[] }) {
   // person told it to remember. ⌥-click or a right click always asks.
   if (isServerMode()) return <ChoiceChips links={links} />;
   return (
-    <div className="links" data-tip="All links of this task · L">
+    <div className="links" data-tip={tr("All links of this task · L")}>
       {links.map((l) => (
         <a
           key={l.url + l.label}
@@ -623,6 +635,7 @@ export function LinkChips({ links: all }: { links: Link[] }) {
 }
 
 function ChoiceChips({ links }: { links: Link[] }) {
+  const tr = useT();
   const [pick, setPick] = useState<{ link: Link; rect: DOMRect } | null>(null);
   const ask = (link: Link, el: HTMLElement) => setPick({ link, rect: el.getBoundingClientRect() });
   return (
@@ -635,7 +648,7 @@ function ChoiceChips({ links }: { links: Link[] }) {
           rel="noreferrer"
           data-here=""
           className="linkchip"
-          data-tip={`${l.url} · ⌥-click: choose again`}
+          data-tip={`${l.url} · ${tr("⌥-click: choose again")}`}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey) return; // opens on this device, as before
             e.preventDefault();
@@ -694,6 +707,7 @@ export function combineReplies(replies: string[]): string {
 }
 
 export function PickBox({ on, n, keys, onToggle }: { on: boolean; n: number; keys: boolean; onToggle: () => void }) {
+  const tr = useT();
   return (
     <button
       type="button"
@@ -701,8 +715,8 @@ export function PickBox({ on, n, keys, onToggle }: { on: boolean; n: number; key
       role="checkbox"
       aria-checked={on}
       onClick={onToggle}
-      data-tip={`Pick several, then send them together${keys && n <= 9 ? ` · ⇧${n}` : ""}`}
-      aria-label="Pick several, then send them together"
+      data-tip={`${tr("Pick several, then send them together")}${keys && n <= 9 ? ` · ⇧${n}` : ""}`}
+      aria-label={tr("Pick several, then send them together")}
     >
       <span className="todo-box">{on && <I.check />}</span>
     </button>
@@ -722,9 +736,12 @@ export function useExplainKey(keys: boolean, onExplain: (i: number) => void) {
 }
 
 export function ExplainBtn({ n, keys, what, asked, onExplain }: { n: number; keys: boolean; what: "option" | "next step"; asked: boolean; onExplain: () => void }) {
-  const tip = asked ? "Asked. The answer shows above this card" : `Explain this ${what} before you decide. Nothing is picked${keys && n <= 9 ? ` · ⌥${n}` : ""}`;
+  const tr = useT();
+  const tip = asked
+    ? tr("Asked. The answer shows above this card")
+    : `${what === "option" ? tr("Explain this option before you decide. Nothing is picked") : tr("Explain this next step before you decide. Nothing is picked")}${keys && n <= 9 ? ` · ⌥${n}` : ""}`;
   return (
-    <button type="button" className={`opt-explain${asked ? " asked" : ""}`} onClick={onExplain} data-tip={tip} aria-label={`Explain this ${what}`}>
+    <button type="button" className={`opt-explain${asked ? " asked" : ""}`} onClick={onExplain} data-tip={tip} aria-label={what === "option" ? tr("Explain this option") : tr("Explain this next step")}>
       <I.question />
     </button>
   );
@@ -745,14 +762,16 @@ export function useExplained(onExplain: ((i: number) => void) | undefined) {
 }
 
 export function PicksBar({ count, keys, onSend, onClear, what }: { count: number; keys: boolean; onSend: () => void; onClear: () => void; what: string }) {
+  const tr = useT();
   if (!count) return null;
+  const sends = what === "options" ? tr("Sends the {n} picked options together", { n: count }) : what === "next steps" ? tr("Sends the {n} picked next steps together", { n: count }) : `Sends the ${count} picked ${what} together`;
   return (
     <div className="picks-bar">
-      <button type="button" className="btn sm primary" onClick={onSend} data-tip={`Sends the ${count} picked ${what} together${keys ? " · ⇧↵" : ""}`}>
-        Send {count} together {keys && <kbd>⇧↵</kbd>}
+      <button type="button" className="btn sm primary" onClick={onSend} data-tip={`${sends}${keys ? " · ⇧↵" : ""}`}>
+        {tr("Send {n} together", { n: count })} {keys && <kbd>⇧↵</kbd>}
       </button>
-      <button type="button" className="btn sm" onClick={onClear} data-tip="Untick all">
-        Clear
+      <button type="button" className="btn sm" onClick={onClear} data-tip={tr("Untick all")}>
+        {tr("Clear")}
       </button>
     </div>
   );
@@ -760,12 +779,13 @@ export function PicksBar({ count, keys, onSend, onClear, what }: { count: number
 
 /** What a past card was answered with, in one line: the picked option(s) and the note, or the written answer. */
 function AnsweredWith({ ev, answer }: { ev: Ev<"ask">; answer?: CardAnswer }) {
-  if (ev.closed) return <div className="fold-answer muted">No longer needed · {ev.closed}</div>;
+  const tr = useT();
+  if (ev.closed) return <div className="fold-answer muted">{tr("No longer needed")} · {serverText(ev.closed)}</div>;
   if (ev.approval?.done)
     return (
       <div className="fold-answer">
         <span className="fold-pick">
-          <I.check /> Approved with your passkey
+          <I.check /> {tr("Approved with your passkey")}
         </span>
       </div>
     );
@@ -789,7 +809,7 @@ function AnsweredWith({ ev, answer }: { ev: Ev<"ask">; answer?: CardAnswer }) {
       </div>
     );
   // A written answer stays a message of its own, right below the card.
-  return <div className="fold-answer muted">Answered in your message below</div>;
+  return <div className="fold-answer muted">{tr("Answered in your message below")}</div>;
 }
 
 /** A question card that is no longer open (answered or closed): it stays in the chat, folded to the question and what
@@ -810,17 +830,18 @@ export function AskCard({
   /** How the person answered it (cardAnswers). */
   answer?: CardAnswer;
 }) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const ran = runs.filter((r) => r?.exitCode === 0).length;
   if (!open)
     return (
       <div className="card ask faded folded">
-        <button type="button" className="fold-head" onClick={() => setOpen(true)} data-tip="Show the whole card" aria-expanded={false}>
+        <button type="button" className="fold-head" onClick={() => setOpen(true)} data-tip={tr("Show the whole card")} aria-expanded={false}>
           <span className="card-icon">
             <I.question />
           </span>
           <span className="fold-q">{ev.question}</span>
-          {!ev.closed && by && <span className="card-by">Answered by {nameOrYou(by)}</span>}
+          {!ev.closed && by && <span className="card-by">{tr("Answered by {name}", { name: nameOrYou(by) })}</span>}
           <span className="chev">
             <I.chevron />
           </span>
@@ -830,18 +851,18 @@ export function AskCard({
     );
   return (
     <div className="card ask faded unfolded">
-      <button type="button" className="card-head fold-toggle" onClick={() => setOpen(false)} data-tip="Fold the card" aria-expanded={true}>
+      <button type="button" className="card-head fold-toggle" onClick={() => setOpen(false)} data-tip={tr("Fold the card")} aria-expanded={true}>
         <span className="card-icon">
           <I.question />
         </span>
-        {ev.closed ? "No longer needed" : "Asked you"}
-        {!ev.closed && by && <span className="card-by">Answered by {nameOrYou(by)}</span>}
+        {ev.closed ? tr("No longer needed") : tr("Asked you")}
+        {!ev.closed && by && <span className="card-by">{tr("Answered by {name}", { name: nameOrYou(by) })}</span>}
         <span className="chev open">
           <I.chevron />
         </span>
       </button>
       <Md text={ev.question} className="ask-q" />
-      {ev.closed && <div className="ask-closed">{ev.closed}</div>}
+      {ev.closed && <div className="ask-closed">{serverText(ev.closed)}</div>}
       {ev.context && <Md text={ev.context} className="ask-ctx" />}
       {ev.options.some((o) => o.kind !== "remind") && (
         <div className="past-opts">
@@ -859,9 +880,7 @@ export function AskCard({
       {ev.commands.length > 0 && (
         <div className="cmds">
           {ev.commands.length > 1 && (
-            <div className="cmds-head">
-              {ran} of {ev.commands.length} ran
-            </div>
+            <div className="cmds-head">{tr("{n} of {count} ran", { n: ran, count: ev.commands.length })}</div>
           )}
           {ev.commands.map((c, i) => {
             const run = runs[i];
@@ -885,13 +904,13 @@ export function AskCard({
               <div className={`cmd${run ? (ok ? " ok" : " failed") : ""}`} key={c.command + i}>
                 <div className="cmd-label">
                   {c.label}
-                  {c.secret && <span className="badge">secret</span>}
+                  {c.secret && <span className="badge">{tr("secret")}</span>}
                   {run && (
                     <span
                       className={`cmd-state ${ok ? "ok" : "failed"}`}
-                      data-tip={`Last run: exit code ${run.exitCode}`}
+                      data-tip={tr("Last run: exit code {code}", { code: run.exitCode ?? "null" })}
                     >
-                      {ok ? <I.check /> : "✗"} exit {run.exitCode}
+                      {ok ? <I.check /> : "✗"} {tr("exit {code}", { code: run.exitCode ?? "" })}
                     </span>
                   )}
                 </div>
@@ -901,8 +920,8 @@ export function AskCard({
                     type="button"
                     className="icon-btn"
                     onClick={() => navigator.clipboard.writeText(c.command)}
-                    data-tip="Copy"
-                    aria-label="Copy the command"
+                    data-tip={tr("Copy")}
+                    aria-label={tr("Copy the command")}
                   >
                     <I.copy />
                   </button>
@@ -929,6 +948,7 @@ export function headline(md: string): string {
 /** A done card that is no longer open (a reply came after it, a step was picked): it stays in the chat, folded to the
  *  summary's first sentence and the picked step(s) with the person's note; a click shows the whole card. */
 export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const steps = ev.nextSteps ?? [];
   const todos = ev.todos ?? [];
@@ -938,11 +958,11 @@ export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }
   if (!open)
     return (
       <div className="card done faded folded" data-ev={ev.id}>
-        <button type="button" className="fold-head" onClick={() => setOpen(true)} data-tip="Show the whole card" aria-expanded={false}>
+        <button type="button" className="fold-head" onClick={() => setOpen(true)} data-tip={tr("Show the whole card")} aria-expanded={false}>
           <span className="card-icon ok">
             <I.check />
           </span>
-          <span className="fold-q">{headline(ev.summary) || "Done"}</span>
+          <span className="fold-q">{headline(ev.summary) || tr("Done")}</span>
           <span className="chev">
             <I.chevron />
           </span>
@@ -951,22 +971,22 @@ export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }
           <div className="fold-answer">
             {chosenAll.length > 0 && (
               <span className="fold-pick">
-                <I.check /> {chosenAll.map((c) => (c.kind === "new" ? `${c.label} (new task)` : c.label)).join(" · ")}
+                <I.check /> {chosenAll.map((c) => (c.kind === "new" ? tr("{label} (new task)", { label: c.label }) : c.label)).join(" · ")}
               </span>
             )}
             {answer?.note && <span className="fold-note">{answer.note}</span>}
-            {!chosenAll.length && openTodos > 0 && <span className="fold-note">{openTodos === 1 ? "1 to-do open" : `${openTodos} to-dos open`}</span>}
+            {!chosenAll.length && openTodos > 0 && <span className="fold-note">{openTodos === 1 ? tr("1 to-do open") : tr("{n} to-dos open", { n: openTodos })}</span>}
           </div>
         )}
       </div>
     );
   return (
     <div className="card done faded unfolded" data-ev={ev.id}>
-      <button type="button" className="card-head fold-toggle" onClick={() => setOpen(false)} data-tip="Fold the card" aria-expanded={true}>
+      <button type="button" className="card-head fold-toggle" onClick={() => setOpen(false)} data-tip={tr("Fold the card")} aria-expanded={true}>
         <span className="card-icon ok">
           <I.check />
         </span>
-        Done
+        {tr("Done")}
         <span className="chev open">
           <I.chevron />
         </span>
@@ -977,7 +997,7 @@ export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }
       {todos.length > 0 && (
         <div className="todos">
           <div className="next-head">
-            Your to-dos{openTodos ? ` · ${openTodos} open` : " · all done"}
+            {tr("Your to-dos")}{openTodos ? ` · ${tr("{n} open", { n: openTodos })}` : ` · ${tr("all done")}`}
           </div>
           {todos.map((t, i) => (
             <button type="button" key={t.text + i} className={`todo ${t.done ? "done" : ""}`} disabled>
@@ -989,15 +1009,15 @@ export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }
       )}
       {steps.length > 0 && (
         <div className="past-opts">
-          <div className="next-head">Next steps</div>
+          <div className="next-head">{tr("Next steps")}</div>
           {/* The steps as they were offered, not clickable; the picked one(s) ticked (as AskCard's options). */}
           {steps.map((c, i) => (
             <div key={c.label + i} className={`past-opt${picked.includes(i) ? " picked" : ""}`}>
               {picked.includes(i) ? <I.check /> : <span className="past-dot" />}
               <span>
                 {c.label}
-                {c.kind === "new" && <span className="past-kind"> · new task</span>}
-                {c.kind === "remind" && <span className="past-kind"> · reminder</span>}
+                {c.kind === "new" && <span className="past-kind"> · {tr("new task")}</span>}
+                {c.kind === "remind" && <span className="past-kind"> · {tr("reminder")}</span>}
               </span>
             </div>
           ))}
@@ -1016,16 +1036,17 @@ export function DoneCard({ ev, answer }: { ev: Ev<"done">; answer?: DoneAnswer }
 /** The tooltip of an agent's remind button: when, and what happens then. */
 export function remindTip(at: string, reply?: string): string {
   const until = remindAtOf(at);
-  if (until === null) return "This time has passed: pick another one in Remind me";
-  return `Hides this task until ${whenText(until)}; ${reply?.trim() ? "then the agent goes on by itself" : "then it comes back to Needs you"}`;
+  if (until === null) return translate(getLang(), "This time has passed: pick another one in Remind me");
+  return reply?.trim() ? translate(getLang(), "Hides this task until {when}; then the agent goes on by itself", { when: whenAt(until) }) : translate(getLang(), "Hides this task until {when}; then it comes back to Needs you", { when: whenAt(until) });
 }
 
 /** The time of an agent's remind button, with a bell. `bare`: inside a next step's kind tag. */
 export function RemindTag({ at, bare }: { at: string; bare?: boolean }) {
+  const tr = useT();
   const until = remindAtOf(at);
   const body = (
     <>
-      <I.bell /> {until === null ? "Passed" : whenText(until)}
+      <I.bell /> {until === null ? tr("Passed") : whenAt(until)}
     </>
   );
   return bare ? body : <span className="step-kind kind-remind">{body}</span>;
@@ -1061,13 +1082,14 @@ const ACT_ICON: Record<Ev<"activity">["act"], () => ReactNode> = {
 /** "14:05" today, else "21 Nov, 14:05". */
 function actTime(at: number): string {
   const d = new Date(at);
-  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { day: "numeric", month: "short" })}, ${t}`;
+  const t = d.toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString(uiLocale(), { day: "numeric", month: "short" })}, ${t}`;
 }
 
 /** Something done to the task without a message (a split, a merge, a reminder, …): one quiet line, icon + text + time. */
 /** A page the agent opened (`ui` open_artifact / open_browser): title, address, where it opened, Open again. */
 function PageCard({ ev }: { ev: Ev<"activity"> }) {
+  const tr = useT();
   const [menu, setMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const url = ev.url ?? "";
@@ -1085,52 +1107,53 @@ function PageCard({ ev }: { ev: Ev<"activity"> }) {
       <span className="pgc-main">
         <span className="pgc-title">{ev.label || host}</span>
         <span className="pgc-sub">
-          {host}, opened in the {ev.where === "browser" ? "browser" : "preview"} · {actTime(ev.at)}
+          {ev.where === "browser" ? tr("{host}, opened in the browser", { host }) : tr("{host}, opened in the preview", { host })} · {actTime(ev.at)}
         </span>
       </span>
       <button type="button" className="btn sm" onClick={open}>
-        Open
+        {tr("Open")}
       </button>
       <span className="pgc-more">
-        <button type="button" className="icon-btn" aria-label="More" aria-expanded={menu} onClick={() => setMenu((m) => !m)} onBlur={() => setTimeout(() => setMenu(false), 150)}>
+        <button type="button" className="icon-btn" aria-label={tr("More")} aria-expanded={menu} onClick={() => setMenu((m) => !m)} onBlur={() => setTimeout(() => setMenu(false), 150)}>
           <I.more />
         </button>
         {menu && (
           <span className="pgc-menu" role="menu">
             <button type="button" role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => void navigator.clipboard.writeText(url).then(() => { setCopied(true); setMenu(false); setTimeout(() => setCopied(false), 1500); })}>
-              <I.copy /> Copy link
+              <I.copy /> {tr("Copy link")}
             </button>
             <button type="button" role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => { setMenu(false); window.open(url, "_blank", "noreferrer"); }}>
-              <I.external /> Open in a new tab
+              <I.external /> {tr("Open in a new tab")}
             </button>
           </span>
         )}
-        {copied && <span className="pgc-copied">Copied</span>}
+        {copied && <span className="pgc-copied">{tr("Copied")}</span>}
       </span>
     </div>
   );
 }
 
 function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void; taskId: string; events?: ChatEvent[] }) {
+  const tr = useT();
   if (ev.act === "page" && ev.url) return <PageCard ev={ev} />;
-  if (ev.act === "widget" && ev.html) return <WidgetCard id={ev.id} taskId={taskId} title={ev.title ?? "Visual"} html={ev.html} folded={ev.folded} aspect={ev.aspect} at={ev.at} versions={widgetVersions(events ?? [], ev.title ?? "Visual")} />;
+  if (ev.act === "widget" && ev.html) return <WidgetCard id={ev.id} taskId={taskId} title={ev.title ?? tr("Visual")} html={ev.html} folded={ev.folded} aspect={ev.aspect} at={ev.at} versions={widgetVersions(events ?? [], ev.title ?? "Visual")} />;
   const Icon = ACT_ICON[ev.act] ?? I.clock;
   return (
     <div className="act-row" data-act={ev.act}>
       <span className="act-ico"><Icon /></span>
       <span className="act-text">
-        {ev.text}
+        {serverText(ev.text)}
         {ev.ref && (
           <>
             {" "}
-            <button type="button" className="act-link" data-tip="Open this task" onClick={() => onOpenTask?.(ev.ref!.id)}>
-              {ev.ref.title}
+            <button type="button" className="act-link" data-tip={tr("Open this task")} onClick={() => onOpenTask?.(ev.ref!.id)}>
+              {serverText(ev.ref.title)}
             </button>
           </>
         )}
-        {ev.who && <span className="act-who"> {ev.who}</span>}
+        {ev.who && <span className="act-who"> {serverText(ev.who)}</span>}
       </span>
-      <time className="act-time" dateTime={new Date(ev.at).toISOString()} title={new Date(ev.at).toLocaleString()}>
+      <time className="act-time" dateTime={new Date(ev.at).toISOString()} title={new Date(ev.at).toLocaleString(uiLocale())}>
         {actTime(ev.at)}
       </time>
     </div>
@@ -1138,13 +1161,14 @@ function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; o
 }
 
 function OrchestratorNote({ ev }: { ev: Ev<"orchestrator"> }) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const label =
     ev.action === "continue"
-      ? "Orchestrator told the agent to go on"
+      ? tr("Orchestrator told the agent to go on")
       : ev.action === "answer"
-        ? "Orchestrator answered for you"
-        : "Orchestrator: this needs you";
+        ? tr("Orchestrator answered for you")
+        : tr("Orchestrator: this needs you");
   return (
     <div className={`orch ${ev.action}`}>
       <button
@@ -1155,7 +1179,7 @@ function OrchestratorNote({ ev }: { ev: Ev<"orchestrator"> }) {
         <I.orchestrator />
         <span className="orch-words">
           <span className="orch-label">{label}</span>
-          {ev.reason && <span className="orch-reason"> · {ev.reason}</span>}
+          {ev.reason && <span className="orch-reason"> · {serverText(ev.reason)}</span>}
         </span>
         {ev.text && (
           <span className={`chev ${open ? "down" : ""}`}>
@@ -1174,6 +1198,7 @@ const flashNote = (text: string) => window.dispatchEvent(new CustomEvent("taskde
 
 /** The smiley of a message's hover bar: a small row of quick emoji; a click toggles my reaction (reactions.ts). */
 function ReactPicker({ onPick, small }: { onPick: (emoji: string) => void; small?: boolean }) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -1189,13 +1214,13 @@ function ReactPicker({ onPick, small }: { onPick: (emoji: string) => void; small
   }, [open]);
   return (
     <span className="react-pick-wrap" ref={ref}>
-      <button type="button" className={`msg-act${small ? " react-add" : ""}${open ? " on" : ""}`} data-tip="Add a reaction" aria-label="Add a reaction" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className={`msg-act${small ? " react-add" : ""}${open ? " on" : ""}`} data-tip={tr("Add a reaction")} aria-label={tr("Add a reaction")} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <I.react />
       </button>
       {open && (
         <span className="react-pick" role="menu">
           {QUICK_EMOJI.map((e) => (
-            <button key={e} type="button" role="menuitem" aria-label={`React with ${e}`} onClick={() => { setOpen(false); onPick(e); }}>
+            <button key={e} type="button" role="menuitem" aria-label={tr("React with {emoji}", { emoji: e })} onClick={() => { setOpen(false); onPick(e); }}>
               {e}
             </button>
           ))}
@@ -1207,14 +1232,15 @@ function ReactPicker({ onPick, small }: { onPick: (emoji: string) => void; small
 
 /** The reactions under a message: one chip per emoji with its count (a click toggles mine) and a smiley to add one. */
 function ReactionChips({ ev, can, onToggle }: { ev: ChatEvent; can: boolean; onToggle: (emoji: string, on: boolean) => void }) {
+  const tr = useT();
   const chips = reactionChips(ev.reactions, isMultiplayer() ? myId() ?? undefined : undefined);
   if (!chips.length) return null;
   return (
     <div className="react-chips">
       {chips.map((c) => {
-        const who = [c.mine ? "You" : "", c.agent ? "the agent" : "", c.count - (c.mine ? 1 : 0) - (c.agent ? 1 : 0) > 0 ? `${c.count - (c.mine ? 1 : 0) - (c.agent ? 1 : 0)} more` : ""].filter(Boolean).join(", ");
+        const who = [c.mine ? tr("You") : "", c.agent ? tr("the agent") : "", c.count - (c.mine ? 1 : 0) - (c.agent ? 1 : 0) > 0 ? tr("{n} more", { n: c.count - (c.mine ? 1 : 0) - (c.agent ? 1 : 0) }) : ""].filter(Boolean).join(", ");
         return (
-          <button key={c.emoji} type="button" className={`react-chip${c.mine ? " mine" : ""}`} disabled={!can} data-tip={`${who.charAt(0).toUpperCase()}${who.slice(1)} reacted with ${c.emoji}`} onClick={() => onToggle(c.emoji, !c.mine)}>
+          <button key={c.emoji} type="button" className={`react-chip${c.mine ? " mine" : ""}`} disabled={!can} data-tip={tr("{who} reacted with {emoji}", { who: `${who.charAt(0).toUpperCase()}${who.slice(1)}`, emoji: c.emoji })} onClick={() => onToggle(c.emoji, !c.mine)}>
             <span className="react-emoji">{c.emoji}</span>
             <span className="react-n">{c.count}</span>
           </button>
@@ -1231,14 +1257,15 @@ const speakable = (md: string) =>
 
 /** Reads a message aloud with the system voice; a second click stops it. */
 function SpeakBtn({ text }: { text: string }) {
+  const tr = useT();
   const [on, setOn] = useState(false);
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
   return (
     <button
       type="button"
       className={`msg-act${on ? " on" : ""}`}
-      data-tip={on ? "Stop reading" : "Read aloud"}
-      aria-label={on ? "Stop reading" : "Read aloud"}
+      data-tip={on ? tr("Stop reading") : tr("Read aloud")}
+      aria-label={on ? tr("Stop reading") : tr("Read aloud")}
       onClick={() => {
         speechSynthesis.cancel();
         if (on) return setOn(false);
@@ -1255,20 +1282,21 @@ function SpeakBtn({ text }: { text: string }) {
 
 /** Copies text; the icon turns into a check for a moment. */
 export function CopyBtn({ text, tip = "Copy" }: { text: string; tip?: string }) {
+  const tr = useT();
   const [done, setDone] = useState(false);
   return (
     <button
       type="button"
       className="msg-act"
-      data-tip={done ? "Copied" : tip}
-      aria-label={tip}
+      data-tip={done ? tr("Copied") : tr(tip)}
+      aria-label={tr(tip)}
       onClick={() => {
         void navigator.clipboard.writeText(text).then(
           () => {
             setDone(true);
             setTimeout(() => setDone(false), 1200);
           },
-          () => flashNote("Could not copy"),
+          () => flashNote(tr("Could not copy")),
         );
       }}
     >
@@ -1290,8 +1318,11 @@ const short = (text: string, n = 70) => {
 };
 
 const CHOICES = [
+  // i18n-ignore: translated where shown (RewindDialog)
   { key: "1", code: true, conversation: true, label: "Restore code and conversation", tip: "Undo the file changes and go back in the chat" },
+  // i18n-ignore
   { key: "2", code: false, conversation: true, label: "Restore conversation only", tip: "Go back in the chat; keep the files as they are now" },
+  // i18n-ignore
   { key: "3", code: true, conversation: false, label: "Restore code only", tip: "Undo the file changes; keep the chat" },
 ] as const;
 
@@ -1306,6 +1337,8 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
   onClose: () => void;
   onRestored: (text: string, conversation: boolean) => void;
 }) {
+  const tr = useT();
+  const tn = useTN();
   const list = useMemo(() => events.filter((e) => canRewind(task, e)).reverse(), [events, task]);
   const [picked, setPicked] = useState<string | null>(start);
   const [cursor, setCursor] = useState(0);
@@ -1377,22 +1410,24 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
 
   const files = preview?.files;
   const filesText = !preview
-    ? "Checking the files…"
+    ? tr("Checking the files…")
     : files?.canRewind
       ? files.filesChanged?.length
-        ? `${files.filesChanged.length} file${files.filesChanged.length === 1 ? "" : "s"} changed since then`
-        : "No file changes since then"
-      : `Code: ${files?.error ?? "cannot restore"}`;
+        ? files.filesChanged.length === 1
+          ? tr("1 file changed since then")
+          : tr("{n} files changed since then", { n: files.filesChanged.length })
+        : tr("No file changes since then")
+      : tr("Code: {error}", { error: files?.error ?? tr("cannot restore") });
 
   return (
     <div className="scrim" onMouseDown={() => !busy && onClose()}>
-      <div className="dialog rewind" role="dialog" aria-label="Rewind" onMouseDown={(e) => e.stopPropagation()}>
-        <h2>Rewind</h2>
+      <div className="dialog rewind" role="dialog" aria-label={tr("Rewind")} onMouseDown={(e) => e.stopPropagation()}>
+        <h2>{tr("Rewind")}</h2>
         {!picked ? (
           <>
-            <p className="dialog-lede">Go back to before one of your messages. <kbd>↑</kbd> <kbd>↓</kbd> to choose, <kbd>↵</kbd> to pick, <kbd>esc</kbd> to close.</p>
+            <p className="dialog-lede">{tn("Go back to before one of your messages. {updown} to choose, {enter} to pick, {esc} to close.", { updown: <><kbd>↑</kbd> <kbd>↓</kbd></>, enter: <kbd>↵</kbd>, esc: <kbd>esc</kbd> })}</p>
             {list.length === 0 ? (
-              <p className="rw-empty">No message to rewind to yet. Messages sent before this update, and messages the agent has not read yet, cannot be rewound.</p>
+              <p className="rw-empty">{tr("No message to rewind to yet. Messages sent before this update, and messages the agent has not read yet, cannot be rewound.")}</p>
             ) : (
               <div className="rw-list">
                 {list.map((m, i) => (
@@ -1404,7 +1439,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
                     onClick={() => setPicked(m.id)}
                   >
                     <span className="rw-text">{short(m.text, 110)}</span>
-                    <span className="rw-time">{new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                    <span className="rw-time">{new Date(m.at).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" })}</span>
                   </button>
                 ))}
               </div>
@@ -1412,7 +1447,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
           </>
         ) : (
           <>
-            <p className="dialog-lede">To before “{ev ? short(ev.text) : "this message"}”</p>
+            <p className="dialog-lede">{tr("To before “{text}”", { text: ev ? short(ev.text) : tr("this message") })}</p>
             <div className="rw-facts">
               <div>
                 {filesText}
@@ -1428,14 +1463,16 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
                   {files.filesChanged.slice(0, 8).map((f) => (
                     <li key={f} title={f}>{tildify(f)}</li>
                   ))}
-                  {files.filesChanged.length > 8 && <li>and {files.filesChanged.length - 8} more</li>}
+                  {files.filesChanged.length > 8 && <li>{tr("and {n} more", { n: files.filesChanged.length - 8 })}</li>}
                 </ul>
               )}
               {preview && (
                 <div>
                   {preview.conversation.ok
-                    ? `${preview.conversation.later} later item${preview.conversation.later === 1 ? "" : "s"} leave the chat`
-                    : `Conversation: ${preview.conversation.error ?? "cannot rewind"}`}
+                    ? preview.conversation.later === 1
+                      ? tr("1 later item leave the chat")
+                      : tr("{n} later items leave the chat", { n: preview.conversation.later })
+                    : tr("Conversation: {error}", { error: preview.conversation.error ?? tr("cannot rewind") })}
                 </div>
               )}
             </div>
@@ -1446,20 +1483,20 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
                   type="button"
                   className="btn rw-choice"
                   disabled={busy || !allowed(c)}
-                  data-tip={c.tip}
+                  data-tip={tr(c.tip)}
                   onClick={() => void run(c)}
                 >
-                  <kbd>{c.key}</kbd> {c.label}
+                  <kbd>{c.key}</kbd> {tr(c.label)}
                 </button>
               ))}
             </div>
-            {task.busy && <p className="rw-note">The agent is working: rewind stops it first.</p>}
+            {task.busy && <p className="rw-note">{tr("The agent is working: rewind stops it first.")}</p>}
           </>
         )}
         {error && <div className="note danger">{error}</div>}
         <div className="rw-foot">
           <button type="button" className="btn ghost sm" onClick={onClose} disabled={busy}>
-            Cancel <kbd>esc</kbd>
+            {tr("Cancel")} <kbd>esc</kbd>
           </button>
         </div>
       </div>
@@ -1523,6 +1560,7 @@ export function Chat(props: {
   /** Shown right under the header: a Bot's stat tiles (web/Bots.tsx). */
   top?: ReactNode;
 }) {
+  const tr = useT();
   const { task, events, composerRef } = props;
   const actions = useContext(TaskActions);
   const { providers } = useModels();
@@ -1660,7 +1698,7 @@ export function Chat(props: {
       const all = quotableRef.current;
       const last = [...all].reverse().find((e) => e.kind === "assistant") ?? all[all.length - 1];
       if (last) startQuoteRef.current(last);
-      else flashNote("No message to reply to yet");
+      else flashNote(tr("No message to reply to yet"));
     };
     window.addEventListener(QUOTE_MSG, on);
     return () => window.removeEventListener(QUOTE_MSG, on);
@@ -1689,7 +1727,7 @@ export function Chat(props: {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l" && quoteSelection()) e.preventDefault();
     };
     const onEvent = () => {
-      if (!quoteSelection()) flashNote("Select text in one message first");
+      if (!quoteSelection()) flashNote(tr("Select text in one message first"));
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener(QUOTE_SELECTION, onEvent);
@@ -1737,7 +1775,7 @@ export function Chat(props: {
   };
   const jumpToQuote = (q: Quote) => {
     const src = sourceOf(quotable, q);
-    if (!src || !scrollToEvent(src.id)) flashNote("That message is no longer in this chat");
+    if (!src || !scrollToEvent(src.id)) flashNote(tr("That message is no longer in this chat"));
   };
   // A long chat paints its end first, so the task opens at once; the rest follows right after the first frame.
   const [full, setFull] = useState(false);
@@ -1799,7 +1837,7 @@ export function Chat(props: {
       } catch {
         // storage blocked
       }
-      flashNote("Forked into a new task");
+      flashNote(tr("Forked into a new task"));
       // The new task reaches the list over the socket; open it as soon as it is there.
       let tries = 0;
       const open = () => {
@@ -1987,7 +2025,7 @@ export function Chat(props: {
     if (own) return runSlash(own.slash, own.args);
     // A command for the agent's Claude Code runs only between turns and answers no card.
     const command = !asking && isAgentCommand(draft.trim(), task.commands);
-    if (command && task.busy) return flashNote("The agent is working: send the command when it is done");
+    if (command && task.busy) return flashNote(tr("The agent is working: send the command when it is done"));
     const typed = withQuote(draft.trim(), quote);
     // Sending keeps the reply box open and focused, so the next message can follow at once; esc leaves it. A reply that
     // decides a waiting task closes it instead (App's `decided`), so → (Next task) and the other keys work at once.
@@ -2068,7 +2106,7 @@ export function Chat(props: {
       setSlashOff(`/${s.name}`);
       return;
     }
-    if (s.run.kind === "agent" && task.busy) return flashNote("The agent is working: send the command when it is done");
+    if (s.run.kind === "agent" && task.busy) return flashNote(tr("The agent is working: send the command when it is done"));
     if (s.run.kind === "agent") {
       props.onCloseComposer();
       setDraft("");
@@ -2080,10 +2118,10 @@ export function Chat(props: {
 
   // Compact the session now (⇧C, the button): the session summarizes the conversation and goes on from the summary.
   const compactNow = useCallback(() => {
-    if (task.busy) return flashNote("The agent is working: compact it when it is done");
+    if (task.busy) return flashNote(tr("The agent is working: compact it when it is done"));
     api
       .compact(task.id)
-      .then(() => flashNote("Compacting the session…"))
+      .then(() => flashNote(tr("Compacting the session…")))
       .catch((e: Error) => flashNote(e.message));
   }, [task.id, task.busy]);
 
@@ -2129,15 +2167,15 @@ export function Chat(props: {
                     const w = workingText(`${task.id}:${task.turnStartedAt ?? 0}`, Math.max(0, now - (task.turnStartedAt ?? now)), nowLine(task)?.text);
                     return (
                       <span key={w.slot} className={`work-text${w.info ? " info" : ""}`} title={w.info ? w.text : undefined}>
-                        {w.text}
+                        {w.info ? w.text : tr(w.text)}
                       </span>
                     );
                   })()
                 : explaining
-                  ? "Explaining"
+                  ? tr("Explaining")
                   : task.pending === "ask" || task.pending === "done"
-                    ? "Still running in the background"
-                  : "Answering"}
+                    ? tr("Still running in the background")
+                  : tr("Answering")}
             </span>
             {task.turnStartedAt && (
               <span className="muted">
@@ -2150,21 +2188,21 @@ export function Chat(props: {
               data-hint="stop"
               onClick={() => actions.stop(task)}
             >
-              Stop <kbd>X</kbd>
+              {tr("Stop")} <kbd>X</kbd>
             </button>
           </div>
         )}
         {canResume(task) && task.status !== "archived" && (
           <div className="working resume-line">
-            <span className="muted">{task.pending === "error" ? "The agent stopped after an error" : "The agent stopped"}</span>
-            <button type="button" className="link-btn" onClick={() => actions.resume(task)} data-tip="Let the agent go on where it stopped · X">
-              Resume <kbd>X</kbd>
+            <span className="muted">{task.pending === "error" ? tr("The agent stopped after an error") : tr("The agent stopped")}</span>
+            <button type="button" className="link-btn" onClick={() => actions.resume(task)} data-tip={tr("Let the agent go on where it stopped · X")}>
+              {tr("Resume")} <kbd>X</kbd>
             </button>
           </div>
         )}
         {!task.busy && task.status === "working" && (
           <div className="working">
-            <span className="muted">{task.placeWait ? "Waiting for room…" : "Waiting for the orchestrator…"}</span>
+            <span className="muted">{task.placeWait ? tr("Waiting for room…") : tr("Waiting for the orchestrator…")}</span>
           </div>
         )}
     </>
@@ -2172,8 +2210,8 @@ export function Chat(props: {
   const withMark = (it: Item): ReactNode =>
     !props.setupSession && itemKey(it) === markKey ? (
       <Fragment key={`new-${itemKey(it)}`}>
-        <div className="new-mark" role="separator" aria-label="New since you last looked">
-          <span>New</span>
+        <div className="new-mark" role="separator" aria-label={tr("New since you last looked")}>
+          <span>{tr("New")}</span>
         </div>
         {renderItem(it)}
       </Fragment>
@@ -2205,11 +2243,11 @@ export function Chat(props: {
         <div className="msg-line">
         {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
           <div className="queued-tools">
-            <button type="button" className="msg-act" onClick={() => editQueued(ev)} data-tip="Edit: back into the reply box, out of the queue" aria-label="Edit">
+            <button type="button" className="msg-act" onClick={() => editQueued(ev)} data-tip={tr("Edit: back into the reply box, out of the queue")} aria-label={tr("Edit")}>
               <I.pencil />
             </button>
             <CopyBtn text={splitQuote(bodyOf(ev.text)).body.trim()} />
-            <button type="button" className="msg-act" onClick={() => cancelQueued(ev.id)} data-tip="Delete: take this message back before the agent reads it" aria-label="Delete">
+            <button type="button" className="msg-act" onClick={() => cancelQueued(ev.id)} data-tip={tr("Delete: take this message back before the agent reads it")} aria-label={tr("Delete")}>
               <I.close />
             </button>
           </div>
@@ -2220,46 +2258,46 @@ export function Chat(props: {
           text={ev.explain ? explainText(ev.text) : ev.text}
           voice={ev.voice}
           author={isMultiplayer() && ev.by === "person" ? authorOf(ev, task) : undefined}
-          label={ev.by === "coordinator" ? (isMultiplayer() && ev.person && ev.person !== task.owner ? `from ${personName(ev.person)}’s Coordinator` : "from Coordinator") : undefined}
+          label={ev.by === "coordinator" ? (isMultiplayer() && ev.person && ev.person !== task.owner ? tr("from {name}’s Coordinator", { name: personName(ev.person) }) : tr("from Coordinator")) : undefined}
         >
-          {ev.mode === "wait" && !ev.explain && <span className="msg-mode">question only</span>}
+          {ev.mode === "wait" && !ev.explain && <span className="msg-mode">{tr("question only")}</span>}
         </UserMsg>
         </div>
         <ReactionChips ev={ev} can={canReact} onToggle={(e, on) => react(ev.id, e, on)} />
         {replies[ev.id] && (
-          <button type="button" className="msg-replies" onClick={() => scrollToEvent(replies[ev.id][0])} data-tip="Show the agent's answer">
-            {replies[ev.id].length === 1 ? "1 reply" : `${replies[ev.id].length} replies`}
+          <button type="button" className="msg-replies" onClick={() => scrollToEvent(replies[ev.id][0])} data-tip={tr("Show the agent's answer")}>
+            {replies[ev.id].length === 1 ? tr("1 reply") : tr("{n} replies", { n: replies[ev.id].length })}
           </button>
         )}
         {ev.local && (
           <div className="msg-actions show">
-            <span className="msg-queued" data-tip="Shown now; it reaches the server in the background">Sending</span>
+            <span className="msg-queued" data-tip={tr("Shown now; it reaches the server in the background")}>{tr("Sending")}</span>
           </div>
         )}
         {ev.queued && (ev.sendingNow || sendingNow.has(ev.id)) && (
-          <span className="queued-send busy" data-tip="The agent's current step is being stopped; it reads this at once">Sending now…</span>
+          <span className="queued-send busy" data-tip={tr("The agent's current step is being stopped; it reads this at once")}>{tr("Sending now…")}</span>
         )}
         {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
-          <button type="button" className="queued-send" onClick={() => sendNow(ev.id)} data-tip="Queued: the agent reads it at its next step. Send now stops its current step and sends this at once">
-            Send now
+          <button type="button" className="queued-send" onClick={() => sendNow(ev.id)} data-tip={tr("Queued: the agent reads it at its next step. Send now stops its current step and sends this at once")}>
+            {tr("Send now")}
           </button>
         )}
         {!ev.queued && (
         <div className="msg-toolbar">
           {canReact && !ev.local && <ReactPicker onPick={(e) => react(ev.id, e, !reactionChips(ev.reactions, isMultiplayer() ? myId() ?? undefined : undefined).some((c) => c.emoji === e && c.mine))} />}
           {canQuote(ev) && (
-            <button type="button" className="msg-act" data-hint="quote" onClick={() => startQuote(ev)} data-tip="Reply to this message (A quotes the agent's last)" aria-label="Reply to this message">
+            <button type="button" className="msg-act" data-hint="quote" onClick={() => startQuote(ev)} data-tip={tr("Reply to this message (A quotes the agent's last)")} aria-label={tr("Reply to this message")}>
               <I.reply />
             </button>
           )}
           <CopyBtn text={splitQuote(bodyOf(ev.text)).body.trim()} />
           {live && canRewind(task, ev) && (
-            <button type="button" className="msg-act" onClick={() => setRewindAt(ev.id)} data-tip="Rewind to before this message (⇧R)" aria-label="Rewind">
+            <button type="button" className="msg-act" onClick={() => setRewindAt(ev.id)} data-tip={tr("Rewind to before this message (⇧R)")} aria-label={tr("Rewind")}>
               <I.rewind />
             </button>
           )}
           {ev.by === "person" && !ev.queued && !ev.local && isMine(task) && !task.incognito && (
-            <button type="button" className="msg-act" onClick={() => void fork(ev.id)} data-tip="Fork: a new task with the conversation before this message" aria-label="Fork">
+            <button type="button" className="msg-act" onClick={() => void fork(ev.id)} data-tip={tr("Fork: a new task with the conversation before this message")} aria-label={tr("Fork")}>
               <I.fork />
             </button>
           )}
@@ -2270,25 +2308,25 @@ export function Chat(props: {
     case "assistant":
       return (
         <div key={ev.id} className="msg-agent-wrap" data-ev={ev.id}>
-          <AgentCites ev={ev} events={events ?? []} onJump={(id) => scrollToEvent(id) || flashNote("That message is no longer in this chat")} />
+          <AgentCites ev={ev} events={events ?? []} onJump={(id) => scrollToEvent(id) || flashNote(tr("That message is no longer in this chat"))} />
           <Md text={splitCite(ev.text).body} className="msg-agent" onRun={runBlock} />
           <ArtifactCards items={artifactsIn([], ev.text)} />
           {ev.id === replyArchiveId && (
-            <button type="button" className="reply-archive" data-hint="archive" onClick={props.onArchive} data-tip={task.workflow?.jobs.length ? "Send this task back to Scheduled; its runs go on · E" : "Archive this task · E"}>
-              <I.archive /> {archiveLabel(task)} <kbd>E</kbd>
+            <button type="button" className="reply-archive" data-hint="archive" onClick={props.onArchive} data-tip={task.workflow?.jobs.length ? tr("Send this task back to Scheduled; its runs go on · E") : tr("Archive this task · E")}>
+              <I.archive /> {tr(archiveKey(task))} <kbd>E</kbd>
             </button>
           )}
           <ReactionChips ev={ev} can={canReact} onToggle={(e, on) => react(ev.id, e, on)} />
           <div className="msg-actions agent">
             <CopyBtn text={splitCite(ev.text).body} />
             {canQuote(ev) && (
-              <button type="button" className="msg-act" data-hint="quote" onClick={() => startQuote(ev)} data-tip="Reply to this message · A" aria-label="Reply to this message">
+              <button type="button" className="msg-act" data-hint="quote" onClick={() => startQuote(ev)} data-tip={tr("Reply to this message · A")} aria-label={tr("Reply to this message")}>
                 <I.reply />
               </button>
             )}
             {canReact && <ReactPicker onPick={(e) => react(ev.id, e, !reactionChips(ev.reactions, isMultiplayer() ? myId() ?? undefined : undefined).some((c) => c.emoji === e && c.mine))} />}
             <SpeakBtn text={ev.text} />
-            <span className="msg-time" data-tip={new Date(ev.at).toLocaleString()}>{ago(ev.at)}</span>
+            <span className="msg-time" data-tip={new Date(ev.at).toLocaleString(uiLocale())}>{ago(ev.at)}</span>
           </div>
         </div>
       );
@@ -2307,7 +2345,7 @@ export function Chat(props: {
     case "status":
       return (
         <div key={ev.id} className="sysline">
-          {ev.text}
+          {serverText(ev.text)}
         </div>
       );
     case "slash":
@@ -2321,7 +2359,7 @@ export function Chat(props: {
     case "error":
       return (
         <div key={ev.id} className="note danger">
-          {ev.text}
+          {serverText(ev.text)}
         </div>
       );
     default:
@@ -2352,9 +2390,9 @@ export function Chat(props: {
       {files.overlay}
       <header className="chat-head">
         {props.onBack && (
-          <button type="button" className="phone-back" onClick={props.onBack} aria-label="Back to the tasks">
+          <button type="button" className="phone-back" onClick={props.onBack} aria-label={tr("Back to the tasks")}>
             <I.back />
-            <span>Tasks</span>
+            <span>{tr("Tasks")}</span>
           </button>
         )}
         <div className="chat-title">
@@ -2380,15 +2418,15 @@ export function Chat(props: {
               className={`title-btn${titleOpen ? " open" : ""}`}
               // Phone: the topic shows one line with "…"; a tap shows all of it (rename stays on wider screens).
               onClick={() => (props.onBack ? setTitleOpen((v) => !v) : canDo(task, "rename") && setRenaming(true))}
-              data-tip={tipFor(task, "rename", "Rename")}
+              data-tip={tipFor(task, "rename", tr("Rename"))}
             >
               {task.channel === "whatsapp" && <span className="title-face"><BotFace face="g:smile:green" /></span>}
               {task.channel !== "whatsapp" && task.bot && parseFace(task.bot.face) && <span className="title-face"><BotFace face={task.bot.face} /></span>}
-              {task.channel === "whatsapp" ? "Personal Assistant" : withFace(task.title, task.bot)}
+              {task.channel === "whatsapp" ? tr("Personal Assistant") : withFace(serverText(task.title), task.bot)}
             </button>
           )}
           {task.bot && task.channel !== "whatsapp" && !task.title.includes(task.bot.name) && (
-            <span className="chip bot-chip" title={`Bot: ${task.bot.name}`}>
+            <span className="chip bot-chip" title={tr("Bot: {name}", { name: task.bot.name })}>
               <span className="chip-text">{task.bot.name}</span>
             </span>
           )}
@@ -2399,23 +2437,23 @@ export function Chat(props: {
                 <i className="now-dot" />
                 <span className="chip-text">
                   {nl.text}
-                  {nl.of ? ` · step ${nl.step} of ${nl.of}` : ""}
+                  {nl.of ? ` · ${tr("step {n} of {of}", { n: nl.step ?? "", of: nl.of })}` : ""}
                 </span>
               </span>
             );
           })()}
           {task.placeWait && (
-            <span className="chip wait-chip" title={`Waiting for room: ${task.placeWait.reason}`}>
-              <span className="chip-text">Waiting for room</span>
-              <button type="button" className="wait-start" onClick={() => void api.startNow(task.id).catch(() => {})} data-tip="Start now on this server · S">
-                Start now
+            <span className="chip wait-chip" title={tr("Waiting for room: {reason}", { reason: task.placeWait.reason })}>
+              <span className="chip-text">{tr("Waiting for room")}</span>
+              <button type="button" className="wait-start" onClick={() => void api.startNow(task.id).catch(() => {})} data-tip={tr("Start now on this server · S")}>
+                {tr("Start now")}
               </button>
             </span>
           )}
           {isMultiplayer() && task.owner && !isMine(task) && (
-            <span className="chip owner-chip" title={`${personName(task.owner)}’s task: you can read, reply, answer and stop it`}>
+            <span className="chip owner-chip" title={tr("{name}’s task: you can read, reply, answer and stop it", { name: personName(task.owner) })}>
               <Avatar person={task.owner} size={16} />
-              <span className="chip-text">{personName(task.owner)}’s task</span>
+              <span className="chip-text">{tr("{name}’s task", { name: personName(task.owner) })}</span>
             </span>
           )}
           {props.parent && (
@@ -2423,16 +2461,16 @@ export function Chat(props: {
               type="button"
               className="chip chip-link"
               onClick={() => props.onOpenTask?.(props.parent!.id)}
-              data-tip="Open the task that started this one"
+              data-tip={tr("Open the task that started this one")}
             >
               <I.repeat />
-              <span className="chip-text">started by {props.parent.title}</span>
+              <span className="chip-text">{tr("started by {title}", { title: props.parent.title })}</span>
             </button>
           )}
           {task.incognito && (
-            <span className="chip incognito" data-tip="Incognito: the agent runs in an empty box. It knows nothing of you, your files, your memory or this server; it has no connectors and no Taskdesk tools.">
+            <span className="chip incognito" data-tip={tr("Incognito: the agent runs in an empty box. It knows nothing of you, your files, your memory or this server; it has no connectors and no Taskdesk tools.")}>
               <I.incognito />
-              <span className="chip-text">Incognito</span>
+              <span className="chip-text">{tr("Incognito")}</span>
             </span>
           )}
         </div>
@@ -2444,15 +2482,15 @@ export function Chat(props: {
                 type="button"
                 className="sub-chip"
                 onClick={props.onTogglePanel}
-                data-tip="Show subagents in the details panel · ⌘\\"
+                data-tip={tr("Show subagents in the details panel · ⌘\\")}
               >
                 <span className="spin sm" />
-                {n} {n === 1 ? "subagent" : "subagents"}
+                {n === 1 ? tr("{n} subagent", { n }) : tr("{n} subagents", { n })}
               </button>
             ) : null;
           })()}
           {props.onServerBrowser && (
-            <button type="button" className="icon-btn phone-only" onClick={props.onServerBrowser} aria-label="Server browser">
+            <button type="button" className="icon-btn phone-only" onClick={props.onServerBrowser} aria-label={tr("Server browser")}>
               <I.server />
             </button>
           )}
@@ -2461,18 +2499,18 @@ export function Chat(props: {
               type="button"
               className="chip chip-link preview-chip"
               onClick={props.onReopenPreview}
-              data-tip="Open the preview again · V"
-              aria-label="Open the preview again"
+              data-tip={tr("Open the preview again · V")}
+              aria-label={tr("Open the preview again")}
             >
               <I.artifact />
-              <span className="chip-text">{props.closedPreview.label || "Preview"}</span>
+              <span className="chip-text">{props.closedPreview.label || tr("Preview")}</span>
             </button>
           )}
           {/* Quick actions as buttons while the header has room (CSS container query); the menu has them too. */}
           <div className="head-quick">
             {props.next && (
-              <button type="button" className="next-btn" onClick={props.next.run} data-tip={`Next task · ${props.next.left} more need you · ${props.next.keys}`}>
-                Next <kbd>{props.next.keys}</kbd>
+              <button type="button" className="next-btn" onClick={props.next.run} data-tip={`${tr("Next task · {n} more need you", { n: props.next.left })} · ${props.next.keys}`}>
+                {tr("Next##step")} <kbd>{props.next.keys}</kbd>
               </button>
             )}
             {task.status !== "archived" && (
@@ -2481,9 +2519,9 @@ export function Chat(props: {
                 className="icon-btn"
                 onClick={props.onRemindCustom}
                 disabled={!canDo(task, "remind")}
-                data-tip={tipFor(task, "remind", "Later: hide until a time · H")}
+                data-tip={tipFor(task, "remind", tr("Later: hide until a time · H"))}
                 data-hint="later"
-                aria-label="Later"
+                aria-label={tr("Later")}
               >
                 <I.clock />
               </button>
@@ -2494,13 +2532,13 @@ export function Chat(props: {
               onClick={props.onArchive}
               disabled={!canDo(task, task.status === "archived" ? "unarchive" : "archive")}
               data-hint={task.status === "archived" ? undefined : "archive"}
-              data-tip={tipFor(task, task.status === "archived" ? "unarchive" : "archive", task.status === "archived" ? "Unarchive · E" : `${archiveLabel(task)} · E`)}
-              aria-label={task.status === "archived" ? "Unarchive" : archiveLabel(task)}
+              data-tip={tipFor(task, task.status === "archived" ? "unarchive" : "archive", task.status === "archived" ? tr("Unarchive · E") : `${tr(archiveKey(task))} · E`)}
+              aria-label={task.status === "archived" ? tr("Unarchive") : tr(archiveKey(task))}
             >
               <I.archive />
             </button>
             {props.onServerBrowser && (
-              <button type="button" className="icon-btn" onClick={props.onServerBrowser} data-tip="Server browser · ⇧B" aria-label="Server browser">
+              <button type="button" className="icon-btn" onClick={props.onServerBrowser} data-tip={tr("Server browser · ⇧B")} aria-label={tr("Server browser")}>
                 <I.server />
               </button>
             )}
@@ -2508,8 +2546,8 @@ export function Chat(props: {
               type="button"
               className={`icon-btn ${props.panelOpen ? "on" : ""}`}
               onClick={props.onTogglePanel}
-              data-tip="Details panel · ⌘\\"
-              aria-label="Details panel"
+              data-tip={tr("Details panel · ⌘\\")}
+              aria-label={tr("Details panel")}
               aria-pressed={props.panelOpen}
             >
               <I.panel />
@@ -2517,25 +2555,25 @@ export function Chat(props: {
           </div>
           <HeadMenu
             items={[
-              ...(props.next ? [{ icon: I.forward, label: `Next task · ${props.next.left} more need you`, keys: props.next.keys, run: props.next.run }] : []),
-              ...(task.status !== "archived" ? [{ icon: I.clock, label: "Later…", keys: "H", run: props.onRemindCustom, off: !canDo(task, "remind") }] : []),
+              ...(props.next ? [{ icon: I.forward, label: tr("Next task · {n} more need you", { n: props.next.left }), keys: props.next.keys, run: props.next.run }] : []),
+              ...(task.status !== "archived" ? [{ icon: I.clock, label: tr("Later…"), keys: "H", run: props.onRemindCustom, off: !canDo(task, "remind") }] : []),
               {
                 icon: task.status === "archived" ? I.unarchive : I.archive,
-                label: task.status === "archived" ? "Unarchive" : archiveLabel(task),
+                label: task.status === "archived" ? tr("Unarchive") : tr(archiveKey(task)),
                 keys: "E",
                 run: props.onArchive,
                 off: !canDo(task, task.status === "archived" ? "unarchive" : "archive"),
               },
-              { icon: I.panel, label: props.panelOpen ? "Hide details" : "Details: folder, model, files", keys: "⌘\\", run: props.onTogglePanel },
+              { icon: I.panel, label: props.panelOpen ? tr("Hide details") : tr("Details: folder, model, files"), keys: "⌘\\", run: props.onTogglePanel },
               // An incognito task has no folder on the server: no terminal, no Claude Code TUI (server/incognito.ts).
               ...(!task.incognito
                 ? [
-                    { icon: I.terminal, label: "Terminal in the task folder", keys: "T", run: props.onShell, off: !canDo(task, "terminal") },
-                    { icon: I.code, label: "Open in Claude Code", hint: "stops the background run", run: props.onOpenClaude, off: !canDo(task, "open-claude") },
+                    { icon: I.terminal, label: tr("Terminal in the task folder"), keys: "T", run: props.onShell, off: !canDo(task, "terminal") },
+                    { icon: I.code, label: tr("Open in Claude Code"), hint: tr("stops the background run"), run: props.onOpenClaude, off: !canDo(task, "open-claude") },
                   ]
                 : []),
-              ...(props.onServerBrowser ? [{ icon: I.globe, label: "Server browser", keys: "⇧B", run: props.onServerBrowser }] : []),
-              { icon: I.pencil, label: "Rename", run: () => setRenaming(true), off: !canDo(task, "rename") },
+              ...(props.onServerBrowser ? [{ icon: I.globe, label: tr("Server browser"), keys: "⇧B", run: props.onServerBrowser }] : []),
+              { icon: I.pencil, label: tr("Rename"), run: () => setRenaming(true), off: !canDo(task, "rename") },
             ]}
           />
         </div>
@@ -2617,12 +2655,12 @@ export function Chat(props: {
             <div className="limit-banner">
               <span>
                 {task.limitLogin
-                  ? "The Claude login expired. Sign in again (or switch the account), then reply to go on."
+                  ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
                   : creditOffers.length > 0
-                    ? "Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account."
+                    ? tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.")
                     : task.provider && task.provider !== "claude"
-                      ? `${currentProviderName} hit its usage limit. Switch the account or provider and the task goes on.`
-                      : "The Claude account hit its usage limit. Switch the account and the task goes on."}
+                      ? tr("{provider} hit its usage limit. Switch the account or provider and the task goes on.", { provider: currentProviderName })
+                      : tr("The Claude account hit its usage limit. Switch the account and the task goes on.")}
               </span>
               <div className="limit-banner-acts">
                 {fallbackOffers.map((p, i) => {
@@ -2636,14 +2674,14 @@ export function Chat(props: {
                       onClick={() => {
                         setSwitchingTo(p.id);
                         const was = { provider: task.provider ?? "claude", model: task.model ?? "" };
-                        record(`Switched to ${p.name ?? p.id}`, () => api.setModel(task.id, was.provider, was.model));
+                        record(tr("Switched to {name}", { name: p.name ?? p.id }), () => api.setModel(task.id, was.provider, was.model));
                         void api.setModel(task.id, p.id, "").catch((e) => {
                           setSwitchingTo(null);
                           flashNote((e as Error).message);
                         });
                       }}
                     >
-                      {switchingTo === p.id ? `Switching to ${p.name}…` : `Continue on ${p.name}${bal ? ` (${bal})` : ""}`}
+                      {switchingTo === p.id ? tr("Switching to {name}…", { name: p.name }) : `${tr("Continue on {name}", { name: p.name })}${bal ? ` (${bal})` : ""}`}
                     </button>
                   );
                 })}
@@ -2653,7 +2691,7 @@ export function Chat(props: {
                   disabled={switchingTo !== null}
                   onClick={props.onSwitchAccount}
                 >
-                  {task.limitLogin ? "Sign in again" : "Switch account"}{" "}
+                  {task.limitLogin ? tr("Sign in again") : tr("Switch account")}{" "}
                   <kbd>⇧A</kbd>
                 </button>
               </div>
@@ -2671,7 +2709,7 @@ export function Chat(props: {
               <QuoteBlock
                 quote={quote}
                 source={quotable.find((e) => e.id === quote.id)?.text}
-                onClick={() => scrollToEvent(quote.id) || flashNote("That message is no longer in this chat")}
+                onClick={() => scrollToEvent(quote.id) || flashNote(tr("That message is no longer in this chat"))}
                 onRemove={() => {
                   setQuote(null);
                   composerRef.current?.focus();
@@ -2703,18 +2741,18 @@ export function Chat(props: {
               value={draft}
               placeholder={
                 asking
-                  ? "Ask about this task (the agent only answers)"
+                  ? tr("Ask about this task (the agent only answers)")
                   : task.status === "archived"
-                  ? "Reply to reopen this task"
+                  ? tr("Reply to reopen this task")
                   : focused
                     ? wantsText(focused)
-                      ? focused.input?.placeholder || "Your answer…"
-                      : "Your answer…"
+                      ? focused.input?.placeholder || tr("Your answer…")
+                      : tr("Your answer…")
                     : dock?.done
-                      ? "Reply to keep going…"
+                      ? tr("Reply to keep going…")
                       : task.busy
-                        ? "Message the agent while it works"
-                        : "Reply"
+                        ? tr("Message the agent while it works")
+                        : tr("Reply")
               }
               rows={Math.min(10, Math.max(1, draft.split("\n").length))}
               onChange={(e) => {
@@ -2800,8 +2838,8 @@ export function Chat(props: {
                   type="button"
                   className="icon-btn sm"
                   onClick={files.pick}
-                  data-tip="Attach files · or drop or paste them"
-                  aria-label="Attach files"
+                  data-tip={tr("Attach files · or drop or paste them")}
+                  aria-label={tr("Attach files")}
                 >
                   <I.clip />
                 </button>
@@ -2822,10 +2860,10 @@ export function Chat(props: {
                   onClick={() => void compactNow()}
                   data-tip={
                     task.busy
-                      ? "Compact: the agent is working; compact it when it is done"
-                      : "Compact the session: the agent summarizes and goes on from the summary · ⇧C"
+                      ? tr("Compact: the agent is working; compact it when it is done")
+                      : tr("Compact the session: the agent summarizes and goes on from the summary · ⇧C")
                   }
-                  aria-label="Compact the session"
+                  aria-label={tr("Compact the session")}
                 >
                   <I.shrink />
                 </button>
@@ -2834,9 +2872,9 @@ export function Chat(props: {
                     type="button"
                     className="send stop"
                     onClick={() => actions.stop(task)}
-                    data-tip="Stop · X"
+                    data-tip={tr("Stop · X")}
                     data-hint="stop"
-                    aria-label="Stop"
+                    aria-label={tr("Stop")}
                   >
                     <I.stop />
                   </button>
@@ -2846,8 +2884,8 @@ export function Chat(props: {
                     className="send"
                     disabled={!canSend && !voice.recording}
                     onClick={() => send()}
-                    data-tip={voice.recording ? "Send the voice message now; Taskdesk writes it down · ↵" : asking ? "Ask · ↵ (⇧↵ new line, esc closes)" : focused ? "Answer this card · ↵ (⇧↵ new line, esc closes)" : "Send · ↵ (⇧↵ new line, esc closes)"}
-                    aria-label="Send"
+                    data-tip={voice.recording ? tr("Send the voice message now; Taskdesk writes it down · ↵") : asking ? tr("Ask · ↵ (⇧↵ new line, esc closes)") : focused ? tr("Answer this card · ↵ (⇧↵ new line, esc closes)") : tr("Send · ↵ (⇧↵ new line, esc closes)")}
+                    aria-label={tr("Send")}
                   >
                     <I.arrowUp />
                   </button>
@@ -2860,12 +2898,12 @@ export function Chat(props: {
           // Closed, the reply box is one quiet field: a click or ↵ opens it, Q opens it as a question.
           // The other keys (E, H, J/K, ?) are in the header's tooltips and the ? help.
           <div className="reply-stub">
-            <button type="button" className="reply-stub-field" data-hint="reply" onClick={onOpenComposer} data-tip="Write · ↵">
-              <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? "Reply to keep going" : task.status === "archived" ? "Reply to reopen this task" : "Reply"}</span>
+            <button type="button" className="reply-stub-field" data-hint="reply" onClick={onOpenComposer} data-tip={tr("Write · ↵")}>
+              <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this task") : tr("Reply")}</span>
               <kbd>↵</kbd>
             </button>
-            <button type="button" className="reply-stub-ask" data-hint="ask" onClick={openAsk} data-tip="Ask about this task: the agent only answers, the task stays where it is · Q">
-              Ask <kbd>Q</kbd>
+            <button type="button" className="reply-stub-ask" data-hint="ask" onClick={openAsk} data-tip={tr("Ask about this task: the agent only answers, the task stays where it is · Q")}>
+              {tr("Ask")} <kbd>Q</kbd>
             </button>
           </div>
         )}
@@ -2879,6 +2917,7 @@ export function Chat(props: {
 
 /** The task header's ⋯ menu: the rare actions (terminal, Claude Code, server browser, tiling, rename), each with its key. */
 function HeadMenu({ items }: { items: { icon?: () => ReactNode; label: string; keys?: string; hint?: string; off?: boolean; run: () => void }[] }) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -2891,7 +2930,7 @@ function HeadMenu({ items }: { items: { icon?: () => ReactNode; label: string; k
   }, [open]);
   return (
     <span className="rowmenu head-menu" ref={ref}>
-      <button type="button" className={`icon-btn${open ? " on" : ""}`} aria-label="More actions" aria-haspopup="menu" aria-expanded={open} data-tip={open ? undefined : "More"} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className={`icon-btn${open ? " on" : ""}`} aria-label={tr("More actions")} aria-haspopup="menu" aria-expanded={open} data-tip={open ? undefined : tr("More")} onClick={() => setOpen((o) => !o)}>
         <I.more />
       </button>
       {open && (

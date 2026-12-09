@@ -9,6 +9,7 @@ import { ago } from './md.tsx';
 import { cronText, nextRunText, schedTitle } from './Panel.tsx';
 import { pausedTip, runJobNow, toggleJob } from './jobs.tsx';
 import { isMine } from './team.ts';
+import { getLang, langLocale, t, useT } from './i18n.ts';
 import { STATUS_LABEL, sortWork, type WorkItem, type WorkStatus } from './worklist.ts';
 
 export type WorkTab = 'doing' | 'backlog' | 'jobs' | 'done';
@@ -17,7 +18,9 @@ export const WORK_EVENT = 'taskdesk:work';
 export type WorkEvent = { tab: WorkTab; add?: boolean };
 
 /** "5m ago", or "just now" (md.tsx ago says "now" under a minute). */
-const since = (t: number) => (ago(t) === 'now' ? 'just now' : `${ago(t)} ago`);
+const since = (at: number) => (ago(at) === t('now') ? t('just now') : t('{t} ago', { t: ago(at) }));
+/** The date locale: German in German, else the browser's own (as before). */
+const loc = () => (getLang() === 'en' ? undefined : langLocale());
 const flash = (m: string) => window.dispatchEvent(new CustomEvent('taskdesk:flash', { detail: m }));
 const set = (task: Task, item: Parameters<typeof api.setWork>[1]) => api.setWork(task.id, item).catch((e: Error) => flash(e.message));
 
@@ -30,11 +33,12 @@ export function firstTab(task: Pick<Task, 'work' | 'workflow'>): WorkTab {
 }
 
 function ItemRow({ task, w, onRemove }: { task: Task; w: WorkItem; onRemove: (w: WorkItem) => void }) {
+  const tr = useT();
   const next: WorkStatus = w.status === 'backlog' ? 'doing' : w.status === 'doing' ? 'done' : 'backlog';
-  const facts = [w.from && `from ${w.from}`, w.status === 'done' && w.doneAt ? `done ${since(w.doneAt)}` : since(w.createdAt)].filter(Boolean).join(' · ');
+  const facts = [w.from && tr('from {who}', { who: w.from }), w.status === 'done' && w.doneAt ? tr('done {when}', { when: since(w.doneAt) }) : since(w.createdAt)].filter(Boolean).join(' · ');
   return (
     <div className={`work-item ${w.status}`} data-testid="work-item">
-      <button type="button" className={`work-dot ${w.status}`} aria-label={`Move to ${STATUS_LABEL[next]}`} data-tip={`${STATUS_LABEL[w.status]} · click: ${STATUS_LABEL[next]}`} onClick={() => (record(`Moved “${w.title.slice(0, 40)}” to ${STATUS_LABEL[next]}`, () => api.setWork(task.id, { id: w.id, status: w.status })), set(task, { id: w.id, status: next }))}>
+      <button type="button" className={`work-dot ${w.status}`} aria-label={tr('Move to {status}', { status: tr(STATUS_LABEL[next]) })} data-tip={tr('{now} · click: {next}', { now: tr(STATUS_LABEL[w.status]), next: tr(STATUS_LABEL[next]) })} onClick={() => (record(tr('Moved “{title}” to {status}', { title: w.title.slice(0, 40), status: tr(STATUS_LABEL[next]) }), () => api.setWork(task.id, { id: w.id, status: w.status })), set(task, { id: w.id, status: next }))}>
         {w.status === 'done' ? <I.check /> : null}
       </button>
       <div className="work-body">
@@ -50,7 +54,7 @@ function ItemRow({ task, w, onRemove }: { task: Task; w: WorkItem; onRemove: (w:
         {w.note && <div className="work-note">{w.note}</div>}
         <div className="work-facts">{facts}</div>
       </div>
-      <button type="button" className="icon-btn sm work-x" aria-label="Remove" data-tip="Remove from the list (Undo for a few seconds)" onClick={() => onRemove(w)}>
+      <button type="button" className="icon-btn sm work-x" aria-label={tr('Remove')} data-tip={tr('Remove from the list (Undo for a few seconds)')} onClick={() => onRemove(w)}>
         <I.close />
       </button>
     </div>
@@ -58,11 +62,12 @@ function ItemRow({ task, w, onRemove }: { task: Task; w: WorkItem; onRemove: (w:
 }
 
 const lastText = (j: WorkflowJob) =>
-  !j.last ? (j.lastRunAt ? `Last run ${since(j.lastRunAt)}` : 'Not run yet') : `${since(j.last.at)}: ${j.last.text || (j.last.end === 'quiet' ? 'nothing new' : j.last.end === 'failed' ? 'failed' : 'reported')}`;
+  !j.last ? (j.lastRunAt ? t('Last run {when}', { when: since(j.lastRunAt) }) : t('Not run yet')) : `${since(j.last.at)}: ${j.last.text || (j.last.end === 'quiet' ? t('nothing new') : j.last.end === 'failed' ? t('failed') : t('reported'))}`;
 
 /** One routine (a scheduled job): folded to its bold title, the last run's dot and two icon buttons; a click on the
  *  title opens what it does, when it runs, how the last run ended, and Delete. */
 function RoutineRow({ task, j }: { task: Task; j: WorkflowJob }) {
+  const tr = useT();
   const [gone, setGone] = useState(false);
   const [open, setOpen] = useState(false);
   if (gone) return null;
@@ -75,24 +80,24 @@ function RoutineRow({ task, j }: { task: Task; j: WorkflowJob }) {
           type="button"
           className="work-rtoggle"
           aria-expanded={open}
-          data-tip={open ? 'Hide the details' : 'Show what it does, when it runs and the last run'}
+          data-tip={open ? tr('Hide the details') : tr('Show what it does, when it runs and the last run')}
           onClick={() => setOpen(!open)}
           onDoubleClick={() => {
             if (!mine) return;
-            const t = window.prompt('Name of this scheduled job', title);
-            if (t !== null) (record(`Renamed the job “${title}”`, () => api.nameJob(task.id, j.id, j.title ?? '')), void api.nameJob(task.id, j.id, t));
+            const name = window.prompt(tr('Name of this scheduled job'), title);
+            if (name !== null) (record(tr('Renamed the job “{title}”', { title }), () => api.nameJob(task.id, j.id, j.title ?? '')), void api.nameJob(task.id, j.id, name));
           }}
         >
           <I.chevron />
-          <span className={`work-last-dot ${j.last?.end ?? 'none'}`} data-tip={`Last run: ${lastText(j)}`} />
+          <span className={`work-last-dot ${j.last?.end ?? 'none'}`} data-tip={tr('Last run: {text}', { text: lastText(j) })} />
           <span className="work-rtitle">{title}</span>
-          {j.paused ? <span className="work-rtag">paused</span> : j.failures ? <span className="work-rtag warn" data-tip="Runs in a row that ended with Failed:; at 3 the job pauses">{j.failures} failed</span> : null}
+          {j.paused ? <span className="work-rtag">{tr('paused')}</span> : j.failures ? <span className="work-rtag warn" data-tip={tr('Runs in a row that ended with Failed:; at 3 the job pauses')}>{tr('{n} failed', { n: j.failures })}</span> : null}
         </button>
         <span className="work-ricons">
-          <button type="button" className="icon-btn sm" aria-label="Run now" disabled={!mine || !!task.busy} data-tip={task.busy ? 'The agent is working' : 'Run now: a run at once, without the gate; the schedule stays · ⇧F'} onClick={() => runJobNow(task, j)}>
+          <button type="button" className="icon-btn sm" aria-label={tr('Run now')} disabled={!mine || !!task.busy} data-tip={task.busy ? tr('The agent is working') : tr('Run now: a run at once, without the gate; the schedule stays · ⇧F')} onClick={() => runJobNow(task, j)}>
             <I.play />
           </button>
-          <button type="button" className={`icon-btn sm ${j.paused ? 'on' : ''}`} aria-label={j.paused ? 'Resume' : 'Pause'} aria-pressed={!!j.paused} disabled={!mine} data-tip={j.paused ? 'Resume: it runs on its schedule again · ⇧Z' : 'Pause: no runs until you resume it · ⇧Z'} onClick={() => toggleJob(task, j)}>
+          <button type="button" className={`icon-btn sm ${j.paused ? 'on' : ''}`} aria-label={j.paused ? tr('Resume') : tr('Pause')} aria-pressed={!!j.paused} disabled={!mine} data-tip={j.paused ? tr('Resume: it runs on its schedule again · ⇧Z') : tr('Pause: no runs until you resume it · ⇧Z')} onClick={() => toggleJob(task, j)}>
             <I.pause />
           </button>
         </span>
@@ -101,14 +106,14 @@ function RoutineRow({ task, j }: { task: Task; j: WorkflowJob }) {
         <div className="work-rdetails">
           {j.about && <div className="work-note">{j.about}</div>}
           <div className="work-facts">
-            <span data-tip={`Cron: ${j.cron}`}>{cronText(j.cron)}</span> · <span data-tip={j.paused ? pausedTip(j) : 'Next run'}>{j.paused ? 'paused' : `next ${nextRunText(j.nextRunAt)}`}</span>
+            <span data-tip={tr('Cron: {cron}', { cron: j.cron })}>{cronText(j.cron)}</span> · <span data-tip={j.paused ? pausedTip(j) : tr('Next run')}>{j.paused ? tr('paused') : tr('next {when}', { when: nextRunText(j.nextRunAt) })}</span>
           </div>
-          <div className={`work-last ${j.last?.end ?? 'none'}`} data-tip="How the last run ended">
+          <div className={`work-last ${j.last?.end ?? 'none'}`} data-tip={tr('How the last run ended')}>
             <span className="work-last-dot" />
             {lastText(j)}
           </div>
-          <div className="work-rmore" title={[j.prompt, j.gate ? `Gate: ${j.gate}${j.skips ? ` (${j.skips} skipped)` : ''}` : '', j.tally ? `Since ${new Date(j.tally.since).toLocaleDateString()}: ${j.tally.checks} checks, ${j.tally.runs} runs, ${j.tally.quiet} quiet` : ''].filter(Boolean).join('\n')}>
-            {j.tally ? `${j.tally.runs} runs, ${j.tally.quiet} quiet since ${new Date(j.tally.since).toLocaleDateString()}` : 'Double-click the title to rename'}
+          <div className="work-rmore" title={[j.prompt, j.gate ? tr('Gate: {gate}', { gate: j.gate }) + (j.skips ? tr(' ({n} skipped)', { n: j.skips }) : '') : '', j.tally ? tr('Since {date}: {checks} checks, {runs} runs, {quiet} quiet', { date: new Date(j.tally.since).toLocaleDateString(loc()), checks: j.tally.checks, runs: j.tally.runs, quiet: j.tally.quiet }) : ''].filter(Boolean).join('\n')}>
+            {j.tally ? tr('{runs} runs, {quiet} quiet since {date}', { runs: j.tally.runs, quiet: j.tally.quiet, date: new Date(j.tally.since).toLocaleDateString(loc()) }) : tr('Double-click the title to rename')}
             <button
               type="button"
               className="btn sm ghost danger"
@@ -121,7 +126,7 @@ function RoutineRow({ task, j }: { task: Task; j: WorkflowJob }) {
                 });
               }}
             >
-              Delete
+              {tr('Delete')}
             </button>
           </div>
         </div>
@@ -131,6 +136,7 @@ function RoutineRow({ task, j }: { task: Task; j: WorkflowJob }) {
 }
 
 function AddItem({ task, status, focus }: { task: Task; status: WorkStatus; focus: number }) {
+  const tr = useT();
   const [text, setText] = useState('');
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -141,10 +147,10 @@ function AddItem({ task, status, focus }: { task: Task; status: WorkStatus; focu
       className="work-add"
       onSubmit={(e) => {
         e.preventDefault();
-        const t = text.trim();
-        if (!t) return;
+        const title = text.trim();
+        if (!title) return;
         setText('');
-        void undoable(`Added “${t.slice(0, 40)}” to the work list`, () => api.setWork(task.id, { title: t, status }), (r) => r.item && api.setWork(task.id, { id: r.item.id, remove: true })).catch((e: Error) => flash(e.message));
+        void undoable(tr('Added “{title}” to the work list', { title: title.slice(0, 40) }), () => api.setWork(task.id, { title, status }), (r) => r.item && api.setWork(task.id, { id: r.item.id, remove: true })).catch((e: Error) => flash(e.message));
       }}
     >
       <I.plus />
@@ -158,14 +164,15 @@ function AddItem({ task, status, focus }: { task: Task; status: WorkStatus; focu
             ref.current?.blur();
           }
         }}
-        placeholder={status === 'doing' ? 'Add work it does now…' : 'Add work for the Bot…'}
-        aria-label="Add work"
-        data-tip="Add work · ⇧E"
+        placeholder={status === 'doing' ? tr('Add work it does now…') : tr('Add work for the Bot…')}
+        aria-label={tr('Add work')}
+        data-tip={tr('Add work · ⇧E')}
       />
     </form>
   );
 }
 
+// English keys, translated where shown.
 const EMPTY: Record<WorkTab, string> = {
   doing: 'Nothing in progress.',
   backlog: 'Nothing waits.',
@@ -175,6 +182,7 @@ const EMPTY: Record<WorkTab, string> = {
 
 /** The panel's part for a Bot: one card with the tabs Now · Backlog · Schedule · Done. */
 export function WorkPanel({ task }: { task: Task }) {
+  const tr = useT();
   const all = sortWork(task.work ?? []);
   const lists: Record<Exclude<WorkTab, 'jobs'>, WorkItem[]> = { doing: all.filter((w) => w.status === 'doing'), backlog: all.filter((w) => w.status === 'backlog'), done: all.filter((w) => w.status === 'done') };
   const jobs = [...(task.workflow?.jobs ?? [])].sort((a, b) => Number(!!a.paused) - Number(!!b.paused) || a.nextRunAt - b.nextRunAt);
@@ -193,13 +201,13 @@ export function WorkPanel({ task }: { task: Task }) {
   }, []);
   useEffect(() => {
     if (!removed) return;
-    const t = setTimeout(() => setRemoved(null), 6000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setRemoved(null), 6000);
+    return () => clearTimeout(timer);
   }, [removed]);
   const removedStep = useRef<UndoStep | null>(null);
   const remove = (w: WorkItem) => {
     setRemoved(w);
-    removedStep.current = record(`Removed “${w.title.slice(0, 40)}” from the work list`, () => readd(w));
+    removedStep.current = record(tr('Removed “{title}” from the work list', { title: w.title.slice(0, 40) }), () => readd(w));
     void quiet(() => set(task, { id: w.id, remove: true }));
   };
   const undo = (w: WorkItem) => {
@@ -209,18 +217,18 @@ export function WorkPanel({ task }: { task: Task }) {
   };
   const readd = (w: WorkItem) => set(task, { title: w.title, status: w.status, ...(w.note ? { note: w.note } : {}), ...(w.from ? { from: w.from } : {}), ...(w.url ? { url: w.url } : {}) });
   const tabs = [
-    ['doing', 'Now', lists.doing.length],
-    ['backlog', 'Backlog', lists.backlog.length],
-    ['jobs', 'Schedule', jobs.length],
-    ['done', 'Done', lists.done.length],
+    ['doing', tr('Now'), lists.doing.length],
+    ['backlog', tr('Backlog'), lists.backlog.length],
+    ['jobs', tr('Schedule'), jobs.length],
+    ['done', tr('Done'), lists.done.length],
   ] as const;
   const shown = tab === 'jobs' ? null : lists[tab];
   return (
     <section className="work" data-testid="work-list">
-      <h3>Work</h3>
-      <div className="out-filters" role="tablist" aria-label="Bot work">
+      <h3>{tr('Work')}</h3>
+      <div className="out-filters" role="tablist" aria-label={tr('Bot work')}>
         {tabs.map(([id, label, n]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)} data-tip={`Bot work: ${label} · ⌘K`}>
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)} data-tip={tr('Bot work: {tab} · ⌘K', { tab: label })}>
             {label}
             <span className="out-n">{n}</span>
           </button>
@@ -228,14 +236,14 @@ export function WorkPanel({ task }: { task: Task }) {
       </div>
       {removed && (
         <div className="work-undo">
-          Removed “{removed.title}”
+          {tr('Removed “{title}”', { title: removed.title })}
           <button type="button" className="link-btn" onClick={() => undo(removed)}>
-            Undo
+            {tr('Undo')}
           </button>
         </div>
       )}
       {shown ? shown.map((w) => <ItemRow key={w.id} task={task} w={w} onRemove={remove} />) : jobs.map((j) => <RoutineRow key={j.id} task={task} j={j} />)}
-      {(shown ? !shown.length : !jobs.length) && <div className="work-empty">{EMPTY[tab]}</div>}
+      {(shown ? !shown.length : !jobs.length) && <div className="work-empty">{tr(EMPTY[tab])}</div>}
       {(tab === 'backlog' || tab === 'doing') && <AddItem task={task} status={tab} focus={focus} />}
     </section>
   );

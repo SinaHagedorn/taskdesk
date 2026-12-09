@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";
+import { useT } from "./i18n.ts";
 import { openLinkAs, rememberLinkChoice, type LinkHow, type LinkRemember } from "./links.ts";
 
 const hostOf = (u: string) => {
@@ -17,6 +18,7 @@ const hostOf = (u: string) => {
 /** Where to open a link: two choices (1 / 2) and how long to remember it. */
 /** onClose: the popup goes away (Esc, a click outside); onDone: also after the link opened (the link picker closes too). */
 export function LinkChoicePopup({ link, rect, onClose, onDone }: { link: Link; rect: DOMRect; onClose: () => void; onDone?: () => void }) {
+  const tr = useT();
   const [remember, setRemember] = useState<LinkRemember>("once");
   const ref = useRef<HTMLDivElement>(null);
   const go = (how: LinkHow) => {
@@ -55,7 +57,7 @@ export function LinkChoicePopup({ link, rect, onClose, onDone }: { link: Link; r
   const below = rect.bottom + 6 + 230 < window.innerHeight;
   const style = below ? { left, top: rect.bottom + 6, width } : { left, bottom: window.innerHeight - rect.top + 6, width };
   return createPortal(
-    <div ref={ref} className="link-choice" style={style} role="dialog" aria-label="Open link">
+    <div ref={ref} className="link-choice" style={style} role="dialog" aria-label={tr("Open link")}>
       <div className="lch-head">
         <span className="lch-title">{link.label}</span>
         <span className="lch-host">{hostOf(link.url)}</span>
@@ -63,24 +65,24 @@ export function LinkChoicePopup({ link, rect, onClose, onDone }: { link: Link; r
       <button type="button" className="lch-opt" onClick={() => go("server")} autoFocus>
         <I.server />
         <span className="lch-text">
-          <b>Server browser</b>
-          <small>The server’s sign-ins, what the agent sees</small>
+          <b>{tr("Server browser")}</b>
+          <small>{tr("The server’s sign-ins, what the agent sees")}</small>
         </span>
         <kbd>1</kbd>
       </button>
       <button type="button" className="lch-opt" onClick={() => go("here")}>
         <I.laptop />
         <span className="lch-text">
-          <b>Chrome on this device</b>
-          <small>A new tab with your own sign-ins</small>
+          <b>{tr("Chrome on this device")}</b>
+          <small>{tr("A new tab with your own sign-ins")}</small>
         </span>
         <kbd>2</kbd>
       </button>
-      <div className="lch-remember" role="radiogroup" aria-label="Remember" data-tip="R switches">
-        <span>Remember</span>
+      <div className="lch-remember" role="radiogroup" aria-label={tr("Remember")} data-tip={tr("R switches")}>
+        <span>{tr("Remember")}</span>
         {(["once", "session", "forever"] as const).map((r) => (
           <button key={r} type="button" role="radio" aria-checked={remember === r} className={remember === r ? "on" : ""} onClick={() => setRemember(r)}>
-            {r === "once" ? "Only now" : r === "session" ? "This session" : "Always"}
+            {r === "once" ? tr("Only now") : r === "session" ? tr("This session") : tr("Always")}
           </button>
         ))}
       </div>

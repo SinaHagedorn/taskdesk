@@ -16,6 +16,7 @@ import { ArtifactsPanel } from './Artifacts.tsx';
 import { WorkPanel } from './WorkList.tsx';
 import { planOf, showPlan } from './plan.ts';
 import { StepsPanel } from './Steps.tsx';
+import { t, uiLocale, useT } from './i18n.ts';
 import { contextPct, loadFolded, loadOrder, moveBy, moveTo, saveFolded, saveOrder, type SectionId, toggleFold } from './panelorder.ts';
 
 const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
@@ -51,10 +52,11 @@ function useNow(active: boolean) {
 }
 
 function SubagentRow({ a, now }: { a: Subagent; now: number }) {
+  const tr = useT();
   const running = a.status === 'running';
   const time = duration((a.endedAt ?? now) - a.startedAt);
-  const facts = [a.type && a.type !== 'general-purpose' ? a.type : null, time, a.toolUses ? `${a.toolUses} tools` : null].filter(Boolean).join(' · ');
-  const line = running ? a.summary || (a.lastTool ? `Using ${a.lastTool}` : 'Starting…') : a.summary;
+  const facts = [a.type && a.type !== 'general-purpose' ? a.type : null, time, a.toolUses ? tr('{n} tools', { n: a.toolUses }) : null].filter(Boolean).join(' · ');
+  const line = running ? a.summary || (a.lastTool ? tr('Using {tool}', { tool: a.lastTool }) : tr('Starting…')) : a.summary;
   return (
     <div className={`subagent ${a.status}`} title={a.summary ?? a.description}>
       <span className="subagent-mark">
@@ -64,8 +66,8 @@ function SubagentRow({ a, now }: { a: Subagent; now: number }) {
         <div className="subagent-title">{a.description}</div>
         <div className="subagent-facts">
           {facts}
-          {a.status === 'failed' && <span className="del"> · failed</span>}
-          {a.status === 'stopped' && <span> · stopped</span>}
+          {a.status === 'failed' && <span className="del"> · {tr('failed')}</span>}
+          {a.status === 'stopped' && <span> · {tr('stopped')}</span>}
         </div>
         {line && <div className="subagent-line">{line}</div>}
       </div>
@@ -77,12 +79,13 @@ const LIMIT = 5;
 
 /** Shows the first `limit` items; a "Show N more" button opens the rest. */
 function useMore<T>(items: T[], limit = LIMIT) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const shown = open ? items : items.slice(0, limit);
   const more =
     items.length > limit ? (
       <button type="button" className="link-btn pmore" onClick={() => setOpen((v) => !v)}>
-        {open ? 'Show less' : `Show ${items.length - limit} more`}
+        {open ? tr('Show less') : tr('Show {n} more', { n: items.length - limit })}
       </button>
     ) : null;
   return [shown, more] as const;
@@ -136,24 +139,25 @@ function LinearRows({ issues }: { issues: LinearIssue[] }) {
 /** The connectors (MCP servers) the session has: their count (a click opens ⇧M, the tip says which folder rule chose
  *  them) and, below, only the ones that failed. */
 function Connectors({ task, onEdit }: { task: Task; onEdit: () => void }) {
+  const tr = useT();
   const mcp = task.mcp;
   if (mcp === undefined) return null;
   const list = (mcp?.servers ?? []).filter((s) => s.name !== 'claude-in-chrome');
   const broken = list.filter((s) => s.status !== 'connected' && s.status !== 'pending');
   const why = !mcp
-    ? 'Codex: its own connector list'
+    ? tr('Codex: its own connector list')
     : mcp.rule
-      ? `Rule: ${tildify(mcp.rule)}`
+      ? tr('Rule: {folder}', { folder: tildify(mcp.rule) })
       : mcp.limited
-        ? 'Rule: every other folder'
-        : 'Rule: every other folder (all connectors)';
+        ? tr('Rule: every other folder')
+        : tr('Rule: every other folder (all connectors)');
   if (!broken.length) return null;
   return (
     <>
-      <dt>Connectors</dt>
+      <dt>{tr('Connectors')}</dt>
       <dd>
         <button type="button" className="link-btn model-btn warn-text" data-tip={`${broken.map((s) => `${s.name}: ${s.status}`).join(', ')} · ${why} · ⇧M`} onClick={onEdit}>
-          {broken.length} need{broken.length === 1 ? 's' : ''} attention
+          {broken.length === 1 ? tr('{n} needs attention', { n: 1 }) : tr('{n} need attention', { n: broken.length })}
         </button>
       </dd>
     </>
@@ -227,11 +231,12 @@ const KIND_ICON: Record<OutKind, () => ReactElement> = {
   doc: I.copy,
   file: I.code,
 };
-const KIND_NAME: Record<OutKind, string> = { artifact: 'Artifact', pr: 'Pull request', local: 'Local page', link: 'Link', media: 'Media', doc: 'File', file: 'Changed file' };
+const KIND_NAME: Record<OutKind, string> = { artifact: 'Artifact', pr: 'Pull request', local: 'Local page', link: 'Link', media: 'Media', doc: 'File', file: 'Changed file' }; // i18n-ignore: translated where shown
 
-const clock = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+const clock = (ts: number) => new Date(ts).toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit', hour12: false });
 
 function OutputRow({ o }: { o: Output }) {
+  const tr = useT();
   const Icon = KIND_ICON[o.kind];
   const label = o.url ? linkLabel({ label: o.label, url: o.url }) : o.label;
   const meta =
@@ -255,18 +260,18 @@ function OutputRow({ o }: { o: Output }) {
   const media = o.kind === 'media' && o.path ? `/media?path=${encodeURIComponent(o.path)}` : null;
   if (o.kind === 'artifact' && o.url)
     return (
-      <button type="button" className="out-row" onClick={() => viewArtifact({ label: o.label, url: o.url ?? '' })} title={`${KIND_NAME[o.kind]} · ${o.url}`}>
+      <button type="button" className="out-row" onClick={() => viewArtifact({ label: o.label, url: o.url ?? '' })} title={`${tr(KIND_NAME[o.kind])} · ${o.url}`}>
         {body}
       </button>
     );
   if (o.url || media)
     return (
-      <a className="out-row" href={o.url ?? `${location.origin}${media}`} target="_blank" rel="noreferrer" title={`${KIND_NAME[o.kind]} · ${o.url ?? o.path}`}>
+      <a className="out-row" href={o.url ?? `${location.origin}${media}`} target="_blank" rel="noreferrer" title={`${tr(KIND_NAME[o.kind])} · ${o.url ?? o.path}`}>
         {body}
       </a>
     );
   return (
-    <div className="out-row" title={`${KIND_NAME[o.kind]} · ${o.path}`}>
+    <div className="out-row" title={`${tr(KIND_NAME[o.kind])} · ${o.path}`}>
       {body}
     </div>
   );
@@ -283,17 +288,18 @@ const Fact = ({ icon: Icon, label }: { icon: () => ReactElement; label: string }
 
 /** Where the agent works: place, folder, branch, model and broken connectors, one list of facts. */
 function Env({ task, info, onConnectors }: Omit<PanelProps, 'events'>) {
+  const tr = useT();
   const branch = !task.incognito && info?.branch;
   return (
     <section className="dev-only">
-      <h3>Environment</h3>
+      <h3>{tr('Environment')}</h3>
       <dl className="facts">
-        <Fact icon={I.server} label="Runs on" />
-        <dd>{task.incognito ? 'Its own box on this server' : <PlaceLabel task={task} />}</dd>
-        <Fact icon={I.folder} label="Folder" />
+        <Fact icon={I.server} label={tr('Runs on')} />
+        <dd>{task.incognito ? tr('Its own box on this server') : <PlaceLabel task={task} />}</dd>
+        <Fact icon={I.folder} label={tr('Folder')} />
         <dd>
           {task.incognito ? (
-            <span title="The agent runs in an empty box: none of your files, memory, connectors or settings, and no Taskdesk tools.">Incognito box</span>
+            <span title={tr('The agent runs in an empty box: none of your files, memory, connectors or settings, and no Taskdesk tools.')}>{tr('Incognito box')}</span>
           ) : (
             <span className="pval" title={task.cwd}>
               {tildify(task.cwd)}
@@ -302,18 +308,18 @@ function Env({ task, info, onConnectors }: Omit<PanelProps, 'events'>) {
         </dd>
         {branch && (
           <>
-            <Fact icon={I.branch} label="Branch" />
+            <Fact icon={I.branch} label={tr('Branch')} />
             <dd>
               <span className="pval" title={info.branch ?? ''}>
                 {branch}
               </span>
               {(info.changed > 0 || info.ahead > 0) && (
-                <span className="env-git">{[info.changed > 0 && `${info.changed} changed`, info.ahead > 0 && `${info.ahead} ahead`].filter(Boolean).join(' · ')}</span>
+                <span className="env-git">{[info.changed > 0 && tr('{n} changed', { n: info.changed }), info.ahead > 0 && tr('{n} ahead', { n: info.ahead })].filter(Boolean).join(' · ')}</span>
               )}
             </dd>
           </>
         )}
-        <Fact icon={I.cpu} label="Model" />
+        <Fact icon={I.cpu} label={tr('Model')} />
         <dd>
           <ModelLabel task={task} button />
         </dd>
@@ -326,6 +332,7 @@ function Env({ task, info, onConnectors }: Omit<PanelProps, 'events'>) {
 /** How full the session's context is. Where it compacts is a setting (Settings › Behavior › Compact at; ⇧K for one
  *  task), not a control here. Other engines can report their own capacity. */
 function ContextSection({ task, fullContext }: { task: Task; fullContext: boolean }) {
+  const tr = useT();
   const provider = task.provider ?? 'claude';
   const reported = task.reportedContext?.provider === provider ? task.reportedContext : undefined;
   if (task.incognito || (provider !== 'claude' && !reported)) return null;
@@ -335,12 +342,12 @@ function ContextSection({ task, fullContext }: { task: Task; fullContext: boolea
   return (
     <section className="ctx dev-only">
       <h3>
-        Context {pct !== null && <span className="pcount">{pct}%</span>}
+        {tr('Context')} {pct !== null && <span className="pcount">{pct}%</span>}
       </h3>
-      <div className="ctx-bar" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? 0}>
+      <div className="ctx-bar" role="meter" aria-label={tr('Context used')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? 0}>
         <span className={pct !== null && pct >= 80 ? 'hot' : ''} style={{ width: `${pct ?? 0}%` }} />
       </div>
-      <div className="ctx-line">{used !== undefined ? `${kTok(used)} of ${reported ? kTok(win) : win >= 1_000_000 ? '1M' : `${Math.round(win / 1000)}k`} used` : 'Nothing used yet'}</div>
+      <div className="ctx-line">{used !== undefined ? tr('{used} of {total} used', { used: kTok(used), total: reported ? kTok(win) : win >= 1_000_000 ? '1M' : `${Math.round(win / 1000)}k` }) : tr('Nothing used yet')}</div>
     </section>
   );
 }
@@ -361,6 +368,7 @@ function TaskBrief({ task }: { task: Task }) {
 
 /** The running subagents as a raised card; finished ones behind a toggle. */
 function RunningCard({ list }: { list: Subagent[] }) {
+  const tr = useT();
   const [showDone, setShowDone] = useState(false);
   const live = list.filter((a) => a.status === 'running');
   const done = list.filter((a) => a.status !== 'running').reverse();
@@ -371,10 +379,10 @@ function RunningCard({ list }: { list: Subagent[] }) {
       <h3>
         {live.length ? (
           <>
-            <span className="live-dot" /> {live.length} subagent{live.length === 1 ? '' : 's'} running
+            <span className="live-dot" /> {live.length === 1 ? tr('{n} subagent running', { n: 1 }) : tr('{n} subagents running', { n: live.length })}
           </>
         ) : (
-          'No subagent running'
+          tr('No subagent running')
         )}
       </h3>
       {live.map((a) => (
@@ -382,7 +390,7 @@ function RunningCard({ list }: { list: Subagent[] }) {
       ))}
       {done.length > 0 && (
         <button type="button" className="link-btn psub-toggle" onClick={() => setShowDone((v) => !v)}>
-          {showDone ? 'Hide' : 'Show'} {done.length} finished
+          {showDone ? tr('Hide {n} finished', { n: done.length }) : tr('Show {n} finished', { n: done.length })}
         </button>
       )}
       {showDone && done.map((a) => <SubagentRow key={a.id} a={a} now={now} />)}
@@ -392,9 +400,9 @@ function RunningCard({ list }: { list: Subagent[] }) {
 
 const FILTERS: { id: string; label: string; kinds: OutKind[] }[] = [
   { id: 'all', label: 'All', kinds: ['artifact', 'pr', 'local', 'link', 'media', 'doc', 'file'] },
-  { id: 'links', label: 'Links', kinds: ['artifact', 'pr', 'local', 'link'] },
-  { id: 'media', label: 'Media', kinds: ['media'] },
-  { id: 'files', label: 'Files', kinds: ['doc', 'file'] },
+  { id: 'links', label: 'Links', kinds: ['artifact', 'pr', 'local', 'link'] }, // i18n-ignore: translated where shown
+  { id: 'media', label: 'Media', kinds: ['media'] }, // i18n-ignore: translated where shown
+  { id: 'files', label: 'Files', kinds: ['doc', 'file'] }, // i18n-ignore: translated where shown
 ];
 
 /**
@@ -402,6 +410,7 @@ const FILTERS: { id: string; label: string; kinds: OutKind[] }[] = [
  * (or Enter), moves by dragging its heading or with ⌥↑ ⌥↓, and the order and folds stay on this device.
  */
 function Movable({ sections }: { sections: Record<SectionId, ReactNode> }) {
+  const tr = useT();
   const [order, setOrder] = useState(loadOrder);
   const [folded, setFolded] = useState(loadFolded);
   const [dragging, setDragging] = useState<SectionId | null>(null);
@@ -426,7 +435,7 @@ function Movable({ sections }: { sections: Record<SectionId, ReactNode> }) {
       h.setAttribute('role', 'button');
       h.setAttribute('aria-expanded', String(!folded.includes(id)));
       // A title, not data-tip: the tooltip would take the ::after the chevron uses.
-      h.title = `${folded.includes(id) ? 'Open' : 'Fold'} (↵) · drag or ⌥↑ ⌥↓ to move`;
+      h.title = folded.includes(id) ? tr('Open (↵) · drag or ⌥↑ ⌥↓ to move') : tr('Fold (↵) · drag or ⌥↑ ⌥↓ to move');
     }
   });
   // True when the event is on the section's own heading, not on a control inside it.
@@ -502,6 +511,7 @@ function Movable({ sections }: { sections: Record<SectionId, ReactNode> }) {
 
 /** Running subagents on top in a raised card, then one list of everything the session made, newest first, with filter chips. */
 export function Panel({ task, events, info, onConnectors, onPreview, fullContext = false }: PanelProps) {
+  const tr = useT();
   const outputs = useMemo(() => collectOutputs(events ?? []).reverse(), [events]);
   const steps = useMemo(() => planOf(events ?? []), [events]);
   const linear = useLinear(task.id, events?.length ?? 0);
@@ -522,7 +532,7 @@ export function Panel({ task, events, info, onConnectors, onPreview, fullContext
           outputs: outputs.length > 0 && (
             <section>
               <h3>
-                Outputs <span className="pcount">{outputs.length}</span>
+                {tr('Outputs')} <span className="pcount">{outputs.length}</span>
               </h3>
               {/* Filters only when they can split the list: two or more kinds have something. */}
               {FILTERS.slice(1).filter((f) => outputs.some((o) => f.kinds.includes(o.kind))).length > 1 && <div className="out-filters" role="tablist">
@@ -531,7 +541,7 @@ export function Panel({ task, events, info, onConnectors, onPreview, fullContext
                   if (!n) return null;
                   return (
                     <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'on' : ''} onClick={() => setFilter(f.id)} disabled={!n}>
-                      {f.label}
+                      {tr(f.label)}
                       <span className="out-n">{n}</span>
                     </button>
                   );
@@ -558,12 +568,12 @@ export function Panel({ task, events, info, onConnectors, onPreview, fullContext
 /** "in 5 min", "in 3h", "tomorrow 09:00": the next run of a scheduled job. */
 export function nextRunText(at: number, now = Date.now()) {
   const left = at - now;
-  if (left <= 60_000) return 'now';
-  if (left < 3600_000) return `in ${Math.round(left / 60_000)} min`;
+  if (left <= 60_000) return t('now');
+  if (left < 3600_000) return t('in {n} min', { n: Math.round(left / 60_000) });
   const d = new Date(at);
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-  if (left < 12 * 3600_000) return `at ${time}`;
-  return `${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} ${time}`;
+  const time = d.toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit', hour12: false });
+  if (left < 12 * 3600_000) return t('at {time}', { time });
+  return `${d.toLocaleDateString(uiLocale() ?? [], { weekday: 'short', day: 'numeric', month: 'short' })} ${time}`;
 }
 
 /** A short name for a job: its prompt up to the first "run." or sentence end. */
@@ -578,20 +588,21 @@ export function cronText(cron: string) {
   if (!mi || dow === undefined) return cron;
   const nums = (f: string) => (/^[\d,]+$/.test(f) ? f.split(',').map(Number) : null);
   const pad = (n: number) => String(n).padStart(2, '0');
-  const days: Record<string, string> = { '*': 'Daily', '1-5': 'Mon–Fri', '0,6': 'Weekends', '6,0': 'Weekends', '1': 'Mondays', '2': 'Tuesdays', '3': 'Wednesdays', '4': 'Thursdays', '5': 'Fridays', '6': 'Saturdays', '0': 'Sundays', '7': 'Sundays' };
+  const days: Record<string, string> = { '*': t('Daily'), '1-5': t('Mon–Fri'), '0,6': t('Weekends'), '6,0': t('Weekends'), '1': t('Mondays'), '2': t('Tuesdays'), '3': t('Wednesdays'), '4': t('Thursdays'), '5': t('Fridays'), '6': t('Saturdays'), '0': t('Sundays'), '7': t('Sundays') };
   const day = dom === '*' && mon === '*' ? days[dow] : undefined;
   if (!day) return cron;
   const m = nums(mi);
-  if (h === '*' && mi.startsWith('*/') && dow === '*') return `Every ${mi.slice(2)} min`;
-  if (h === '*' && m && dow === '*') return m.length === 1 ? (m[0] === 0 ? 'Every hour' : `Hourly at :${pad(m[0])}`) : `Every ${Math.round(60 / m.length)} min`;
+  if (h === '*' && mi.startsWith('*/') && dow === '*') return t('Every {n} min', { n: mi.slice(2) });
+  if (h === '*' && m && dow === '*') return m.length === 1 ? (m[0] === 0 ? t('Every hour') : t('Hourly at :{min}', { min: pad(m[0]) })) : t('Every {n} min', { n: Math.round(60 / m.length) });
   const hs = nums(h);
-  if (m?.length === 1 && hs) return `${day} at ${hs.map((x) => `${pad(x)}:${pad(m[0])}`).join(', ')}`;
-  if (h.startsWith('*/') && m?.length === 1) return `Every ${h.slice(2)} h`;
+  if (m?.length === 1 && hs) return t('{day} at {times}', { day, times: hs.map((x) => `${pad(x)}:${pad(m[0])}`).join(', ') });
+  if (h.startsWith('*/') && m?.length === 1) return t('Every {n} h', { n: h.slice(2) });
   return cron;
 }
 
 /** The scheduled runs of this task's workflow, each with its own delete button (the whole workflow: ⌘K "End this workflow"). */
 function Scheduled({ task }: { task: Task }) {
+  const tr = useT();
   const jobs = task.workflow?.jobs ?? [];
   const [gone, setGone] = useState<string[]>([]);
   const shown = jobs.filter((j) => !gone.includes(j.id));
@@ -599,7 +610,7 @@ function Scheduled({ task }: { task: Task }) {
   return (
     <section>
       <h3>
-        Scheduled <span className="pcount">{shown.length}</span>
+        {tr('Scheduled')} <span className="pcount">{shown.length}</span>
       </h3>
       {shown.map((j) => (
         <div key={j.id} className="sched-row">
@@ -608,23 +619,23 @@ function Scheduled({ task }: { task: Task }) {
               className="sched-prompt"
               onDoubleClick={() => {
                 if (!isMine(task)) return;
-                const t = window.prompt('Name of this scheduled job', j.title || schedTitle(j.prompt));
-                if (t !== null) (record(`Renamed the job “${j.title || schedTitle(j.prompt)}”`, () => api.nameJob(task.id, j.id, j.title ?? '')), void api.nameJob(task.id, j.id, t));
+                const t = window.prompt(tr('Name of this scheduled job'), j.title || schedTitle(j.prompt));
+                if (t !== null) (record(tr('Renamed the job “{name}”', { name: j.title || schedTitle(j.prompt) }), () => api.nameJob(task.id, j.id, j.title ?? '')), void api.nameJob(task.id, j.id, t));
               }}
-              title={[j.prompt, j.fresh ? 'Each run is a short session of its own' : '', j.model ? `Model: ${j.model}` : '', j.gate ? `Gate: ${j.gate}${j.skips ? ` (${j.skips} skipped)` : ''}` : '', j.connectors?.length ? `Connectors: ${j.connectors.join(', ')}` : '', j.tally ? `Since ${new Date(j.tally.since).toLocaleDateString()}: ${j.tally.checks} checks, ${j.tally.runs} runs, ${j.tally.quiet} quiet` : '', 'Double-click to rename'].filter(Boolean).join('\n')}
+              title={[j.prompt, j.fresh ? tr('Each run is a short session of its own') : '', j.model ? tr('Model: {model}', { model: j.model }) : '', j.gate ? (j.skips ? tr('Gate: {gate} ({n} skipped)', { gate: j.gate, n: j.skips }) : tr('Gate: {gate}', { gate: j.gate })) : '', j.connectors?.length ? tr('Connectors: {list}', { list: j.connectors.join(', ') }) : '', j.tally ? tr('Since {date}: {checks} checks, {runs} runs, {quiet} quiet', { date: new Date(j.tally.since).toLocaleDateString(uiLocale()), checks: j.tally.checks, runs: j.tally.runs, quiet: j.tally.quiet }) : '', tr('Double-click to rename')].filter(Boolean).join('\n')}
             >
               {j.title || schedTitle(j.prompt)}
             </div>
             <div className="sched-meta">
-              <span className="sched-when" data-tip={`Cron: ${j.cron}`}>
+              <span className="sched-when" data-tip={tr('Cron: {cron}', { cron: j.cron })}>
                 <I.repeat />
                 {cronText(j.cron)}
               </span>
-              <span className={`sched-next ${j.paused ? 'off' : ''}`} data-tip={j.paused ? pausedTip(j) : 'Next run'}>
-                {j.paused ? 'Paused' : `Next ${nextRunText(j.nextRunAt)}`}
+              <span className={`sched-next ${j.paused ? 'off' : ''}`} data-tip={j.paused ? pausedTip(j) : tr('Next run')}>
+                {j.paused ? tr('Paused') : tr('Next {when}', { when: nextRunText(j.nextRunAt) })}
               </span>
               {!j.paused && j.failures ? (
-                <span className="badge warn" data-tip="Runs in a row that ended with Failed:; at 3 the job pauses">{j.failures} failed</span>
+                <span className="badge warn" data-tip={tr('Runs in a row that ended with Failed:; at 3 the job pauses')}>{tr('{n} failed', { n: j.failures })}</span>
               ) : null}
             </div>
             <JobButtons task={task} job={j} />
@@ -632,8 +643,8 @@ function Scheduled({ task }: { task: Task }) {
           <button
             type="button"
             className="icon-btn sm"
-            data-tip="Delete this scheduled run"
-            aria-label="Delete this scheduled run"
+            data-tip={tr('Delete this scheduled run')}
+            aria-label={tr('Delete this scheduled run')}
             disabled={!isMine(task)}
             onClick={() => {
               setGone((g) => [...g, j.id]);
@@ -653,9 +664,10 @@ function Scheduled({ task }: { task: Task }) {
 
 /** Where the task's agent runs; a click opens ⇧P. */
 function PlaceLabel({ task }: { task: Task }) {
+  const tr = useT();
   const { places } = usePlaces();
   return (
-    <button type="button" className="link-btn model-btn" data-tip="Where the agent runs · ⇧P" onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'place' }))}>
+    <button type="button" className="link-btn model-btn" data-tip={tr('Where the agent runs · ⇧P')} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'place' }))}>
       {placeName(places, task.place)}
     </button>
   );

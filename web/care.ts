@@ -1,5 +1,6 @@
 // Settings › Care (docs/care.md): the pure parts of the section in web/App.tsx, tested in web/care.test.ts.
 import type { UpdateChannel, VersionInfo } from "./api.ts";
+import { t as tr } from "./i18n.ts";
 
 export type CareReports = "issue" | "issue+pr" | "off";
 export type CareFailure = {
@@ -30,19 +31,21 @@ export type CareStatus = {
   sending: boolean;
 };
 
-/** The update channels in Settings › Care (server and computer alike; scripts/update-channel.sh does the work). */
+/** The update channels in Settings › Care (server and computer alike; scripts/update-channel.sh does the work).
+ *  Labels and tips stay English here (ids, compared); the page translates them at render. */
 export const CHANNEL_CHOICES: { id: UpdateChannel; label: string; tip: string }[] = [
-  { id: "stable", label: "Stable", tip: "Releases only, the safest choice" },
-  { id: "beta", label: "Beta", tip: "Tested builds a few days before stable" },
-  { id: "edge", label: "Edge", tip: "Every change as it is merged, for the people who build Taskdesk" },
+  { id: "stable", label: "Stable", tip: "Releases only, the safest choice" }, // i18n-ignore
+  { id: "beta", label: "Beta", tip: "Tested builds a few days before stable" }, // i18n-ignore
+  { id: "edge", label: "Edge", tip: "Every change as it is merged, for the people who build Taskdesk" }, // i18n-ignore
 ];
 /** A channel's name for a person (Stable, Beta, Edge); `trunk`, the old name of edge, reads Edge. */
 export const channelName = (c?: string): string => CHANNEL_CHOICES.find((x) => x.id === (c === "trunk" ? "edge" : c))?.label ?? "Stable";
 
+// English here; the page translates label and tip at render.
 export const REPORT_CHOICES: { id: CareReports; label: string; tip: string }[] = [
-  { id: "issue", label: "Issue", tip: "A GitHub issue for each problem in Taskdesk itself, masked, after a search for the same one (default)" },
-  { id: "issue+pr", label: "Issue and fix", tip: "Also a pull request with the fix and a test from a fork or a worktree; never merged by itself" },
-  { id: "off", label: "Off", tip: "Nothing leaves by itself; Report a bug (⇧Q) still works" },
+  { id: "issue", label: "Issue", tip: "A GitHub issue for each problem in Taskdesk itself, masked, after a search for the same one (default)" }, // i18n-ignore
+  { id: "issue+pr", label: "Issue and fix", tip: "Also a pull request with the fix and a test from a fork or a worktree; never merged by itself" }, // i18n-ignore
+  { id: "off", label: "Off", tip: "Nothing leaves by itself; Report a bug (⇧Q) still works" }, // i18n-ignore
 ];
 
 const KIND: Record<CareFailure["kind"], string> = {
@@ -53,36 +56,39 @@ const KIND: Record<CareFailure["kind"], string> = {
   stuck: "Bot stuck",
   "turn-error": "Error",
 };
-export const kindLabel = (k: CareFailure["kind"]) => KIND[k] ?? k;
+export const kindLabel = (k: CareFailure["kind"]) => (KIND[k] ? tr(KIND[k]) : k);
 
 /** The one-word state of a failure: fixed, repairing, reported, open. */
 export function failureState(f: CareFailure): { text: string; tone: "ok" | "now" | "warn" | "muted" } {
-  if (f.fixedAt) return { text: f.report ? "Fixed · reported" : "Fixed", tone: "ok" };
-  if (f.repair?.state === "started") return { text: "Repairing", tone: "now" };
-  if (f.repair?.state === "queued") return { text: "Repair waits", tone: "now" };
-  if (f.report) return { text: "Reported", tone: "muted" };
-  return { text: "Open", tone: "warn" };
+  if (f.fixedAt) return { text: f.report ? tr("Fixed · reported") : tr("Fixed"), tone: "ok" };
+  if (f.repair?.state === "started") return { text: tr("Repairing"), tone: "now" };
+  if (f.repair?.state === "queued") return { text: tr("Repair waits"), tone: "now" };
+  if (f.report) return { text: tr("Reported"), tone: "muted" };
+  return { text: tr("Open"), tone: "warn" };
 }
 
 /** The update line: up to date, behind, failed or off (server or this computer). */
 export function updateLine(u: CareStatus["update"]): { text: string; warn: boolean } {
   const behind = u.version?.behind;
-  if (u.mode === "server" && u.installed === false) return { text: "Not set up on this server (one root command, see General)", warn: true };
-  if (u.state === "failed") return { text: `The last update failed${u.message ? `: ${u.message}` : ""}`, warn: true };
-  if (u.mode === "server" && u.auto === false) return { text: "Automatic updates are off", warn: true };
-  if (behind && behind.commits > 0) return { text: `${behind.commits} change${behind.commits === 1 ? "" : "s"} behind${u.mode === "server" ? "" : "; this computer updates within 5 minutes"}`, warn: behind.stale };
-  return { text: u.mode === "server" ? `Up to date · automatic${u.channel ? ` · ${channelName(u.channel).toLowerCase()}` : ""}` : "Up to date · automatic", warn: false };
+  if (u.mode === "server" && u.installed === false) return { text: tr("Not set up on this server (one root command, see General)"), warn: true };
+  if (u.state === "failed") return { text: u.message ? tr("The last update failed: {message}", { message: u.message }) : tr("The last update failed"), warn: true };
+  if (u.mode === "server" && u.auto === false) return { text: tr("Automatic updates are off"), warn: true };
+  if (behind && behind.commits > 0) {
+    const gap = behind.commits === 1 ? tr("{n} change behind", { n: behind.commits }) : tr("{n} changes behind", { n: behind.commits });
+    return { text: u.mode === "server" ? gap : tr("{gap}; this computer updates within 5 minutes", { gap }), warn: behind.stale };
+  }
+  return { text: u.mode === "server" && u.channel ? tr("Up to date · automatic · {channel}", { channel: channelName(u.channel).toLowerCase() }) : tr("Up to date · automatic"), warn: false };
 }
 
 /** What the last nightly care run did, in one line. */
 export function nightlyLine(n: CareStatus["nightly"], now = Date.now()): string {
-  if (!n.available) return n.why ?? "Not on this install";
-  if (!n.on) return "Off";
+  if (!n.available) return n.why ?? tr("Not on this install");
+  if (!n.on) return tr("Off");
   const when = (t: number) => {
     const h = Math.round((now - t) / 3600_000);
-    return h < 1 ? "less than an hour ago" : h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+    return h < 1 ? tr("less than an hour ago") : h < 48 ? tr("{h} h ago", { h }) : tr("{n} days ago", { n: Math.round(h / 24) });
   };
   if (n.summary && n.summaryAt) return `${when(n.summaryAt)}: ${n.summary}`;
   if (n.lastRunAt) return `${when(n.lastRunAt)}${n.last ? `: ${n.last}` : ""}`;
-  return "Not run yet; every night at 03:30";
+  return tr("Not run yet; every night at 03:30");
 }

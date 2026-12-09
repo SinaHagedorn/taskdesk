@@ -5,6 +5,7 @@
 // Pure parts tested in serverversion.test.cjs; main.cjs asks once after each load and shows it at most once a day.
 
 const fs = require('node:fs');
+const { t: L } = require('./i18n.cjs');
 
 const UPDATE_COMMAND = 'sudo /opt/taskdesk-deploy/scripts/update-server.sh';
 const DAY = 86_400_000;
@@ -28,16 +29,16 @@ function oldServiceNotice(url, status, body) {
   if (!old) return null;
   if (isLocal(url)) {
     return {
-      message: 'The Taskdesk service on this computer runs an older version than this app.',
-      detail: 'Its automatic update did not run. Taskdesk › Update Now (⇧U) fetches the newest version.',
+      message: L('The Taskdesk service on this computer runs an older version than this app.'),
+      detail: L('Its automatic update did not run. Taskdesk › Update Now (⇧U) fetches the newest version.'),
       command: null,
     };
   }
   return {
-    message: 'This server runs an older Taskdesk than this app.',
+    message: L('This server runs an older Taskdesk than this app.'),
     detail:
-      'The app shows what the server runs, so new features and texts appear only after the server is updated. ' +
-      'Admins: Settings › General › Server updates › Update now (⇧U). A server without that section updates once with this command as root (it also sets up automatic updates):\n\n' +
+      L('The app shows what the server runs, so new features and texts appear only after the server is updated. Admins: Settings › General › Server updates › Update now (⇧U). A server without that section updates once with this command as root (it also sets up automatic updates):') +
+      '\n\n' +
       UPDATE_COMMAND,
     command: UPDATE_COMMAND,
   };

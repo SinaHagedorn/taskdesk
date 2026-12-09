@@ -13,6 +13,7 @@ import './featurestyles.ts';
 import { App } from './App.tsx';
 import { reportError, watchErrors } from './errors.ts';
 import { BugReport } from './BugReport.tsx';
+import { t } from './i18n.ts';
 
 watchErrors();
 
@@ -64,14 +65,14 @@ class Crashed extends Component<{ children: ReactNode }, CrashState> {
     return (
       <div className="crashed" role="alert">
         <div className="crashed-box">
-          <b>Taskdesk hit an error</b>
+          <b>{t('Taskdesk hit an error')}</b>
           <code>{error.message}</code>
-          <button type="button" className="btn" onClick={() => location.reload()} data-tip="Load again · R">
-            Load again
+          <button type="button" className="btn" onClick={() => location.reload()} data-tip={t('Load again · R')}>
+            {t('Load again')}
           </button>
           {this.state.waiting && !this.state.sent && (
             <button type="button" className="btn ghost" onClick={() => this.setState({ reporting: true })}>
-              Report this bug
+              {t('Report this bug')}
             </button>
           )}
           {this.state.sent && <span className="hint">{this.state.sent}</span>}

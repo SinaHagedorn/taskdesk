@@ -1,4 +1,5 @@
 // Date helpers for the pickers in DatePick.tsx (pure, tested in calendar.test.ts).
+import { t, uiLocale } from "./i18n.ts";
 const pad = (n: number) => String(n).padStart(2, "0");
 /** "YYYY-MM-DD" of a local date. */
 export const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -20,10 +21,10 @@ export function dayLabel(v: string, now = new Date()): string {
   const d = parseDay(v);
   if (!d) return "";
   const diff = Math.round((d.getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 864e5);
-  if (diff === 0) return "Today";
-  if (diff === 1) return "Tomorrow";
-  if (diff === -1) return "Yesterday";
-  return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
+  if (diff === 0) return t("Today");
+  if (diff === 1) return t("Tomorrow");
+  if (diff === -1) return t("Yesterday");
+  return d.toLocaleDateString(uiLocale(), { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
 }
 
 /** Times every 30 minutes from 6:00 to 23:30, plus the current value when it is in between. "" = no time. */

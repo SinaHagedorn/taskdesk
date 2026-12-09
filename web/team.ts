@@ -3,6 +3,7 @@
 // Single-user (the Mac, or a server without people.json): nothing changes, every helper says "mine" and "allowed".
 import type { ChatEvent, KitConnector, Task } from './api.ts';
 import { inBotTeam, needsPerson, viewOf, type PeopleTask, type ViewTask } from './view.ts';
+import { t as tr } from './i18n.ts';
 
 export type PersonInfo = { id: string; name: string; color?: string; admin: boolean };
 export type Me = { person: string | null; name?: string; admin?: boolean; multiplayer: boolean; people?: PersonInfo[]; workingChip?: boolean };
@@ -44,23 +45,24 @@ export type OwnerAction = 'archive' | 'unarchive' | 'delete' | 'rename' | 'remin
 
 export const canDo = (t: Pick<Task, 'owner'> | null | undefined, _action: OwnerAction): boolean => !t || isMine(t);
 
-const VERBS: Record<OwnerAction, string> = {
-  archive: 'archive this task',
-  unarchive: 'unarchive this task',
-  delete: 'delete this task',
-  rename: 'rename this task',
-  remind: 'set a reminder on this task',
-  schedule: 'change the schedule of this task',
-  model: 'change the model of this task',
-  place: 'move this task',
-  command: 'run commands of this task',
-  terminal: 'open a terminal of this task',
-  'open-claude': 'open this task in Claude Code',
-  browser: 'use the browser of this task',
+// One sentence per action (one key each, so German can order the words its own way).
+const ONLY: Record<OwnerAction, string> = {
+  archive: 'Only {name} can archive this task.',
+  unarchive: 'Only {name} can unarchive this task.',
+  delete: 'Only {name} can delete this task.',
+  rename: 'Only {name} can rename this task.',
+  remind: 'Only {name} can set a reminder on this task.',
+  schedule: 'Only {name} can change the schedule of this task.',
+  model: 'Only {name} can change the model of this task.',
+  place: 'Only {name} can move this task.',
+  command: 'Only {name} can run commands of this task.',
+  terminal: 'Only {name} can open a terminal of this task.',
+  'open-claude': 'Only {name} can open this task in Claude Code.',
+  browser: 'Only {name} can use the browser of this task.',
 };
 
 /** "Only Alice can archive this task." */
-export const onlyText = (t: Pick<Task, 'owner'>, action: OwnerAction) => `Only ${personName(t.owner)} can ${VERBS[action]}.`;
+export const onlyText = (t: Pick<Task, 'owner'>, action: OwnerAction) => tr(ONLY[action], { name: t.owner ? personName(t.owner) : tr('the admin') });
 
 export type Who = 'all' | 'mine';
 /** Next filter on the O key: Mine, Everyone, Mine. */
@@ -107,7 +109,7 @@ export function teammateNote(ev: ChatEvent, task: Pick<Task, 'owner' | 'title'> 
   if (!task.owner || task.owner !== me.person) return null;
   const by = ev.person;
   if (!by || by === me.person) return null;
-  return `${personName(by)} ${wasOpenAsk ? 'answered' : 'replied on'} “${task.title}”`;
+  return wasOpenAsk ? tr('{name} answered “{title}”', { name: personName(by), title: task.title }) : tr('{name} replied on “{title}”', { name: personName(by), title: task.title });
 }
 
 // --- Connectors and accounts (pure helpers for Team.tsx) -------------------------------------------------------------
@@ -120,26 +122,26 @@ export function untilText(iso: string | undefined, now = Date.now()): string {
   const left = t - now;
   if (left <= 0) return 'expired';
   const h = Math.round(left / 3600_000);
-  if (h < 1) return `in ${Math.max(1, Math.round(left / 60_000))} min`;
-  if (h < 48) return `in ${h}h`;
-  return `in ${Math.round(h / 24)} days`;
+  if (h < 1) return tr('in {n} min', { n: Math.max(1, Math.round(left / 60_000)) });
+  if (h < 48) return tr('in {h}h', { h });
+  return tr('in {n} days', { n: Math.round(h / 24) });
 }
 
 /** What a connector needs now, in words, and whether it is ready. `keys`: the names of the keys I have. */
 export function connectorState(c: KitConnector, keys: string[], now = Date.now()): { ok: boolean; text: string } {
   if (c.state === 'waiting') {
     const missing = c.waitsFor.filter((k) => !keys.includes(k));
-    return { ok: false, text: `Waits for ${(missing.length ? missing : c.waitsFor).join(', ') || 'a key'}` };
+    return { ok: false, text: tr('Waits for {keys}', { keys: (missing.length ? missing : c.waitsFor).join(', ') || tr('a key') }) };
   }
-  if (c.protected) return { ok: true, text: `Protected · sign-in on your phone` };
-  if (c.state !== 'registered') return { ok: false, text: 'Not set up' };
+  if (c.protected) return { ok: true, text: tr('Protected · sign-in on your phone') };
+  if (c.state !== 'registered') return { ok: false, text: tr('Not set up') };
   if (c.kind === 'login') {
-    if (!c.signedIn) return { ok: false, text: 'Not signed in' };
+    if (!c.signedIn) return { ok: false, text: tr('Not signed in') };
     const until = untilText(c.expiresAt, now);
-    if (until === 'expired') return { ok: false, text: 'Sign-in expired' };
-    return { ok: true, text: until ? `Signed in · ${c.renews === false ? 'ends' : 'renews'} ${until}` : 'Signed in' };
+    if (until === 'expired') return { ok: false, text: tr('Sign-in expired') };
+    return { ok: true, text: until ? (c.renews === false ? tr('Signed in · ends {until}', { until }) : tr('Signed in · renews {until}', { until })) : tr('Signed in') };
   }
-  return { ok: true, text: 'Ready' };
+  return { ok: true, text: tr('Ready') };
 }
 
 /** Moves one account up (-1) or down (+1) in my order; unchanged at the ends. */

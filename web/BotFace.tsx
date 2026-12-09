@@ -3,6 +3,7 @@
 // BotFaceEdit adds the inline picker: hover (or focus) the icon and the colors and glyphs open below it.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useT } from "./i18n.ts";
 
 /** The glyphs: thin outlines on a 24 grid (1.5 stroke, round caps, no fills), like the desktop app's project icons. */
 const GLYPHS: Record<string, ReactNode> = {
@@ -72,19 +73,20 @@ export function BotFace({ face, size }: { face: string; size?: number }) {
 
 /** The colors and glyphs to pick from. */
 export function FacePicker({ face, onPick }: { face: string; onPick: (f: string) => void }) {
+  const tr = useT();
   const cur = parseFace(face) ?? { glyph: "", color: "" };
   const glyph = cur.glyph || "ghost";
   return (
     <div className="face-picker">
-      <div className="face-colors" role="radiogroup" aria-label="Color">
+      <div className="face-colors" role="radiogroup" aria-label={tr("Color")}>
         {FACE_COLORS.map((c) => (
           <button type="button" key={c.id} role="radio" aria-checked={cur.color === c.id} aria-label={c.id} className={cur.color === c.id ? "on" : ""} style={{ background: c.css }} onClick={() => onPick(makeFace(glyph, c.id))} />
         ))}
-        <button type="button" role="radio" aria-checked={!!cur.glyph && !cur.color} aria-label="No color" className={`none ${cur.glyph && !cur.color ? "on" : ""}`} onClick={() => onPick(makeFace(glyph, ""))}>
+        <button type="button" role="radio" aria-checked={!!cur.glyph && !cur.color} aria-label={tr("No color")} className={`none ${cur.glyph && !cur.color ? "on" : ""}`} onClick={() => onPick(makeFace(glyph, ""))}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></svg>
         </button>
       </div>
-      <div className="face-glyphs" role="radiogroup" aria-label="Icon">
+      <div className="face-glyphs" role="radiogroup" aria-label={tr("Icon")}>
         {GLYPH_NAMES.map((n) => (
           <button type="button" key={n} role="radio" aria-checked={cur.glyph === n} aria-label={n} className={cur.glyph === n ? "on" : ""} onClick={() => onPick(makeFace(n, cur.color))}>
             <BotFace face={makeFace(n, "")} size={20} />
@@ -98,6 +100,7 @@ export function FacePicker({ face, onPick }: { face: string; onPick: (f: string)
 /** The icon with the inline picker: hover (or focus) the icon and the picker opens below it; a pick is saved at once.
  *  The picker goes to document.body at a fixed place under the icon, so no list or card around it can clip it. */
 export function BotFaceEdit({ face, onPick, size, className }: { face: string; onPick: (f: string) => void; size?: number; className?: string }) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   // The face picked here shows at once and is the base of the next pick: the Bot list catches up only after the save.
   const [shown, setShown] = useState(face);
@@ -150,7 +153,7 @@ export function BotFaceEdit({ face, onPick, size, className }: { face: string; o
   useEffect(() => () => window.clearTimeout(t.current), []);
   return (
     <span className="face-edit" onMouseEnter={show} onMouseLeave={hide}>
-      <button ref={btn} type="button" className={`face-edit-btn ${className ?? ""}`} aria-haspopup="true" aria-expanded={open} aria-label="Change the icon" onFocus={show} onClick={() => setOpen((o) => !o)}>
+      <button ref={btn} type="button" className={`face-edit-btn ${className ?? ""}`} aria-haspopup="true" aria-expanded={open} aria-label={tr("Change the icon")} onFocus={show} onClick={() => setOpen((o) => !o)}>
         <BotFace face={shown} size={size} />
       </button>
       {open &&

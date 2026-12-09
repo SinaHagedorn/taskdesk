@@ -6,16 +6,19 @@ import { api, type WhatsAppStatus } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { AssistantNote } from "./Messenger.tsx";
 import { getMe } from "./team.ts";
+import { uiLocale, t, useT, useTN } from "./i18n.ts";
 
 /** The words for a state: linked and up, linked but down, or not linked. */
 export function waStateText(s: { linked?: boolean; state: WhatsAppStatus["state"]; number?: string | null }): { text: string; tone: "ok" | "bad" | "" } {
-  if (s.state === "connected") return { text: "Linked", tone: "ok" };
-  if (s.state === "linking") return { text: "Waiting for the scan", tone: "" };
-  if (s.linked || s.number) return { text: s.state === "connecting" ? "Connecting…" : "Disconnected", tone: "bad" };
-  return { text: "Not linked", tone: "" };
+  if (s.state === "connected") return { text: t("Linked"), tone: "ok" };
+  if (s.state === "linking") return { text: t("Waiting for the scan"), tone: "" };
+  if (s.linked || s.number) return { text: s.state === "connecting" ? t("Connecting…") : t("Disconnected"), tone: "bad" };
+  return { text: t("Not linked"), tone: "" };
 }
 
 export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flash: (m: string) => void }) {
+  const tr = useT();
+  const tn = useTN();
   const [st, setSt] = useState<WhatsAppStatus | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -70,10 +73,10 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
   };
   const link = () => run(api.whatsappLink(byCode ? phone : undefined));
   const unlink = () => {
-    if (!window.confirm("Unlink WhatsApp? Taskdesk logs out as a linked device of that number. Link it again any time.")) return;
-    void run(api.whatsappUnlink(), "WhatsApp unlinked.");
+    if (!window.confirm(tr("Unlink WhatsApp? Taskdesk logs out as a linked device of that number. Link it again any time."))) return;
+    void run(api.whatsappUnlink(), tr("WhatsApp unlinked."));
   };
-  const saveAllow = (list: string[]) => run(api.whatsappAllow(list), "Saved who may write to the assistant.");
+  const saveAllow = (list: string[]) => run(api.whatsappAllow(list), tr("Saved who may write to the assistant."));
 
   if (!st) {
     return (
@@ -90,16 +93,15 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
     <>
       <SetTitle
         title="WhatsApp"
-        sub="Talk to your personal assistant from WhatsApp."
+        sub={tr("Talk to your personal assistant from WhatsApp.")}
         info={
           <>
-            Give Taskdesk a WhatsApp number of its own (a second SIM, an eSIM or a WhatsApp Business number) and link it here. Then you write to that number from your own WhatsApp: the assistant answers
-            there, with the same access as your tasks.
+            {tr("Give Taskdesk a WhatsApp number of its own (a second SIM, an eSIM or a WhatsApp Business number) and link it here. Then you write to that number from your own WhatsApp: the assistant answers there, with the same access as your tasks.")}
             <ul className="wa-points">
-              <li>Only the numbers you allow below reach the assistant. Every other chat, group or status is ignored.</li>
-              <li>Voice notes work (Taskdesk writes them down), and so do photos and files.</li>
+              <li>{tr("Only the numbers you allow below reach the assistant. Every other chat, group or status is ignored.")}</li>
+              <li>{tr("Voice notes work (Taskdesk writes them down), and so do photos and files.")}</li>
               <li>
-                Commands: <b>/new</b> starts a fresh chat, <b>/stop</b> stops the agent, <b>/help</b> lists them.
+                {tn("Commands: {list}.", { list: tn("{new} starts a fresh chat, {stop} stops the agent, {help} lists them", { new: <b>/new</b>, stop: <b>/stop</b>, help: <b>/help</b> }) })}
               </li>
             </ul>
           </>
@@ -112,53 +114,53 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
       <AssistantNote />
 
       {st.line ? (
-        <SetGroup title="Your chat">
-          <SetRow label="Runs on the number of" tip="Someone on this server shares their linked number with you; your messages go to your own agent">
+        <SetGroup title={tr("Your chat")}>
+          <SetRow label={tr("Runs on the number of")} tip={tr("Someone on this server shares their linked number with you; your messages go to your own agent")}>
             <span className="mono">{st.line}</span>
           </SetRow>
         </SetGroup>
       ) : linked ? (
-        <SetGroup title="Linked number">
-          <SetRow label={<span className="mono">{st.number ? `+${st.number}` : "—"}</span>} tip="The number Taskdesk is linked to as a WhatsApp linked device">
+        <SetGroup title={tr("Linked number")}>
+          <SetRow label={<span className="mono">{st.number ? `+${st.number}` : "—"}</span>} tip={tr("The number Taskdesk is linked to as a WhatsApp linked device")}>
             <span className={`badge ${state.tone}`}>{state.text}</span>
-            <button type="button" className="btn sm" onClick={unlink} disabled={busy} data-tip="Log Taskdesk out of this number">
-              Unlink
+            <button type="button" className="btn sm" onClick={unlink} disabled={busy} data-tip={tr("Log Taskdesk out of this number")}>
+              {tr("Unlink")}
             </button>
           </SetRow>
         </SetGroup>
       ) : (
         <SetGroup
-          title="Link a number"
-          note="Taskdesk shows up on the phone as a linked device (like WhatsApp Web), named “Taskdesk”. You can remove it there any time: Settings › Linked devices."
+          title={tr("Link a number")}
+          note={tr("Taskdesk shows up on the phone as a linked device (like WhatsApp Web), named “Taskdesk”. You can remove it there any time: Settings › Linked devices.")}
         >
           {!linking && (
             <>
-              <SetRow label="How">
+              <SetRow label={tr("How")}>
                 <span className="wa-how">
                   <button type="button" className={`btn sm ${!byCode ? "primary" : ""}`} onClick={() => setByCode(false)}>
-                    QR code
+                    {tr("QR code")}
                   </button>
                   <button type="button" className={`btn sm ${byCode ? "primary" : ""}`} onClick={() => setByCode(true)}>
-                    Code by phone number
+                    {tr("Code by phone number")}
                   </button>
                 </span>
               </SetRow>
               {byCode && (
-                <SetRow label="The number Taskdesk uses" tip="With the country code">
+                <SetRow label={tr("The number Taskdesk uses")} tip={tr("With the country code")}>
                   <input
                     className="set-input"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+1 555 0100"
                     inputMode="tel"
-                    aria-label="The number Taskdesk uses"
+                    aria-label={tr("The number Taskdesk uses")}
                     spellCheck={false}
                   />
                 </SetRow>
               )}
               <SetRow label="">
                 <button type="button" className="btn sm primary" onClick={() => void link()} disabled={busy || (byCode && !phone.trim())} data-testid="wa-link">
-                  {busy ? "Starting…" : byCode ? "Get the code" : "Show the QR code"}
+                  {busy ? tr("Starting…") : byCode ? tr("Get the code") : tr("Show the QR code")}
                 </button>
               </SetRow>
             </>
@@ -168,24 +170,24 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
               {st.code ? (
                 <div className="mrow wa-code-box">
                   <ol className="wa-steps">
-                    <li>On the phone with the number Taskdesk uses, open WhatsApp › Settings › Linked devices › Link a device.</li>
-                    <li>Tap “Link with phone number instead” and type this code:</li>
+                    <li>{tr("On the phone with the number Taskdesk uses, open WhatsApp › Settings › Linked devices › Link a device.")}</li>
+                    <li>{tr("Tap “Link with phone number instead” and type this code:")}</li>
                   </ol>
                   <span className="wa-code mono">{st.code}</span>
                 </div>
               ) : (
                 <div className="mrow wa-qr-box">
-                  <div className="pair-qr">{st.qr ? <img src={st.qr} width={220} height={220} alt="WhatsApp link QR code" /> : <span className="skel-line w40" />}</div>
+                  <div className="pair-qr">{st.qr ? <img src={st.qr} width={220} height={220} alt={tr("WhatsApp link QR code")} /> : <span className="skel-line w40" />}</div>
                   <ol className="wa-steps">
-                    <li>On the phone with the number Taskdesk uses, open WhatsApp.</li>
-                    <li>Settings › Linked devices › Link a device.</li>
-                    <li>Scan this code. This page turns to “Linked” by itself.</li>
+                    <li>{tr("On the phone with the number Taskdesk uses, open WhatsApp.")}</li>
+                    <li>{tr("Settings › Linked devices › Link a device.")}</li>
+                    <li>{tr("Scan this code. This page turns to “Linked” by itself.")}</li>
                   </ol>
                 </div>
               )}
               <SetRow label="">
                 <button type="button" className="btn sm ghost" onClick={() => void run(api.whatsappUnlink())} disabled={busy}>
-                  Cancel
+                  {tr("Cancel")}
                 </button>
               </SetRow>
             </>
@@ -210,15 +212,10 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
       {error && <p className="mrow field-error">{error}</p>}
 
       <SetGroup
-        title="Privacy"
-        note={
-          <>
-            Linking uses the WhatsApp Web protocol through an unofficial library (Baileys), not a WhatsApp business API. WhatsApp may limit or block numbers that act like bots, so use a number of its own, not your main one. The link keys and the
-            chat log stay on this server, in Taskdesk's data folder. An admin turns WhatsApp off for the whole server with <span className="mono">TASKDESK_WHATSAPP=off</span>.
-          </>
-        }
+        title={tr("Privacy")}
+        note={tn("Linking uses the WhatsApp Web protocol through an unofficial library (Baileys), not a WhatsApp business API. WhatsApp may limit or block numbers that act like bots, so use a number of its own, not your main one. The link keys and the chat log stay on this server, in Taskdesk's data folder. An admin turns WhatsApp off for the whole server with {env}.", { env: <span className="mono">TASKDESK_WHATSAPP=off</span> })}
       >
-        <SetRow label="Agent's folder for this chat" tip="Where the chat agent keeps its notes (threads.md, reminders); change it with `notes` in the WhatsApp config.json">
+        <SetRow label={tr("Agent's folder for this chat")} tip={tr("Where the chat agent keeps its notes (threads.md, reminders); change it with `notes` in the WhatsApp config.json")}>
           <span className="mono">{st.notes}</span>
         </SetRow>
       </SetGroup>
@@ -227,20 +224,21 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
 }
 
 function AllowList({ allow, busy, add, setAdd, onSave }: { allow: string[]; busy: boolean; add: string; setAdd: (v: string) => void; onSave: (list: string[]) => void }) {
+  const tr = useT();
   const submit = () => {
     const v = add.trim();
     if (v) onSave([...allow, v]);
   };
   return (
-    <SetGroup title="Who may write to the assistant" note={allow.length ? undefined : "Nobody yet: add your own WhatsApp number, with the country code."}>
+    <SetGroup title={tr("Who may write to the assistant")} note={allow.length ? undefined : tr("Nobody yet: add your own WhatsApp number, with the country code.")}>
       {allow.map((n) => (
         <SetRow key={n} label={<span className="mono">+{n}</span>}>
-          <button type="button" className="btn sm ghost" onClick={() => onSave(allow.filter((x) => x !== n))} disabled={busy} data-tip="Remove this number">
-            Remove
+          <button type="button" className="btn sm ghost" onClick={() => onSave(allow.filter((x) => x !== n))} disabled={busy} data-tip={tr("Remove this number")}>
+            {tr("Remove")}
           </button>
         </SetRow>
       ))}
-      <SetRow label="Add a number">
+      <SetRow label={tr("Add a number")}>
         <input
           className="set-input"
           value={add}
@@ -248,12 +246,12 @@ function AllowList({ allow, busy, add, setAdd, onSave }: { allow: string[]; busy
           onKeyDown={(e) => e.key === "Enter" && submit()}
           placeholder="+1 555 0100"
           inputMode="tel"
-          aria-label="Add a number"
+          aria-label={tr("Add a number")}
           spellCheck={false}
           data-testid="wa-allow-input"
         />
         <button type="button" className="btn sm" onClick={submit} disabled={busy || !add.trim()}>
-          Add
+          {tr("Add")}
         </button>
       </SetRow>
     </SetGroup>
@@ -263,6 +261,8 @@ function AllowList({ allow, busy, add, setAdd, onSave }: { allow: string[]; busy
 /** Shared server: give another person of this server a one-time code (24 h) to use this number with their own agent.
  *  Only here, the person's own click: the server refuses agents (a code lets a number into someone's agent). */
 function ShareLine({ number }: { number: string | null }) {
+  const tr = useT();
+  const tn = useTN();
   const others = (getMe().people ?? []).filter((p) => p.id !== getMe().person);
   const [who, setWho] = useState("");
   const [made, setMade] = useState<{ person: string; code: string; until: number } | null>(null);
@@ -281,10 +281,10 @@ function ShareLine({ number }: { number: string | null }) {
   };
   const name = (id: string) => others.find((p) => p.id === id)?.name ?? id;
   return (
-    <SetGroup title="Share this number" note="Another person of this server writes to their own agent through your number. Their messages never reach yours.">
-      <SetRow label="Invite" tip="Makes a one-time code, valid 24 h. They send it from their own WhatsApp to this number.">
-        <select className="set-input" value={who} onChange={(e) => setWho(e.target.value)} aria-label="Person to invite" disabled={busy}>
-          <option value="">Pick a person</option>
+    <SetGroup title={tr("Share this number")} note={tr("Another person of this server writes to their own agent through your number. Their messages never reach yours.")}>
+      <SetRow label={tr("Invite")} tip={tr("Makes a one-time code, valid 24 h. They send it from their own WhatsApp to this number.")}>
+        <select className="set-input" value={who} onChange={(e) => setWho(e.target.value)} aria-label={tr("Person to invite")} disabled={busy}>
+          <option value="">{tr("Pick a person")}</option>
           {others.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
@@ -292,14 +292,14 @@ function ShareLine({ number }: { number: string | null }) {
           ))}
         </select>
         <button type="button" className="btn sm" onClick={make} disabled={busy || !who}>
-          Make code
+          {tr("Make code")}
         </button>
       </SetRow>
       {made && (
-        <SetRow label={`Code for ${name(made.person)}`} tip={`Valid until ${new Date(made.until).toLocaleString()}`}>
+        <SetRow label={tr("Code for {name}", { name: name(made.person) })} tip={tr("Valid until {when}", { when: new Date(made.until).toLocaleString(uiLocale()) })}>
           <span className="mono" data-testid="wa-invite-code">{made.code}</span>
           <span className="muted">
-            They send it from their WhatsApp to {number ? <span className="mono">+{number}</span> : "this number"}.
+            {number ? tn("They send it from their WhatsApp to {number}.", { number: <span className="mono">+{number}</span> }) : tr("They send it from their WhatsApp to this number.")}
           </span>
         </SetRow>
       )}

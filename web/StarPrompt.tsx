@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { I } from './icons.tsx';
 import { IDLE_MS, STAR_CHECK, markDismissed } from './star.ts';
+import { useT } from './i18n.ts';
 
 const ACTIVITY = ['pointerdown', 'keydown', 'wheel', 'focus'] as const;
 
@@ -78,6 +79,7 @@ function celebrate(from: DOMRect | undefined) {
 type State = { phase: 'ask' | 'starring' | 'open' | 'thanks'; repo: string };
 
 export function StarPrompt() {
+  const tr = useT();
   const [state, setState] = useState<State | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const shown = useRef(false);
@@ -147,39 +149,39 @@ export function StarPrompt() {
           <I.star />
         </span>
         <div className="star-text">
-          <strong>Thanks for the star!</strong>
-          <span>It really helps Taskdesk grow.</span>
+          <strong>{tr('Thanks for the star!')}</strong>
+          <span>{tr('It really helps Taskdesk grow.')}</span>
         </div>
-        <button type="button" className="star-x" onClick={close} aria-label="Close" data-tip="Close">
+        <button type="button" className="star-x" onClick={close} aria-label={tr('Close')} data-tip={tr('Close')}>
           <I.close />
         </button>
       </div>
     );
   }
   return (
-    <div ref={card} className="star-card" role="dialog" aria-label="Star Taskdesk on GitHub">
+    <div ref={card} className="star-card" role="dialog" aria-label={tr('Star Taskdesk on GitHub')}>
       <span className="star-icon">
         <I.star />
       </span>
       <div className="star-text">
-        <strong>Enjoying Taskdesk?</strong>
-        <span>Give us a star on GitHub to let us know!</span>
+        <strong>{tr('Enjoying Taskdesk?')}</strong>
+        <span>{tr('Give us a star on GitHub to let us know!')}</span>
         <div className="star-actions">
           <button type="button" className="star-ghost" onClick={close}>
-            Dismiss
+            {tr('Dismiss')}
           </button>
           {state.phase === 'open' ? (
             <button type="button" className="star-main" onClick={openGitHub}>
-              Open GitHub
+              {tr('Open GitHub')}
             </button>
           ) : (
-            <button type="button" className="star-main" disabled={state.phase === 'starring'} onClick={() => void star()} data-tip="Stars it with the GitHub login of this Taskdesk (gh)">
-              {state.phase === 'starring' ? 'Starring…' : 'Star on GitHub'}
+            <button type="button" className="star-main" disabled={state.phase === 'starring'} onClick={() => void star()} data-tip={tr('Stars it with the GitHub login of this Taskdesk (gh)')}>
+              {state.phase === 'starring' ? tr('Starring…') : tr('Star on GitHub')}
             </button>
           )}
         </div>
       </div>
-      <button type="button" className="star-x" onClick={close} aria-label="Close" data-tip="Close">
+      <button type="button" className="star-x" onClick={close} aria-label={tr('Close')} data-tip={tr('Close')}>
         <I.close />
       </button>
     </div>
@@ -189,9 +191,10 @@ export function StarPrompt() {
 /** "Star Taskdesk on GitHub" next to a Sign in to GitHub button: ticked by default, the person can untick it before
  *  the click. Ticked, the sign-in stars the repository once it worked (`api.githubLogin(star)`). */
 export function StarTick({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  const tr = useT();
   return (
-    <label className="star-tick" data-tip="Once you are signed in, your GitHub login stars taskdeskdev/taskdesk. Untick to skip">
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} /> Star Taskdesk on GitHub
+    <label className="star-tick" data-tip={tr('Once you are signed in, your GitHub login stars taskdeskdev/taskdesk. Untick to skip')}>
+      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} /> {tr('Star Taskdesk on GitHub')}
     </label>
   );
 }

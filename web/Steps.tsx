@@ -4,6 +4,7 @@
 // is a still dot.
 import { useState } from 'react';
 import { I } from './icons.tsx';
+import { useT } from './i18n.ts';
 import { planHead, stepText, type PlanItem } from './plan.ts';
 
 const OPEN_KEY = 'stepsOpen';
@@ -32,6 +33,7 @@ function StepRows({ plan, live }: { plan: PlanItem[]; live: boolean }) {
 /** Above the reply box while the agent works: "Step 2 of 4 · Writing the README", a click opens the whole list (kept
  *  per device). */
 export function StepStrip({ plan }: { plan: PlanItem[] }) {
+  const tr = useT();
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) === '1');
   const { done, of, current, index } = planHead(plan);
   if (!current) return null;
@@ -41,13 +43,11 @@ export function StepStrip({ plan }: { plan: PlanItem[] }) {
   };
   return (
     <div className={`step-strip ${open ? 'open' : ''}`} data-testid="step-strip">
-      <button type="button" className="step-head" aria-expanded={open} data-tip={open ? 'Hide the steps' : 'Show all steps'} onClick={toggle}>
+      <button type="button" className="step-head" aria-expanded={open} data-tip={open ? tr('Hide the steps') : tr('Show all steps')} onClick={toggle}>
         <Mark p={current} live />
-        <span className="step-count">
-          Step {index + 1} of {of}
-        </span>
+        <span className="step-count">{tr('Step {n} of {of}', { n: index + 1, of })}</span>
         <span className="step-text">{stepText(current)}</span>
-        <span className="step-done">{done} done</span>
+        <span className="step-done">{tr('{n} done', { n: done })}</span>
         <span className={`chev ${open ? 'down' : ''}`}>
           <I.chevron />
         </span>
@@ -59,11 +59,12 @@ export function StepStrip({ plan }: { plan: PlanItem[] }) {
 
 /** The details panel's Steps section. */
 export function StepsPanel({ plan, live }: { plan: PlanItem[]; live: boolean }) {
+  const tr = useT();
   const { done, of } = planHead(plan);
   return (
     <section className="steps" data-testid="steps-panel">
       <h3>
-        Steps <span className="pcount">{done === of ? 'all done' : `${done} of ${of} done`}</span>
+        {tr('Steps')} <span className="pcount">{done === of ? tr('all done') : tr('{done} of {of} done', { done, of })}</span>
       </h3>
       <StepRows plan={plan} live={live} />
     </section>

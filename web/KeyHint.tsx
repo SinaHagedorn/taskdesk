@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { HINTS, LIMITS, isHintId, onKey, onMouse, type HintId } from "./keyhints.ts";
 import { inField as isField, isTyping } from "./typing.ts";
+import { useT, useTN } from "./i18n.ts";
 
 const storage = () => {
   try {
@@ -15,6 +16,8 @@ const storage = () => {
 const inField = (t: EventTarget | null) => isField(t) || isTyping();
 
 export function KeyHint({ below }: { below: boolean }) {
+  const tn = useTN();
+  const tr = useT();
   const [hint, setHint] = useState<{ id: HintId; key: string; at: number } | null>(null);
 
   useEffect(() => {
@@ -53,7 +56,7 @@ export function KeyHint({ below }: { below: boolean }) {
   if (!hint) return null;
   return (
     <div className={`key-hint${below ? " below" : ""}`} role="status" key={hint.at}>
-      Next time: <kbd>{hint.key}</kbd> {HINTS[hint.id].say}
+      {tn("Next time: {key} {say}", { key: <kbd>{hint.key}</kbd>, say: tr(HINTS[hint.id].say) })}
     </div>
   );
 }

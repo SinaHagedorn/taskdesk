@@ -5,7 +5,7 @@
 // (`appsBoxClosed` in the person's settings); it also hides by itself 14 days after the first start (`setupBoxShown`
 // in setupItems.ts). ⌘K "Show Set up in the sidebar" brings it back.
 import type { SetupChecklist } from './api.ts';
-import { t as tr } from './i18n.ts';
+import { useT } from './i18n.ts';
 import { I } from './icons.tsx';
 
 export type AppRow = 'desktop' | 'iphone';
@@ -25,12 +25,13 @@ const LABEL = { desktop: 'Desktop app', iphone: 'Phone app' } as const;
 type Props = { head: string | null; onOpen: () => void; rows: AppRow[]; onClose: () => void; onPair: () => void; onInstall: () => void };
 
 export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Props) {
+  const tr = useT();
   if (!head && !rows.length) return null;
   return (
     <div className="apps-box">
       <div className="apps-head">
         {head ? (
-          <button type="button" className="apps-open" onClick={onOpen} data-tip="Open the setup session · ⇧S">
+          <button type="button" className="apps-open" onClick={onOpen} data-tip={tr("Open the setup session · ⇧S")}>
             <span className="team-state" />
             <strong>{head}</strong>
             <kbd>⇧S</kbd>
@@ -38,7 +39,7 @@ export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Prop
         ) : (
           <strong>{tr("Get the Taskdesk apps")}</strong>
         )}
-        <button type="button" className="apps-x" onClick={onClose} aria-label="Hide for good" data-tip="Hide for good (⌘K: Show Set up in the sidebar)">
+        <button type="button" className="apps-x" onClick={onClose} aria-label={tr("Hide for good")} data-tip={tr("Hide for good (⌘K: Show Set up in the sidebar)")}>
           <I.close />
         </button>
       </div>
@@ -47,11 +48,11 @@ export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Prop
           <span className="apps-icon">{r === 'desktop' ? <I.laptop /> : <I.phone />}</span>
           <span className="apps-name">{tr(LABEL[r])}</span>
           {r === 'desktop' ? (
-            <button type="button" className="apps-act" onClick={onInstall} data-tip="Starts a setup session: an agent installs the desktop app and opens it">
+            <button type="button" className="apps-act" onClick={onInstall} data-tip={tr("Starts a setup session: an agent installs the desktop app and opens it")}>
               {tr("Install")}
             </button>
           ) : (
-            <button type="button" className="apps-act" onClick={onPair} data-tip="Shows the QR code for the phone · ⇧I">
+            <button type="button" className="apps-act" onClick={onPair} data-tip={tr("Shows the QR code for the phone · ⇧I")}>
               {tr("Connect")} <kbd>⇧I</kbd>
             </button>
           )}

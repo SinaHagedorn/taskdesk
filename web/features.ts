@@ -10,12 +10,13 @@ export type Feature = 'developer' | 'inbox' | 'assistant' | 'passwords' | 'compu
 export type FeatureSettings = Partial<Record<Feature, boolean>>;
 export type FeatureUse = Partial<Record<Feature, boolean>>;
 
+// The labels and abouts stay English here (ids for the switches); Settings › Features translates them at render.
 export const FEATURES: { id: Feature; label: string; about: string }[] = [
-  { id: 'developer', label: 'Developer', about: 'Folders and branches on New task, the terminal, code changes, places, the machine list and model details' },
-  { id: 'inbox', label: 'Inbox', about: 'Mail and chats other people send you, sorted and drafted by agents (G M)' },
-  { id: 'assistant', label: 'Personal assistant', about: 'Talk to your agent from WhatsApp, Telegram, Slack, Discord or email' },
-  { id: 'passwords', label: 'Passwords', about: "Taskdesk's own vaults: logins, cards and passkeys for agents and your phone" },
-  { id: 'computerUse', label: 'Computer use', about: 'Agents use apps on your computer in the background (Cua Driver); the computer asks for its permissions once' },
+  { id: 'developer', label: 'Developer', about: 'Folders and branches on New task, the terminal, code changes, places, the machine list and model details' }, // i18n-ignore (translated at render)
+  { id: 'inbox', label: 'Inbox', about: 'Mail and chats other people send you, sorted and drafted by agents (G M)' }, // i18n-ignore (translated at render)
+  { id: 'assistant', label: 'Personal assistant', about: 'Talk to your agent from WhatsApp, Telegram, Slack, Discord or email' }, // i18n-ignore (translated at render)
+  { id: 'passwords', label: 'Passwords', about: "Taskdesk's own vaults: logins, cards and passkeys for agents and your phone" }, // i18n-ignore (translated at render)
+  { id: 'computerUse', label: 'Computer use', about: 'Agents use apps on your computer in the background (Cua Driver); the computer asks for its permissions once' }, // i18n-ignore (translated at render)
 ];
 
 /** Computer use (Cua Driver on the person's computer) is on unless the person said no (the first-start question

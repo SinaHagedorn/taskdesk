@@ -8,6 +8,7 @@ import { DE_MESSENGERS } from './messengers.ts';
 import { DE_PAGES } from './pages.ts';
 import { DE_SETTINGS } from './settings.ts';
 import { DE_UNDO } from './undo.ts';
+import { DE_SERVER } from './server.ts';
 
 export const PARTS: Record<string, Record<string, string>> = {
   app: DE_APP,
@@ -19,4 +20,5 @@ export const PARTS: Record<string, Record<string, string>> = {
   pages: DE_PAGES,
   settings: DE_SETTINGS,
   undo: DE_UNDO,
+  server: DE_SERVER,
 };

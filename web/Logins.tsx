@@ -14,6 +14,7 @@ import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
 import { ConnectorCatalog, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
 import { CATALOG, byAgent, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
 import { isTyping } from './typing.ts';
+import { t, uiLocale, useT } from './i18n.ts';
 
 const STATE_TEXT: Record<LoginConnector['state'], string> = { ok: 'OK', error: 'Sign-in broken', expired: 'Sign-in expired', 'needs-login': 'Not signed in' };
 const label = (s: Pick<LoginSecret, 'service' | 'name'>) => (s.service === 'taskdesk' ? s.name : `${s.service} / ${s.name}`);
@@ -22,15 +23,15 @@ const when = (iso?: string) => (iso ? ago(Date.parse(iso)) : '');
 /** My own key store (the kit's): keys I can add and delete here by name. */
 const OWN = 'taskdesk';
 const GATEWAY_KEY = 'TASKDESK_KIT_GATEWAY_TOKEN';
-const serviceTitle = (service: string) => (service === OWN ? 'Your keys' : service);
+const serviceTitle = (service: string) => (service === OWN ? t('Your keys') : service);
 
 /** The groups in their order, each with one line of what it is (the iPhone says the same). */
 const GROUPS: { id: LoginGroup; title: string; about: string }[] = [
-  { id: 'login', title: 'Browser logins', about: 'You signed in once in the browser; the server renews the login by itself. When one breaks: Sign in again.' },
-  { id: 'key', title: 'API keys', about: 'Sign in with a key you made at the service. When it expires or was revoked: Replace, with a new one from the service.' },
-  { id: 'account', title: 'Google and Microsoft accounts', about: "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link." },
-  { id: 'protected', title: 'Protected', about: 'Private accounts. Their sign-in stays on your phone; every task asks you there first, with your fingerprint or face (phone app: Settings → Protected).' },
-  { id: 'server', title: 'Without sign-in', about: 'Run on the server and need no login.' },
+  { id: 'login', title: 'Browser logins', about: 'You signed in once in the browser; the server renews the login by itself. When one breaks: Sign in again.' }, // i18n-ignore: translated at render
+  { id: 'key', title: 'API keys', about: 'Sign in with a key you made at the service. When it expires or was revoked: Replace, with a new one from the service.' }, // i18n-ignore: translated at render
+  { id: 'account', title: 'Google and Microsoft accounts', about: "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link." }, // i18n-ignore: translated at render
+  { id: 'protected', title: 'Protected', about: 'Private accounts. Their sign-in stays on your phone; every task asks you there first, with your fingerprint or face (phone app: Settings → Protected).' }, // i18n-ignore: translated at render
+  { id: 'server', title: 'Without sign-in', about: 'Run on the server and need no login.' }, // i18n-ignore: translated at render
 ];
 const groupOf = (c: LoginConnector): LoginGroup => c.group ?? (c.kind === 'login' ? 'login' : c.kind === 'key' ? 'key' : 'server');
 const keyName = (id: string) => id.replace(/^taskdesk\//, '');
@@ -41,30 +42,30 @@ const missingSecret = (id: string): LoginSecret => {
 };
 
 function connectorSub(c: LoginConnector, secrets: LoginSecret[]): string {
-  if (c.state === 'error') return c.error ? c.error.replace(/^[^:]*: /, '') : 'The last renewal failed';
-  if (c.state === 'expired') return 'The token ran out and cannot renew itself';
+  if (c.state === 'error') return c.error ? c.error.replace(/^[^:]*: /, '') : t('The last renewal failed');
+  if (c.state === 'expired') return t('The token ran out and cannot renew itself');
   // A Google account signed in for at most N days (kit max-age): the server forgot the sign-in.
-  if (c.state === 'needs-login' && c.maxAgeDays && c.expiresAt && Date.parse(c.expiresAt) <= Date.now()) return `${c.email ? `${c.email} · ` : ''}sign-in ended after ${c.maxAgeDays} days`;
-  if (c.state === 'needs-login') return 'No login on the server yet';
+  if (c.state === 'needs-login' && c.maxAgeDays && c.expiresAt && Date.parse(c.expiresAt) <= Date.now()) return `${c.email ? `${c.email} · ` : ''}${t('sign-in ended after {n} days', { n: c.maxAgeDays })}`;
+  if (c.state === 'needs-login') return t('No login on the server yet');
   switch (groupOf(c)) {
     case 'login':
-      return c.refreshedAt ? `Renews itself · renewed ${when(c.refreshedAt)}` : 'Logged in · renews itself';
+      return c.refreshedAt ? t('Renews itself · renewed {when}', { when: when(c.refreshedAt) }) : t('Logged in · renews itself');
     case 'key':
       return (c.keys ?? []).length
         ? (c.keys ?? [])
             .map((k) => {
               const s = secrets.find((x) => keyOf(x) === k);
-              if (!s) return `${keyName(k)}: missing`;
-              return s.check && s.check.ok !== null ? `${keyName(k)} · ${s.check.ok ? 'works' : 'FAILED'} ${when(s.check.at)}` : keyName(k);
+              if (!s) return `${keyName(k)}: ${t('missing')}`;
+              return s.check && s.check.ok !== null ? `${keyName(k)} · ${s.check.ok ? t('works') : t('FAILED')} ${when(s.check.at)}` : keyName(k);
             })
             .join(', ')
-        : 'Uses a key';
+        : t('Uses a key');
     case 'account':
-      return `${c.email ?? 'Account on the server'}${c.expiresAt ? ` · signed in until ${new Date(c.expiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : ''}`;
+      return `${c.email ?? t('Account on the server')}${c.expiresAt ? ` · ${t('signed in until {date}', { date: new Date(c.expiresAt).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' }) })}` : ''}`;
     case 'protected':
-      return `${c.email ? `${c.email} · ` : ''}sign-in on your phone`;
+      return `${c.email ? `${c.email} · ` : ''}${t('sign-in on your phone')}`;
     default:
-      return c.kind === 'open' ? 'Works without a sign-in · Sign in is optional (menu)' : 'Runs on the server';
+      return c.kind === 'open' ? t('Works without a sign-in · Sign in is optional (menu)') : t('Runs on the server');
   }
 }
 
@@ -95,10 +96,10 @@ function openSignInWindow(): Window | null {
   // elsewhere. The window reports back on SIGNIN_CHANNEL, not through the opener.
   w.opener = null;
   try {
-    w.document.title = 'Signing in…';
+    w.document.title = t('Signing in…');
     w.document.body.style.font = '14px system-ui, sans-serif';
     w.document.body.style.padding = '24px';
-    w.document.body.textContent = 'Opening the sign-in…';
+    w.document.body.textContent = t('Opening the sign-in…');
   } catch {
     // another origin already: fine
   }
@@ -106,11 +107,11 @@ function openSignInWindow(): Window | null {
 }
 
 function secretSub(s: LoginSecret): string {
-  const stored = s.updatedAt ? `Stored ${when(s.updatedAt)}` : 'Stored';
-  if (s.checkable === false) return `${stored} · no check known for this kind of key`;
-  if (!s.check) return `${stored} · not checked yet`;
-  const c = s.check.ok === true ? 'works' : s.check.ok === false ? 'FAILED' : 'not checked';
-  return `${stored} · check ${when(s.check.at)}: ${c}${s.check.detail && s.check.ok !== true ? ` (${s.check.detail})` : ''}`;
+  const stored = s.updatedAt ? t('Stored {when}', { when: when(s.updatedAt) }) : t('Stored');
+  if (s.checkable === false) return `${stored} · ${t('no check known for this kind of key')}`;
+  if (!s.check) return `${stored} · ${t('not checked yet')}`;
+  const c = s.check.ok === true ? t('works') : s.check.ok === false ? t('FAILED') : t('not checked');
+  return `${stored} · ${t('check {when}', { when: when(s.check.at) })}: ${c}${s.check.detail && s.check.ok !== true ? ` (${s.check.detail})` : ''}`;
 }
 
 export function Logins({
@@ -125,6 +126,7 @@ export function Logins({
   /** Hands a service to a new Taskdesk task that connects it (a key, an own OAuth app, an account, or a failed try). */
   onAgent?: (e: CatalogEntry, failed?: string) => Promise<void>;
 }) {
+  const tr = useT();
   const [data, setData] = useState<LoginsPage | null>(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState(notice ?? null);
@@ -172,7 +174,7 @@ export function Logins({
       setHits(null);
       setQ('');
       setData(await api.logins());
-      setNote({ ok: true, text: 'Added. Your sessions get it from their next turn; a key or sign-in it needs shows in its row.' });
+      setNote({ ok: true, text: tr('Added. Your sessions get it from their next turn; a key or sign-in it needs shows in its row.') });
     });
   // One click on a service of the list: the kit adds it, then what it still needs follows at once: the key field
   // (one key after the other) or the browser sign-in (it comes back here).
@@ -185,11 +187,11 @@ export function Logins({
     setKeyAsk(null);
     if (kc?.waitsFor?.length) {
       popup?.close();
-      return setRowNote({ entry: e.id, ok: false, text: `${e.title} waits for: ${kc.waitsFor.join(', ')}.`, agent: agentFor(e, `it waits for ${kc.waitsFor.join(', ')}`) });
+      return setRowNote({ entry: e.id, ok: false, text: tr('{name} waits for: {what}.', { name: e.title, what: kc.waitsFor.join(', ') }), agent: agentFor(e, `it waits for ${kc.waitsFor.join(', ')}`) });
     }
     if (kc?.kind === 'login' && !kc.signedIn) return signIn(name, popup, e.id);
     popup?.close();
-    setRowNote({ entry: e.id, ok: true, text: `${e.title} is connected. Your sessions get it from their next turn.` });
+    setRowNote({ entry: e.id, ok: true, text: tr('{name} is connected. Your sessions get it from their next turn.', { name: e.title }) });
   };
   // A Connect that needs more than a click (a key, an own OAuth app, an account), or one that failed here: a task does it.
   const agentFor = (e: CatalogEntry, failed?: string) =>
@@ -204,11 +206,11 @@ export function Logins({
         const r = await api.kitAdd(e.add, e.id);
         const after = r.connectors.map((c) => c.name);
         const name = after.includes(e.id) ? e.id : (addedName(before, after) ?? connectedAs(e, after));
-        if (!name) throw new Error(`${e.title} was added, but its name is not clear; it shows in the list below.`);
+        if (!name) throw new Error(tr('{name} was added, but its name is not clear; it shows in the list below.', { name: e.title }));
         await afterAdd(e, name, popup);
       } catch (err) {
         popup?.close();
-        const text = (err as Error).message || 'It did not connect.';
+        const text = (err as Error).message || tr('It did not connect.');
         setRowNote({ entry: e.id, ok: false, text, agent: agentFor(e, text) });
         throw Object.assign(new Error(''), { quiet: true });
       }
@@ -231,7 +233,7 @@ export function Logins({
     void run(`remove:${name}`, async () => {
       await api.kitRemove(name);
       setData(await api.logins());
-      setNote({ ok: true, text: `${name} removed.` });
+      setNote({ ok: true, text: tr('{name} removed.', { name }) });
     });
   };
   const deleteKey = (s: LoginSecret) => {
@@ -240,7 +242,7 @@ export function Logins({
     void run(id, async () => {
       await api.deleteKey(s.name);
       setData(await api.logins());
-      setNote({ ok: true, text: `${s.name} deleted.` });
+      setNote({ ok: true, text: tr('{name} deleted.', { name: s.name }) });
     });
   };
   const saveNew = () => {
@@ -251,7 +253,7 @@ export function Logins({
       setNewName('');
       setNewValue('');
       setData(await api.logins());
-      setNote({ ok: true, text: `${name} saved. Connectors that waited for it are set up now.` });
+      setNote({ ok: true, text: tr('{name} saved. Connectors that waited for it are set up now.', { name }) });
     });
   };
   // A failed sign-in shows in its row (the page's error line is far above a long list: the click looked dead).
@@ -265,7 +267,7 @@ export function Logins({
         localStorage.setItem(SIGNIN_POPUP, JSON.stringify({ name, at: Date.now() }));
         localStorage.removeItem('loginsReturn');
         popup.location.href = r.url;
-        const text = 'Sign in in the window that opened; it closes by itself when you are done.';
+        const text = tr('Sign in in the window that opened; it closes by itself when you are done.');
         if (entry) setRowNote({ entry, ok: true, text });
         else setNote({ ok: true, text: `${name}: ${text}` });
         return;
@@ -298,10 +300,10 @@ export function Logins({
       const { name, ok, error: err } = m.data ?? {};
       if (!name) return;
       const entry = CATALOG.find((x) => x.id === name) ?? CATALOG.find((x) => connectedAs(x, [name]) === name);
-      const text = ok ? `${entry?.title ?? name} is connected. Your sessions get it from their next turn.` : `The sign-in did not finish: ${err || 'no answer'}.`;
+      const text = ok ? tr('{name} is connected. Your sessions get it from their next turn.', { name: entry?.title ?? name }) : tr('The sign-in did not finish: {why}.', { why: err || tr('no answer') });
       if (entry) setRowNote({ entry: entry.id, ok: !!ok, text, ...(ok ? {} : { agent: agentFor(entry, text) }) });
-      if (!ok) setRowError({ name, text: err || 'The sign-in did not finish.' });
-      setNote({ ok: !!ok, text: ok ? `${name}: signed in. Your sessions use it from their next turn.` : `${name}: ${err || 'the sign-in did not finish.'}` });
+      if (!ok) setRowError({ name, text: err || tr('The sign-in did not finish.') });
+      setNote({ ok: !!ok, text: ok ? tr('{name}: signed in. Your sessions use it from their next turn.', { name }) : `${name}: ${err || tr('the sign-in did not finish.')}` });
       load();
     };
     return () => ch.close();
@@ -314,7 +316,7 @@ export function Logins({
       let page = r;
       if (!r.result.ok) {
         setData(page);
-        return setNote({ ok: false, text: `${c.name}: ${r.result.error ?? 'the check failed'}` });
+        return setNote({ ok: false, text: `${c.name}: ${r.result.error ?? tr('the check failed')}` });
       }
       const keys = (c.keys ?? []).map((k) => page.secrets.find((x) => keyOf(x) === k)).filter((x): x is LoginSecret => !!x);
       const results: string[] = [];
@@ -325,26 +327,26 @@ export function Logins({
         const k = await api.checkLogin({ service: s.service, name: s.name });
         page = k;
         if (k.result.ok === false) ok = false;
-        results.push((k.result.detail || (k.result.ok ? `${s.name} works` : `${s.name} not checked`)).replace(/ accepted it$/, ' accepted the key').replace(/ refused it /, ' refused the key '));
+        results.push((k.result.detail || (k.result.ok ? tr('{name} works', { name: s.name }) : tr('{name} not checked', { name: s.name }))).replace(/ accepted it$/, ' accepted the key').replace(/ refused it /, ' refused the key '));
       }
       setData(page);
       const g = groupOf(c);
       const what = results.length
         ? results.join('; ')
         : g === 'login'
-          ? 'the service accepted the sign-in'
+          ? tr('the service accepted the sign-in')
           : g === 'account'
-            ? 'it starts; the account itself is only reached when an agent uses it'
+            ? tr('it starts; the account itself is only reached when an agent uses it')
             : keys.length
-              ? 'it starts; there is no check for its key'
-              : 'it starts';
+              ? tr('it starts; there is no check for its key')
+              : tr('it starts');
       setNote({ ok, text: `${c.name}: ${what}.` });
     });
   const checkSecret = (s: LoginSecret) =>
     run(`check:${keyOf(s)}`, () =>
       api.checkLogin({ service: s.service, name: s.name }).then((r) => {
         setData(r);
-        setNote({ ok: r.result.ok !== false, text: `${label(s)}: ${r.result.detail || (r.result.ok ? 'works' : 'no check known')}` });
+        setNote({ ok: r.result.ok !== false, text: `${label(s)}: ${r.result.detail || (r.result.ok ? tr('works') : tr('no check known'))}` });
       }),
     );
   const replace = (s: LoginSecret) => {
@@ -355,7 +357,7 @@ export function Logins({
         setValue('');
         setReplacing(null);
         const c = r.result;
-        setNote({ ok: c?.ok !== false, text: `${label(s)} replaced${c ? (c.ok === true ? ' and checked: works.' : c.ok === false ? `, but the check failed: ${c.detail}` : '.') : '.'}` });
+        setNote({ ok: c?.ok !== false, text: c?.ok === true ? tr('{name} replaced and checked: works.', { name: label(s) }) : c?.ok === false ? tr('{name} replaced, but the check failed: {why}', { name: label(s), why: String(c.detail) }) : tr('{name} replaced.', { name: label(s) }) });
       }),
     );
   };
@@ -414,15 +416,15 @@ export function Logins({
         autoFocus
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), replace(s))}
-        placeholder={`New value for ${label(s)}`}
+        placeholder={tr('New value for {name}', { name: label(s) })}
         autoComplete="off"
-        aria-label={`New value for ${label(s)}`}
+        aria-label={tr('New value for {name}', { name: label(s) })}
       />
       <button type="button" className="btn sm ghost" onClick={() => setReplacing(null)}>
-        Cancel
+        {tr('Cancel')}
       </button>
       <button type="button" className="btn sm primary" disabled={!value || !!busy} onClick={() => replace(s)}>
-        {busy === `replace:${keyOf(s)}` ? 'Saving…' : 'Save'} <kbd>↵</kbd>
+        {busy === `replace:${keyOf(s)}` ? tr('Saving…') : tr('Save')} <kbd>↵</kbd>
       </button>
     </div>
   );
@@ -433,23 +435,23 @@ export function Logins({
     const g = { id: groupOf(c) };
     const bad = c.state !== 'ok' || page.broken.some((b) => b.id === `connector:${c.name}`) || keys.some((k) => brokenSecrets.has(k));
     const formFor = keys.find((k) => replacing === k);
-    const keyLabel = (k: string) => (keys.length > 1 ? `Replace ${keyName(k)}` : page.secrets.some((x) => keyOf(x) === k) ? 'Replace key' : 'Add key');
+    const keyLabel = (k: string) => (keys.length > 1 ? tr('Replace {name}', { name: keyName(k) }) : page.secrets.some((x) => keyOf(x) === k) ? tr('Replace key') : tr('Add key'));
     // Never signed in on the server: "Sign in", not "again" (a Google sign-in that ran out was there before).
-    const signInLabel = c.kind === 'open' || (c.state === 'needs-login' && !(c.maxAgeDays && c.expiresAt)) ? 'Sign in' : 'Sign in again';
+    const signInLabel = c.kind === 'open' || (c.state === 'needs-login' && !(c.maxAgeDays && c.expiresAt)) ? tr('Sign in') : tr('Sign in again');
     // The one fix, right in the row, only when it is broken; the menu then leaves it out (no second button).
     const loginFix = bad && c.canLogin;
     const items: Item[] = [
-      ...(g.id !== 'protected' ? [{ label: 'Check', run: () => void checkConnector(c) }] : []),
+      ...(g.id !== 'protected' ? [{ label: tr('Check'), run: () => void checkConnector(c) }] : []),
       ...(g.id === 'key' ? keys.map((k) => ({ label: keyLabel(k), run: () => (setReplacing(k), setValue('')) })) : []),
       ...(c.canLogin && !loginFix ? [{ label: signInLabel, run: () => void loginAgain(c.name) }] : []),
-      { label: 'Remove', danger: true, confirm: 'Click again to remove', run: () => remove(c.name) },
+      { label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => remove(c.name) },
     ];
     const fix = bad && (loginFix ? (
-      <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => void loginAgain(c.name)} data-tip="Opens the provider's sign-in; it comes back here">
-        {busy === `login:${c.name}` ? 'Opening…' : signInLabel}
+      <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => void loginAgain(c.name)} data-tip={tr("Opens the provider's sign-in; it comes back here")}>
+        {busy === `login:${c.name}` ? tr('Opening…') : signInLabel}
       </button>
     ) : g.id === 'key' && keys[0] ? (
-      <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => (setReplacing(keys[0]), setValue(''))} data-tip="A new key from the service; it is checked right away">
+      <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => (setReplacing(keys[0]), setValue(''))} data-tip={tr('A new key from the service; it is checked right away')}>
         {keyLabel(keys[0])}
       </button>
     ) : null);
@@ -459,9 +461,9 @@ export function Logins({
         <div className="mrow-main">
           <span className={`team-state ${g.id === 'protected' ? 'ok' : bad ? 'bad' : 'ok'}`} />
           <span className="mrow-name">{c.name}</span>
-          {c.state !== 'ok' && <span className="badge bad">{STATE_TEXT[c.state]}</span>}
+          {c.state !== 'ok' && <span className="badge bad">{tr(STATE_TEXT[c.state])}</span>}
           <span className="mrow-usage logins-desc" title={c.error ?? sub}>
-            {busy === `check:${c.name}` ? 'Checking…' : sub}
+            {busy === `check:${c.name}` ? tr('Checking…') : sub}
           </span>
           {!formFor && fix}
           <RowMenu label={c.name} items={items} />
@@ -475,26 +477,26 @@ export function Logins({
   return (
     <Surface onClose={() => !busy && onClose()} className="team-dialog logins-dialog">
       <div className="mpage-head">
-        <h2>Connectors</h2>
+        <h2>{tr('Connectors')}</h2>
         <span className="mrow-fill" />
-        <button type="button" className="btn sm ghost" onClick={load} data-tip="Read again · R">
-          <I.refresh /> Refresh
+        <button type="button" className="btn sm ghost" onClick={load} data-tip={tr('Read again · R')}>
+          <I.refresh /> {tr('Refresh')}
         </button>
         {onFolders && (
-          <button type="button" className="btn sm ghost" onClick={onFolders} data-tip="Which connectors the sessions in a folder get · F">
-            Per folder
+          <button type="button" className="btn sm ghost" onClick={onFolders} data-tip={tr('Which connectors the sessions in a folder get · F')}>
+            {tr('Per folder')}
           </button>
         )}
       </div>
       {hits && (
         <div className="mgroup">
           <div className="mgroup-head logins-found">
-            <span>Found for “{q.trim()}”</span>
-            <button type="button" className="icon-btn sm" data-tip="Close · esc" aria-label="Close the results" onClick={() => setHits(null)}>
+            <span>{tr('Found for “{q}”', { q: q.trim() })}</span>
+            <button type="button" className="icon-btn sm" data-tip={tr('Close · esc')} aria-label={tr('Close the results')} onClick={() => setHits(null)}>
               <I.close />
             </button>
           </div>
-          {hits.length === 0 && <div className="mrow muted">Nothing found. A connector's URL works too.</div>}
+          {hits.length === 0 && <div className="mrow muted">{tr("Nothing found. A connector's URL works too.")}</div>}
           {hits.slice(0, 8).map((h) => {
             const have = (data?.connectors ?? []).some((c) => c.name === h.id);
             return (
@@ -506,7 +508,7 @@ export function Logins({
                     {h.description}
                   </span>
                   <button type="button" className="btn sm" disabled={have || !!busy} onClick={() => void add(h.id)}>
-                    {have ? 'Added' : busy === `add:${h.id}` ? 'Adding…' : <><I.plus /> Add</>}
+                    {have ? tr('Added') : busy === `add:${h.id}` ? tr('Adding…') : <><I.plus /> {tr('Add')}</>}
                   </button>
                 </div>
               </div>
@@ -516,11 +518,11 @@ export function Logins({
       )}
       {note && <div className={note.ok ? 'note' : 'field-error'}>{note.text}</div>}
       {error && <div className="field-error">{error}</div>}
-      {busy === 'search' && <div className="mrow muted">Searching all connectors…</div>}
+      {busy === 'search' && <div className="mrow muted">{tr('Searching all connectors…')}</div>}
       {data?.available && (needsRows.length > 0 || brokenKeys.length > 0) && (
-        <div className="mgroup logins-needs" aria-label="Needs you">
-          <div className="mgroup-head" data-tip="What does not work now: the sidebar's “A connector needs you” means these">
-            Needs you
+        <div className="mgroup logins-needs" aria-label={tr('Needs you')}>
+          <div className="mgroup-head" data-tip={tr("What does not work now: the sidebar's “A connector needs you” means these")}>
+            {tr('Needs you')}
           </div>
           {needsRows.map((c) => connectorRow(data, c))}
           {brokenKeys.map((s) => {
@@ -535,7 +537,7 @@ export function Logins({
                   </span>
                   {replacing !== k && (
                     <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => (setReplacing(k), setValue(''))}>
-                      Replace
+                      {tr('Replace')}
                     </button>
                   )}
                 </div>
@@ -560,8 +562,8 @@ export function Logins({
       )}
       {data && !data.available && (
         <div className="mgroup">
-          <div className="mrow muted" data-tip="Connectors are per person on a shared server">
-            This Taskdesk uses the computer's own sign-ins.
+          <div className="mrow muted" data-tip={tr('Connectors are per person on a shared server')}>
+            {tr("This Taskdesk uses the computer's own sign-ins.")}
           </div>
         </div>
       )}
@@ -582,8 +584,8 @@ export function Logins({
               if (!rows.length) return null;
               return (
                 <div className="mgroup" key={g.id}>
-                  <div className="mgroup-head" data-tip={g.about}>
-                    {g.title}
+                  <div className="mgroup-head" data-tip={tr(g.about)}>
+                    {tr(g.title)}
                   </div>
                   {rows.map((c) => connectorRow(data, c))}
                 </div>
@@ -591,10 +593,10 @@ export function Logins({
             })}
 
           <div className="mgroup">
-            <div className="mgroup-head" data-tip="Keys your agents use in scripts and deploys, not through a connector. They read one from Taskdesk's key store on the server by its name. Only names show; a new value goes straight into that key store">
-              Other keys
+            <div className="mgroup-head" data-tip={tr("Keys your agents use in scripts and deploys, not through a connector. They read one from Taskdesk's key store on the server by its name. Only names show; a new value goes straight into that key store")}>
+              {tr('Other keys')}
             </div>
-            {data && otherKeys.length === 0 && <div className="mrow muted">No other keys stored.</div>}
+            {data && otherKeys.length === 0 && <div className="mrow muted">{tr('No other keys stored.')}</div>}
             {services.map((svc) => {
               const rows = otherKeys.filter((s) => s.service === svc);
               const bad = rows.filter((s) => brokenSecrets.has(keyOf(s))).length;
@@ -606,7 +608,7 @@ export function Logins({
                       <I.chevron />
                     </span>
                     <span className={`mrow-name${svc === OWN ? '' : ' mono'}`}>{serviceTitle(svc)}</span>
-                    {bad > 0 && <span className="badge bad">{bad} failed</span>}
+                    {bad > 0 && <span className="badge bad">{tr('{n} failed', { n: bad })}</span>}
                     <span className="mrow-fill" />
                     <span className="mrow-usage">{rows.length}</span>
                   </button>
@@ -619,22 +621,22 @@ export function Logins({
                         s.name === GATEWAY_KEY
                           ? []
                           : [
-                              ...(s.checkable !== false ? [{ label: 'Check', run: () => void checkSecret(s) }] : []),
-                              { label: 'Replace', run: () => (setReplacing(k), setValue('')) },
-                              ...(mine ? [{ label: 'Delete', danger: true, confirm: 'Click again to delete', run: () => deleteKey(s) }] : []),
+                              ...(s.checkable !== false ? [{ label: tr('Check'), run: () => void checkSecret(s) }] : []),
+                              { label: tr('Replace'), run: () => (setReplacing(k), setValue('')) },
+                              ...(mine ? [{ label: tr('Delete'), danger: true, confirm: tr('Click again to delete'), run: () => deleteKey(s) }] : []),
                             ];
-                      const sub = s.name === GATEWAY_KEY ? 'The key your computer uses to reach your connectors on the server · set up from your computer' : secretSub(s);
+                      const sub = s.name === GATEWAY_KEY ? tr('The key your computer uses to reach your connectors on the server · set up from your computer') : secretSub(s);
                       return (
                         <div className="logins-key" key={k}>
                           <div className="mrow-main">
                             <span className={`team-state ${failed ? 'bad' : s.check?.ok === true ? 'ok' : 'wait'}`} />
                             <span className="mrow-name mono">{s.name}</span>
                             <span className="mrow-usage logins-desc" title={s.check?.detail ?? sub}>
-                              {busy === `check:${k}` ? 'Checking…' : sub}
+                              {busy === `check:${k}` ? tr('Checking…') : sub}
                             </span>
                             {failed && replacing !== k && (
                               <button type="button" className="btn sm primary" disabled={!!busy} onClick={() => (setReplacing(k), setValue(''))}>
-                                Replace
+                                {tr('Replace')}
                               </button>
                             )}
                             <RowMenu label={s.name} items={items} />
@@ -651,14 +653,14 @@ export function Logins({
                 ref={newRef}
                 value={newName}
                 onChange={(e) => setNewName(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_'))}
-                placeholder="NEW_KEY_NAME"
+                placeholder="NEW_KEY_NAME" // i18n-ignore
                 spellCheck={false}
-                aria-label="Name of a new key"
-                data-tip="Add a key · Y"
+                aria-label={tr('Name of a new key')}
+                data-tip={tr('Add a key · Y')}
               />
-              <input type="password" value={newValue} onChange={(e) => setNewValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), saveNew())} placeholder="Value" autoComplete="off" aria-label="Value of the new key" />
+              <input type="password" value={newValue} onChange={(e) => setNewValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), saveNew())} placeholder={tr('Value')} autoComplete="off" aria-label={tr('Value of the new key')} />
               <button type="button" className="btn sm" disabled={!newName.trim() || !newValue || !!busy} onClick={saveNew}>
-                {busy === 'new' ? 'Saving…' : 'Add key'} <kbd>↵</kbd>
+                {busy === 'new' ? tr('Saving…') : tr('Add key')} <kbd>↵</kbd>
               </button>
             </div>
           </div>
@@ -666,10 +668,10 @@ export function Logins({
       )}
       <div className="dialog-bar">
         <span className="composer-hint">
-          <span className="hint-item"><kbd>/</kbd> search</span>
-          <span className="hint-item"><kbd>Y</kbd> key</span>
-          <span className="hint-item"><kbd>R</kbd> refresh</span>
-          {onFolders && <span className="hint-item"><kbd>F</kbd> per folder</span>}
+          <span className="hint-item"><kbd>/</kbd> {tr('search')}</span>
+          <span className="hint-item"><kbd>Y</kbd> {tr('key')}</span>
+          <span className="hint-item"><kbd>R</kbd> {tr('refresh')}</span>
+          {onFolders && <span className="hint-item"><kbd>F</kbd> {tr('per folder')}</span>}
         </span>
         <CloseButton onClose={onClose} />
       </div>

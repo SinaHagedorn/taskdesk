@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type VoiceMeta } from "./api.ts";
 import { I } from "./icons.tsx";
 import { clock, Recorder, type Recording } from "./voice.ts";
+import { getLang, translate, useT } from "./i18n.ts";
 
 let speech: Promise<boolean> | null = null;
 /** The last answer, so a box that opens again shows the mic at once (no pop-in). */
@@ -72,7 +73,7 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
     } catch (e) {
       rec.current = null;
       r.cancel();
-      setError((e as Error).name === "NotAllowedError" ? "Allow the microphone for Taskdesk." : (e as Error).message);
+      setError((e as Error).name === "NotAllowedError" ? translate(getLang(), "Allow the microphone for Taskdesk.") : (e as Error).message);
     }
   }, []);
   const stop = useCallback(async () => {
@@ -102,6 +103,7 @@ export const isVoiceKey = (e: { ctrlKey: boolean; altKey: boolean; metaKey: bool
 
 /** The mic in the box's bar: starts a voice message. */
 export function VoiceMic({ voice }: { voice: Voice }) {
+  const tr = useT();
   if (!voice.available || voice.recording) return null;
   return (
     <button
@@ -110,8 +112,8 @@ export function VoiceMic({ voice }: { voice: Voice }) {
       data-hint="voice"
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => void voice.start()}
-      data-tip={voice.error ?? "Voice message: talk, then send at once; Taskdesk writes it down · ⌃⌥R"}
-      aria-label="Record a voice message"
+      data-tip={voice.error ?? tr("Voice message: talk, then send at once; Taskdesk writes it down · ⌃⌥R")}
+      aria-label={tr("Record a voice message")}
     >
       <I.mic />
     </button>
@@ -120,6 +122,7 @@ export function VoiceMic({ voice }: { voice: Voice }) {
 
 /** In place of the text box while recording: delete, the time, the live waveform. The box's send button sends it. */
 export function VoiceBar({ voice }: { voice: Voice }) {
+  const tr = useT();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 250);
@@ -127,14 +130,14 @@ export function VoiceBar({ voice }: { voice: Voice }) {
   }, []);
   const s = Math.max(0, (now - voice.started) / 1000);
   return (
-    <div className="voice-bar" role="status" aria-label="Recording a voice message">
-      <button type="button" className="icon-btn sm voice-bin" onClick={voice.cancel} data-tip="Delete the recording · esc" aria-label="Delete the recording">
+    <div className="voice-bar" role="status" aria-label={tr("Recording a voice message")}>
+      <button type="button" className="icon-btn sm voice-bin" onClick={voice.cancel} data-tip={tr("Delete the recording · esc")} aria-label={tr("Delete the recording")}>
         <I.trash />
       </button>
       <span className="voice-dot" />
       <span className="voice-clock">{clock(s)}</span>
       <Bars levels={voice.levels} />
-      <span className="voice-tip">↵ send</span>
+      <span className="voice-tip">{tr("↵ send")}</span>
     </div>
   );
 }
@@ -208,19 +211,20 @@ function StillWave({ id, seconds, done = 0 }: { id: string; seconds: number; don
 
 /** The head of a voice message in the chat: mic, waveform, length, and where the text is. */
 export function VoiceHead({ voice }: { voice: VoiceMeta }) {
+  const tr = useT();
   const state =
     voice.state === "pending" ? (
       <span className="voice-state pending">
-        Transcribing<span className="voice-dots" />
+        {tr("Transcribing")}<span className="voice-dots" />
       </span>
     ) : voice.state === "empty" ? (
-      <span className="voice-state">Nothing heard</span>
+      <span className="voice-state">{tr("Nothing heard")}</span>
     ) : voice.state === "failed" ? (
       <span className="voice-state bad" data-tip={voice.error}>
-        Could not transcribe · the agent has the audio
+        {tr("Could not transcribe · the agent has the audio")}
       </span>
     ) : (
-      <span className="voice-state">Transcribed</span>
+      <span className="voice-state">{tr("Transcribed")}</span>
     );
   // Shown at once while it still uploads (no id yet): nothing to play then.
   const canPlay = voice.id !== "local";
@@ -232,8 +236,8 @@ export function VoiceHead({ voice }: { voice: VoiceMeta }) {
           type="button"
           className={`voice-icon voice-play${player.on ? " on" : ""}`}
           onClick={player.toggle}
-          data-tip={player.on ? "Pause" : "Play the voice message"}
-          aria-label={player.on ? "Pause" : "Play the voice message"}
+          data-tip={player.on ? tr("Pause") : tr("Play the voice message")}
+          aria-label={player.on ? tr("Pause") : tr("Play the voice message")}
         >
           {player.on ? <I.pause /> : <I.play />}
         </button>

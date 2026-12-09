@@ -9,14 +9,18 @@ export const DAY_TIME = '09:00';
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 
-/** The reminder steps the editors offer (minutes before the due time). */
+/** Translates a label for the web (web/i18n.ts useT); the default gives the English text, as the server needs it. */
+export type Tr = (key: string, vars?: Record<string, string | number>) => string;
+const plain: Tr = (k, v) => (v ? k.replace(/\{(\w+)\}/g, (m, x: string) => (x in v ? String(v[x]) : m)) : k);
+
+/** The reminder steps the editors offer (minutes before the due time). The web translates `label` when it shows it. */
 export const REMIND_STEPS: { min: number; label: string }[] = [
-  { min: 15, label: '15 min' },
-  { min: 60, label: '1 hour' },
-  { min: 180, label: '3 hours' },
-  { min: 1440, label: '1 day' },
-  { min: 2880, label: '2 days' },
-  { min: 10080, label: '1 week' },
+  { min: 15, label: '15 min' }, // i18n-ignore: translated where shown,
+  { min: 60, label: '1 hour' }, // i18n-ignore: translated where shown,
+  { min: 180, label: '3 hours' }, // i18n-ignore: translated where shown,
+  { min: 1440, label: '1 day' }, // i18n-ignore: translated where shown,
+  { min: 2880, label: '2 days' }, // i18n-ignore: translated where shown,
+  { min: 10080, label: '1 week' }, // i18n-ignore: translated where shown,
 ];
 
 const DUE_RE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/;
@@ -54,13 +58,13 @@ export function cleanRemind(v: unknown): number[] {
 }
 
 /** "1 day", "3 hours", "90 min": a reminder step for the person. */
-export function remindLabel(min: number): string {
+export function remindLabel(min: number, tr: Tr = plain): string {
   const step = REMIND_STEPS.find((s) => s.min === min);
-  if (step) return step.label;
-  if (min % 10080 === 0) return `${min / 10080} weeks`;
-  if (min % 1440 === 0) return `${min / 1440} days`;
-  if (min % 60 === 0) return `${min / 60} hours`;
-  return `${min} min`;
+  if (step) return tr(step.label);
+  if (min % 10080 === 0) return tr('{n} weeks', { n: min / 10080 });
+  if (min % 1440 === 0) return tr('{n} days', { n: min / 1440 });
+  if (min % 60 === 0) return tr('{n} hours', { n: min / 60 });
+  return tr('{n} min', { n: min });
 }
 
 export type Fire = { key: string; at: number; before: number };
@@ -100,7 +104,7 @@ const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct'
 export type Tone = 'overdue' | 'today' | 'soon' | 'later';
 
 /** "Today 15:00", "Tomorrow", "Fri", "24 Dec", "3 days overdue": a due date for a row, and how urgent it is. */
-export function dueLabel(due: string, now = Date.now()): { text: string; tone: Tone } {
+export function dueLabel(due: string, now = Date.now(), tr: Tr = plain): { text: string; tone: Tone } {
   const at = dueAt(due);
   const d = new Date(at);
   const today = new Date(now);
@@ -109,14 +113,14 @@ export function dueLabel(due: string, now = Date.now()): { text: string; tone: T
   const days = Math.round((startOf(d) - startOf(today)) / DAY);
   const overdue = hasTime(due) ? at < now : days < 0;
   if (overdue) {
-    if (days < 0) return { text: days === -1 ? `Yesterday${time}` : `${-days} days overdue`, tone: 'overdue' };
-    return { text: `Today${time}`, tone: 'overdue' };
+    if (days < 0) return { text: days === -1 ? tr('Yesterday{time}', { time }) : tr('{n} days overdue', { n: -days }), tone: 'overdue' };
+    return { text: tr('Today{time}', { time }), tone: 'overdue' };
   }
-  if (sameDay(d, today)) return { text: `Today${time}`, tone: 'today' };
-  if (days === 1) return { text: `Tomorrow${time}`, tone: 'soon' };
-  if (days < 7) return { text: `${WD[d.getDay()]}${time}`, tone: days <= 3 ? 'soon' : 'later' };
+  if (sameDay(d, today)) return { text: tr('Today{time}', { time }), tone: 'today' };
+  if (days === 1) return { text: tr('Tomorrow{time}', { time }), tone: 'soon' };
+  if (days < 7) return { text: `${tr(WD[d.getDay()])}${time}`, tone: days <= 3 ? 'soon' : 'later' };
   const year = d.getFullYear() !== today.getFullYear() ? ` ${d.getFullYear()}` : '';
-  return { text: `${d.getDate()} ${MO[d.getMonth()]}${year}${time}`, tone: 'later' };
+  return { text: `${tr('{day} {month}', { day: d.getDate(), month: tr(MO[d.getMonth()]) })}${year}${time}`, tone: 'later' };
 }
 
 export type Bucket = 'Overdue' | 'Today' | 'Next 7 days' | 'Later' | 'No date';

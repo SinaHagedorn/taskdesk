@@ -5,7 +5,7 @@
 // - BotTiles: the stat tiles on top of a Bot's chat (outcome, shipped, budget, wake-ups).
 // - HireBot.tsx (⇧N): Hire a Bot, from a blank Bot or a template. BotSettings (⇧G on a Bot): name, face, job, budget, level, end.
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { t as tr } from "./i18n.ts";
+import { uiLocale, t, useT, useTN, whenAt } from "./i18n.ts";
 import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
@@ -13,10 +13,10 @@ import { Avatar } from "./Team.tsx";
 import { InfoTip, Select } from "./ui.tsx";
 import { Page } from "./Page.tsx";
 import { BotFace, BotFaceEdit, FacePicker, faceText } from "./BotFace.tsx";
-import { whenText } from "./when.ts";
 import { getMe, isMultiplayer, myId, personName } from "./team.ts";
 import { JobButtons, pausedTip } from "./jobs.tsx";
 
+// LEVELS, LEVEL_HINT, WAKES, NEEDS and TEMPLATES keep their English words (the Bot's own prompt reads them, botdir.ts); the UI translates them as it shows them (tr).
 export const LEVELS = ["Watch and tell", "Propose", "Merge on green", "Deploy"] as const;
 export const LEVEL_HINT = [
   "Looks and reports. Everything it wants to do is a card for you.",
@@ -36,31 +36,31 @@ export const NEEDS = {
   sentry: { label: "Sentry", match: ["sentry"] },
   gmail: { label: "Gmail", match: ["google", "gmail", "ms-365", "microsoft", "outlook"] },
   crm: { label: "a CRM", match: ["hubspot", "pipedrive", "attio", "salesforce", "close"] },
-  bank: { label: "a bank or Stripe", match: ["qonto", "stripe", "bank", "wise", "revolut"] },
+  bank: { label: "a bank or Stripe", match: ["qonto", "stripe", "bank", "wise", "revolut"] }, // i18n-ignore: tr() at render
 } as const;
 export type NeedId = keyof typeof NEEDS;
 /** The ready-made Bots, grouped by `area` in Hire a Bot; `popular` ones also show first. */
 export const TEMPLATES: BotTemplate[] = [
   // Engineering
-  { id: "bugs", area: "Engineering", face: "g:bolt:red", name: "Production Bug Fixer", popular: true, needs: ["sentry", "github"], tagline: "New errors in production get a root cause and a fix PR", job: "Watch Sentry and the logs for new and rising errors. For each: find the root cause, open a fix PR with a test, and tell me at once when many users are hit.", wake: WAKES[0], budget: 0, level: 1 },
-  { id: "release", area: "Engineering", face: "g:planet:blue", name: "Release Manager", popular: true, needs: ["github"], tagline: "The trunk stays green and every release ships with notes", job: "Keep the trunk green and ship: when CI fails, find the cause and open a fix PR; quarantine flaky tests with an issue; write release notes and keep the docs true to what shipped; check every deploy is healthy.", wake: WAKES[0], budget: 0, level: 2 },
-  { id: "security", area: "Engineering", face: "g:owl:teal", name: "Security & Updates", needs: ["github"], tagline: "Dependencies fresh, security alerts closed, nothing leaked", job: "Keep us safe and up to date: group dependency updates into PRs and fix what breaks (only versions out for 3 days), close security alerts, catch leaked secrets and risky auth changes in new PRs, and watch expiring certificates. Anything serious: tell me at once.", wake: WAKES[1], budget: 0, level: 2 },
-  { id: "qa", area: "Engineering", face: "g:flask:purple", name: "Daily App Tester", tagline: "Uses the app like a real user every morning and files what breaks", job: "Every morning, use the app like a real user: sign up, the main flows, payments, on staging or production. File clear issues with screenshots and steps for everything that breaks or feels wrong.", wake: WAKES[2], budget: 0, level: 0 },
-  { id: "oss", area: "Engineering", face: "g:cap:blue", name: "Open-Source Maintainer", needs: ["github"], tagline: "Every issue and PR on the public repo answered within a day", job: "Run our public repo like a great full-time maintainer: every outside issue and PR answered within 24 h, the repo best in class (README, docs, community files, CI, releases), steady growth in stars and contributors, and nothing that breaks trust.", wake: WAKES[0], budget: 0, level: 1 },
+  { id: "bugs", area: "Engineering", face: "g:bolt:red", name: "Production Bug Fixer", popular: true, needs: ["sentry", "github"], tagline: "New errors in production get a root cause and a fix PR", job: "Watch Sentry and the logs for new and rising errors. For each: find the root cause, open a fix PR with a test, and tell me at once when many users are hit.", wake: WAKES[0], budget: 0, level: 1 }, // i18n-ignore: tr() at render
+  { id: "release", area: "Engineering", face: "g:planet:blue", name: "Release Manager", popular: true, needs: ["github"], tagline: "The trunk stays green and every release ships with notes", job: "Keep the trunk green and ship: when CI fails, find the cause and open a fix PR; quarantine flaky tests with an issue; write release notes and keep the docs true to what shipped; check every deploy is healthy.", wake: WAKES[0], budget: 0, level: 2 }, // i18n-ignore: tr() at render
+  { id: "security", area: "Engineering", face: "g:owl:teal", name: "Security & Updates", needs: ["github"], tagline: "Dependencies fresh, security alerts closed, nothing leaked", job: "Keep us safe and up to date: group dependency updates into PRs and fix what breaks (only versions out for 3 days), close security alerts, catch leaked secrets and risky auth changes in new PRs, and watch expiring certificates. Anything serious: tell me at once.", wake: WAKES[1], budget: 0, level: 2 }, // i18n-ignore: tr() at render
+  { id: "qa", area: "Engineering", face: "g:flask:purple", name: "Daily App Tester", tagline: "Uses the app like a real user every morning and files what breaks", job: "Every morning, use the app like a real user: sign up, the main flows, payments, on staging or production. File clear issues with screenshots and steps for everything that breaks or feels wrong.", wake: WAKES[2], budget: 0, level: 0 }, // i18n-ignore: tr() at render
+  { id: "oss", area: "Engineering", face: "g:cap:blue", name: "Open-Source Maintainer", needs: ["github"], tagline: "Every issue and PR on the public repo answered within a day", job: "Run our public repo like a great full-time maintainer: every outside issue and PR answered within 24 h, the repo best in class (README, docs, community files, CI, releases), steady growth in stars and contributors, and nothing that breaks trust.", wake: WAKES[0], budget: 0, level: 1 }, // i18n-ignore: tr() at render
   // Growth
-  { id: "growth", area: "Growth", face: "g:bulb:yellow", name: "Growth Hacker", popular: true, tagline: "Finds the channels that bring users, tests them, doubles down", job: "Find the channels that bring us users: run small, cheap experiments every week (directories, communities, launch sites, partnerships, SEO pages), measure what each brought, and double down on what works. A short weekly note with results and the next tests.", wake: WAKES[4], budget: 50, level: 1 },
-  { id: "outbound", area: "Growth", face: "g:bell:orange", name: "Outbound Sales Manager", needs: ["gmail", "crm"], tagline: "Finds the right customers and books meetings with them", job: "Run our outbound: find the right customers, keep the sending healthy (domains, mailboxes, warm-up), write and test sequences, follow up on time, keep the CRM true, and book meetings. Nothing that hurts our domains or our name.", wake: WAKES[3], budget: 150, level: 1 },
-  { id: "seo", area: "Growth", face: "g:note:orange", name: "SEO & AI Search Writer", tagline: "One useful page a week, so people and AI assistants find us", job: "Make us easy to find for people and AI assistants: research the questions people ask, write one useful article or page a week as a PR, fix technical SEO, and report rankings and AI-search mentions once a month.", wake: WAKES[4], budget: 0, level: 1 },
-  { id: "social", area: "Growth", face: "g:smile:pink", name: "Social Media & Launches", tagline: "Posts for what we ship, replies to mentions, launch kits", job: "Keep our voice out there: draft posts for what we shipped, find mentions and questions about us or our space and draft replies, and prepare launch posts and listings for every release.", wake: WAKES[2], budget: 0, level: 0 },
-  { id: "competitors", area: "Growth", face: "g:atom:purple", name: "Competitor Watch", tagline: "A weekly note on what competitors changed and what it means", job: "Watch our competitors: pricing, features, launches, hiring and reviews. A short weekly note on what changed and what it means for us; at once when something big happens.", wake: WAKES[4], budget: 0, level: 0 },
+  { id: "growth", area: "Growth", face: "g:bulb:yellow", name: "Growth Hacker", popular: true, tagline: "Finds the channels that bring users, tests them, doubles down", job: "Find the channels that bring us users: run small, cheap experiments every week (directories, communities, launch sites, partnerships, SEO pages), measure what each brought, and double down on what works. A short weekly note with results and the next tests.", wake: WAKES[4], budget: 50, level: 1 }, // i18n-ignore: tr() at render
+  { id: "outbound", area: "Growth", face: "g:bell:orange", name: "Outbound Sales Manager", needs: ["gmail", "crm"], tagline: "Finds the right customers and books meetings with them", job: "Run our outbound: find the right customers, keep the sending healthy (domains, mailboxes, warm-up), write and test sequences, follow up on time, keep the CRM true, and book meetings. Nothing that hurts our domains or our name.", wake: WAKES[3], budget: 150, level: 1 }, // i18n-ignore: tr() at render
+  { id: "seo", area: "Growth", face: "g:note:orange", name: "SEO & AI Search Writer", tagline: "One useful page a week, so people and AI assistants find us", job: "Make us easy to find for people and AI assistants: research the questions people ask, write one useful article or page a week as a PR, fix technical SEO, and report rankings and AI-search mentions once a month.", wake: WAKES[4], budget: 0, level: 1 }, // i18n-ignore: tr() at render
+  { id: "social", area: "Growth", face: "g:smile:pink", name: "Social Media & Launches", tagline: "Posts for what we ship, replies to mentions, launch kits", job: "Keep our voice out there: draft posts for what we shipped, find mentions and questions about us or our space and draft replies, and prepare launch posts and listings for every release.", wake: WAKES[2], budget: 0, level: 0 }, // i18n-ignore: tr() at render
+  { id: "competitors", area: "Growth", face: "g:atom:purple", name: "Competitor Watch", tagline: "A weekly note on what competitors changed and what it means", job: "Watch our competitors: pricing, features, launches, hiring and reviews. A short weekly note on what changed and what it means for us; at once when something big happens.", wake: WAKES[4], budget: 0, level: 0 }, // i18n-ignore: tr() at render
   // Customers
-  { id: "inbound", area: "Customers", face: "g:coffee:teal", name: "Inbound Manager", popular: true, needs: ["gmail"], tagline: "Every support mail, lead and request answered fast", job: "Answer everything that comes in, fast and well: support mails, contact forms and new leads. Triage, draft replies for my OK (send the clear ones when allowed), put leads into the CRM, turn repeated questions into help docs, and file real bugs as issues.", wake: WAKES[3], budget: 0, level: 0 },
-  { id: "health", area: "Customers", face: "g:heart:green", name: "Product Health", tagline: "Usage, signups and churn signals in one weekly page, with next steps", job: "Know how the product is doing: one page every Monday with signups, activation, usage, revenue and churn against last week; find accounts that struggle or may leave, and propose a concrete next step for each (fix, mail, call).", wake: WAKES[4], budget: 0, level: 0 },
-  { id: "feedback", area: "Customers", face: "g:checklist:blue", name: "Customer Feedback Analyst", tagline: "What customers say, grouped into a ranked list of problems", job: "Turn what customers say into product decisions: read calls, tickets, issues and mails, group them into themes with counts and quotes, and keep a ranked list of the top problems with an issue for each clear one.", wake: WAKES[4], budget: 0, level: 1 },
+  { id: "inbound", area: "Customers", face: "g:coffee:teal", name: "Inbound Manager", popular: true, needs: ["gmail"], tagline: "Every support mail, lead and request answered fast", job: "Answer everything that comes in, fast and well: support mails, contact forms and new leads. Triage, draft replies for my OK (send the clear ones when allowed), put leads into the CRM, turn repeated questions into help docs, and file real bugs as issues.", wake: WAKES[3], budget: 0, level: 0 }, // i18n-ignore: tr() at render
+  { id: "health", area: "Customers", face: "g:heart:green", name: "Product Health", tagline: "Usage, signups and churn signals in one weekly page, with next steps", job: "Know how the product is doing: one page every Monday with signups, activation, usage, revenue and churn against last week; find accounts that struggle or may leave, and propose a concrete next step for each (fix, mail, call).", wake: WAKES[4], budget: 0, level: 0 }, // i18n-ignore: tr() at render
+  { id: "feedback", area: "Customers", face: "g:checklist:blue", name: "Customer Feedback Analyst", tagline: "What customers say, grouped into a ranked list of problems", job: "Turn what customers say into product decisions: read calls, tickets, issues and mails, group them into themes with counts and quotes, and keep a ranked list of the top problems with an issue for each clear one.", wake: WAKES[4], budget: 0, level: 1 }, // i18n-ignore: tr() at render
   // Finance
-  { id: "credits", area: "Finance", face: "g:gift:green", name: "Startup Credits Hunter", popular: true, needs: ["gmail"], tagline: "Finds and applies for free cloud, AI and SaaS credits", job: "Get us every startup credit and perk we qualify for: cloud, AI models, SaaS tools and accelerator deals. Find the programs, prepare and send the applications for my OK, track their status, and warn before credits expire.", wake: WAKES[4], budget: 0, level: 1 },
-  { id: "bookkeeper", area: "Finance", face: "g:book:orange", name: "Bookkeeper", needs: ["bank", "gmail"], tagline: "Every transaction has its receipt; month-end ready for the accountant", job: "Keep the books clean: match receipts and invoices to bank transactions, chase the missing ones in the mail, set the categories, and prepare the month-end close for the accountant.", wake: WAKES[2], budget: 0, level: 0 },
-  { id: "spend", area: "Finance", face: "g:brush:red", name: "Cost Cutter", needs: ["bank"], tagline: "Finds unused tools, seats and price rises, and what to cancel", job: "Keep costs down: track SaaS subscriptions and cloud bills, flag price rises, unused seats and tools nobody uses, and propose what to cancel or downgrade with the saving for each.", wake: WAKES[4], budget: 0, level: 0 },
+  { id: "credits", area: "Finance", face: "g:gift:green", name: "Startup Credits Hunter", popular: true, needs: ["gmail"], tagline: "Finds and applies for free cloud, AI and SaaS credits", job: "Get us every startup credit and perk we qualify for: cloud, AI models, SaaS tools and accelerator deals. Find the programs, prepare and send the applications for my OK, track their status, and warn before credits expire.", wake: WAKES[4], budget: 0, level: 1 }, // i18n-ignore: tr() at render
+  { id: "bookkeeper", area: "Finance", face: "g:book:orange", name: "Bookkeeper", needs: ["bank", "gmail"], tagline: "Every transaction has its receipt; month-end ready for the accountant", job: "Keep the books clean: match receipts and invoices to bank transactions, chase the missing ones in the mail, set the categories, and prepare the month-end close for the accountant.", wake: WAKES[2], budget: 0, level: 0 }, // i18n-ignore: tr() at render
+  { id: "spend", area: "Finance", face: "g:brush:red", name: "Cost Cutter", needs: ["bank"], tagline: "Finds unused tools, seats and price rises, and what to cancel", job: "Keep costs down: track SaaS subscriptions and cloud bills, flag price rises, unused seats and tools nobody uses, and propose what to cancel or downgrade with the saving for each.", wake: WAKES[4], budget: 0, level: 0 }, // i18n-ignore: tr() at render
 ];
 export const AREAS = [...new Set(TEMPLATES.map((t) => t.area))];
 
@@ -68,15 +68,18 @@ const money = (n: number) => `$${n < 10 && n % 1 ? n.toFixed(2) : Math.round(n)}
 const pct = (b: BotStats) => (b.budget > 0 ? Math.min(100, Math.round((b.spent / b.budget) * 100)) : 0);
 const ago = (ms: number, now: number) => {
   const m = Math.round((now - ms) / 60_000);
-  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+  return m < 1 ? t("just now") : m < 60 ? t("{n} min ago", { n: m }) : m < 48 * 60 ? t("{n} h ago", { n: Math.round(m / 60) }) : t("{n} d ago", { n: Math.round(m / 1440) });
 };
-const statusLine = (b: BotStats) => (b.stuck ? `Stuck: ${b.stuck.why}` : b.bot.metric?.text ?? (b.working ? "Working…" : "No status yet"));
+const statusLine = (b: BotStats) => (b.stuck ? t("Stuck: {why}", { why: b.stuck.why }) : b.bot.metric?.text ?? (b.working ? t("Working…") : t("No status yet")));
+/** "Personal" and "Other" are the app's own group names (kept in English as ids); a company name shows as typed. */
+const groupName = (name: string) => (name === "Personal" || name === "Other" ? t(name) : name);
 
 /** The budget bar: grey, amber at 80 %, red when used up. */
 function Bar({ b, big = false }: { b: BotStats; big?: boolean }) {
+  const tr = useT();
   if (b.budget <= 0) return null;
   return (
-    <span className={`bot-bar ${b.budgetState} ${big ? "big" : ""}`} title={`${money(b.spent)} of ${money(b.budget)} company spend this month`}>
+    <span className={`bot-bar ${b.budgetState} ${big ? "big" : ""}`} title={tr("{spent} of {budget} company spend this month", { spent: money(b.spent), budget: money(b.budget) })}>
       <i style={{ width: `${pct(b)}%` }} />
     </span>
   );
@@ -122,9 +125,9 @@ function sideGroups(bots: BotStats[]): { name: string; bots: BotStats[] }[] {
   const companies = companiesOf(plain);
   if (!companies.length && !plain.some((b) => isPersonal(b.bot.company))) return [{ name: "", bots }];
   return [
-    { name: "Personal", bots: [...bots.filter((b) => !!b.channel), ...plain.filter((b) => isPersonal(b.bot.company))] },
+    { name: "Personal", bots: [...bots.filter((b) => !!b.channel), ...plain.filter((b) => isPersonal(b.bot.company))] }, // i18n-ignore: an id, shown with groupName()
     ...companies.map((c) => ({ name: c, bots: plain.filter((b) => b.bot.company?.trim() === c) })),
-    { name: "Other", bots: plain.filter((b) => !b.bot.company?.trim()) },
+    { name: "Other", bots: plain.filter((b) => !b.bot.company?.trim()) }, // i18n-ignore: an id, shown with groupName()
   ].filter((g) => g.bots.length);
 }
 
@@ -158,6 +161,7 @@ function useGroupFold(prefix: string): [(name: string) => boolean, (name: string
 /** The sidebar section: "Bots" (opens All Bots), + (Hire), then one compact row per Bot. */
 export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, needMe }: { bots: BotStats[]; selected: string | null; board: boolean; onBoard: () => void; onOpen: (id: string) => void; onHire: () => void; needMe: (b: BotStats) => boolean }) {
   // A short list: face and name only, to open a Bot. What a Bot needs is in Needs you; the details are on All Bots.
+  const tr = useT();
   const bots = all;
   const needing = bots.filter(needMe).length;
   // Folded by default, remembered on this device.
@@ -180,17 +184,17 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
   return (
     <div className={`bots-side${open ? "" : " folded"}`} data-testid="bots-side">
       <div className={`side-item bots-head ${board ? "sel" : ""}`}>
-        <button type="button" className="bots-head-btn" onClick={onBoard} data-tip="All Bots · G B">
+        <button type="button" className="bots-head-btn" onClick={onBoard} data-tip={tr("All Bots · G B")}>
           <I.orchestrator />
           <span>{tr("Bots")}</span>
-          {needing > 0 ? <span className="count strong" title="Bots that need you">{needing}</span> : bots.length > 0 && <span className="count">{bots.length}</span>}
+          {needing > 0 ? <span className="count strong" title={tr("Bots that need you")}>{needing}</span> : bots.length > 0 && <span className="count">{bots.length}</span>}
         </button>
-        <button type="button" className="bots-fold" onClick={fold} aria-expanded={open} aria-label={open ? "Fold Bots" : "Show the Bots"} data-tip={open ? "Fold" : "Show the Bots"}>
+        <button type="button" className="bots-fold" onClick={fold} aria-expanded={open} aria-label={open ? tr("Fold Bots") : tr("Show the Bots")} data-tip={open ? tr("Fold") : tr("Show the Bots")}>
           <span className={`chev${open ? " down" : ""}`}>
             <I.chevron />
           </span>
         </button>
-        <button type="button" className="bots-hire" onClick={onHire} data-tip="Hire a Bot · ⇧N" aria-label="Hire a Bot">
+        <button type="button" className="bots-hire" onClick={onHire} data-tip={tr("Hire a Bot · ⇧N")} aria-label={tr("Hire a Bot")}>
           <I.plus />
         </button>
       </div>
@@ -202,7 +206,7 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
                 <span className={`chev${groupShut(g.name) ? "" : " down"}`}>
                   <I.chevron />
                 </span>
-                {g.name}
+                {groupName(g.name)}
               </button>
             )}
             {!(g.name && groupShut(g.name)) && sideRows(g.bots).map(({ head, bot: b }) =>
@@ -214,7 +218,7 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
                 <button type="button" key={b!.id} className={`bot-row slim ${b!.id === selected && !board ? "sel" : ""}`} onClick={() => onOpen(b!.id)}>
                   <span className="bot-face"><BotFace face={b!.bot.face} /></span>
                   <span className="bot-row-name">{b!.bot.name}</span>
-                  {(b!.stuck || needMe(b!)) && <span className={`bot-dot${b!.stuck ? " bad" : ""}`} title={b!.stuck ? `Stuck: ${b!.stuck.why}` : "Needs you"} />}
+                  {(b!.stuck || needMe(b!)) && <span className={`bot-dot${b!.stuck ? " bad" : ""}`} title={b!.stuck ? tr("Stuck: {why}", { why: b!.stuck.why }) : tr("Needs you")} />}
                 </button>
               ),
             )}
@@ -227,15 +231,16 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
 /** The personal assistant on All Bots: a row like every Bot's. A click opens its chat (it is a Bot whose chat is
  *  also in WhatsApp); the gear opens WhatsApp's settings (⇧H). */
 function AssistantCard({ b, now, onOpen, onSettings }: { b: BotStats; now: number; onOpen: () => void; onSettings: () => void }) {
+  const tr = useT();
   const wa = b.wa;
   return (
     <BotLine
       b={b}
-      sub={`In WhatsApp · ${wa?.linked ? (wa.state === "connected" ? "connected" : wa.state) : "not linked"}`}
-      pill={b.stuck ? <span className="bot-pill bad">Not linked</span> : b.working ? <span className="bot-pill live">Working</span> : null}
-      when={wa?.lastAt ? `last message ${ago(wa.lastAt, now)}` : "no messages yet"}
-      money={<span title="Claude use this week">{money(b.aiCost)} this week</span>}
-      gear="WhatsApp settings · ⇧H"
+      sub={tr("In WhatsApp · {state}", { state: wa?.linked ? (wa.state === "connected" ? tr("connected") : wa.state) : tr("not linked") })}
+      pill={b.stuck ? <span className="bot-pill bad">{tr("Not linked")}</span> : b.working ? <span className="bot-pill live">{tr("Working")}</span> : null}
+      when={wa?.lastAt ? tr("last message {when}", { when: ago(wa.lastAt, now) }) : tr("no messages yet")}
+      money={<span title={tr("Claude use this week")}>{tr("{money} this week", { money: money(b.aiCost) })}</span>}
+      gear={tr("WhatsApp settings · ⇧H")}
       onOpen={onOpen}
       onSettings={onSettings}
     />
@@ -249,7 +254,7 @@ function BotLine({ b, sub, pill, when, money: spend, gear, onOpen, onSettings }:
       <span className="bot-face" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         <BotFaceEdit face={b.bot.face} onPick={(f) => {
             const was = b.bot.face;
-            record(`Changed the face of ${b.bot.name}`, () => api.setBot(b.id, { face: was }));
+            record(t("Changed the face of {name}", { name: b.bot.name }), () => api.setBot(b.id, { face: was }));
             void api.setBot(b.id, { face: f }).catch(() => {});
           }} />
       </span>
@@ -282,6 +287,7 @@ function BotLine({ b, sub, pill, when, money: spend, gear, onOpen, onSettings }:
 
 /** All Bots: one card per Bot; with none yet, the templates to start from. */
 export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssistant }: { bots: BotStats[]; now: number; onOpen: (id: string) => void; onHire: (t?: BotTemplate) => void; onSettings: (id: string) => void; onAssistant: () => void }) {
+  const tr = useT();
   const bots = all.filter((b) => !b.channel);
   const pa = all.find((b) => b.channel === "whatsapp");
   const spent = bots.reduce((n, b) => n + b.spent, 0);
@@ -291,11 +297,11 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
     <BotLine
       key={b.id}
       b={b}
-      sub={`${LEVELS[b.bot.level]} · ${b.working ? "working now" : b.nextWake ? `wakes ${whenText(b.nextWake, now)}` : "no wake-ups"}`}
-      pill={b.stuck ? <span className="bot-pill bad">Stuck</span> : b.needsYou ? <span className="bot-pill">Needs you</span> : b.working ? <span className="bot-pill live">Working</span> : null}
-      when={`${b.shipped} PR${b.shipped === 1 ? "" : "s"} · ${b.lastWake ? `last ${ago(b.lastWake, now)}` : "not awake yet"}`}
-      money={<span title={`Claude use this week: ${money(b.aiCost)}`}>{b.budget > 0 ? `${money(b.spent)} / ${money(b.budget)}` : b.spent > 0 ? `${money(b.spent)} this month` : "no budget"}</span>}
-      gear={`Settings of ${b.bot.name}`}
+      sub={`${tr(LEVELS[b.bot.level])} · ${b.working ? tr("working now") : b.nextWake ? tr("wakes {when}", { when: whenAt(b.nextWake, now) }) : tr("no wake-ups")}`}
+      pill={b.stuck ? <span className="bot-pill bad">{tr("Stuck")}</span> : b.needsYou ? <span className="bot-pill">{tr("Needs you")}</span> : b.working ? <span className="bot-pill live">{tr("Working")}</span> : null}
+      when={`${tr(b.shipped === 1 ? "{n} PR" : "{n} PRs", { n: b.shipped })} · ${b.lastWake ? tr("last {when}", { when: ago(b.lastWake, now) }) : tr("not awake yet")}`}
+      money={<span title={tr("Claude use this week: {money}", { money: money(b.aiCost) })}>{b.budget > 0 ? `${money(b.spent)} / ${money(b.budget)}` : b.spent > 0 ? tr("{money} this month", { money: money(b.spent) }) : tr("no budget")}</span>}
+      gear={tr("Settings of {name}", { name: b.bot.name })}
       onOpen={() => onOpen(b.id)}
       onSettings={() => onSettings(b.id)}
     />
@@ -306,9 +312,9 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
   const personal = bots.filter((b) => isPersonal(b.bot.company));
   const groups: { name: string; bots: BotStats[]; pa?: BotStats }[] = companies.length || personal.length
     ? [
-        ...(pa || personal.length ? [{ name: "Personal", bots: personal, pa }] : []),
+        ...(pa || personal.length ? [{ name: "Personal", bots: personal, pa }] : []), // i18n-ignore: an id, shown with groupName()
         ...companies.map((c) => ({ name: c, bots: bots.filter((b) => b.bot.company?.trim() === c) })),
-        ...(bots.some((b) => !b.bot.company?.trim()) ? [{ name: "Other", bots: bots.filter((b) => !b.bot.company?.trim()) }] : []),
+        ...(bots.some((b) => !b.bot.company?.trim()) ? [{ name: "Other", bots: bots.filter((b) => !b.bot.company?.trim()) }] : []), // i18n-ignore: an id, shown with groupName()
       ]
     : [{ name: "", bots, pa }];
   return (
@@ -317,21 +323,20 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
         <h1>Bots</h1>
         {bots.length > 0 && (
           <span className="bots-sum">
-            {money(spent)}{budget > 0 ? ` of ${money(budget)}` : ""} spent this month · {shipped} PR{shipped === 1 ? "" : "s"} shipped
+            {budget > 0 ? tr("{spent} of {budget} spent this month", { spent: money(spent), budget: money(budget) }) : tr("{spent} spent this month", { spent: money(spent) })} · {tr(shipped === 1 ? "{n} PR shipped" : "{n} PRs shipped", { n: shipped })}
           </span>
         )}
-        <button type="button" className="btn primary" onClick={() => onHire()} data-tip="Hire a Bot · ⇧N">
-          <I.plus /> Hire a Bot <kbd>⇧N</kbd>
+        <button type="button" className="btn primary" onClick={() => onHire()} data-tip={tr("Hire a Bot · ⇧N")}>
+          <I.plus /> {tr("Hire a Bot")} <kbd>⇧N</kbd>
         </button>
       </header>
       {bots.length === 0 ? (
         <>
           {pa && <div className="bots-list"><AssistantCard b={pa} now={now} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} /></div>}
           <p className="bots-intro">
-            A teammate with a standing job. Popular ones to start with:
+            {tr("A teammate with a standing job. Popular ones to start with:")}
             <InfoTip>
-              A Bot is a teammate with a job, not a task with an end. It wakes up on its own, does the work, keeps its own notes, and asks you only
-              when it must. Each one has a level of trust and, when its job costs money, a monthly budget for company spend.
+              {tr("A Bot is a teammate with a job, not a task with an end. It wakes up on its own, does the work, keeps its own notes, and asks you only when it must. Each one has a level of trust and, when its job costs money, a monthly budget for company spend.")}
             </InfoTip>
           </p>
           <div className="bots-grid">
@@ -340,15 +345,15 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
                 <span className="bot-card-top">
                   <span className="bot-face big"><BotFace face={t.face} /></span>
                   <span className="bot-card-title">
-                    <b>{t.name}</b>
-                    <span className="bot-sub">{LEVELS[t.level]} · {t.wake}{t.budget ? ` · $${t.budget}/month` : ""}</span>
+                    <b>{tr(t.name)}</b>
+                    <span className="bot-sub">{tr(LEVELS[t.level])} · {tr(t.wake)}{t.budget ? ` · ${tr("${n}/month", { n: t.budget })}` : ""}</span>
                   </span>
                 </span>
-                <span className="bot-job">{t.tagline}</span>
+                <span className="bot-job">{tr(t.tagline)}</span>
               </button>
             ))}
           </div>
-          <button type="button" className="btn sm" onClick={() => onHire()} data-tip="Hire a Bot · ⇧N">All templates, or describe your own</button>
+          <button type="button" className="btn sm" onClick={() => onHire()} data-tip={tr("Hire a Bot · ⇧N")}>{tr("All templates, or describe your own")}</button>
         </>
       ) : (
         <>
@@ -360,7 +365,7 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
                     <span className={`chev${groupShut(g.name) ? "" : " down"}`}>
                       <I.chevron />
                     </span>
-                    {g.name} <span>{g.bots.length + (g.pa ? 1 : 0)}</span>
+                    {groupName(g.name)} <span>{g.bots.length + (g.pa ? 1 : 0)}</span>
                   </button>
                 </h2>
               )}
@@ -377,6 +382,7 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
  *  indented), each with its heading: name, Bots, what needs you or is stuck, spend this month. A click on the heading
  *  folds the team (remembered on this device). */
 function Org({ group, bots, card, lead }: { group: string; bots: BotStats[]; card: (b: BotStats) => ReactNode; lead?: ReactNode }) {
+  const tr = useT();
   const { loose, teams } = unitTree(bots);
   const key = (path: string) => `bots:fold:${group}:${path.toLowerCase()}`;
   const [folded, setFolded] = useState<Record<string, boolean>>(() => {
@@ -417,12 +423,12 @@ function Org({ group, bots, card, lead }: { group: string; bots: BotStats[]; car
           </span>
           <b>{n.name}</b>
           <span className="bots-unit-n">
-            {all.length} Bot{all.length === 1 ? "" : "s"}
-            {n.kids.length > 0 && ` · ${n.kids.length} subteam${n.kids.length === 1 ? "" : "s"}`}
+            {tr(all.length === 1 ? "{n} Bot" : "{n} Bots", { n: all.length })}
+            {n.kids.length > 0 && ` · ${tr(n.kids.length === 1 ? "{n} subteam" : "{n} subteams", { n: n.kids.length })}`}
           </span>
-          {stuck > 0 && <span className="bot-pill bad">{stuck} stuck</span>}
-          {needs > 0 && <span className="bot-pill">{needs} need{needs === 1 ? "s" : ""} you</span>}
-          <span className="bots-unit-money">{budget > 0 ? `${money(spent)} / ${money(budget)}` : spent > 0 ? `${money(spent)} this month` : ""}</span>
+          {stuck > 0 && <span className="bot-pill bad">{tr("{n} stuck", { n: stuck })}</span>}
+          {needs > 0 && <span className="bot-pill">{tr(needs === 1 ? "{n} needs you" : "{n} need you", { n: needs })}</span>}
+          <span className="bots-unit-money">{budget > 0 ? `${money(spent)} / ${money(budget)}` : spent > 0 ? tr("{money} this month", { money: money(spent) }) : ""}</span>
         </button>
         {!shut && (
           <>
@@ -448,6 +454,7 @@ function Org({ group, bots, card, lead }: { group: string; bots: BotStats[]; car
 
 /** The stat tiles on top of a Bot's chat. */
 export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onSettings: () => void }) {
+  const tr = useT();
   const tile = (k: string, v: ReactNode, sub: ReactNode, extra?: ReactNode) => (
     <div className="bot-tile">
       <span className="bot-tile-k">{k}</span>
@@ -464,14 +471,14 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
     return (
       <div className="bot-tiles" data-testid="bot-tiles">
         {tile(
-          via.length ? via.join(" · ") : "Messenger",
-          <span className={b.stuck ? "bad" : ""}>{!wa.linked ? "Not linked" : via.includes("WhatsApp") && wa.state !== "connected" ? wa.state : "Connected"}</span>,
-          `${wa.number && via.includes("WhatsApp") ? `${wa.number} · ` : ""}this chat is also in ${via.length ? via.join(" and ") : "your messenger"}`,
+          via.length ? via.join(" · ") : tr("Messenger"),
+          <span className={b.stuck ? "bad" : ""}>{!wa.linked ? tr("Not linked") : via.includes("WhatsApp") && wa.state !== "connected" ? wa.state : tr("Connected")}</span>,
+          `${wa.number && via.includes("WhatsApp") ? `${wa.number} · ` : ""}${tr("this chat is also in {where}", { where: via.length ? via.join(` ${tr("and")} `) : tr("your messenger") })}`,
         )}
-        {tile("Messages · this week", `${wa.fromYou + wa.fromAssistant}`, `${wa.fromYou} from you · ${wa.fromAssistant} from it${wa.lastAt ? ` · last ${ago(wa.lastAt, now)}` : ""}`)}
-        {tile("Routines", `${wa.routines.length}`, next ? `next: ${next.what.slice(0, 40)} ${whenText(next.nextRunAt!, now)}` : "none scheduled")}
-        {tile("Claude use · this week", money(b.aiCost), "information only")}
-        <button type="button" className="link-btn bot-tiles-gear" onClick={onSettings} aria-label="Messenger settings" data-tip={via.includes("WhatsApp") || !via.length ? "WhatsApp settings · ⇧H" : `${via[0]} settings`}>
+        {tile(tr("Messages · this week"), `${wa.fromYou + wa.fromAssistant}`, `${tr("{you} from you · {it} from it", { you: wa.fromYou, it: wa.fromAssistant })}${wa.lastAt ? ` · ${tr("last {when}", { when: ago(wa.lastAt, now) })}` : ""}`)}
+        {tile(tr("Routines"), `${wa.routines.length}`, next ? tr("next: {what} {when}", { what: next.what.slice(0, 40), when: whenAt(next.nextRunAt!, now) }) : tr("none scheduled"))}
+        {tile(tr("Claude use · this week"), money(b.aiCost), tr("information only"))}
+        <button type="button" className="link-btn bot-tiles-gear" onClick={onSettings} aria-label={tr("Messenger settings")} data-tip={via.includes("WhatsApp") || !via.length ? tr("WhatsApp settings · ⇧H") : tr("{name} settings", { name: via[0] })}>
           <I.gear />
         </button>
       </div>
@@ -479,26 +486,26 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
   }
   return (
     <div className="bot-tiles" data-testid="bot-tiles">
-      {tile("Outcome", <span className={b.stuck ? "bad" : ""}>{statusLine(b)}</span>, b.bot.metric ? `updated ${ago(b.bot.metric.at, now)}` : "the Bot sets this line after each wake-up")}
-      {tile("Shipped · 7 days", `${b.shipped} PR${b.shipped === 1 ? "" : "s"}`, `a Bot since ${new Date(b.bot.since).toLocaleDateString()}`)}
+      {tile(tr("Outcome"), <span className={b.stuck ? "bad" : ""}>{statusLine(b)}</span>, b.bot.metric ? tr("updated {when}", { when: ago(b.bot.metric.at, now) }) : tr("the Bot sets this line after each wake-up"))}
+      {tile(tr("Shipped · 7 days"), tr(b.shipped === 1 ? "{n} PR" : "{n} PRs", { n: b.shipped }), tr("a Bot since {date}", { date: new Date(b.bot.since).toLocaleDateString(uiLocale()) }))}
       {tile(
-        "Spend · this month",
+        tr("Spend · this month"),
         <>
-          {money(b.spent)} <small>{b.budget > 0 ? `/ ${money(b.budget)} a month` : "· no budget: every payment is a card"}</small>
+          {money(b.spent)} <small>{b.budget > 0 ? tr("/ {money} a month", { money: money(b.budget) }) : tr("· no budget: every payment is a card")}</small>
         </>,
         <>
-          {b.budgetState === "over" ? "used up: payments are cards first" : b.budgetState === "near" ? "80 % used" : "domains, mailboxes, tools"} · Claude use {money(b.aiCost)} this week
+          {b.budgetState === "over" ? tr("used up: payments are cards first") : b.budgetState === "near" ? tr("80 % used") : tr("domains, mailboxes, tools")} · {tr("Claude use {money} this week", { money: money(b.aiCost) })}
         </>,
         <Bar b={b} big />,
       )}
       {tile(
-        "Wake-ups",
-        b.working ? "Working now" : b.nextWake ? `next ${whenText(b.nextWake, now)}` : "none planned",
+        tr("Wake-ups"),
+        b.working ? tr("Working now") : b.nextWake ? tr("next {when}", { when: whenAt(b.nextWake, now) }) : tr("none planned"),
         <>
-          {b.tally?.checks ? `${b.tally.checks} checks · ${b.tally.runs} runs · ${b.tally.quiet} quiet · ` : b.lastWake ? `last ${ago(b.lastWake, now)} · ` : ""}level {b.bot.level} {LEVELS[b.bot.level]}
+          {b.tally?.checks ? `${tr("{checks} checks · {runs} runs · {quiet} quiet", { checks: b.tally.checks, runs: b.tally.runs, quiet: b.tally.quiet })} · ` : b.lastWake ? `${tr("last {when}", { when: ago(b.lastWake, now) })} · ` : ""}{tr("level {n} {name}", { n: b.bot.level, name: tr(LEVELS[b.bot.level]) })}
         </>,
       )}
-      <button type="button" className="link-btn bot-tiles-gear" onClick={onSettings} data-tip="Bot settings · ⇧G" aria-label="Bot settings">
+      <button type="button" className="link-btn bot-tiles-gear" onClick={onSettings} data-tip={tr("Bot settings · ⇧G")} aria-label={tr("Bot settings")}>
         <I.gear />
       </button>
     </div>
@@ -524,11 +531,12 @@ function useEsc(onClose: () => void) {
  *  it over (server/handover.ts): it then runs as their user with their accounts and logins, its cards, approvals and
  *  to-dos go to them, and the old owner leaves it. */
 function Owner({ was, owner, setOwner, team }: { was: string; owner: string; setOwner: (o: string) => void; team: string[] }) {
+  const tr = useT();
   const people = (getMe().people ?? []).filter((p) => p.id === was || team.includes(p.id));
   return (
     <div className="bot-team">
-      <span className="bot-team-label">Owner</span>
-      <div className="bot-levels" role="radiogroup" aria-label="Owner">
+      <span className="bot-team-label">{tr("Owner")}</span>
+      <div className="bot-levels" role="radiogroup" aria-label={tr("Owner")}>
         {people.map((p) => (
           <button type="button" key={p.id} role="radio" aria-checked={owner === p.id} className={owner === p.id ? "on" : ""} onClick={() => setOwner(p.id)}>
             {p.name}
@@ -537,10 +545,10 @@ function Owner({ was, owner, setOwner, team }: { was: string; owner: string; set
       </div>
       <span className="bot-hint">
         {owner !== was
-          ? `Save offers it to ${personName(owner)}. Once ${personName(owner)} takes it over, it runs as ${personName(owner)} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Files in your home stay there.`
+          ? tr("Save offers it to {name}. Once {name} takes it over, it runs as {name} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Files in your home stay there.", { name: personName(owner) })
           : people.length > 1
-            ? "To hand it over, pick someone on its team."
-            : "To hand it over, put the person on its team first."}
+            ? tr("To hand it over, pick someone on its team.")
+            : tr("To hand it over, put the person on its team first.")}
       </span>
     </div>
   );
@@ -548,12 +556,13 @@ function Owner({ was, owner, setOwner, team }: { was: string; owner: string; set
 
 /** The person a Bot was offered to: take it over, or say no. */
 function TakeOver({ task, flash, onClose }: { task: Task; flash: (m: string) => void; onClose: () => void }) {
+  const tr = useT();
   const [busy, setBusy] = useState(false);
   const act = async (no: boolean) => {
     setBusy(true);
     try {
       await api.takeBot(task.id, no);
-      flash(no ? `Said no: it stays with ${personName(task.owner)}.` : `${faceText(task.bot!.face)} ${task.bot!.name} is yours now.`.trim());
+      flash(no ? tr("Said no: it stays with {name}.", { name: personName(task.owner) }) : `${faceText(task.bot!.face)} ${tr("{name} is yours now.", { name: task.bot!.name })}`.trim());
       onClose();
     } catch (e) {
       flash((e as Error).message);
@@ -562,14 +571,14 @@ function TakeOver({ task, flash, onClose }: { task: Task; flash: (m: string) => 
   };
   return (
     <div className="bot-team">
-      <span className="bot-team-label">{personName(task.owner)} hands this Bot over to you</span>
-      <span className="bot-hint">It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {personName(task.owner)} leaves it. The open tasks it started for {personName(task.owner)} come along. Its routines pause: resume them after a look.</span>
+      <span className="bot-team-label">{tr("{name} hands this Bot over to you", { name: personName(task.owner) })}</span>
+      <span className="bot-hint">{tr("It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. The open tasks it started for {name} come along. Its routines pause: resume them after a look.", { name: personName(task.owner) })}</span>
       <div className="bot-levels">
         <button type="button" className="on" disabled={busy} onClick={() => void act(false)}>
-          Take it over
+          {tr("Take it over")}
         </button>
         <button type="button" disabled={busy} onClick={() => void act(true)}>
-          No
+          {tr("No")}
         </button>
       </div>
     </div>
@@ -579,6 +588,7 @@ function TakeOver({ task, flash, onClose }: { task: Task; flash: (m: string) => 
 /** Multiplayer: who works with the Bot (they see it and write in its thread like a group chat), who it asks, and
  *  whether it asks only the manager (default) or everyone on the team. */
 function Team({ owner, team, setTeam, manager, setManager, notify, setNotify }: { owner?: string; team: string[]; setTeam: (t: string[]) => void; manager: string; setManager: (m: string) => void; notify: "manager" | "team"; setNotify: (n: "manager" | "team") => void }) {
+  const tr = useT();
   const others = (getMe().people ?? []).filter((p) => p.id !== owner);
   const crew = [owner, ...team].filter((x): x is string => !!x);
   const flip = (id: string) => {
@@ -588,10 +598,10 @@ function Team({ owner, team, setTeam, manager, setManager, notify, setNotify }: 
   };
   return (
     <div className="bot-team">
-      <span className="bot-team-label">People</span>
-      <div className="bot-levels" role="group" aria-label="People">
-        <button type="button" className="on" disabled title="The owner is always on the team">
-          {personName(owner)} · owner
+      <span className="bot-team-label">{tr("People")}</span>
+      <div className="bot-levels" role="group" aria-label={tr("People")}>
+        <button type="button" className="on" disabled title={tr("The owner is always on the team")}>
+          {tr("{name} · owner", { name: personName(owner) })}
         </button>
         {others.map((p) => (
           <button type="button" key={p.id} role="checkbox" aria-checked={team.includes(p.id)} className={team.includes(p.id) ? "on" : ""} onClick={() => flip(p.id)}>
@@ -601,19 +611,19 @@ function Team({ owner, team, setTeam, manager, setManager, notify, setNotify }: 
       </div>
       {team.length > 0 && (
         <>
-          <span className="bot-team-label">When it needs someone</span>
-          <div className="bot-levels" role="radiogroup" aria-label="Who it asks">
+          <span className="bot-team-label">{tr("When it needs someone")}</span>
+          <div className="bot-levels" role="radiogroup" aria-label={tr("Who it asks")}>
             <button type="button" role="radio" aria-checked={notify === "manager"} className={notify === "manager" ? "on" : ""} onClick={() => setNotify("manager")}>
-              Ask the manager
+              {tr("Ask the manager")}
             </button>
-            <Select value={manager} onChange={setManager} disabled={notify !== "manager"} ariaLabel="Manager" options={crew.map((id) => ({ value: id, label: personName(id), icon: <Avatar person={id} size={18} /> }))} />
+            <Select value={manager} onChange={setManager} disabled={notify !== "manager"} ariaLabel={tr("Manager")} options={crew.map((id) => ({ value: id, label: personName(id), icon: <Avatar person={id} size={18} /> }))} />
             <button type="button" role="radio" aria-checked={notify === "team"} className={notify === "team" ? "on" : ""} onClick={() => setNotify("team")}>
-              Ask everyone
+              {tr("Ask everyone")}
             </button>
           </div>
           <span className="bot-hint">
-            Everyone on the team sees the Bot and writes in its thread like in a group chat; it knows who wrote what.{" "}
-            {notify === "manager" ? `Its cards go to ${personName(manager || owner)}'s Needs you.` : "Its cards go to everyone's Needs you; the first answer counts."}
+            {tr("Everyone on the team sees the Bot and writes in its thread like in a group chat; it knows who wrote what.")}{" "}
+            {notify === "manager" ? tr("Its cards go to {name}'s Needs you.", { name: personName(manager || owner) }) : tr("Its cards go to everyone's Needs you; the first answer counts.")}
           </span>
         </>
       )}
@@ -622,24 +632,26 @@ function Team({ owner, team, setTeam, manager, setManager, notify, setNotify }: 
 }
 
 function Levels({ level, setLevel }: { level: number; setLevel: (l: 0 | 1 | 2 | 3) => void }) {
+  const tr = useT();
   return (
-    <div className="bot-levels" role="radiogroup" aria-label="Level">
+    <div className="bot-levels" role="radiogroup" aria-label={tr("Level")}>
       {LEVELS.map((l, i) => (
-        <button type="button" key={l} role="radio" aria-checked={i === level} className={i === level ? "on" : ""} onClick={() => setLevel(i as 0 | 1 | 2 | 3)} title={LEVEL_HINT[i]}>
-          <b>{i}</b> {l}
+        <button type="button" key={l} role="radio" aria-checked={i === level} className={i === level ? "on" : ""} onClick={() => setLevel(i as 0 | 1 | 2 | 3)} title={tr(LEVEL_HINT[i])}>
+          <b>{i}</b> {tr(l)}
         </button>
       ))}
-      <span className="bot-hint">{LEVEL_HINT[level]}</span>
+      <span className="bot-hint">{tr(LEVEL_HINT[level])}</span>
     </div>
   );
 }
 
 /** The company a Bot works for: free text with the names already in use as suggestions. */
 function Company({ value, set, companies }: { value: string; set: (v: string) => void; companies: string[] }) {
+  const tr = useT();
   return (
-    <label className="company" title="Group Bots by company or area on All Bots and in the sidebar">
-      Company
-      <input list="bot-companies" value={value} onChange={(e) => set(e.target.value)} placeholder="e.g. Acme" />
+    <label className="company" title={tr("Group Bots by company or area on All Bots and in the sidebar")}>
+      {tr("Company")}
+      <input list="bot-companies" value={value} onChange={(e) => set(e.target.value)} placeholder={tr("e.g. Acme")} />
       <datalist id="bot-companies">
         {[...companies, "Personal"].map((c) => (
           <option key={c} value={c} />
@@ -650,10 +662,11 @@ function Company({ value, set, companies }: { value: string; set: (v: string) =>
 }
 /** Its team in the org: free text, "Engineering / Platform" for a subteam, the teams already in use as suggestions. */
 function Unit({ value, set, units }: { value: string; set: (v: string) => void; units: string[] }) {
+  const tr = useT();
   return (
-    <label className="company" title="Its team in your org. Use / for a subteam, e.g. Engineering / Platform. All Bots shows each company as a tree of teams.">
-      Team
-      <input list="bot-units" value={value} onChange={(e) => set(e.target.value)} placeholder="e.g. Engineering / Platform" />
+    <label className="company" title={tr("Its team in your org. Use / for a subteam, e.g. Engineering / Platform. All Bots shows each company as a tree of teams.")}>
+      {tr("Team")}
+      <input list="bot-units" value={value} onChange={(e) => set(e.target.value)} placeholder={tr("e.g. Engineering / Platform")} />
       <datalist id="bot-units">
         {units.map((u) => (
           <option key={u} value={u} />
@@ -683,6 +696,8 @@ export const companiesOf = (bots: { bot: { company?: string } }[]) => [...new Se
 /** A Bot's settings: name, face, job, budget, level; End Bot keeps the task and its workflow. */
 export function BotSettings({ task, companies, units, onClose, flash }: { task: Task; companies: string[]; units: string[]; onClose: () => void; flash: (m: string) => void }) {
   useEsc(onClose);
+  const tr = useT();
+  const tn = useTN();
   const bot = task.bot!;
   const [face, setFace] = useState(bot.face);
   const [name, setName] = useState(bot.name);
@@ -703,9 +718,9 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
       // Another owner: an offer, theirs once they take it over. Back to the owner: the offer is taken back.
       const offer = isMultiplayer() && !!owner && owner !== (task.ownerOffer?.to ?? task.owner);
       const old = { face: bot.face, name: bot.name, job: bot.job, company: bot.company ?? "", unit: bot.unit ?? "", budget: bot.budget, level: bot.level, ...(isMultiplayer() ? { team: bot.team ?? [], manager: bot.manager ?? null, notify: bot.notify ?? "manager" } : {}) };
-      record(`Changed the Bot ${bot.name}`, () => api.setBot(task.id, old));
+      record(tr("Changed the Bot {name}", { name: bot.name }), () => api.setBot(task.id, old));
       await api.setBot(task.id, { face, name: name.trim(), job: job.trim(), company: company.trim(), unit: unit.trim(), budget, level, ...(isMultiplayer() ? { team, manager: manager && manager !== task.owner && team.includes(manager) ? manager : null, notify } : {}), ...(offer ? { owner } : {}) });
-      flash(offer && owner !== task.owner ? `${faceText(face)} ${name.trim()} is offered to ${personName(owner)}: theirs once they take it over.` : `${faceText(face)} ${name.trim()} saved.`.trim());
+      flash(`${faceText(face)} ${offer && owner !== task.owner ? tr("{name} is offered to {person}: theirs once they take it over.", { name: name.trim(), person: personName(owner) }) : tr("{name} saved.", { name: name.trim() })}`.trim());
       onClose();
     } catch (e) {
       flash((e as Error).message);
@@ -716,8 +731,8 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
     try {
       await quiet(() => api.endBot(task.id));
       const old = { face: bot.face, name: bot.name, job: bot.job, company: bot.company ?? "", unit: bot.unit ?? "", budget: bot.budget, level: bot.level, ...(isMultiplayer() ? { team: bot.team ?? [], manager: bot.manager ?? null, notify: bot.notify ?? "manager" } : {}) };
-      record(`Ended the Bot ${bot.name}`, () => api.setBot(task.id, old));
-      flash(`${bot.name} is a normal task again. Its scheduled runs go on until you end the workflow.`);
+      record(tr("Ended the Bot {name}", { name: bot.name }), () => api.setBot(task.id, old));
+      flash(tr("{name} is a normal task again. Its scheduled runs go on until you end the workflow.", { name: bot.name }));
       onClose();
     } catch (e) {
       flash((e as Error).message);
@@ -726,13 +741,9 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
   return (
     <Page
       title={`${faceText(face)} ${name || bot.name}`.trim()}
-      lede={
-        <>
-          Its notes: <code>{bot.dir}</code>
-        </>
-      }
+      lede={tn("Its notes: {dir}", { dir: <code>{bot.dir}</code> })}
       onBack={onClose}
-      label="Bot settings"
+      label={tr("Bot settings")}
       className="bot-page"
     >
       <div className="bot-dialog">
@@ -746,18 +757,18 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
           <FacePicker face={face} onPick={setFace} />
           <div className="bot-form-row">
             <label>
-              Name
+              {tr("Name")}
               <input value={name} onChange={(e) => setName(e.target.value)} />
             </label>
             <Company value={company} set={setCompany} companies={companies} />
             <Unit value={unit} set={setUnit} units={units} />
           </div>
           <label>
-            Job
+            {tr("Job")}
             <textarea rows={4} value={job} onChange={(e) => setJob(e.target.value)} />
           </label>
-          <label className="narrow" title="Real company spend a month (domains, mailboxes, tools). Not its Claude use. Every payment still needs your OK on the phone.">
-            Spend a month (0 = every payment is a card)
+          <label className="narrow" title={tr("Real company spend a month (domains, mailboxes, tools). Not its Claude use. Every payment still needs your OK on the phone.")}>
+            {tr("Spend a month (0 = every payment is a card)")}
             <span className="bot-money">
               $<input type="number" min={0} step={5} value={budget} onChange={(e) => setBudget(Math.max(0, Number(e.target.value) || 0))} />
             </span>
@@ -770,25 +781,25 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
           <div className="bot-actions">
             {ending ? (
               <span className="bot-end">
-                End the Bot? The task and its runs stay.
+                {tr("End the Bot? The task and its runs stay.")}
                 <button type="button" className="btn sm danger" onClick={() => void end()}>
-                  End Bot
+                  {tr("End Bot")}
                 </button>
                 <button type="button" className="btn sm ghost" onClick={() => setEnding(false)}>
-                  Keep
+                  {tr("Keep")}
                 </button>
               </span>
             ) : (
               <button type="button" className="btn ghost" onClick={() => setEnding(true)}>
-                End Bot…
+                {tr("End Bot…")}
               </button>
             )}
             <span style={{ flex: 1 }} />
             <button type="button" className="btn ghost" onClick={onClose}>
-              Cancel <kbd>esc</kbd>
+              {tr("Cancel")} <kbd>esc</kbd>
             </button>
             <button type="submit" className="btn primary" disabled={busy || !name.trim() || !job.trim()}>
-              Save <kbd>↵</kbd>
+              {tr("Save")} <kbd>↵</kbd>
             </button>
           </div>
         </form>
@@ -799,21 +810,22 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
 
 /** A Bot's routines in its settings: when each runs, and Run now, Pause / Resume (jobs.tsx). */
 function Routines({ task }: { task: Task }) {
+  const tr = useT();
   const jobs = task.workflow?.jobs ?? [];
   return (
     <div className="bot-routines">
-      <div className="bot-routines-head">Routines</div>
-      {!jobs.length && <div className="muted small">None: it wakes up only when you write to it.</div>}
+      <div className="bot-routines-head">{tr("Routines")}</div>
+      {!jobs.length && <div className="muted small">{tr("None: it wakes up only when you write to it.")}</div>}
       {jobs.map((j) => (
         <div key={j.id} className="bot-routine">
           <div className="bot-routine-main">
             <code>{j.cron}</code>{" "}
             {j.paused ? (
               <span className="sched-paused" data-tip={pausedTip(j)}>
-                paused
+                {tr("paused")}
               </span>
             ) : (
-              <span className="muted">next {whenText(j.nextRunAt)}</span>
+              <span className="muted">{tr("next {when}", { when: whenAt(j.nextRunAt) })}</span>
             )}
             <div className="muted small bot-routine-prompt" title={j.prompt}>
               {j.title || j.prompt}

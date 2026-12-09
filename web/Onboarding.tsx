@@ -15,6 +15,7 @@ import { forgetScreen, keepScreen, resumeScreen } from './tourresume.ts';
 import { ImportComputer, type ImportControls } from './ImportComputer.tsx';
 import { tourButton } from './importcomputer.ts';
 import { isTyping } from './typing.ts';
+import { useT, useTN } from './i18n.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 /** The desktop app's File › Change Server…: the start page with the field for a server's join link (electron/main.cjs). */
@@ -31,21 +32,29 @@ const FIRST_RUN: Screen[] = canAllowMac() ? ['hello', 'use', 'model', 'github', 
 /** On a server, after the agent connection: what the person's computer has (connectors, keys, memory, rules), to bring along. */
 const withImport = (s: Screen[]): Screen[] => s.flatMap((x) => (x === 'model' ? ['model', 'import'] : [x]));
 /** The answers of the "How will you use Taskdesk?" screen. */
+// The texts of USES, COMPUTER, WHERE, DEMO, STEP and WHY stay English here (the keys); the screens translate them.
 const USES: { id: 'everyday' | 'dev'; key: string; title: string; about: string }[] = [
+  // i18n-ignore (English keys, translated where they show)
   { id: 'everyday', key: '1', title: 'Everyday work', about: 'Research, email, documents, planning, errands. Taskdesk keeps folders, code and model details out of your way.' },
+  // i18n-ignore (English keys, translated where they show)
   { id: 'dev', key: '2', title: 'Software development', about: 'Agents work in your repositories: folders and branches on every task, the terminal, code changes and model details.' },
 ];
 /** The answers of the "Should agents use apps on this computer?" screen. */
 const COMPUTER: { on: boolean; key: string; title: string; about: string }[] = [
+  // i18n-ignore (English keys, translated where they show)
   { on: false, key: '1', title: 'Not now', about: 'Agents work in their own browser and with their own tools. Nothing on this computer asks for a permission. You can turn it on later in Settings › Features.' },
+  // i18n-ignore (English keys, translated where they show)
   { on: true, key: '2', title: 'Yes, let agents use apps here', about: 'For apps without a website. Agents click and type in the background with Cua Driver, never with your mouse. The next screen shows the two macOS permissions it needs.' },
 ];
 /** The answers of the "Where should your agents run?" screen (first start in the desktop app on its own computer). */
 // A server is what we recommend (agents keep working while this computer sleeps, the phone reaches them): both server
 // answers carry the "Recommended" badge.
 const WHERE: { id: 'join' | 'new' | 'here'; key: string; title: string; about: string; rec?: boolean }[] = [
+  // i18n-ignore (English keys, translated where they show)
   { id: 'join', key: '1', rec: true, title: 'On my Taskdesk server', about: 'You already set one up. Paste the join code its setup gave you, and Taskdesk opens on the server. Its own setup goes on there.' },
+  // i18n-ignore (English keys, translated where they show)
   { id: 'new', key: '2', rec: true, title: 'On a new server', about: 'Rent a server at a cloud provider and paste one block into it. Taskdesk follows the install and joins it by itself. No SSH needed.' },
+  // i18n-ignore (English keys, translated where they show)
   { id: 'here', key: '3', title: 'On this computer', about: 'Agents run here while this computer is on. You can still join a server later with File › Change Server.' },
 ];
 const TOUR: Screen[] = canAllowMac() ? ['computer', 'access', 'practice', 'ready'] : ['practice', 'ready'];
@@ -61,6 +70,8 @@ export function Onboarding({
   firstRun?: boolean;
 }) {
   // The steps the server's tour knows (server/onboarding.ts). The 'where' screen is this desktop app's own, not one of them.
+  const tr = useT();
+  const tn = useTN();
   const [setup, setSetup] = useState<SetupInfo | null>(null);
   // On a server the first run has the import screen after the model (not a server step, this app's own).
   const STEPS = useMemo(() => (firstRun ? (setup?.mode === 'server' ? withImport(FIRST_RUN) : FIRST_RUN) : TOUR), [firstRun, setup?.mode]);
@@ -299,11 +310,11 @@ export function Onboarding({
     join(c)
       .then((r) => {
         // On success the app starts again on the server; this page goes away with it.
-        if (!r.ok) setJoinErr(r.error || 'That did not work. Copy the join code again.');
+        if (!r.ok) setJoinErr(r.error || tr('That did not work. Copy the join code again.'));
       })
       .catch((e: unknown) => setJoinErr(String((e as Error)?.message || e)))
       .finally(() => setJoiningNow(false));
-  }, [code, joiningNow]);
+  }, [code, joiningNow, tr]);
   const back = useCallback(() => {
     setScreen((s) => {
       const i = SCREENS.indexOf(s);
@@ -438,23 +449,23 @@ export function Onboarding({
         <span className="tour-brand">
           <svg className="tour-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg> Taskdesk
         </span>
-        <span className="tour-dots" aria-label={`Step ${SCREENS.indexOf(screen) + 1} of ${SCREENS.length}`}>
+        <span className="tour-dots" aria-label={tr('Step {n} of {total}', { n: SCREENS.indexOf(screen) + 1, total: SCREENS.length })}>
           {SCREENS.map((s) => (
             <span key={s} className={`tour-dot ${s === screen ? 'on' : SCREENS.indexOf(s) < SCREENS.indexOf(screen) ? 'done' : ''}`} />
           ))}
         </span>
-        <button type="button" className="tour-skip" onClick={end} title="Skip the tour (esc)">
-          Skip tour <kbd>esc</kbd>
+        <button type="button" className="tour-skip" onClick={end} title={tr('Skip the tour (esc)')}>
+          {tr('Skip tour')} <kbd>esc</kbd>
         </button>
       </div>
 
       <div className={`tour-body ${screen === 'practice' ? 'wide' : ''}`} key={screen}>
         {screen === 'where' && setup && (
           <section className="tour-card">
-            <p className="tour-eyebrow">Welcome</p>
-            <h1>Where should your agents run?</h1>
-            <p className="tour-lede">A Taskdesk server keeps agents working while this computer sleeps, and you reach them from your phone too. We recommend a server. Or start right here on this computer.</p>
-            <div className="tour-uses stack" role="radiogroup" aria-label="Where should your agents run?">
+            <p className="tour-eyebrow">{tr('Welcome')}</p>
+            <h1>{tr('Where should your agents run?')}</h1>
+            <p className="tour-lede">{tr('A Taskdesk server keeps agents working while this computer sleeps, and you reach them from your phone too. We recommend a server. Or start right here on this computer.')}</p>
+            <div className="tour-uses stack" role="radiogroup" aria-label={tr('Where should your agents run?')}>
               {WHERE.filter((w) => w.id !== 'new' || serverApp()?.setupServer).map((w) => (
                 <button
                   key={w.key}
@@ -463,14 +474,14 @@ export function Onboarding({
                   aria-checked={where === w.id}
                   className={`tour-use ${where === w.id ? 'on' : ''}`}
                   onClick={() => pickWhere(w.id)}
-                  title={`${w.title} (${w.key})`}
+                  title={`${tr(w.title)} (${w.key})`}
                 >
                   <kbd>{w.key}</kbd>
                   <b>
-                    {w.title}
-                    {w.rec && <span className="tm-rec">Recommended</span>}
+                    {tr(w.title)}
+                    {w.rec && <span className="tm-rec">{tr('Recommended')}</span>}
                   </b>
-                  <span>{w.about}</span>
+                  <span>{tr(w.about)}</span>
                 </button>
               ))}
             </div>
@@ -483,7 +494,7 @@ export function Onboarding({
                 }}
               >
                 <label className="tour-field">
-                  <span>Your server’s join code</span>
+                  <span>{tr('Your server’s join code')}</span>
                   <input
                     autoFocus
                     value={code}
@@ -498,36 +509,36 @@ export function Onboarding({
                   />
                 </label>
                 {joinErr && <p className="tm-note err">{joinErr}</p>}
-                <p className="tour-note">The server’s setup showed it at the end (also in the SSH login message). Lost it? Make a new one in the server’s Settings › Taskdesk network. On a tailnet its https address works too.</p>
-                <Footer onNext={joinNow} onBack={() => setWhere(null)} backKey="esc" label={joiningNow ? 'Joining…' : 'Join'} busy={!code.trim() || joiningNow} />
+                <p className="tour-note">{tr('The server’s setup showed it at the end (also in the SSH login message). Lost it? Make a new one in the server’s Settings › Taskdesk network. On a tailnet its https address works too.')}</p>
+                <Footer onNext={joinNow} onBack={() => setWhere(null)} backKey="esc" label={joiningNow ? tr('Joining…') : tr('Join')} busy={!code.trim() || joiningNow} />
               </form>
             )}
-            {where === 'new' && <p className="tour-note">The setup page opened. Cancel there brings you back to this choice.</p>}
+            {where === 'new' && <p className="tour-note">{tr('The setup page opened. Cancel there brings you back to this choice.')}</p>}
           </section>
         )}
 
         {screen === 'hello' && (
           <section className="tour-card">
-            <p className="tour-eyebrow">Welcome</p>
-            <h1>Hi{first ? ` ${first}` : ''}. Let’s get you set up.</h1>
+            <p className="tour-eyebrow">{tr('Welcome')}</p>
+            <h1>{first ? tr('Hi {name}. Let’s get you set up.', { name: first }) : tr('Hi. Let’s get you set up.')}</h1>
             <p className="tour-lede">
-              Give an AI assistant a job, like researching a question, planning a project, or working on code. Taskdesk lets it work in the background and brings you back in when it has a result or needs a decision.
+              {tr('Give an AI assistant a job, like researching a question, planning a project, or working on code. Taskdesk lets it work in the background and brings you back in when it has a result or needs a decision.')}
             </p>
             <label className="tour-field">
-              <span>What should your agents call you?</span>
-              <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Your first name" maxLength={40} />
+              <span>{tr('What should your agents call you?')}</span>
+              <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={tr('Your first name')} maxLength={40} />
             </label>
-            <p className="tour-note">Your assistant will use this name when it talks to you.</p>
-            <Footer onNext={next} onBack={askWhere ? back : undefined} onSkip={skip} skipKey="⌘S" skipTip="Skip: keep the name Taskdesk has (⌘S)" />
+            <p className="tour-note">{tr('Your assistant will use this name when it talks to you.')}</p>
+            <Footer onNext={next} onBack={askWhere ? back : undefined} onSkip={skip} skipKey="⌘S" skipTip={tr('Skip: keep the name Taskdesk has (⌘S)')} />
           </section>
         )}
 
         {screen === 'use' && (
           <section className="tour-card">
-            <p className="tour-eyebrow">Your work</p>
-            <h1>How will you use Taskdesk?</h1>
-            <p className="tour-lede">Taskdesk shows what fits your work. You can change it any time in Settings › Features.</p>
-            <div className="tour-uses" role="group" aria-label="How will you use Taskdesk?">
+            <p className="tour-eyebrow">{tr('Your work')}</p>
+            <h1>{tr('How will you use Taskdesk?')}</h1>
+            <p className="tour-lede">{tr('Taskdesk shows what fits your work. You can change it any time in Settings › Features.')}</p>
+            <div className="tour-uses" role="group" aria-label={tr('How will you use Taskdesk?')}>
               {USES.map((u) => (
                 <button
                   key={u.key}
@@ -536,11 +547,11 @@ export function Onboarding({
                   aria-checked={uses[u.id]}
                   className={`tour-use ${uses[u.id] ? 'on' : ''}`}
                   onClick={() => toggleUse(u.id)}
-                  title={`${u.title} (${u.key})`}
+                  title={`${tr(u.title)} (${u.key})`}
                 >
                   <kbd>{u.key}</kbd>
-                  <b>{u.title}</b>
-                  <span>{u.about}</span>
+                  <b>{tr(u.title)}</b>
+                  <span>{tr(u.about)}</span>
                   <i className="tour-box" aria-hidden>
                     {uses[u.id] && <I.check />}
                   </i>
@@ -549,14 +560,14 @@ export function Onboarding({
             </div>
             <div className="tour-foot">
               <button type="button" className="btn ghost" onClick={back}>
-                Back <kbd>←</kbd>
+                {tr('Back')} <kbd>←</kbd>
               </button>
               <span className="tour-foot-right">
-                <button type="button" className="btn ghost" onClick={skip} title="Skip: Taskdesk picks what to show by itself (S)">
-                  Skip <kbd>S</kbd>
+                <button type="button" className="btn ghost" onClick={skip} title={tr('Skip: Taskdesk picks what to show by itself (S)')}>
+                  {tr('Skip')} <kbd>S</kbd>
                 </button>
                 <button type="button" className="btn primary" disabled={!useTicked} onClick={confirmUse}>
-                  Next <kbd>↵</kbd>
+                  {tr('Next##step')} <kbd>↵</kbd>
                 </button>
               </span>
             </div>
@@ -565,10 +576,10 @@ export function Onboarding({
 
         {screen === 'computer' && (
           <section className="tour-card">
-            <p className="tour-eyebrow">This computer</p>
-            <h1>Should agents use apps on this computer?</h1>
-            <p className="tour-lede">Most tasks need no apps on your computer. Say yes only if agents should work in apps here, for example a desktop app without a website.</p>
-            <div className="tour-uses" role="radiogroup" aria-label="Should agents use apps on this computer?">
+            <p className="tour-eyebrow">{tr('This computer')}</p>
+            <h1>{tr('Should agents use apps on this computer?')}</h1>
+            <p className="tour-lede">{tr('Most tasks need no apps on your computer. Say yes only if agents should work in apps here, for example a desktop app without a website.')}</p>
+            <div className="tour-uses" role="radiogroup" aria-label={tr('Should agents use apps on this computer?')}>
               {COMPUTER.map((c) => (
                 <button
                   key={c.key}
@@ -577,51 +588,51 @@ export function Onboarding({
                   aria-checked={cu === c.on}
                   className={`tour-use ${cu === c.on ? 'on' : ''}`}
                   onClick={() => pickComputer(c.on)}
-                  title={`${c.title} (${c.key})`}
+                  title={`${tr(c.title)} (${c.key})`}
                 >
                   <kbd>{c.key}</kbd>
-                  <b>{c.title}</b>
-                  <span>{c.about}</span>
+                  <b>{tr(c.title)}</b>
+                  <span>{tr(c.about)}</span>
                 </button>
               ))}
             </div>
             <div className="tour-foot">
               <button type="button" className="btn ghost" onClick={back}>
-                Back <kbd>←</kbd>
+                {tr('Back')} <kbd>←</kbd>
               </button>
-              <span className="tour-wait">Pick one to go on</span>
+              <span className="tour-wait">{tr('Pick one to go on')}</span>
             </div>
           </section>
         )}
 
         {screen === 'access' && (
           <section className="tour-card">
-            <p className="tour-eyebrow">Computer use</p>
-            <h1>Allow computer use on this computer.</h1>
+            <p className="tour-eyebrow">{tr('Computer use')}</p>
+            <h1>{tr('Allow computer use on this computer.')}</h1>
             <p className="tour-lede">
-              macOS asks for two permissions for Cua Driver, the helper agents use for apps. Press Allow: a window walks you through both, and the tick turns on by itself.
+              {tr('macOS asks for two permissions for Cua Driver, the helper agents use for apps. Press Allow: a window walks you through both, and the tick turns on by itself.')}
             </p>
             <AllowMac only="computer" />
-            <Footer onNext={next} onBack={back} onSkip={skip} skipTip="Skip: allow it later in System Settings (S)" />
+            <Footer onNext={next} onBack={back} onSkip={skip} skipTip={tr('Skip: allow it later in System Settings (S)')} />
           </section>
         )}
 
         {screen === 'model' && (
           <section className="tour-card">
-            <p className="tour-eyebrow">Agent connection</p>
-            <h1>{ready ? 'Your agents can think.' : 'Connect the model your agents use.'}</h1>
+            <p className="tour-eyebrow">{tr('Agent connection')}</p>
+            <h1>{ready ? tr('Your agents can think.') : tr('Connect the model your agents use.')}</h1>
             <p className="tour-lede">
               {ready
-                ? 'That is all Taskdesk needs from you now. Next GitHub (optional) and the shortcuts, then an agent sets up the rest with you.'
-                : 'Each task is an agent session. Pick the account it thinks with and connect it right here. The agent then sets up the rest with you.'}
+                ? tr('That is all Taskdesk needs from you now. Next GitHub (optional) and the shortcuts, then an agent sets up the rest with you.')
+                : tr('Each task is an agent session. Pick the account it thinks with and connect it right here. The agent then sets up the rest with you.')}
             </p>
             {!setup ? (
-              <p className="muted">Checking…</p>
+              <p className="muted">{tr('Checking…')}</p>
             ) : (
               ready && (
                 <ul className="tour-checks">
                   {(setup.models?.which ?? [setup.login?.email ?? 'Claude']).map((m) => (
-                    <Check key={m} ok label={m} detail={m === 'Claude' && setup.login ? [setup.login.email, setup.login.plan].filter(Boolean).join(' · ') : 'Ready'} fix="" />
+                    <Check key={m} ok label={m} detail={m === 'Claude' && setup.login ? [setup.login.email, setup.login.plan].filter(Boolean).join(' · ') : tr('Ready')} fix="" />
                   ))}
                 </ul>
               )
@@ -631,9 +642,9 @@ export function Onboarding({
                 <ConnectModel server={server} shared={isMultiplayer()} admin={admin} claudeInstalled={!!setup.claude} onKeys={setConnecting} onBack={back} onConnected={load} />
                 {!server && joinServerApp() && (
                   <p className="tm-note">
-                    Have a Taskdesk server? Its agents run there, with the server’s model accounts: join it with the link its setup gave you (taskdesk://join?…).{' '}
-                    <button type="button" className="btn sm" onClick={() => void joinServerApp()?.()} data-tip="Paste your server's join link · J">
-                      Join your server <kbd>J</kbd>
+                    {tr('Have a Taskdesk server? Its agents run there, with the server’s model accounts: join it with the link its setup gave you (taskdesk://join?…).')}{' '}
+                    <button type="button" className="btn sm" onClick={() => void joinServerApp()?.()} data-tip={tr("Paste your server's join link · J")}>
+                      {tr('Join your server')} <kbd>J</kbd>
                     </button>
                   </p>
                 )}
@@ -643,9 +654,9 @@ export function Onboarding({
               <Footer onNext={next} onBack={back} />
             ) : (
               <div className="tour-foot">
-                {connecting && <Button variant="ghost" onClick={back}>Back</Button>}
-                <button type="button" className="btn ghost" onClick={skip} title="Connect later: it stays on the setup checklist (S)">
-                  Connect later <kbd>S</kbd>
+                {connecting && <Button variant="ghost" onClick={back}>{tr('Back')}</Button>}
+                <button type="button" className="btn ghost" onClick={skip} title={tr('Connect later: it stays on the setup checklist (S)')}>
+                  {tr('Connect later')} <kbd>S</kbd>
                 </button>
               </div>
             )}
@@ -654,15 +665,15 @@ export function Onboarding({
 
         {screen === 'import' && (
           <section className="tour-card">
-            <p className="tour-eyebrow">Your computer</p>
-            <h1>Bring your setup along.</h1>
-            <p className="tour-lede">Connectors, keys, memory and rules from your computer, so agents here work as they do there. Logins are not copied. Later: Settings › Your computer.</p>
+            <p className="tour-eyebrow">{tr('Your computer')}</p>
+            <h1>{tr('Bring your setup along.')}</h1>
+            <p className="tour-lede">{tr('Connectors, keys, memory and rules from your computer, so agents here work as they do there. Logins are not copied. Later: Settings › Your computer.')}</p>
             <div className="import-list">
               <ImportComputer bindKeys={bindImportKeys} serverHost={location.hostname} onControls={setImportCtl} />
             </div>
             <div className="tour-foot">
               <button type="button" className="btn ghost" onClick={back}>
-                Back <kbd>←</kbd>
+                {tr('Back')} <kbd>←</kbd>
               </button>
               <Button variant="primary" disabled={importBtn.action === 'wait'} onClick={importPrimary}>
                 {importBtn.label} {importBtn.keys && <kbd>{importBtn.keys}</kbd>}
@@ -673,12 +684,12 @@ export function Onboarding({
 
         {screen === 'github' && (
           <section className="tour-card">
-            <p className="tour-eyebrow">GitHub · optional</p>
-            <h1>{ghLogin ? 'GitHub is connected.' : 'Connect GitHub.'}</h1>
+            <p className="tour-eyebrow">{tr('GitHub · optional')}</p>
+            <h1>{ghLogin ? tr('GitHub is connected.') : tr('Connect GitHub.')}</h1>
             <p className="tour-lede">
               {ghLogin
-                ? 'Bug reports work now. Agents should code for you too? Pick the repositories they may work in, only those. You can change them any time.'
-                : 'Signing in is all bug reports need: when something breaks, an agent opens the issue for you. Agents should code for you too? Then you pick the repositories they may work in, only those. Not on GitHub? Skip it.'}
+                ? tr('Bug reports work now. Agents should code for you too? Pick the repositories they may work in, only those. You can change them any time.')
+                : tr('Signing in is all bug reports need: when something breaks, an agent opens the issue for you. Agents should code for you too? Then you pick the repositories they may work in, only those. Not on GitHub? Skip it.')}
             </p>
             <ConnectGithub onKeys={setGhTerm} onLogin={setGhLogin} />
             {ghLogin ? (
@@ -686,10 +697,10 @@ export function Onboarding({
             ) : (
               <div className="tour-foot">
                 <button type="button" className="btn ghost" onClick={back}>
-                  Back <kbd>←</kbd>
+                  {tr('Back')} <kbd>←</kbd>
                 </button>
-                <button type="button" className="btn" onClick={skipGithub} title="Skip for now: it stays on the setup checklist (S)">
-                  Skip for now <kbd>S</kbd>
+                <button type="button" className="btn" onClick={skipGithub} title={tr('Skip for now: it stays on the setup checklist (S)')}>
+                  {tr('Skip for now')} <kbd>S</kbd>
                 </button>
               </div>
             )}
@@ -700,34 +711,36 @@ export function Onboarding({
 
         {screen === 'ready' && (
           <section className="tour-card">
-            <p className="tour-eyebrow">You’re ready</p>
-            <h1>Nice work{first ? `, ${first}` : ''}. Now a real one.</h1>
-            <p className="tour-lede">A few things that help in the first days:</p>
+            <p className="tour-eyebrow">{tr('You’re ready')}</p>
+            <h1>{first ? tr('Nice work, {name}. Now a real one.', { name: first }) : tr('Nice work. Now a real one.')}</h1>
+            <p className="tour-lede">{tr('A few things that help in the first days:')}</p>
             <ul className="tour-tips">
               <li>
-                <b>Write tasks like you would to a colleague.</b> What you want, where, and how you know it is done. The agent asks if something is unclear.
+                <b>{tr('Write tasks like you would to a colleague.')}</b> {tr('What you want, where, and how you know it is done. The agent asks if something is unclear.')}
               </li>
               {server ? (
                 <li>
-                  <b>Agents test in headless browsers</b> on the server and show you screenshots and videos. <b>Bottom left</b> shows your AI account and your connectors; <kbd>⇧A</kbd> shows each account's usage.
+                  {tn("{b1} on the server and show you screenshots and videos. {b2} shows your AI account and your connectors; {key} shows each account's usage.", { b1: <b>{tr('Agents test in headless browsers')}</b>, b2: <b>{tr('Bottom left')}</b>, key: <kbd>⇧A</kbd> })}
                 </li>
               ) : (
                 <>
                   <li>
-                    <b>Bottom left</b> shows your AI account{inElectron && setup?.chrome !== false ? ', the Chrome profile' : ''} and your connectors. <kbd>⇧A</kbd> shows the usage that is left.
+                    {inElectron && setup?.chrome !== false
+                      ? tn('{b} shows your AI account, the Chrome profile and your connectors. {key} shows the usage that is left.', { b: <b>{tr('Bottom left')}</b>, key: <kbd>⇧A</kbd> })
+                      : tn('{b} shows your AI account and your connectors. {key} shows the usage that is left.', { b: <b>{tr('Bottom left')}</b>, key: <kbd>⇧A</kbd> })}
                   </li>
                 </>
               )}
               <li>
-                <b>Forgot a key?</b> <kbd>?</kbd> lists all of them, <kbd>⌘K</kbd> finds every command, also this tour again.
+                <b>{tr('Forgot a key?')}</b> {tn('{help} lists all of them, {palette} finds every command, also this tour again.', { help: <kbd>?</kbd>, palette: <kbd>⌘K</kbd> })}
               </li>
             </ul>
             <div className="tour-cta">
               <button type="button" className="btn primary lg" onClick={() => finish('task')}>
-                <I.plus /> Start your first task <kbd>C</kbd>
+                <I.plus /> {tr('Start your first task')} <kbd>C</kbd>
               </button>
               <button type="button" className="btn ghost" onClick={() => finish('none')}>
-                Look around first <kbd>esc</kbd>
+                {tr('Look around first')} <kbd>esc</kbd>
               </button>
             </div>
           </section>
@@ -738,24 +751,25 @@ export function Onboarding({
 }
 
 
-function Footer({ onNext, onBack, onSkip, skipKey = 'S', skipTip, label = 'Continue', backKey = '←', busy = false }: { onNext: () => void; onBack?: () => void; onSkip?: () => void; skipKey?: string; skipTip?: string; label?: string; backKey?: string; busy?: boolean }) {
+function Footer({ onNext, onBack, onSkip, skipKey = 'S', skipTip, label, backKey = '←', busy = false }: { onNext: () => void; onBack?: () => void; onSkip?: () => void; skipKey?: string; skipTip?: string; label?: string; backKey?: string; busy?: boolean }) {
+  const tr = useT();
   return (
     <div className="tour-foot">
       {onBack ? (
         <button type="button" className="btn ghost" onClick={onBack}>
-          Back <kbd>{backKey}</kbd>
+          {tr('Back')} <kbd>{backKey}</kbd>
         </button>
       ) : (
         <span />
       )}
       <span className="tour-foot-right">
         {onSkip && (
-          <button type="button" className="btn ghost" onClick={onSkip} title={skipTip ?? `Skip this step (${skipKey})`}>
-            Skip <kbd>{skipKey}</kbd>
+          <button type="button" className="btn ghost" onClick={onSkip} title={skipTip ?? tr('Skip this step ({key})', { key: skipKey })}>
+            {tr('Skip')} <kbd>{skipKey}</kbd>
           </button>
         )}
         <button type="button" className="btn primary" onClick={onNext} disabled={busy}>
-          {label} <kbd>↵</kbd>
+          {label ?? tr('Continue')} <kbd>↵</kbd>
         </button>
       </span>
     </div>
@@ -792,27 +806,33 @@ type DemoTask = {
 const DEMO: DemoTask[] = [
   {
     id: 'a',
+    // i18n-ignore
     title: 'Fix the signup button on phones',
     folder: 'webshop',
     kind: 'ask',
     tab: 'input',
+    // i18n-ignore
     text: 'The button is cut off below 380 px. Should it take the full width on phones?',
     options: ['Yes, full width (Recommended)', 'No, keep it small and wrap the text'],
   },
   {
     id: 'b',
+    // i18n-ignore
     title: 'Weekly bug report from Linear',
     folder: 'ops',
     kind: 'done',
     tab: 'input',
+    // i18n-ignore
     text: 'Done. 14 new bugs this week, 3 urgent. The report is in docs/reports/week-46.md, and I posted the summary to the issue.',
   },
   {
     id: 'c',
+    // i18n-ignore
     title: 'Update the pricing page copy',
     folder: 'website',
     kind: 'reply',
     tab: 'input',
+    // i18n-ignore
     text: 'I rewrote the three plan cards. What price should the Pro plan show per month?',
   },
 ];
@@ -859,11 +879,13 @@ const WHY: Record<string, string> = {
   goto: 'G then a letter jumps to a tab: G I Needs you, G W Working, G A Archive. ⌘1 to ⌘5 work too.',
   palette: '⌘K finds every action, also those without their own key.',
   close: 'esc always closes the top dialog or leaves a text field.',
+  // i18n-ignore
   help: '? shows every shortcut. You do not need to learn them all today.',
   close2: '',
 };
 
 function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () => void; onEnd: () => void }) {
+  const tr = useT();
   const [step, setStep] = useState(0);
   // After the basics: the person picks whether to learn the other keys too.
   const [more, setMore] = useState(false);
@@ -908,7 +930,7 @@ function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () =>
     moveTo(selected.id, 'working');
     setComposer(null);
     setSel(0);
-    say('Sent. The agent goes on.');
+    say(tr('Sent. The agent goes on.'));
     advance();
   };
 
@@ -978,19 +1000,19 @@ function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () =>
           setAnswers((a) => ({ ...a, a: DEMO[0].options![0] }));
           moveTo('a', 'working');
           setSel(0);
-          say('Answered. The agent goes on.');
+          say(tr('Answered. The agent goes on.'));
           break;
         case 'archive':
         case 'archive2':
           lastArchived.current = 'b';
           moveTo('b', 'archived');
           setSel(0);
-          say('Archived. Z to undo.');
+          say(tr('Archived. Z to undo.'));
           break;
         case 'undo':
           if (lastArchived.current) moveTo(lastArchived.current, 'input');
           setSel(0);
-          say('Back in Needs you.');
+          say(tr('Back in Needs you.'));
           break;
         case 'reply':
           setComposer('');
@@ -1011,7 +1033,7 @@ function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () =>
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [cur, composer, advance, more, onDone, onSkip, onEnd]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cur, composer, advance, more, onDone, onSkip, onEnd, tr]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = { input: tasks.filter((t) => t.tab === 'input').length, working: tasks.filter((t) => t.tab === 'working').length };
   const doneSteps = Math.min(step, STEPS.length);
@@ -1020,53 +1042,53 @@ function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () =>
     <div className="practice">
       <div className="coach">
         <p className="tour-eyebrow">
-          Practice · {doneSteps} of {STEPS.length}
+          {tr('Practice · {n} of {total}', { n: doneSteps, total: STEPS.length })}
         </p>
-        <h1 className="coach-title">Your hands stay on the keyboard.</h1>
-        <p className="tour-lede">This inbox is a demo with made-up tasks. Four keys get you through your day; every step waits for the real key, so your fingers learn it once.</p>
+        <h1 className="coach-title">{tr('Your hands stay on the keyboard.')}</h1>
+        <p className="tour-lede">{tr('This inbox is a demo with made-up tasks. Four keys get you through your day; every step waits for the real key, so your fingers learn it once.')}</p>
         <div className="coach-bar">
           <div style={{ width: `${(doneSteps / STEPS.length) * 100}%` }} />
         </div>
         {cur ? (
           <div className={`coach-step ${miss ? 'miss' : ''}`} key={`${cur.id}-${miss}`}>
-            <div className="coach-say">{cur.say}</div>
+            <div className="coach-say">{tr(cur.say)}</div>
             <div className="coach-keys">
-              {cur.id === 'send' ? <span className="coach-or">type, then</span> : null}
+              {cur.id === 'send' ? <span className="coach-or">{tr('type, then')}</span> : null}
               {cur.keys.map((k, i) => (
                 <span key={k + i} className="coach-flow">
-                  {i > 0 && <span className="coach-then">{cur.id === 'goto' ? 'then' : '+'}</span>}
+                  {i > 0 && <span className="coach-then">{cur.id === 'goto' ? tr('then') : '+'}</span>}
                   <kbd className="keycap">{k}</kbd>
                 </span>
               ))}
             </div>
-            {miss > 0 && <div className="coach-miss">{miss > 2 ? `Press ${cur.keys.join(cur.id === 'goto' ? ', then ' : ' + ')} on your keyboard.` : 'Not that one. Try again.'}</div>}
-            {WHY[cur.id] && <p className="coach-why">{keyText(WHY[cur.id])}</p>}
+            {miss > 0 && <div className="coach-miss">{miss > 2 ? tr('Press {keys} on your keyboard.', { keys: cur.keys.join(cur.id === 'goto' ? tr(', then ') : ' + ') }) : tr('Not that one. Try again.')}</div>}
+            {WHY[cur.id] && <p className="coach-why">{keyText(tr(WHY[cur.id]))}</p>}
           </div>
         ) : more ? (
           <div className="coach-step">
             <div className="coach-say">
-              <I.check /> All keys done.
+              <I.check /> {tr('All keys done.')}
             </div>
           </div>
         ) : (
           <div className="coach-step">
             <div className="coach-say">
-              <I.check /> That’s the basics: {BASIC_KEYS}.
+              <I.check /> {tr('That’s the basics: {keys}.', { keys: tr(BASIC_KEYS) })}
             </div>
-            <p className="coach-why">Undo, reply, jumping between tabs and the list of all keys are optional. ? shows every key any time.</p>
+            <p className="coach-why">{tr('Undo, reply, jumping between tabs and the list of all keys are optional. ? shows every key any time.')}</p>
             <div className="coach-choice">
               <button type="button" className="btn primary" onClick={onDone}>
-                Continue <kbd>↵</kbd>
+                {tr('Continue')} <kbd>↵</kbd>
               </button>
-              <button type="button" className="btn ghost" onClick={() => setMore(true)} title="Learn the other keys too (M)">
-                Learn more keys <kbd>M</kbd>
+              <button type="button" className="btn ghost" onClick={() => setMore(true)} title={tr('Learn the other keys too (M)')}>
+                {tr('Learn more keys')} <kbd>M</kbd>
               </button>
             </div>
           </div>
         )}
         {cur && (
-          <button type="button" className="btn ghost coach-skip" onClick={onSkip} title="Skip the practice (S)">
-            Skip practice <kbd>S</kbd>
+          <button type="button" className="btn ghost coach-skip" onClick={onSkip} title={tr('Skip the practice (S)')}>
+            {tr('Skip practice')} <kbd>S</kbd>
           </button>
         )}
         <ol className="coach-list">
@@ -1078,26 +1100,26 @@ function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () =>
         </ol>
       </div>
 
-      <div className="demo" aria-label="Demo inbox">
+      <div className="demo" aria-label={tr('Demo inbox')}>
         <div className="demo-side">
           <div className="demo-tabs">
             <span className={tab === 'input' ? 'on' : ''}>
-              Needs you {counts.input > 0 && <b>{counts.input}</b>}
+              {tr('Needs you')} {counts.input > 0 && <b>{counts.input}</b>}
             </span>
             <span className={tab === 'working' ? 'on' : ''}>
-              Working {counts.working > 0 && <i>{counts.working}</i>}
+              {tr('Working')} {counts.working > 0 && <i>{counts.working}</i>}
             </span>
-            <span>Archive</span>
+            <span>{tr('Archive')}</span>
           </div>
           <div className="demo-list">
-            {list.length === 0 && <div className="demo-empty">Nothing needs you.</div>}
+            {list.length === 0 && <div className="demo-empty">{tr('Nothing needs you.')}</div>}
             {list.map((t, i) => (
               <div key={t.id} className={`demo-row ${t === selected ? 'sel' : ''}`}>
                 {t.tab === 'working' ? <span className="spin" /> : <span className={`mark ${t.kind === 'done' ? 'ring' : 'needs'}`} />}
                 <span className="demo-row-text">
-                  <span className="demo-row-title">{t.title}</span>
+                  <span className="demo-row-title">{tr(t.title)}</span>
                   <span className="demo-row-meta">
-                    {t.folder} · {t.tab === 'working' ? 'working' : t.kind === 'ask' ? 'question' : t.kind === 'done' ? 'done' : 'question'}
+                    {t.folder} · {t.tab === 'working' ? tr('working') : t.kind === 'ask' ? tr('question') : t.kind === 'done' ? tr('done') : tr('question')}
                   </span>
                 </span>
                 <span className="demo-row-time">{i + 2}m</span>
@@ -1109,29 +1131,29 @@ function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () =>
           {selected ? (
             <>
               <div className="demo-head">
-                <b>{selected.title}</b>
+                <b>{tr(selected.title)}</b>
                 <span className="muted">~/{selected.folder}</span>
               </div>
               <div className="demo-chat">
                 <div className="demo-bubble">
-                  {selected.kind === 'done' ? 'Make the weekly report from our Linear bugs.' : selected.kind === 'ask' ? 'The signup button breaks on small phones, fix it.' : 'Make the pricing page copy shorter and clearer.'}
+                  {selected.kind === 'done' ? tr('Make the weekly report from our Linear bugs.') : selected.kind === 'ask' ? tr('The signup button breaks on small phones, fix it.') : tr('Make the pricing page copy shorter and clearer.')}
                 </div>
                 {selected.tab === 'working' ? (
                   <>
-                    {answers[selected.id] && <div className="demo-bubble">{answers[selected.id]}</div>}
+                    {answers[selected.id] && <div className="demo-bubble">{tr(answers[selected.id])}</div>}
                     <div className="demo-working">
-                      <span className="spin" /> Working on it…
+                      <span className="spin" /> {tr('Working on it…')}
                     </div>
                   </>
                 ) : (
                   <div className={`demo-card ${selected.kind}`}>
-                    <div className="demo-card-k">{selected.kind === 'done' ? 'Done' : 'Question'}</div>
-                    <div>{selected.text}</div>
+                    <div className="demo-card-k">{selected.kind === 'done' ? tr('Done') : tr('Question')}</div>
+                    <div>{tr(selected.text)}</div>
                     {selected.options && (
                       <div className="demo-opts">
                         {selected.options.map((o, i) => (
                           <span key={o} className={`demo-opt ${cur?.id === 'option' && i === 0 ? 'hot' : ''}`}>
-                            <kbd>{i + 1}</kbd> {o}
+                            <kbd>{i + 1}</kbd> {tr(o)}
                           </span>
                         ))}
                       </div>
@@ -1145,22 +1167,22 @@ function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () =>
                     ref={boxRef}
                     value={composer}
                     onChange={(e) => setComposer(e.target.value)}
-                    placeholder="For example: $29 per month"
+                    placeholder={tr('For example: $29 per month')}
                     rows={2}
                   />
                   <span className="hint">
-                    <kbd>↵</kbd> send
+                    <kbd>↵</kbd> {tr('send')}
                   </span>
                 </div>
               )}
             </>
           ) : (
-            <div className="demo-empty big">Nothing needs you. Your agents have it.</div>
+            <div className="demo-empty big">{tr('Nothing needs you. Your agents have it.')}</div>
           )}
           {overlay === 'palette' && (
             <div className="demo-overlay">
               <div className="demo-pal">
-                <div className="demo-pal-q">Type a command…</div>
+                <div className="demo-pal-q">{tr('Type a command…')}</div>
                 {[
                   ['New task', 'C'],
                   ['Remind me later…', 'H'],
@@ -1169,7 +1191,7 @@ function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () =>
                   ['Welcome tour', ''],
                 ].map(([l, k]) => (
                   <div key={l} className="demo-pal-row">
-                    <span>{l}</span>
+                    <span>{tr(l)}</span>
                     {k && <kbd>{k}</kbd>}
                   </div>
                 ))}
@@ -1179,7 +1201,7 @@ function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () =>
           {overlay === 'help' && (
             <div className="demo-overlay">
               <div className="demo-pal">
-                <div className="demo-pal-q">Keyboard</div>
+                <div className="demo-pal-q">{tr('Keyboard')}</div>
                 {[
                   ['C', 'New task'],
                   ['J / K', 'Next / previous task'],
@@ -1191,7 +1213,7 @@ function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () =>
                   ['⌘\\', 'Details panel'],
                 ].map(([k, l]) => (
                   <div key={k} className="demo-pal-row">
-                    <span>{l}</span>
+                    <span>{tr(l)}</span>
                     <kbd>{k}</kbd>
                   </div>
                 ))}
