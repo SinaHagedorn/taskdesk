@@ -58,11 +58,33 @@ test('the route: admins only, never without the root side, the request is one wo
   assert.equal((await callApi(ctx('bob'), 'POST', '/api/server-security', { action: 'apply' })).status, 403);
   assert.equal((await callApi(ctx('bob'), 'GET', '/api/server-security')).status, 403);
   assert.equal((await callApi(ctx('ann'), 'POST', '/api/server-security', { action: 'nuke' })).status, 400);
-  const r = await callApi(agentOf('ann'), 'POST', '/api/server-security', { action: 'apply', closeSsh: true });
+  // The admin's agent may harden (apply, check) ...
+  const store = await import('./store.ts');
+  const t = store.createTask({ prompt: 'Set up', cwd: dir, model: 'opus', owner: 'ann' } as never);
+  const agent = { person: 'ann', actor: { kind: 'agent' as const, taskId: t.id, person: 'ann' } };
+  const r = await callApi(agent, 'POST', '/api/server-security', { action: 'apply' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(fs.readFileSync(path.join(data, 'security', 'request'), 'utf8'), 'apply-close-ssh\n');
-  assert.equal((r.body as { pending: string }).pending, 'apply-close-ssh');
+  assert.equal(fs.readFileSync(path.join(data, 'security', 'request'), 'utf8'), 'apply\n');
+  assert.equal((r.body as { pending: string }).pending, 'apply');
   assert.deepEqual(fs.readdirSync(path.join(data, 'security')), ['request'], 'no temp file left');
+  fs.rmSync(path.join(data, 'security', 'request'));
+  // ... but closing SSH, undo and confirm are the person's click: the agent only gets a card up (once).
+  const close = await callApi(agent, 'POST', '/api/server-security', { action: 'apply', closeSsh: true });
+  assert.equal(close.status, 202, JSON.stringify(close.body));
+  assert.ok(!fs.existsSync(path.join(data, 'security', 'request')), 'nothing asked of root yet');
+  assert.match(String((await callApi(agent, 'POST', '/api/server-security', { action: 'undo' })).body && ((await callApi(agent, 'POST', '/api/server-security', { action: 'undo' })).body as { note: string }).note), /still open/);
+  assert.equal((await callApi({ ...agentOf('ann'), via: { taskId: 'x' } } as never, 'POST', '/api/server-security', { action: 'undo' })).status, 403);
+  const card = store.getEvents(t.id).find((e) => e.kind === 'ask' && (e as { proposal?: { kind: string } }).proposal?.kind === 'security') as { id: string; options: { reply: string }[] };
+  assert.ok(card);
+  // The agent cannot answer its own card; the person's click asks root.
+  assert.equal((await callApi(agent, 'POST', `/api/tasks/${t.id}/reply`, { text: 'security-yes', askId: card.id })).status, 403);
+  assert.ok(!fs.existsSync(path.join(data, 'security', 'request')));
+  const yes = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'security-yes', askId: card.id });
+  assert.equal(yes.status, 200, JSON.stringify(yes.body));
+  assert.equal(fs.readFileSync(path.join(data, 'security', 'request'), 'utf8'), 'apply-close-ssh\n');
+  // The person themselves asks directly.
+  assert.equal((await callApi(ctx('ann'), 'POST', '/api/server-security', { action: 'confirm' })).status, 200);
+  assert.equal(fs.readFileSync(path.join(data, 'security', 'request'), 'utf8'), 'confirm\n');
 });
 
 test('the setup item: n/a without the root side, open until hardened, done after', async () => {

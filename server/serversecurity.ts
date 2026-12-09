@@ -10,18 +10,24 @@
 //   runs, what the last run did, the firewall, automatic updates, fail2ban, how SSH is reached, and every port that
 //   listens with whether the internet reaches it (scripts/server/secure.mjs `audit`).
 //
-// secure.sh never locks the person out: it closes public SSH only when a private way in works (Tailscale SSH, or
-// sshd on the tailnet/Taskdesk network address with a device of the admin online there), keeps a backup of the
-// firewall rules, and a timer puts public SSH back after 10 minutes unless its own check afterwards passed. `undo`
-// opens public SSH again at any time.
+// secure.sh never locks the person out: it closes public SSH only on a tailnet server and only when a private way in
+// works there (Tailscale up with Tailscale SSH, or sshd on all addresses), keeps a backup of the firewall rules taken
+// right before, and a timer restores that backup and opens public SSH again after 10 minutes unless a real SSH login
+// from the tailnet (100.64.0.0/10, sshd's journal) came in since, or the person confirmed they got in (`confirm`).
+// `undo` opens public SSH again at any time.
+//
+// Who: an admin. Closing public SSH, `undo` and `confirm` are the person's own clicks: an agent that asks for one only
+// puts a card up (`proposeSecurity`, proposal kind `security`), which Taskdesk applies on the person's click.
 import fs from 'node:fs';
 import path from 'node:path';
-import { DATA_DIR } from './store.ts';
+import { DATA_DIR, addEvent, getEvents } from './store.ts';
 
 export const SECURITY_STATUS = process.env.TASKDESK_SECURITY_STATUS ?? '/var/lib/taskdesk-security/status.json';
 export const SECURITY_DIR = path.join(DATA_DIR, 'security');
 
-export const SECURITY_ACTIONS = ['check', 'apply', 'apply-close-ssh', 'undo'] as const;
+export const SECURITY_ACTIONS = ['check', 'apply', 'apply-close-ssh', 'undo', 'confirm'] as const;
+/** Only the person's own click asks for these (an agent gets a card for them). */
+export const PERSON_ONLY: readonly SecurityAction[] = ['apply-close-ssh', 'undo', 'confirm'];
 export type SecurityAction = (typeof SECURITY_ACTIONS)[number];
 type RunState = 'running' | 'done' | 'failed' | 'reverted';
 const RUN_STATES: RunState[] = ['running', 'done', 'failed', 'reverted'];
@@ -107,7 +113,7 @@ export function serverSecurity(dir = SECURITY_DIR, status = SECURITY_STATUS): Se
 /** A request body → the word for the root side, or an error text. `closeSsh` only with apply. Pure. */
 export function securityRequest(body: Record<string, unknown>): SecurityAction | string {
   const a = body.action;
-  if (a !== 'check' && a !== 'apply' && a !== 'undo') return 'action must be check, apply or undo';
+  if (a !== 'check' && a !== 'apply' && a !== 'undo' && a !== 'confirm') return 'action must be check, apply, undo or confirm';
   if (body.closeSsh !== undefined && typeof body.closeSsh !== 'boolean') return 'closeSsh must be true or false';
   if (body.closeSsh === true && a !== 'apply') return 'closeSsh goes with apply only';
   return a === 'apply' && body.closeSsh === true ? 'apply-close-ssh' : a;
@@ -124,4 +130,35 @@ export function requestSecurity(action: SecurityAction, dir = SECURITY_DIR): voi
 /** The setup item `security`: done once a run hardened this server and nothing reaches it from outside that should not. */
 export function securityDone(s: ServerSecurity): boolean {
   return !!s.hardened && s.firewall === true && s.updates === true;
+}
+
+const ASK: Record<string, { question: string; context: string; yes: string }> = {
+  'apply-close-ssh': {
+    question: 'Harden the server and close public SSH?',
+    context: 'Firewall, automatic security updates, SSH keys only, and SSH only over your tailnet. Taskdesk checks first that SSH over the tailnet works, and opens public SSH again by itself after 10 minutes unless you log in over the tailnet (or confirm here) in that time.',
+    yes: 'Harden and close public SSH',
+  },
+  undo: { question: 'Open public SSH again?', context: 'SSH from the internet with keys only and fail2ban, as before closing it.', yes: 'Open public SSH' },
+  confirm: { question: 'You got in over the tailnet: keep public SSH closed?', context: 'Stops the timer that would open public SSH again.', yes: 'Keep it closed' },
+};
+
+/** An agent asked for a person-only action: one card in its task, applied on the person's click (routes/tasks.ts). */
+export function proposeSecurity(taskId: string, action: SecurityAction): string {
+  const ask = ASK[action];
+  if (!ask) return 'Not a person-only action.';
+  const open = getEvents(taskId).some((e) => e.kind === 'ask' && !e.answered && !e.closed && e.proposal?.kind === 'security');
+  if (open) return 'Not asked again: a card about the server security is still open. Wait for the person.';
+  addEvent(taskId, {
+    kind: 'ask',
+    question: ask.question,
+    context: ask.context,
+    options: [
+      { label: ask.yes, reply: 'security-yes' },
+      { label: 'Not now', reply: 'security-no' },
+    ],
+    links: [],
+    commands: [],
+    proposal: { kind: 'security', action: action as 'apply-close-ssh' | 'undo' | 'confirm' },
+  });
+  return 'Only the person decides this: Taskdesk put a card up for it in this task. Do not ask again; Taskdesk tells you the answer.';
 }

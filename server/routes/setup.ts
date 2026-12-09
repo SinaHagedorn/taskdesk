@@ -25,7 +25,7 @@ import { summary, whatsappAvailable } from '../whatsapp.ts';
 import { hasVaults } from '../sitelogins.ts';
 import { accountsOf } from '../vault.ts';
 import { isMultiplayer } from '../people.ts';
-import { getSettings, saveSettings, setOwnName, userName } from '../settings.ts';
+import { NAME_RULE, getSettings, saveSettings, setOwnName, userName } from '../settings.ts';
 import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
 import { claudeConfigured } from '../accounts.ts';
@@ -235,9 +235,12 @@ async function stepEffect(ctx: Ctx, step: StepId, action: StepAction, value: unk
       if (action !== 'done' || value === undefined) return value;
       const name = typeof value === 'string' ? value.trim().slice(0, 40) : '';
       if (!name) throw new Refused('value: the first name, a non-empty string.', 400);
+      // On a shared server a name is how people see each other: only the person gives their own, never an agent (it may
+      // mark the step done without a value). A single computer has one person: an outside agent may set it there.
+      if (isMultiplayer() && (ctx.actor.kind === 'agent' || ctx.via)) throw new Refused('Only the person gives their name: mark the step done without a value, or ask them.', 403);
       // As POST /api/settings: each person's own name (on a shared server in people.json), shown at once everywhere.
       if (isMultiplayer() ? !!ctxPerson(ctx) : isAdmin(ctx)) {
-        setOwnName(name, ctx.person);
+        if (!setOwnName(name, ctx.person)) throw new Refused(NAME_RULE, 400);
         broadcast({ type: 'me', ...(ctx.person ? { person: ctx.person } : {}) });
       }
       return name;

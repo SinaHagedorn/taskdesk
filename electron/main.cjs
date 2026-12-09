@@ -608,13 +608,21 @@ async function joinServer(code) {
     // starting its tour from zero (joinhandover.cjs). Never blocks the join: a failure only leaves the server's own
     // tour and "Import from your computer". Only the outcome is logged, never the bundle.
     if (joinhandover.movesSetup({ url: URL, mesh: MESH })) {
+      let localKey = '';
+      try {
+        localKey = joinhandover.armHandover();
+      } catch (err) {
+        console.log(`[move] no one-time key for this computer's service: ${err?.code || err?.message || err}`);
+      }
       const moved = await joinhandover.moveSetup({
         local: joinhandover.localBase(URL),
         server: `http://127.0.0.1:${port}`,
         serverHeaders: { [mesh.HEADER]: node.secret },
+        localKey,
         serverName: mesh.serverName(j.target),
         log: (l) => console.log('[move]', l),
       });
+      joinhandover.disarmHandover();
       console.log(`[move] ${moved.state}${moved.why ? `: ${moved.why}` : ''}${moved.moved?.length ? `: ${moved.moved.join(', ')}` : ''}`);
     }
     const ended = new Promise((r) => node.child.once('exit', () => r(true)));

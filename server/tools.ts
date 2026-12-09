@@ -187,11 +187,11 @@ export function appApiCalls(src?: string): { name: string; method: string; path:
 }
 
 /** One API call in process, as `ctx`: the route runs exactly as for a request from the app, in the person's scope. */
-export async function callApi(ctx: Ctx, method: ApiMethod, path: string, body?: Record<string, unknown>): Promise<{ status: number; body: unknown }> {
+export async function callApi(ctx: Ctx, method: ApiMethod, path: string, body?: Record<string, unknown>, headers: Record<string, string> = {}): Promise<{ status: number; body: unknown }> {
   // The same server-wide rule as the HTTP entry (index.ts adminOnly): places are the admin's to change.
   if (method !== 'GET' && path.split('?')[0].split('/').filter(Boolean)[1] === 'places' && !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin can change this.' } };
   const raw = method === 'GET' ? '' : JSON.stringify(body ?? {});
-  const req = Object.assign(Readable.from(raw ? [Buffer.from(raw)] : []), { method, url: path, headers: { 'x-taskdesk': '1', 'content-type': 'application/json' } });
+  const req = Object.assign(Readable.from(raw ? [Buffer.from(raw)] : []), { method, url: path, headers: { ...headers, 'x-taskdesk': '1', 'content-type': 'application/json' } });
   let status = 0;
   let out = '';
   const res = {

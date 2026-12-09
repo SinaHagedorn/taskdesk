@@ -36,7 +36,8 @@ type Deps = {
   github: (o: { cwd: string; taskId: string; onExit: (code: number) => void }) => { output: () => string };
 };
 const realDeps: Deps = {
-  claude: (ctx, email) => startAddAccount(ctx, { email }),
+  // The person's own private subscription: owned by them, shared with nobody (not the company default).
+  claude: (ctx, email) => startAddAccount(ctx, { email }, { own: true }),
   github: (o) => {
     const id = openTerminal({ ...o, command: ghLoginCommand() });
     return { output: () => terminalBuffer(id) ?? '' };

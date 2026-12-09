@@ -488,6 +488,20 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     }
     return { status: r.status, body: r.body };
   }
+  if (p.kind === 'security') {
+    // Closing or opening SSH on the server: only the person (an admin), never an agent.
+    if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
+    patchEvent(task.id, card.id, { answered: true });
+    if (choice !== 'security-yes') {
+      void send(task.id, `${userName()} said not now to: ${card.question} Do not ask again unless they bring it up.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
+    const { requestSecurity, serverSecurity } = await import('../serversecurity.ts');
+    if (!serverSecurity().installed) return { status: 409, body: { error: 'The security hardening is not set up on this server yet.' } };
+    requestSecurity(p.action);
+    void send(task.id, `${userName()} approved: ${card.question} It runs now (\`${p.action}\`); wait for \`GET /api/server-security\` to say done and report it in one line.`, 'continue', 'system');
+    return { status: 200, body: { ok: true } };
+  }
   if (p.kind === 'budget') {
     // Only a person approves money: never an agent, also not the Bot's own (it proposed it).
     if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && !can(ctx, task, 'reply'))) return { status: 403, body: { error: 'Only a person approves a Bot\'s budget.' } };

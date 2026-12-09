@@ -61,6 +61,33 @@ step() { printf '\n%s\n' "$1"; }
 as_user() { sudo -u "$USER_NAME" -H env PATH="$HOME_DIR/.local/bin:/usr/local/bin:/usr/bin:/bin" ELECTRON_SKIP_BINARY_DOWNLOAD=1 "$@"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 systemd_up() { [ "${SKIP_SYSTEMD:-0}" != 1 ] && [ -d /run/systemd/system ]; }
+# user_dir MODE PATH...: a folder the service user owns, made as root without following a link. The service user can
+# put a link where such a folder (or a folder above it) should be; `install -d -o` would then chown the link's target
+# (e.g. /etc) to them. So: work from inside the parent (cd -P, the parent must be no link either), leave a link in the
+# folder's place alone (with a warning), chmod only a real folder, and chown with -h (never through a link). Parents go first in the list.
+user_dir() {
+  local mode="$1" p parent name
+  shift
+  for p in "$@"; do
+    parent="$(dirname -- "$p")"
+    name="$(basename -- "$p")"
+    (
+      cd -P -- "$parent" 2>/dev/null || { warn "$parent is missing: $p not made"; exit 0; }
+      [ "$(pwd -P)" = "$parent" ] || { warn "$parent is a link (or has one in it): $p not made"; exit 0; }
+      if [ -L "$name" ]; then
+        warn "$p is a link: not touched (make it a plain folder, then run this again)"
+        exit 0
+      fi
+      [ -d "$name" ] || mkdir -m "$mode" -- "$name"
+      if [ ! -d "$name" ] || [ -L "$name" ]; then
+        warn "$p is not a folder: left as it is"
+        exit 0
+      fi
+      chmod "$mode" -- "$name"
+      chown -h "$USER_NAME:$USER_NAME" -- "$name"
+    )
+  done
+}
 # apt waits for the lock instead of failing (unattended-upgrades often holds it right after boot or at night).
 # DPkg::Lock::Timeout covers dpkg's lock; `apt-get update` ignores it for the lists lock, so a lock error is retried.
 # APT_LOCK_WAIT: seconds to wait in total (default 900).
@@ -246,10 +273,10 @@ fi
 step "User $USER_NAME and folders"
 id "$USER_NAME" >/dev/null 2>&1 || useradd --create-home --home-dir "$HOME_DIR" --shell /bin/bash "$USER_NAME"
 usermod -aG docker "$USER_NAME"
-install -d -o "$USER_NAME" -g "$USER_NAME" -m 0750 "$BASE" "$DATA" "$BASE/work" "$BASE/repos" "$APP"
+user_dir 0750 "$BASE" "$DATA" "$BASE/work" "$BASE/repos" "$APP"
 # run/: the Mac's shared Taskdesk Chrome arrives here as a Unix socket (SSH reverse tunnel), only for taskdesk.
-install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$BASE/run"
-install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$HOME_DIR/.claude" "$HOME_DIR/.claude/skills" "$HOME_DIR/Source"
+user_dir 0700 "$BASE/run"
+user_dir 0700 "$HOME_DIR/.claude" "$HOME_DIR/.claude/skills" "$HOME_DIR/Source"
 install -d -o root -g root -m 0700 "$ETC"
 if [ ! -f "$ENV_FILE" ]; then
   cat >"$ENV_FILE" <<'ENV'
@@ -450,7 +477,7 @@ else
     rm -rf "$WDIR"
   fi
   M="$HOME_DIR/.taskdesk/models"
-  install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$HOME_DIR/.taskdesk" "$M"
+  user_dir 0700 "$HOME_DIR/.taskdesk" "$M"
   HF="https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
   [ -f "$M/ggml-large-v3-turbo-q5_0.bin" ] || as_user bash -c "curl -fsL -o '$M/w.part' '$HF/ggml-large-v3-turbo-q5_0.bin' && mv '$M/w.part' '$M/ggml-large-v3-turbo-q5_0.bin'"
   [ -f "$M/ggml-silero-v5.1.2.bin" ] || as_user bash -c "curl -fsL -o '$M/s.part' https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin && mv '$M/s.part' '$M/ggml-silero-v5.1.2.bin'"
@@ -639,7 +666,7 @@ else
   fi
   if [ -n "$UPD_DIR" ]; then
     install -d -m 0755 -o root -g root "$UPD_STATE"
-    install -d -m 0750 -o "$USER_NAME" -g "$USER_NAME" "$DATA/update"
+    user_dir 0750 "$DATA/update"
     sed "s#@CHECKOUT@#$UPD_DIR#g" "$APP/deploy/taskdesk-update.service" >"$UPD_UNIT"
     sed "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-update.path" >/etc/systemd/system/taskdesk-update.path
     install -m 0644 "$APP/deploy/taskdesk-update.timer" /etc/systemd/system/taskdesk-update.timer
@@ -659,7 +686,7 @@ if ! systemd_up; then
   info "no systemd: run sudo $ROOT/scripts/server/secure.sh apply by hand"
 elif [ -n "${UPD_DIR:-}" ]; then
   install -d -m 0755 -o root -g root /var/lib/taskdesk-security
-  install -d -m 0750 -o "$USER_NAME" -g "$USER_NAME" "$DATA/security"
+  user_dir 0750 "$DATA/security"
   sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-security.service" >/etc/systemd/system/taskdesk-security.service
   sed "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-security.path" >/etc/systemd/system/taskdesk-security.path
   chmod 0644 /etc/systemd/system/taskdesk-security.service /etc/systemd/system/taskdesk-security.path

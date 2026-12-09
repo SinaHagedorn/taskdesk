@@ -21,6 +21,7 @@ process.env.TASKDESK_PEOPLE_HOME = path.join(dir, 'home');
 process.env.TASKDESK_SECURITY_STATUS = path.join(dir, 'no-security.json');
 process.env.TASKDESK_SIGNIN_WAIT_MS = '300';
 process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
+process.env.TASKDESK_SETUP_TMP = fs.mkdtempSync(path.join(dir, 'shm-'));
 const person = (id: string, name: string, admin: boolean) => ({ id, name, logins: [`${id}@taskdesk.invalid`], linuxUser: `td-${id}`, admin, git: { name, email: `${id}@example.com` }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' });
 const PEOPLE = path.join(data, 'people.json');
 fs.writeFileSync(PEOPLE, JSON.stringify({ people: [person('admin', 'Admin', true), person('kim', 'Kim', false)] }));
@@ -33,6 +34,10 @@ const { loadTour } = await import('./onboarding.ts');
 const { loadStored } = await import('./setupitems.ts');
 const j = await import('./joinhandover.ts');
 const signin = await import('./movedsignin.ts');
+// Anthropic's profile, without the network: setup-tokens may not read it (403), one fake token names another account.
+const OTHER = `sk-ant-oat01-${'o'.repeat(40)}`;
+(await import('./accounts.ts'))._setProfileFetch((async (_u: unknown, init?: { headers?: Record<string, string> }) =>
+  init?.headers?.Authorization === `Bearer ${OTHER}` ? new Response(JSON.stringify({ account: { email: 'someone-else@example.com' } })) : new Response('{}', { status: 403 })) as never);
 // The sign-ins after the move, without `claude` or a terminal as a Linux user: Claude's flow cannot start here, GitHub
 // shows its code and waits.
 const ghExits: ((code: number) => void)[] = [];
@@ -68,6 +73,11 @@ test('Bug B: Settings › name works for a person who is not an admin too; a bad
   assert.equal(nameIn('kim').name, 'Kimberly');
   assert.equal(((await callApi(ctx('kim'), 'GET', '/api/me')).body as { name: string }).name, 'Kimberly');
   assert.equal((await callApi(ctx('kim'), 'POST', '/api/settings', { name: 'two\nlines' })).status, 400);
+  // Not another person's name (in any case or with invisible characters), not one that reads like Taskdesk, not by an agent.
+  assert.equal((await callApi(ctx('kim'), 'POST', '/api/settings', { name: 'SI\u200bNA' })).status, 400);
+  assert.equal((await callApi(ctx('kim'), 'POST', '/api/settings', { name: 'Admin' })).status, 400);
+  assert.equal((await callApi(agent('kim', 'x1'), 'POST', '/api/settings', { name: 'Kim Agent' })).status, 403);
+  assert.equal((await callApi(agent('kim', 'x1'), 'POST', '/api/onboarding', { step: 'hello', action: 'done', value: 'Kim Agent' })).status, 403);
   assert.equal(nameIn('kim').name, 'Kimberly');
 });
 
@@ -216,12 +226,12 @@ const TOKEN = `sk-ant-oat01-${'a'.repeat(40)}`;
 
 test('the sign-ins: a setup-token account of the computer moves (no click); GitHub gets one card with its code', async () => {
   const r = await callApi(ctx('kim'), 'POST', '/api/join-handover', {
-    bundle: bundle({ id: 'move-tokens-01', claudeTokens: [{ email: 'Kim@Example.com', plan: 'Max', token: TOKEN }, { email: 'bad@example.com', token: 'not-a-claude-token-at-all-xx' }], logins: { claude: 'kim@example.com', github: 'kim-gh' } }),
+    bundle: bundle({ id: 'move-tokens-01', claudeTokens: [{ email: 'Kim@Example.com', plan: 'Max', token: TOKEN }, { email: 'bad@example.com', token: 'not-a-claude-token-at-all-xx' }, { email: 'claimed@example.com', token: OTHER }], logins: { claude: 'kim@example.com', github: 'kim-gh' } }),
   });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const res = r.body as { task: string; moved: string[]; failed: string[] };
   assert.ok(res.moved.includes('your Claude account kim@example.com (no sign-in needed)'));
-  assert.deepEqual(res.failed, ['Claude account bad@example.com: not a Claude token']);
+  assert.deepEqual(res.failed, ['Claude account bad@example.com: not a Claude token', 'Claude account claimed@example.com: its token belongs to another account']);
   const reg = JSON.parse(fs.readFileSync(path.join(data, 'accounts.json'), 'utf8'));
   const acc = reg.accounts.find((a: { email: string }) => a.email === 'kim@example.com');
   assert.equal(acc.owner, 'kim', 'the person\'s own account');
@@ -284,4 +294,76 @@ test('pure: the sign-in card and GitHub\'s code', () => {
   assert.ok(typeof b !== 'string');
   assert.equal((b as { claudeTokens: unknown[] }).claudeTokens.length, 3, 'at most 5 looked at, bad ones dropped');
   assert.deepEqual(j.checkBundle(bundle({ claudeTokens: 'x' })) && (j.checkBundle(bundle({ claudeTokens: 'x' })) as { claudeTokens: unknown[] }).claudeTokens, []);
+});
+
+// A stand-in for `claude setup-token` (as in tokenstore.test.ts): a link, then the token for the right code.
+function fakeClaude(): string {
+  const bin = path.join(dir, 'fake-claude');
+  fs.writeFileSync(
+    bin,
+    `#!${process.execPath}
+if (process.argv[2] !== 'setup-token') process.exit(9);
+process.stdout.write('Use the url below\\r\\nhttps://claude.ai/oauth/authorize?client_id=x&state=s\\r\\nPaste code here if prompted > ');
+process.stdin.setRawMode?.(true);
+let buf = '';
+process.stdin.on('data', (d) => {
+  const s = String(d);
+  if (s !== '\\r') { buf += s; return; }
+  if (buf.trim() === 'good#code-123') { process.stdout.write('\\r\\nToken: ${TOKEN.replace('a'.repeat(40), 'b'.repeat(40))}\\r\\n'); setTimeout(() => process.exit(0), 50); }
+  buf = '';
+});
+`,
+    { mode: 0o755 },
+  );
+  return bin;
+}
+
+test('the Claude sign-in after the move: one card, the pasted code goes to the flow, the account is the person\'s own (not shared)', async () => {
+  const before = process.env.TASKDESK_CLAUDE;
+  process.env.TASKDESK_CLAUDE = fakeClaude();
+  signin._setSignInDeps({ github: (o) => (ghExits.push(o.onExit), { output: () => 'Your one-time code: WXYZ-9876' }) });
+  try {
+    const r = await callApi(ctx('admin'), 'POST', '/api/join-handover', { bundle: bundle({ id: 'move-claude-01', logins: { claude: 'own@example.com', github: 'sina-gh' } }) });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const task = (r.body as { task: string }).task;
+    type Card = { id: string; question: string; links: { label: string; url: string }[]; input?: unknown; signIn?: { claude?: { state: string }; github?: { state: string } }; answered?: boolean; closed?: string };
+    const cardOf = () => store.getEvents(task).find((e) => e.kind === 'ask' && (e as Card).signIn) as Card | undefined;
+    for (let i = 0; i < 100 && !cardOf(); i++) await new Promise((ok) => setTimeout(ok, 50));
+    const card = cardOf()!;
+    assert.equal(card.question, 'Connect Claude and GitHub on your server');
+    assert.ok(card.links.some((l) => l.url === 'https://claude.ai/oauth/authorize?client_id=x&state=s'));
+    assert.ok(card.input);
+    const sent = await callApi(ctx('admin'), 'POST', `/api/tasks/${task}/reply`, { text: 'good#code-123', askId: card.id });
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    for (let i = 0; i < 100 && cardOf()?.signIn?.claude?.state === 'open'; i++) await new Promise((ok) => setTimeout(ok, 50));
+    assert.equal(cardOf()!.signIn?.claude?.state, 'done');
+    const acc = JSON.parse(fs.readFileSync(path.join(data, 'accounts.json'), 'utf8')).accounts.find((a: { email: string }) => a.email === 'own@example.com');
+    assert.equal(acc.owner, 'admin', 'the person\'s own subscription');
+    assert.deepEqual(acc.sharedWith, [], 'shared with nobody');
+    assert.ok(!JSON.stringify(store.getEvents(task)).includes('good#code-123'), 'the code is in no chat event');
+    assert.equal(cardOf()!.answered, undefined, 'GitHub still open');
+    ghExits.at(-1)!(0);
+    assert.equal(cardOf()!.answered, true);
+  } finally {
+    process.env.TASKDESK_CLAUDE = before;
+    signin._setSignInDeps({ claude: async () => { throw new Error('no claude here'); }, github: (o) => (ghExits.push(o.onExit), { output: () => 'Your one-time code: ABCD-1234' }) });
+  }
+});
+
+test('a broken bundle is a 400, the same move twice at once is applied once, error text carries no value', async () => {
+  const odd = await callApi(ctx('kim'), 'POST', '/api/join-handover', { bundle: bundle({ id: 'move-odd-0001', task: { title: 'x', events: [null, 5, { kind: 'user' }] } }) });
+  assert.ok(odd.status === 200 || odd.status === 400, `not a 500: ${odd.status} ${JSON.stringify(odd.body)}`);
+  const b = bundle({ id: 'move-twice-01' });
+  const [a1, a2] = await Promise.all([callApi(ctx('kim'), 'POST', '/api/join-handover', { bundle: b }), callApi(ctx('kim'), 'POST', '/api/join-handover', { bundle: b })]);
+  assert.equal(a1.status, 200, JSON.stringify(a1.body));
+  assert.deepEqual(a1.body, a2.body);
+  assert.equal(store.listTasks().filter((t) => t.id === (a1.body as { task: string }).task).length, 1);
+  const { safeDetail } = await import('./routes/joinhandover.ts');
+  assert.equal(safeDetail('too big'), 'too big');
+  assert.equal(safeDetail('2 connectors, 1 key'), '2 connectors, 1 key');
+  for (const leak of ['bad key LINEAR_KEY=lin_api_abcdef123456', 'refused "sk-secret-value"', 'token: sk-ant-oat01-abcdefghijklmnop1234', 'oops lin_api_9f8e7d6c5b4a39281']) {
+    const out = safeDetail(leak);
+    assert.ok(!/abcdef123456|sk-secret-value|abcdefghijklmnop1234|9f8e7d6c5b4a39281/.test(out), `${leak} → ${out}`);
+  }
+  assert.ok(safeDetail('x'.repeat(500)).length <= 160);
 });

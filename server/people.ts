@@ -166,9 +166,26 @@ export function reloadPeople(): void {
  * agents follow at once. A git name that was the old name follows too. Everything else in the file stays as it was
  * (other people, fields, mode). Returns the person as read again, or null (unknown person, a name that is not one line).
  */
+/** A name as people type it, made one form: Unicode NFKC, no invisible format characters (zero-width, direction
+ *  marks), one line, at most 40 characters; '' when nothing is left. Pure. */
+export function cleanName(name: unknown): string {
+  const n = String(name ?? '').normalize('NFKC').replace(/\p{Cf}/gu, '').trim().slice(0, 40).trim();
+  return line(n) ? n : '';
+}
+/** How two names compare: the clean form, case folded. Pure. */
+export const nameKey = (name: unknown) => cleanName(name).toLocaleLowerCase('en').normalize('NFKC');
+/** Names nobody takes: they read like Taskdesk itself or its admin. */
+export const RESERVED_NAMES = ['admin', 'taskdesk', 'system'];
+/** Whether `name` may be `id`'s name: not reserved, not another person's (the same after cleanName and case). */
+export function nameFree(id: PersonId, name: string, people: { id: string; name: string }[] = listPeople()): boolean {
+  const k = nameKey(name);
+  if (!k || RESERVED_NAMES.includes(k)) return false;
+  return !people.some((p) => p.id !== id && nameKey(p.name) === k);
+}
+
 export function renamePerson(id: PersonId, name: string): Person | null {
-  const next = String(name ?? '').trim().slice(0, 40);
-  if (!line(next) || !getPerson(id)) return null;
+  const next = cleanName(name);
+  if (!next || !getPerson(id) || !nameFree(id, next)) return null;
   let data: { people?: unknown[] } & Record<string, unknown>;
   try {
     data = JSON.parse(fs.readFileSync(PEOPLE_FILE, 'utf8'));

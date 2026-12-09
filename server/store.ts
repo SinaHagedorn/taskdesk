@@ -266,7 +266,7 @@ export type MailDelivery = 'live' | 'woke' | 'queued' | 'refused';
 
 /** A card Taskdesk itself shows (streams.ts), answered by Taskdesk and not by the agent: merge this task into
  *  another one (`other`), or split a part off into its own task. */
-export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'bug'; report: string };
+export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' };
 
 /** Where a user message sits in the Claude Code session, for rewind: `uuid` is the message's own id in the session,
  *  `parentUuid` the entry before it (resume there to drop it and all after), `sessionId` the session it went into.

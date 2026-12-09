@@ -4,7 +4,8 @@
 // up here from this computer's service and hands it to the server as the person:
 //
 //   1. GET  <local>/api/join-handover/bundle   this computer's service (name, settings, tour, checklist, the setup
-//                                              session's chat, connectors with their keys, memory, CLAUDE.md)
+//                                              session's chat, connectors with their keys, memory, CLAUDE.md), only
+//                                              with the one-time key this app wrote right before (armHandover)
 //   2. POST <server>/api/join-handover         through the join helper's proxy (its secret header): the server applies it
 //   3. POST <local>/api/join-handover/done     this computer's setup session says where it goes on
 //
@@ -12,7 +13,37 @@
 // these calls (older on either side) is no failure: the server's own tour and "Import from your computer" are there
 // as before. Pure enough to test with a fake fetch (joinhandover.test.cjs).
 
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
 const LOCAL_SERVICE = 'http://127.0.0.1:5270';
+/** The header the local service wants for the bundle: the one-time key this app wrote right before (armHandover). */
+const HANDOVER_HEADER = 'x-taskdesk-handover';
+const KEY_FILE = 'join-handover.key';
+const dataDirOf = (env = process.env) => env.TASKDESK_DATA || path.join(os.homedir(), '.taskdesk');
+
+/**
+ * The bundle carries every connector key: the local service hands it out only with a one-time key that this app
+ * writes into the service's data folder right before (0600, only this user; the service takes it once and only while
+ * it is younger than 2 minutes, routes/joinhandover.ts `takeHandoverKey`). Returns the key.
+ */
+function armHandover(dataDir = dataDirOf()) {
+  const file = path.join(dataDir, KEY_FILE);
+  try {
+    fs.unlinkSync(file);
+  } catch {}
+  const key = crypto.randomBytes(32).toString('base64url');
+  fs.writeFileSync(file, key, { mode: 0o600, flag: 'wx' });
+  return key;
+}
+/** The key is gone after the move (the service deletes it when it takes it; this covers a move that never asked). */
+function disarmHandover(dataDir = dataDirOf()) {
+  try {
+    fs.unlinkSync(path.join(dataDir, KEY_FILE));
+  } catch {}
+}
 
 /** Whether this join moves a setup: the app showed a Taskdesk service on this computer (not another server). */
 function movesSetup({ url, mesh }) {
@@ -54,10 +85,10 @@ async function call(fetchImpl, url, { method = 'GET', headers = {}, body, timeou
  * its secret. Answers { state: 'moved', task, moved, signIn, failed } | { state: 'skipped', why } | { state: 'failed', why }.
  * Never throws; `why` never holds a key (only status codes and the services' own error texts).
  */
-async function moveSetup({ local, server, serverHeaders = {}, serverName = '', fetchImpl = fetch, timeoutMs = 120_000, log = () => {} }) {
+async function moveSetup({ local, server, serverHeaders = {}, localKey = '', serverName = '', fetchImpl = fetch, timeoutMs = 120_000, log = () => {} }) {
   let bundle = null;
   try {
-    const r = await call(fetchImpl, `${local}/api/join-handover/bundle`, { timeoutMs: Math.min(timeoutMs, 60_000) });
+    const r = await call(fetchImpl, `${local}/api/join-handover/bundle`, { headers: localKey ? { [HANDOVER_HEADER]: localKey } : {}, timeoutMs: Math.min(timeoutMs, 60_000) });
     if (r.status === 404) return { state: 'skipped', why: 'this computer’s Taskdesk is older (no move)' };
     if (r.status !== 200 || !r.json || r.json.v !== 1) return { state: 'failed', why: `this computer’s Taskdesk answered ${r.status}${r.json?.error ? `: ${r.json.error}` : ''}` };
     bundle = r.json;
@@ -83,4 +114,4 @@ async function moveSetup({ local, server, serverHeaders = {}, serverName = '', f
   return { state: 'moved', task: out.task ?? null, moved: out.moved ?? [], signIn: out.signIn ?? [], failed: out.failed ?? [] };
 }
 
-module.exports = { LOCAL_SERVICE, movesSetup, localBase, moveSetup };
+module.exports = { LOCAL_SERVICE, HANDOVER_HEADER, KEY_FILE, movesSetup, localBase, moveSetup, armHandover, disarmHandover };

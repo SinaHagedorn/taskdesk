@@ -229,3 +229,16 @@ test('renamePerson writes the new name into people.json, keeps the rest and foll
   assert.equal(people.getPerson('ana')?.name, 'Anna');
   write(null);
 });
+
+test('names: one clean form, unique without case or invisible characters, none that reads like Taskdesk', () => {
+  assert.equal(people.cleanName('  Ｓｉｎａ​ '), 'Sina', 'NFKC, zero-width gone');
+  assert.equal(people.cleanName('a‮b'), 'ab', 'no direction marks');
+  assert.equal(people.cleanName('two\nlines'), '');
+  assert.equal(people.cleanName('​'), '');
+  const here = [{ id: 'ann', name: 'Ann' }, { id: 'bob', name: 'Bob' }];
+  assert.equal(people.nameFree('bob', 'ANN', here), false);
+  assert.equal(people.nameFree('bob', 'A‍nn', here), false);
+  assert.equal(people.nameFree('ann', 'Ann', here), true, 'one\'s own name again');
+  for (const n of ['admin', 'Taskdesk', 'SYSTEM', 'ａｄｍｉｎ']) assert.equal(people.nameFree('bob', n, here), false, n);
+  assert.equal(people.nameFree('bob', 'Robert', here), true);
+});

@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DATA_DIR } from './store.ts';
-import { getPerson, isMultiplayer, renamePerson } from './people.ts';
+import { cleanName, getPerson, isMultiplayer, renamePerson } from './people.ts';
 import { routeModeOf, type RouteMode } from './modelroute.ts';
 import { fallbackOf, type FallbackSettings } from './fallback.ts';
 import { botsOn } from './bots.ts';
@@ -183,9 +183,10 @@ export function saveSettings(patch: Partial<Settings>, person: string | null = c
  * server the name lives in people.json (people.ts `renamePerson`), else in settings.json. Null: not a usable name.
  * (It used to save into settings.json on a shared server too, where people.json's name always won: the change was lost.)
  */
+export const NAME_RULE = 'name: one line of text, not the name of another person here, and not admin, taskdesk or system';
 export function setOwnName(name: string, person: string | null = currentPerson()): Settings | null {
-  const n = String(name ?? '').trim().slice(0, 40);
-  if (!n || /[\u0000-\u001f\u007f]/.test(n)) return null;
+  const n = cleanName(name);
+  if (!n) return null;
   if (person && isMultiplayer()) {
     if (!renamePerson(person, n)) return null;
     cache.delete(person);

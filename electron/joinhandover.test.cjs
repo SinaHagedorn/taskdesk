@@ -34,7 +34,7 @@ test('moveSetup reads here, posts to the server with its secret, then marks it d
     'POST http://l/api/join-handover/done': { status: 200, json: { ok: true } },
   });
   const logs = [];
-  const r = await h.moveSetup({ local: 'http://l', server: 'http://s', serverHeaders: { 'X-Taskdesk-Net': 'sec' }, serverName: 'box', fetchImpl: f, log: (l) => logs.push(l) });
+  const r = await h.moveSetup({ local: 'http://l', server: 'http://s', serverHeaders: { 'X-Taskdesk-Net': 'sec' }, localKey: 'k'.repeat(43), serverName: 'box', fetchImpl: f, log: (l) => logs.push(l) });
   assert.equal(r.state, 'moved');
   assert.equal(r.task, 't9');
   assert.deepEqual(r.signIn, [{ id: 'claude', account: null }]);
@@ -47,6 +47,8 @@ test('moveSetup reads here, posts to the server with its secret, then marks it d
   assert.deepEqual(JSON.parse(f.calls[2].init.body), { server: 'box', task: 't9' });
   // The local service never gets the server's secret, and nothing logged holds a key.
   assert.equal(f.calls[0].init.headers['X-Taskdesk-Net'], undefined);
+  assert.equal(f.calls[0].init.headers['x-taskdesk-handover'], 'k'.repeat(43), 'the one-time key goes to this computer only');
+  assert.equal(post.headers['x-taskdesk-handover'], undefined);
   assert.ok(!logs.join('\n').includes('KEY-VALUE'));
   assert.ok(!JSON.stringify(r).includes('KEY-VALUE'));
 });
@@ -77,4 +79,21 @@ test('moveSetup: an older side or no local service is skipped, a server error fa
   assert.equal(down.state, 'failed');
   const wrongV = await h.moveSetup({ local: 'http://l', server: 'http://s', fetchImpl: fakeFetch({ 'GET http://l/api/join-handover/bundle': { status: 200, json: { v: 2 } } }) });
   assert.equal(wrongV.state, 'failed');
+});
+
+test('armHandover: a fresh 0600 key file each time, disarm removes it', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'td-arm-'));
+  const k1 = h.armHandover(d);
+  const k2 = h.armHandover(d);
+  assert.notEqual(k1, k2);
+  assert.ok(k2.length >= 43);
+  const f = path.join(d, h.KEY_FILE);
+  assert.equal(fs.readFileSync(f, 'utf8'), k2);
+  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  h.disarmHandover(d);
+  assert.ok(!fs.existsSync(f));
+  fs.rmSync(d, { recursive: true });
 });

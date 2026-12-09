@@ -90,15 +90,30 @@ test('status file: what secure.sh writes is what the service reads', () => {
 
 test('secure.sh: only the known words, never follows a link, closes SSH only on Tailscale after the check, with a timer back', () => {
   const sh = fs.readFileSync(new URL('./server/secure.sh', import.meta.url), 'utf8');
-  assert.match(sh, /ACTIONS="check apply apply-close-ssh undo"/);
-  assert.match(sh, /\[ ! -L "\$REQ" \]/);
-  assert.match(sh, /head -c 32 "\$REQ" \| tr -dc 'a-z-'/);
-  // close: private way in first, the revert timer armed before harden.sh --lockdown, disarmed only after the check.
+  assert.match(sh, /ACTIONS="check apply apply-close-ssh undo confirm"/);
+  assert.match(sh, /INTERNAL="revert"/);
+  // The request: never through a link (the file or the folder), one short word, no blocking on a fifo; never `revert`.
+  assert.match(sh, /\[ ! -L "\$DATA\/security" \]/);
+  assert.match(sh, /dd if="\$REQ" iflag=nofollow,nonblock bs=32 count=1/);
+  assert.match(sh, /case " \$ACTIONS " in \*" \$ACTION "\*\) ;; \*\) die/);
+  // close: private way in first, the backup and the timer before harden.sh --lockdown; the check after it never disarms.
   const close = sh.slice(sh.indexOf('tailscale)'), sh.indexOf('mesh) msg='));
-  const order = ['private_way_in ||', 'arm_revert', 'harden.sh" --lockdown', 'if private_way_in'].map((k) => close.indexOf(k)).concat(close.lastIndexOf('disarm_revert'));
+  const order = ['private_way_in ||', 'backup_firewall', 'arm_revert', 'harden.sh" --lockdown', 'if private_way_in'].map((k) => close.indexOf(k));
   assert.ok(order.every((n, i) => n >= 0 && (i === 0 || n > order[i - 1])), `order ${order}`);
+  assert.ok(close.lastIndexOf('disarm_revert') < close.indexOf('if private_way_in'), 'only a failed lockdown disarms here');
   assert.match(sh, /on-active=10min/);
-  assert.match(sh, /backup_firewall\n/);
+  assert.match(sh, /reset-failed "\$REVERT_UNIT\.timer"/);
+  assert.match(sh, /secure\.sh" revert/);
+  // revert: a tailnet login keeps it closed, else public SSH and the firewall backup come back.
+  const revert = sh.slice(sh.indexOf('  revert)'), sh.indexOf('  apply | apply-close-ssh)'));
+  assert.match(revert, /if tailnet_login; then/);
+  assert.match(revert, /open_again/);
+  assert.match(sh, /cp -a "\$STATE_DIR\/ufw-backup" \/etc\/ufw\.taskdesk-new/);
+  const login = new RegExp(/Accepted [a-z\/-]+ for [^ ]+ from 100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+ /.source);
+  assert.ok(sh.includes("'Accepted [a-z/-]+ for [^ ]+ from 100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.[0-9]+\\.[0-9]+ '"), 'the journal pattern');
+  assert.ok(login.test('Accepted publickey for root from 100.64.0.12 port 5555 ssh2'));
+  assert.ok(!login.test('Accepted publickey for root from 100.128.0.12 port 5555 ssh2'), 'outside 100.64.0.0/10'); // private-scan: allow documentation of the range edge
+  assert.ok(!login.test('Accepted publickey for root from 203.0.113.9 port 5555 ssh2'));
   const unit = fs.readFileSync(new URL('../deploy/taskdesk-security.service', import.meta.url), 'utf8');
   assert.match(unit, /ExecStart=@CHECKOUT@\/scripts\/server\/secure\.sh --from-request @DATA@/);
   const path = fs.readFileSync(new URL('../deploy/taskdesk-security.path', import.meta.url), 'utf8');

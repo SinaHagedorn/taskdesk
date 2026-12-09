@@ -1,13 +1,14 @@
 // The move from the person's computer to their new server at the join (server/joinhandover.ts has the design):
 //   GET  /api/join-handover/bundle   (the computer's own service) what the person set up here, keys of connectors
-//                                    included; read by the desktop app right before it opens the server
+//                                    included; read by the desktop app right before it opens the server, only with
+//                                    the one-time key it wrote into the data folder (`takeHandoverKey`)
 //   POST /api/join-handover/done     (the computer) { server, task? }: the move went through; the setup task here says so
 //   POST /api/join-handover          (the server) { bundle }: applies it as the person, starts the moved setup session
 //                                    → MoveResult; the same bundle twice gives the first answer again
 //   GET  /api/join-handover          (the server) the last move's result, or null
 // Who: the person's own app only. Agents (also the person's own, through `api`) get 403: the bundle carries keys.
 import { execFile } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -81,6 +82,31 @@ export async function buildBundle(): Promise<Bundle> {
 
 const DONE_FILE = () => path.join(DATA_DIR, 'join-handover.json');
 
+// The one-time key (electron/joinhandover.cjs `armHandover`): the desktop app writes it right before it asks for the
+// bundle. The bundle carries every connector key, and any program of this user can reach this service with the
+// x-taskdesk header: only a fresh key the app just wrote opens it, once.
+export const HANDOVER_HEADER = 'x-taskdesk-handover';
+const KEY_FILE = () => path.join(DATA_DIR, 'join-handover.key');
+const KEY_MAX_AGE_MS = 2 * 60_000;
+/** Takes the key: true only for the key in the file (a plain file of this user, 0600, younger than 2 minutes); the
+ *  file is deleted either way, so a key works once. */
+export function takeHandoverKey(given: unknown, now = Date.now()): boolean {
+  const file = KEY_FILE();
+  let want = '';
+  try {
+    const st = fs.lstatSync(file);
+    const mine = typeof process.getuid !== 'function' || st.uid === process.getuid();
+    if (st.isFile() && mine && (st.mode & 0o077) === 0 && now - st.mtimeMs < KEY_MAX_AGE_MS && st.size <= 200) want = fs.readFileSync(file, 'utf8').trim();
+  } catch {
+    return false;
+  }
+  try {
+    fs.unlinkSync(file);
+  } catch {}
+  if (typeof given !== 'string' || want.length < 32 || given.length !== want.length) return false;
+  return timingSafeEqual(Buffer.from(given), Buffer.from(want));
+}
+
 /** The move went through: remember where to, and the setup task here says where it goes on. */
 function markDone(body: Record<string, unknown>): { ok: true } {
   const server = typeof body.server === 'string' ? body.server.slice(0, 200) : '';
@@ -103,14 +129,31 @@ function lastMove(person: string | null): { id: string; at: number; result: Move
   }
 }
 
+/**
+ * Text from the kit or an error, made safe for the answer, the result file and the chat: one line, at most 160
+ * characters, and nothing that could be a value (a long token-like word, what follows = or : after a key-like name,
+ * quoted strings). The bundle carries keys; an error that quotes one must not carry it on. Pure.
+ */
+export function safeDetail(v: unknown): string {
+  return String(v ?? '')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/(["'`]).*?\1/g, '…')
+    .replace(/\b([A-Za-z_][\w.-]*)\s*[=:]\s*\S+/g, '$1=…')
+    .replace(/\S*(?=\S*\d)(?=\S*[A-Za-z])\S{16,}/g, '…')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+}
+
 const KIT_PART: Record<string, string> = { connectors: 'connectors and their keys', memory: 'memory', claudeMd: 'your rules (CLAUDE.md)', git: 'git name and email' };
 
 /** The kit's report → one line per part (names and counts only, never a value). */
 function kitLines(report: unknown, moved: string[], failed: string[]) {
   const parts = (report && typeof report === 'object' && 'parts' in report ? (report as { parts: Record<string, { state?: unknown; detail?: unknown }> }).parts : {}) ?? {};
   for (const [id, p] of Object.entries(parts)) {
-    const label = KIT_PART[id] ?? id;
-    const detail = String(p?.detail ?? '').slice(0, 200);
+    if (!KIT_PART[id]) continue;
+    const label = KIT_PART[id];
+    const detail = safeDetail(p?.detail);
     if (p?.state === 'done') moved.push(`${label}${detail ? ` (${detail})` : ''}`);
     else if (p?.state === 'failed') failed.push(`${label}: ${detail || 'failed'}`);
   }
@@ -140,24 +183,25 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
     try {
       kitLines(await runKitAs(person, ['_import-from-computer'], JSON.stringify(input)), moved, failed);
     } catch (e) {
-      failed.push(`connectors, memory and CLAUDE.md: ${(e as Error).message.slice(0, 200)}`);
+      failed.push(`connectors, memory and CLAUDE.md: ${safeDetail((e as Error).message) || 'the import failed'}`);
     }
   }
   // The computer's setup-token accounts: long-lived, safe on both machines; the person's own here, no sign-in.
   let adopted = 0;
   if (person && isMultiplayer()) {
     for (const a of b.claudeTokens) {
-      let r: ReturnType<typeof adoptMovedAccount>;
+      let r: Awaited<ReturnType<typeof adoptMovedAccount>>;
       try {
-        r = adoptMovedAccount(person, a);
+        r = await adoptMovedAccount(person, a);
       } catch (e) {
-        failed.push(`Claude account ${a.email}: ${(e as Error).message.slice(0, 200)}`);
+        failed.push(`Claude account ${a.email}: ${safeDetail((e as Error).message) || 'could not be stored'}`);
         continue;
       }
       if (r === 'added') {
         adopted++;
         moved.push(`your Claude account ${a.email} (no sign-in needed)`);
       } else if (r === 'invalid') failed.push(`Claude account ${a.email}: not a Claude token`);
+      else if (r === 'mismatch') failed.push(`Claude account ${a.email}: its token belongs to another account`);
     }
   }
   if (adopted) {
@@ -206,6 +250,8 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
   return result;
 }
 
+const inFlight = new Map<string, Promise<MoveResult>>();
+
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
@@ -214,6 +260,8 @@ export function register(router: Router) {
     if ('error' in who) return json(res, who.status, { error: who.error });
     if (!isServer()) {
       if (parts.length === 3 && parts[2] === 'bundle' && method === 'GET') {
+        // Every key of the person's connectors is in it: only for the desktop app during a join (its one-time key).
+        if (!takeHandoverKey(req.headers[HANDOVER_HEADER])) return json(res, 403, { error: 'The bundle is only for the desktop app while it joins a server.' });
         res.setHeader('cache-control', 'no-store');
         return json(res, 200, await buildBundle());
       }
@@ -224,12 +272,24 @@ export function register(router: Router) {
     if (method === 'GET') return json(res, 200, lastMove(who.person));
     if (method !== 'POST') return false;
     // Memory and CLAUDE.md can be a few MB (the kit's own limits: 4 MB of memory, 190 KB of CLAUDE.md).
-    const b = checkBundle((await readBody(req, 16 << 20)).bundle);
-    if (typeof b === 'string') return json(res, 400, { error: b });
+    let b: ReturnType<typeof checkBundle>;
     try {
-      return json(res, 200, await applyBundle(ctx, who.person, b));
+      b = checkBundle((await readBody(req, 16 << 20)).bundle);
     } catch (e) {
-      return json(res, 500, { error: (e as Error).message.slice(0, 300) });
+      return json(res, 400, { error: `bundle: ${safeDetail((e as Error).message) || 'not readable'}` });
+    }
+    if (typeof b === 'string') return json(res, 400, { error: b });
+    // The same move twice at once (a retry while the first still runs) is applied once: the second waits for it.
+    const key = `${who.person ?? ''}:${b.id}`;
+    let run = inFlight.get(key);
+    if (!run) {
+      run = applyBundle(ctx, who.person, b).finally(() => inFlight.delete(key));
+      inFlight.set(key, run);
+    }
+    try {
+      return json(res, 200, await run);
+    } catch (e) {
+      return json(res, 500, { error: safeDetail((e as Error).message) || 'the move failed' });
     }
   });
 }
