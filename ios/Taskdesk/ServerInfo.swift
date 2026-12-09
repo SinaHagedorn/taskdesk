@@ -33,6 +33,31 @@ struct VersionInfo: Codable, Equatable {
     var behind: Behind?
 }
 
+/// GET /api/track (server/track.ts `TrackReport`): SERVER = DESKTOP = MOBILE. Whether this app's build can be on the
+/// server's channel and, when not, the warning and what to do about it.
+struct TrackReport: Codable, Equatable {
+    struct Action: Codable, Equatable {
+        var kind: String // switch | link
+        var label: String
+        var channel: String?
+        var url: String?
+    }
+    var server: String
+    var state: String // ok | mismatch | unknown
+    var warning: String?
+    var actions: [Action]
+    var mismatch: Bool { state == "mismatch" }
+}
+
+/// Where this app came from, as far as iOS tells: the public beta and the team's test build carry a sandbox receipt.
+/// An App Store build looks like a build installed from Xcode, so only TestFlight is named (server/track.ts `Source`).
+enum TrackSource {
+    static var current: String {
+        Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" ? "testflight" : "unknown"
+    }
+    static var build: Int { Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0 }
+}
+
 /// The server's state in a few words: web/serverinfo.ts, the same cases (web/serverinfo.cases.json) run by
 /// ServerInfoTests here and Android's ServerInfoTest. Change them together.
 enum ServerInfo {

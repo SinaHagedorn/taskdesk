@@ -9,6 +9,8 @@ struct ServerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var update: ServerUpdate?
     @State private var version: VersionInfo?
+    @State private var track: TrackReport?
+    @Environment(\.openURL) private var openURL
     @State private var busy = false
     @State private var note: (ok: Bool, text: String)?
     @State private var confirmDisconnect = false
@@ -19,6 +21,7 @@ struct ServerView: View {
             if let note {
                 Section { Label(note.text, systemImage: note.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(note.ok ? Color.green : Color.red).font(.subheadline) }
             }
+            if let t = track, t.mismatch { trackSection(t) }
             if let p = store.pairing {
                 Section {
                     LabeledContent("Address", value: p.mesh?.controlHost ?? "\(p.host):\(p.port)")
@@ -130,6 +133,25 @@ struct ServerView: View {
         }
     }
 
+    /// SERVER = DESKTOP = MOBILE: this app is not on the server's channel. Switching moves the server and the desktop app
+    /// to this app's channel (an admin; the desktop app follows the server); or move this app: store, beta or the team's test.
+    @ViewBuilder private func trackSection(_ t: TrackReport) -> some View {
+        Section {
+            Label(t.warning ?? "This app is not on the server's channel.", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(Color.orange).font(.subheadline)
+            ForEach(Array(t.actions.enumerated()), id: \.offset) { _, a in
+                if a.kind == "switch", let c = a.channel {
+                    Button(a.label) { Task { await ask(["channel": c], done: "Channel: \(ServerInfo.channelName(c)). The server and the desktop app follow it from the next check.") } }
+                        .disabled(busy || store.offline || update?.admin != true)
+                } else if let u = a.url, let url = URL(string: u) {
+                    Button(a.label) { openURL(url) }
+                }
+            }
+        } header: { Text("One track") } footer: {
+            Text("Server, desktop app and phone app belong on the same channel. \(update?.admin == true ? "" : "Only an admin can switch the server and the desktop app. ")")
+        }
+    }
+
     private func waitLine(_ u: ServerUpdate) -> String {
         var s = u.working.map { $0 == 1 ? "1 task works" : "\($0) tasks work" } ?? "Waits for no task working"
         if let w = u.waitUntil { s += ", by \(Date(timeIntervalSince1970: w / 1000).formatted(date: .omitted, time: .shortened)) at the latest" }
@@ -140,6 +162,7 @@ struct ServerView: View {
         guard let api = store.api, store.pairing?.isDemo != true else { return }
         if Host.isServer { update = try? await api.serverUpdate() }
         if update?.version == nil { version = try? await api.version() }
+        track = try? await api.track()
     }
 
     private func ask(_ body: [String: Any], done: String) async {

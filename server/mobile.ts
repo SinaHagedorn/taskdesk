@@ -309,7 +309,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // Settings › Server on the phone: the version this server runs and how far it is behind (both modes), and on a
   // server its updates: the state, Update now (everyone of the server), channel and automatic updates (the route lets
   // only an admin change those two; routes/update.ts).
-  if (parts[1] === 'version' && parts.length === 2) return method === 'GET';
+  if ((parts[1] === 'version' || parts[1] === 'track') && parts.length === 2) return method === 'GET';
   if (parts[1] === 'server-update' && parts.length === 2) return method === 'GET' || method === 'POST';
   // The server browser: its status (is there one, which profiles) and a live view ticket. The route itself allows only
   // the person's own profile (ownedProfile), like on the web.

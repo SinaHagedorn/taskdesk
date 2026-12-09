@@ -227,7 +227,7 @@ test('the universal bridge: the names apps of the earlier universal releases loo
   assert.equal(MAC_FEED, 'RELEASES.json');
 });
 
-const { channelOf, updateChannel, pointerTag, releaseSource } = require('./updater.cjs');
+const { channelOf, updateChannel, setUpdateChannel, pointerTag, releaseSource } = require('./updater.cjs');
 
 test('channelOf reads the service channel words, trunk is edge', () => {
   assert.equal(channelOf('stable\n'), 'stable');
@@ -255,6 +255,24 @@ test('updateChannel: env first, then the file, else stable (and a missing file i
   files.set('/c', 'garbage\n');
   assert.equal(updateChannel({ env: {}, file: '/c', fsx, write: true }), 'stable');
   assert.equal(files.get('/c'), 'garbage\n', 'an existing file is never overwritten');
+});
+
+test('setUpdateChannel writes the channel file, only a real channel, and says what the app follows', () => {
+  const files = new Map();
+  const fsx = {
+    readFileSync: (f) => { if (!files.has(f)) throw new Error('ENOENT'); return files.get(f); },
+    writeFileSync: (f, t) => files.set(f, t),
+    mkdirSync: () => {},
+  };
+  assert.equal(setUpdateChannel('beta', { env: {}, file: '/c', fsx }), 'beta');
+  assert.equal(files.get('/c'), 'beta\n');
+  assert.equal(setUpdateChannel('trunk', { env: {}, file: '/c', fsx }), 'edge');
+  assert.equal(setUpdateChannel('nightly', { env: {}, file: '/c', fsx }), null);
+  assert.equal(files.get('/c'), 'edge\n', 'a wrong word changes nothing');
+  // TASKDESK_UPDATE_CHANNEL still wins: the answer says what the app really follows
+  assert.equal(setUpdateChannel('stable', { env: { TASKDESK_UPDATE_CHANNEL: 'edge' }, file: '/c', fsx }), 'edge');
+  // a file that can not be written
+  assert.equal(setUpdateChannel('beta', { env: {}, file: '/c', fsx: { ...fsx, writeFileSync: () => { throw new Error('EACCES'); } } }), null);
 });
 
 test('pointerTag reads the build a pointer release names', () => {

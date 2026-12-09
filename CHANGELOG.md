@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- One track for server, desktop app and phone app: switching the channel in Settings › Care moves the server and the desktop app together, and a desktop app that differs takes the server's channel by itself. The phone apps (iPhone and Android) warn in Settings › Server when they are not on the server's channel and offer to switch the server and the desktop app to theirs, or point to the store, the beta (TestFlight, Google Play) or a request for the internal test.
 - Start on the beta right from the download: the beta has its own desktop downloads (Mac, Windows, Linux AppImage), and an app installed from them stays on beta by itself. A server starts on beta with `TASKDESK_UPDATE_CHANNEL=beta` on the install command, and keeps it. Switch any time in Settings › Care › Channel, Edge included.
 - The desktop app (Mac, Windows, Linux) has the same update channels as the rest of Taskdesk: on stable (the default) it updates only to the build of a stable release, on beta also to the beta's, on edge to every build. It follows the channel in Settings › Care. The download links and the apt/dnf repositories now give the stable build.
 - Welcome tour on a server: the GitHub step no longer hangs on a new account; it signs in without gh's interactive questions and shows the device code at once.

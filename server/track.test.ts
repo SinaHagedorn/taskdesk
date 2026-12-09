@@ -1,0 +1,69 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildsOfNotes, channelBuilds, joinActions, phoneChannels, trackReport, type ChannelBuilds } from './track.ts';
+
+const NOTES = 'Stable from v0.3.2-beta.2. iPhone build: 2116. Android: 1.0.182 (182). Desktop app: desktop-v0.3.74.';
+const builds: ChannelBuilds = { stable: { ios: 2100, android: 170 }, beta: { ios: 2116, android: 182 } };
+
+test('the builds a release names', () => {
+  assert.deepEqual(buildsOfNotes(NOTES), { ios: 2116, android: 182 });
+  assert.deepEqual(buildsOfNotes('Beta of 0.3.3. iPhone build: -. Android: -. Desktop app: -.'), {});
+  assert.deepEqual(buildsOfNotes(null), {});
+});
+
+test('channel builds: stable is the newest release, beta the newest beta or release', () => {
+  const b = channelBuilds([
+    { tag_name: 'v0.3.2', body: NOTES },
+    { tag_name: 'v0.3.3-beta.1', body: 'Beta of 0.3.3. iPhone build: 2130. Android: 1.0.190 (190).' },
+    { tag_name: 'desktop-v0.3.74', body: '' },
+  ]);
+  assert.equal(b.stable?.ios, 2116);
+  assert.equal(b.beta?.ios, 2130);
+  assert.equal(b.beta?.android, 190);
+});
+
+test('which channels a phone build can be on', () => {
+  assert.deepEqual(phoneChannels('ios', 2090, builds), ['stable']);
+  assert.deepEqual(phoneChannels('ios', 2100, builds), ['stable']);
+  assert.deepEqual(phoneChannels('ios', 2110, builds), ['beta']);
+  assert.deepEqual(phoneChannels('ios', 2116, builds), ['beta', 'edge']);
+  assert.deepEqual(phoneChannels('ios', 2200, builds), ['edge']);
+  // the beta has nothing newer than stable: the same build is on both
+  const same: ChannelBuilds = { stable: { ios: 2100 }, beta: { ios: 2100 } };
+  assert.deepEqual(phoneChannels('ios', 2100, same), ['stable', 'beta', 'edge']);
+  assert.deepEqual(phoneChannels('android', 175, builds), ['beta']);
+});
+
+test('the store tells stable from the test tracks', () => {
+  assert.deepEqual(phoneChannels('ios', 2100, { stable: { ios: 2100 }, beta: { ios: 2100 } }, 'store'), ['stable']);
+  assert.deepEqual(phoneChannels('ios', 2100, { stable: { ios: 2100 }, beta: { ios: 2100 } }, 'testflight'), ['beta', 'edge']);
+});
+
+test('unknown when there is nothing to compare', () => {
+  assert.deepEqual(phoneChannels('ios', 0, builds), []);
+  assert.deepEqual(phoneChannels('ios', 2100, {}), []);
+  assert.equal(trackReport('beta', 'ios', 2100, {}).state, 'unknown');
+});
+
+test('on the track: no warning', () => {
+  const r = trackReport('beta', 'ios', 2110, builds);
+  assert.equal(r.state, 'ok');
+  assert.equal(r.warning, undefined);
+  assert.deepEqual(r.actions, []);
+});
+
+test('off the track: warning, switch and the way to the right build', () => {
+  const r = trackReport('beta', 'ios', 2090, builds);
+  assert.equal(r.state, 'mismatch');
+  assert.match(r.warning ?? '', /Stable/);
+  assert.deepEqual(r.actions[0], { kind: 'switch', channel: 'stable', label: 'Switch the server and the desktop app to Stable' });
+  assert.equal(r.actions[1].kind, 'link');
+  assert.match((r.actions[1] as { url: string }).url, /testflight/);
+});
+
+test('edge means asking the team, stable the store', () => {
+  // without a configured address the people ask in the Discussions
+  assert.match((joinActions('android', 'edge')[0] as { url: string }).url, /discussions$/);
+  assert.match((joinActions('android', 'stable')[0] as { url: string }).url, /play\.google\.com/);
+  assert.match((joinActions('ios', 'stable')[0] as { url: string }).url, /^https:/);
+});

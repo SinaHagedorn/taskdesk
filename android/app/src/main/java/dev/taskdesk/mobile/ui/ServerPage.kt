@@ -26,6 +26,7 @@ import dev.taskdesk.mobile.vault.Note
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.Me
 import dev.taskdesk.mobile.api.ServerUpdate
+import dev.taskdesk.mobile.api.TrackReport
 import dev.taskdesk.mobile.api.VersionInfo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -33,18 +34,25 @@ import java.text.DateFormat
 import java.util.Date
 
 /** What the Server row and page know of the server: its mode (server or a computer), version and updates. */
-data class ServerState(val version: VersionInfo? = null, val update: ServerUpdate? = null) {
+data class ServerState(val version: VersionInfo? = null, val update: ServerUpdate? = null, val track: TrackReport? = null) {
     /** A server (shared or not); a single computer's Taskdesk says `mac`. */
     val isServer: Boolean get() = version?.mode == "server" || update != null
     val behind: VersionInfo.Behind? get() = update?.version?.behind ?: version?.behind
 }
 
 /** One load for the Settings row and the page: the version (both modes), and on a server its updates. */
-suspend fun loadServer(api: Api): ServerState {
+suspend fun loadServer(api: Api, build: Long = 0): ServerState {
     val v = runCatching { api.version() }.getOrNull()
     val u = if (v?.mode == "mac") null else runCatching { api.serverUpdate() }.getOrNull()
-    return ServerState(v, u)
+    val t = if (build > 0) runCatching { api.track(build) }.getOrNull() else null
+    return ServerState(v, u, t)
 }
+
+/** This app's versionCode, the build the server compares with its channels (server/track.ts). */
+fun appBuild(context: android.content.Context): Long = runCatching {
+    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+    if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+}.getOrDefault(0L)
 
 /**
  * Settings › Server (the iPhone's ServerView): the Taskdesk this phone is connected to, in one place. How the app
@@ -62,7 +70,9 @@ fun ServerPage(api: Api, pairing: Pairing, me: Me?, offline: Boolean, onDisconne
     var disconnecting by remember { mutableStateOf(false) }
     var channelOpen by remember { mutableStateOf(false) }
 
-    suspend fun load() { state = loadServer(api) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    suspend fun load() { state = loadServer(api, appBuild(context)) }
     LaunchedEffect(Unit) { load() }
     // Follow an update while it runs.
     val running = state?.update?.let { it.pending == true || it.state == "updating" || it.state == "waiting" } == true
@@ -83,6 +93,20 @@ fun ServerPage(api: Api, pairing: Pairing, me: Me?, offline: Boolean, onDisconne
     val hostName = if (isServer) "the server" else "Taskdesk"
     Page(if (isServer) "Server" else "Taskdesk", onBack) {
         note?.let { n -> item { NoteRow(n) } }
+
+        // SERVER = DESKTOP = MOBILE: this app is not on the server's channel.
+        s?.track?.takeIf { it.mismatch }?.let { t ->
+            item { Head("One track") }
+            item { Plain(t.warning ?: "This app is not on the server's channel.") }
+            t.actions.forEach { a ->
+                if (a.kind == "switch" && a.channel != null) item {
+                    SettingsRow(a.label, chevron = false, enabled = !busy && !offline && s?.update?.admin == true) {
+                        ask(mapOf("channel" to a.channel), "Channel: ${ServerInfo.channelName(a.channel)}. The server and the desktop app follow it from the next check.")
+                    }
+                } else if (a.url != null) item { SettingsRow(a.label) { runCatching { uri.openUri(a.url) } } }
+            }
+            item { SetFoot("Server, desktop app and phone app belong on the same channel. ${if (s?.update?.admin == true) "" else "Only an admin can switch the server and the desktop app."}") }
+        }
 
         item { Head("Connection") }
         item { InfoRow("Address", pairing.mesh?.let { pairing.host } ?: "${pairing.host}:${pairing.port}") }

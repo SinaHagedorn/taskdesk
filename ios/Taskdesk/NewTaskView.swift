@@ -247,6 +247,8 @@ struct SettingsView: View {
     @State private var mac: MacPage?
     /// The server's updates, for the Server row's short state (ServerInfo.summary).
     @State private var serverUpdate: ServerUpdate?
+    /// SERVER = DESKTOP = MOBILE: set when this app is not on the server's channel (server/track.ts).
+    @State private var track: TrackReport?
     @Environment(\.dismiss) private var dismiss
 
     /// In the Settings tab of the list (its own stack is the list's): a large title and no Done.
@@ -353,8 +355,12 @@ struct SettingsView: View {
                             HStack {
                                 Label(Host.isServer ? "Server" : "Taskdesk", systemImage: "server.rack")
                                 Spacer()
-                                Text(ServerInfo.summary(offline: store.offline, update: serverUpdate, behind: serverUpdate?.version?.behind))
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                if track?.mismatch == true {
+                                    Text("Not on the server's channel").font(.caption).foregroundStyle(Color.orange).lineLimit(1)
+                                } else {
+                                    Text(ServerInfo.summary(offline: store.offline, update: serverUpdate, behind: serverUpdate?.version?.behind))
+                                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
                             }
                         }
                     } header: { Text("Server") } footer: {
@@ -370,6 +376,7 @@ struct SettingsView: View {
             .task { await push.refreshPermission() }
             .task { if Host.isServer, let api = store.api { mac = try? await api.mac() } }
             .task { if Host.isServer, store.pairing?.isDemo != true, let api = store.api { serverUpdate = try? await api.serverUpdate() } }
+            .task { if store.pairing?.isDemo != true, let api = store.api { track = try? await api.track() } }
             .sheet(isPresented: $showUsage) { UsageView() }
             .navigationDestination(isPresented: $showBehavior) { BehaviorView() }
             .navigationDestination(isPresented: $showNotifications) { NotificationsView() }

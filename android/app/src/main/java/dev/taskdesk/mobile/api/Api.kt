@@ -168,6 +168,8 @@ class Api(private val pairing: Pairing) {
     // Settings › Server: the version (both modes) and, on a server, its updates (routes/update.ts).
     suspend fun version(): VersionInfo = json.decodeFromString(VersionInfo.serializer(), send("/api/version"))
     suspend fun serverUpdate(): ServerUpdate = json.decodeFromString(ServerUpdate.serializer(), send("/api/server-update"))
+    /** One track: does this app's build (versionCode) belong on the server's channel (server/track.ts)? */
+    suspend fun track(build: Long): TrackReport = json.decodeFromString(TrackReport.serializer(), send("/api/track?platform=android&build=$build"))
     /** Update now (`now`), or an admin's channel or automatic updates. */
     suspend fun askServerUpdate(body: Map<String, Any?>): ServerUpdate = json.decodeFromString(ServerUpdate.serializer(), send("/api/server-update", "POST", body))
 

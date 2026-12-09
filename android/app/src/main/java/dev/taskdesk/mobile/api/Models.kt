@@ -458,6 +458,19 @@ data class ChatEvent(
     val version: VersionInfo? = null,
 )
 
+/** GET /api/track (server/track.ts `TrackReport`): SERVER = DESKTOP = MOBILE. Whether this app's build can be on the
+ *  server's channel and, when not, the warning and what to do about it; the iPhone's TrackReport. */
+@Serializable data class TrackReport(
+    val server: String = "stable",
+    val state: String = "unknown",
+    val warning: String? = null,
+    val actions: List<Action> = emptyList(),
+) {
+    /** kind: `switch` (the server and the desktop app to `channel`) or `link` (`url`: a store, an opt-in page or a mailto). */
+    @Serializable data class Action(val kind: String = "link", val label: String = "", val channel: String? = null, val url: String? = null)
+    val mismatch: Boolean get() = state == "mismatch"
+}
+
 /** GET /api/version (server/serverversion.ts): the code this Taskdesk runs and how far it is behind its channel. */
 @Serializable data class VersionInfo(
     val mode: String? = null,

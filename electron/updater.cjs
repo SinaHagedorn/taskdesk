@@ -62,6 +62,23 @@ function updateChannel({ env = process.env, file = channelFile(env), fsx = fs, w
 }
 
 /**
+ * Writes the channel the app follows from now on (the channel file, like the service's POST /api/update-channel).
+ * Returns the channel, or null for a word that is no channel or a file that can not be written. A channel set by
+ * TASKDESK_UPDATE_CHANNEL still wins when the app reads it, so the answer is what `updateChannel` says afterwards.
+ */
+function setUpdateChannel(channel, { env = process.env, file = channelFile(env), fsx = fs } = {}) {
+  const c = channelOf(channel);
+  if (!c) return null;
+  try {
+    fsx.mkdirSync(path.dirname(file), { recursive: true });
+    fsx.writeFileSync(file, `${c}\n`);
+  } catch {
+    return null;
+  }
+  return updateChannel({ env, file, fsx });
+}
+
+/**
  * The channel a fresh install starts on: the channel of the build it was installed from (`current`), given the builds
  * the pointer releases name (versions, or null). The website's Stable download is stable's build, its Beta download
  * beta's (desktop-channel.yml), so the person starts where they chose: not newer than stable → stable; newer, but not
@@ -608,4 +625,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
   };
 }
 
-module.exports = { channelOf, channelFile, updateChannel, startChannel, firstChannel, pointerTag, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, pointerTag, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

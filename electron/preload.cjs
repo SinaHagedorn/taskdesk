@@ -41,6 +41,9 @@ const calls = {
   // update job; Windows and the Linux AppImage update themselves from GitHub Releases (updater.cjs).
   updateNow: () => ipcRenderer.invoke('update:now'),
   ...updateProgress,
+  // The channel this app updates on (stable, beta, edge) and its switch. The page keeps it equal to the server's (web/App.tsx).
+  updateChannel: () => ipcRenderer.invoke('update:channel'),
+  setUpdateChannel: (channel) => ipcRenderer.invoke('update:set-channel', String(channel)),
   // Settings › General › Server › Change server… (also File › Change Server…): the start page with the address field.
   changeServer: () => ipcRenderer.invoke('server:change'),
   // The welcome tour's "Where should your agents run?": join a server with the pasted code ({ok, error}), or open the

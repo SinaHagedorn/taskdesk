@@ -213,7 +213,7 @@ fun SettingsScreen(
                 val server = serverState
                 val named = server?.isServer ?: isServer
                 item { Head("Server") }
-                item { SettingsRow(if (named) "Server" else "Taskdesk", value = ServerInfo.summary(offline, server?.update, server?.behind), onClick = actions.server) }
+                item { SettingsRow(if (named) "Server" else "Taskdesk", value = if (server?.track?.mismatch == true) "Not on the server's channel" else ServerInfo.summary(offline, server?.update, server?.behind), onClick = actions.server) }
                 item { SetFoot("The ${if (named) "server" else "Taskdesk"} this phone is connected to: how it is reached, its version and updates. Disconnect there, also to switch to another server.") }
             }
             item { Spacer8() }

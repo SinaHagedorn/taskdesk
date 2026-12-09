@@ -68,6 +68,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "care", label: "Update now", group: "Server updates", words: "upgrade deploy install", only: ["server"] },
   { section: "care", label: "Update automatically", group: "Server updates", words: "auto updates timer automatic", only: ["server"] },
   { section: "care", label: "Channel", group: "Server updates", words: "update channel stable beta edge trunk release", only: ["server"] },
+  { section: "care", label: "One track", group: "Server updates", words: "track channel sync server desktop phone mobile match same stable beta edge", only: ["server"] },
   { section: "care", label: "Channel", group: "Keeps itself healthy", words: "update channel stable beta edge trunk release", only: ["mac"] },
   { section: "general", label: "Server", words: "server connection address connect disconnect sign out log out switch change tailscale network" },
   { section: "general", label: "Address", group: "Server", words: "server address connect disconnect sign out log out switch change url host" },
