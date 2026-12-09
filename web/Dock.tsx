@@ -275,7 +275,7 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
   const pages = pagesOf(ask);
   const [at, setAt] = useState(0);
   const [states, setStates] = useState<PageState[]>(() => pages.map(emptyPage));
-  const otherRef = useRef<HTMLInputElement>(null);
+  const otherRef = useRef<HTMLTextAreaElement>(null);
   const page = pages[at];
   const st = states[at] ?? emptyPage();
   const last = at === pages.length - 1;
@@ -283,8 +283,32 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
   // From the newest state: two quick picks in a row must both count.
   const choose = (i: number) => {
     setStates((all) => all.map((x, k) => (k === at ? pickOn(page, x, i) : x)));
-    if (i < 0) requestAnimationFrame(() => otherRef.current?.focus());
   };
+  // The text field exists only once Other is on: focus it then (a picked-again Other, a page change or the 1-9 key too).
+  const otherOn = st.other !== null;
+  useEffect(() => {
+    if (otherOn) otherRef.current?.focus();
+  }, [otherOn, at]);
+  // Long answers wrap and the box grows with them (up to a limit, then it scrolls); it fits again when its width changes.
+  const otherText = st.other ?? "";
+  useEffect(() => {
+    const el = otherRef.current;
+    if (!el) return;
+    const fit = () => {
+      if (!el.offsetWidth) return;
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    fit();
+    let w = el.offsetWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.offsetWidth === w) return;
+      w = el.offsetWidth;
+      fit();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [otherText, otherOn, at]);
   const go = (dir: number) => setAt((a) => Math.min(pages.length - 1, Math.max(0, a + dir)));
   // Submit sends once: a second ⌘↵ or click while the card is still on screen must not send the answers again.
   const [sent, setSent] = useState(false);
@@ -356,14 +380,15 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
         {page.options.map((o, k) => row(k, o.label, o.description))}
         {row(-1, "Other")}
         {st.other !== null && (
-          <input
+          <textarea
             ref={otherRef}
+            rows={1}
             className="ask-other"
             value={st.other}
             placeholder="Write your own answer"
             onChange={(e) => set({ ...st, other: e.target.value })}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 e.stopPropagation();
                 next();

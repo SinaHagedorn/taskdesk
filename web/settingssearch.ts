@@ -79,6 +79,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "general", label: "Welcome tour", group: "Help", words: "onboarding intro tutorial start" },
   // Behavior
   { section: "behavior", label: "Bring Taskdesk to the front when a task needs you", words: "focus raise window popup foreground", only: ["electron"] },
+  { section: "behavior", label: "Sound when a task needs you", words: "sound chime audio ding beep alert ping own custom mp3 upload" },
   { section: "behavior", label: "Open the next task after Archive or a reminder", words: "auto next inbox flow" },
   { section: "behavior", label: "Shortcut hints", words: "key hints tips keyboard" },
   { section: "behavior", label: "Voice input", words: "mic microphone dictation speech voice messages transcribe fn" },

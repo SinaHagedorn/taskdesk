@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { botAway, needsYou, viewOf, type View, type ViewTask } from './view.ts';
+import { botAway, needsYou, quietAway, viewOf, type View, type ViewTask } from './view.ts';
 
 type Case = { name: string; task: Omit<ViewTask, 'remindAt' | 'workflow'> & { remindIn?: number; workflow?: boolean; bot?: boolean }; view: string };
 const { cases } = JSON.parse(fs.readFileSync(new URL('./view.cases.json', import.meta.url), 'utf8')) as { cases: Case[] };
@@ -63,4 +63,19 @@ test('needsPerson: a Bot asks its manager (default the owner), or everyone on it
   assert.equal(needsPerson(started, 'janik'), true, 'a task a Bot started asks its followers too');
   assert.equal(needsPerson(started, 'tim'), true);
   assert.equal(needsPerson(started, 'nina'), false);
+});
+
+test('quietAway: the nightly care task is out of Needs you and Working unless it has a card or a failure', () => {
+  const run = taskOf({ status: 'working', busy: true, pending: null, workflow: true });
+  const idle = taskOf({ status: 'input', busy: false, pending: null, workflow: true });
+  const report = taskOf({ status: 'input', busy: false, pending: 'done', workflow: true });
+  const quiet = (t: ViewTask, extra: Partial<ViewTask> = {}) => ({ ...t, ...extra, quiet: true });
+  assert.equal(quietAway(quiet(run), viewOf(run, NOW)), true, 'a run at work');
+  assert.equal(quietAway(quiet(report), viewOf(report, NOW)), true, 'a report to read');
+  assert.equal(quietAway(quiet(idle), viewOf(idle, NOW)), false, 'idle: in Scheduled');
+  const card = quiet(report, { pending: 'ask', asking: true });
+  assert.equal(quietAway(card, viewOf(card, NOW)), false, 'the morning card shows in Needs you');
+  const err = quiet(report, { pending: 'error' });
+  assert.equal(quietAway(err, viewOf(err, NOW)), false, 'a failure shows');
+  assert.equal(quietAway(report, viewOf(report, NOW)), false, 'a normal task is never hidden');
 });

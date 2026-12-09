@@ -27,10 +27,10 @@ export function newInNeedsInput(input: Task[]): Task[] {
 }
 
 /** A system notification for a task that newly needs the person while the tab is in the background; a click brings
- *  the tab forward and opens that task (`open`). */
-export function notifyNew(input: Task[], open?: (id: string) => void) {
+ *  the tab forward and opens that task (`open`). Returns the tasks that are new in Needs you (for the chime). */
+export function notifyNew(input: Task[], open?: (id: string) => void): Task[] {
   const fresh = newInNeedsInput(input);
-  if (!fresh.length || canNotify() !== 'on' || !document.hidden) return;
+  if (!fresh.length || canNotify() !== 'on' || !document.hidden) return fresh;
   const t = fresh[0];
   const more = fresh.length > 1 ? ` (+${fresh.length - 1} more)` : '';
   const n = new Notification(`${t.title}${more}`, { body: `Needs you: ${WHY[t.pending ?? ''] ?? 'needs you'}`, tag: `taskdesk-${t.id}` });
@@ -39,6 +39,7 @@ export function notifyNew(input: Task[], open?: (id: string) => void) {
     open?.(t.id);
     n.close();
   };
+  return fresh;
 }
 
 /** Multiplayer: a teammate replied on or answered one of my tasks. A system notification while the tab is in the

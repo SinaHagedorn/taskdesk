@@ -32,6 +32,8 @@ import { here, setMode } from "./mode.ts";
 import { VOICE_SETTING } from "./Voice.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
+import { chime, SOUND_OFF_KEY } from "./sound.ts";
+import { SoundPick } from "./SoundPick.tsx";
 import { agentCommandAllowed, agentTarget, openOnRaise } from "./stayput.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
@@ -55,7 +57,7 @@ import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
-import { archiveLabel, botAway, needsYou, viewOf, type View } from "./view.ts";
+import { archiveLabel, botAway, needsYou, quietAway, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { SidePane as FilesPane } from "./SidePane.tsx";
@@ -630,6 +632,10 @@ export function App() {
   // step, a reply) stays open.
   const [autoNext, setAutoNext] = useState(() => store.get("autoNext") === "1");
   const [keyHints, setKeyHints] = useState(() => store.get(KEY_HINTS_OFF) !== "0");
+  // "Sound when a task needs you" (this device, on by default): a short chime when a task newly lands in Needs you.
+  const [soundOn, setSoundOn] = useState(() => store.get(SOUND_OFF_KEY) !== "1");
+  const soundRef = useRef(soundOn);
+  soundRef.current = soundOn;
   const autoNextRef = useRef(autoNext);
   autoNextRef.current = autoNext;
   // "Bring Taskdesk to the front" (the person's own setting, on by default): the Mac app comes forward when a task
@@ -1336,6 +1342,17 @@ export function App() {
     say(on ? "After Archive or a reminder the next task that needs you opens." : "After Archive or a reminder the task stays open; → opens the next one.");
   }, [flash]);
 
+  const toggleSound = useCallback(() => {
+    const on = !soundRef.current;
+    record(`Sound when a task needs you ${on ? "on" : "off"}`, () => togglesRef.current.toggleSound());
+    // Taken back by Z: the toast says "Undone: …", not this switch's own note.
+    const say: typeof flash = isMuted() ? () => {} : flash;
+    setSoundOn(on);
+    store.set(SOUND_OFF_KEY, on ? "0" : "1");
+    if (on) chime();
+    say(on ? "A sound plays when a task needs you." : "No sound when a task needs you.");
+  }, [flash]);
+
   const toggleKeyHints = useCallback(() => {
     const on = store.get(KEY_HINTS_OFF) === "0";
     record(`Shortcut hints ${on ? "on" : "off"}`, () => togglesRef.current.toggleKeyHints());
@@ -1540,7 +1557,7 @@ export function App() {
       });
   }, [showBots, flash]);
 
-  togglesRef.current = { toggleAwake, toggleOnlyMine, toggleAutoNext, toggleKeyHints, toggleBugOffers, toggleSameTask, toggleQuietFyi, toggleBringToFront, toggleVoice, toggleShowBots, toggleWorkingTab };
+  togglesRef.current = { toggleAwake, toggleOnlyMine, toggleAutoNext, toggleKeyHints, toggleSound, toggleBugOffers, toggleSameTask, toggleQuietFyi, toggleBringToFront, toggleVoice, toggleShowBots, toggleWorkingTab };
   const startNow = useCallback(
     (t: Task) =>
       api
@@ -2013,6 +2030,8 @@ export function App() {
       // A Bot lives in the Bots section; between its wake-ups it leaves Workflows. Whenever it needs the person (a card,
       // a result, a problem) it shows in Needs you like every task (web/Bots.tsx).
       if (!q && botAway(t, v, !!getCaps().bots)) continue;
+      // The nightly care task has no row in Needs you or Working while it has nothing for the person (Scheduled keeps it).
+      if (!q && quietAway(t, v)) continue;
       out[v].push(t);
     }
     for (const v of Object.keys(out) as View[]) out[v].sort(sort);
@@ -2246,8 +2265,8 @@ export function App() {
   const leftAt = useRef(-1);
   // The Workflows page (wide screen): every task with a workflow, also while it runs or needs the person (no Bots).
   const flowTasks = useMemo(
-    () => [...byTab.workflows, ...byTab.input, ...byTab.working].filter((t, i, all) => !!t.workflow?.jobs.length && !t.bot && all.indexOf(t) === i),
-    [byTab],
+    () => [...byTab.workflows, ...byTab.input, ...byTab.working, ...filterTasks(tasks, who).filter((t) => t.quiet && t.status !== "archived")].filter((t, i, all) => !!t.workflow?.jobs.length && !t.bot && all.indexOf(t) === i),
+    [byTab, tasks, who], // eslint-disable-line react-hooks/exhaustive-deps
   );
   // The sidebar groups its rows by the person's groups (Personal and the companies): a Bot by its company, any other
   // task by the group of its issue; a task without either ("" here) gets its own "No group" section at the end.
@@ -2369,7 +2388,8 @@ export function App() {
     setSelected(id);
   };
   useEffect(() => {
-    if (loaded && !inElectron) notifyNew(needing, (id) => openNeedsYou.current(id));
+    if (!loaded || inElectron) return;
+    if (notifyNew(needing, (id) => openNeedsYou.current(id)).length && soundRef.current) chime();
   }, [byTab.input, loaded]);
   // Web Push (web/webpush.ts): with notifications allowed, this browser subscribes, so a task reaches the person also
   // with no tab open. A click on one while a tab is open comes here; an opened task's notification goes away.
@@ -2398,6 +2418,7 @@ export function App() {
   useEffect(() => {
     if (!loaded || !inElectron) return;
     const fresh = newInNeedsInput(needing);
+    if (fresh.length && soundRef.current) chime();
     const front = desktopFront();
     if (!fresh.length || !bringRef.current || !front) return;
     const away = !document.hasFocus();
@@ -3256,7 +3277,7 @@ export function App() {
       },
       {
         id: "artifact",
-        label: "Artifact preview",
+        label: "Preview",
         group: "This task",
         keys: "V",
         when: !!task,
@@ -3644,6 +3665,13 @@ export function App() {
         group: "Taskdesk",
         hint: "Straight on to the next task that needs you",
         run: toggleAutoNext,
+      },
+      {
+        id: "needs-you-sound",
+        label: soundOn ? "Sound when a task needs you: off" : "Sound when a task needs you: on",
+        group: "Taskdesk",
+        hint: "A sound when a task lands in Needs you; pick it in Settings › Behavior",
+        run: toggleSound,
       },
       {
         id: "key-hints",
@@ -4040,6 +4068,8 @@ export function App() {
     toggleNamesInAppLang,
     toggleAutoNext,
     autoNext,
+    toggleSound,
+    soundOn,
     toggleBringToFront,
     toggleVoice,
     voiceOn,
@@ -4716,6 +4746,8 @@ export function App() {
             <SetTitle title="Behavior" />
             <SetGroup>
               {inElectron && <SetSwitch label="Bring Taskdesk to the front when a task needs you" tip="On a question, Done or an error, and it opens that task; nothing happens while Taskdesk is in front" on={bringToFront} onChange={toggleBringToFront} />}
+              <SetSwitch label="Sound when a task needs you" tip="On a question, Done or an error; pick the sound below or add one for everyone here; this device" on={soundOn} onChange={toggleSound} />
+              {soundOn && <SoundPick flash={flash} />}
               <SetSwitch label="Open the next task after Archive or a reminder" tip="After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device" on={autoNext} onChange={toggleAutoNext} />
               <SetSwitch label="Shortcut hints" tip="After a click on a main action (Archive, Later, the mic, …) its key shows for a moment; rarely, and no more once you use the key; this device" on={keyHints} onChange={toggleKeyHints} />
               <SetSwitch label="Voice input" tip="The mic and ⌃⌥R (voice messages), hold fn in the desktop app (dictation), the phone's mic; off when you dictate with another tool; all your devices" on={voiceOn} onChange={toggleVoice} />

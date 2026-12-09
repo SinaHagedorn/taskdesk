@@ -25,8 +25,17 @@ test('one retro task with the nightly job, made once', () => {
   assert.equal(t.workflow?.jobs?.[0].cron, RETRO_CRON);
   assert.ok(t.workflow!.jobs![0].nextRunAt > Date.now());
   assert.ok(store.getEvents(t.id).some((e) => e.kind === 'done'), 'the intro shows as a card');
+  assert.equal(t.quiet, true, 'its idle row stays out of the task lists');
   assert.deepEqual(ensureRetro(), []);
   assert.equal(retroTasks().length, 1);
+});
+
+test('a retro task from before the quiet flag gets it', () => {
+  const [t] = retroTasks();
+  store.updateTask(t.id, { quiet: undefined });
+  assert.equal(store.getTask(t.id)!.quiet, undefined);
+  ensureRetro();
+  assert.equal(store.getTask(t.id)!.quiet, true);
 });
 
 test('archived: the retro goes on', () => {

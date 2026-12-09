@@ -4,9 +4,10 @@
 // only with the app's permissions (contents, pull requests, issues, workflows, actions, statuses: write; checks: read; repository creation; starring; no administration).
 //
 //   taskdesk github login     device code sign-in (prints the code and github.com/login/device), then the repo choice
-//   taskdesk github refresh   renews the token when it ends within the hour (Taskdesk runs it every 30 minutes) and
-//                             signs out any other GitHub login of gh: the app is the only way (a security rule, so
-//                             agents never hold unlimited GitHub access)
+//   taskdesk github refresh   renews the token when it ends within the hour (Taskdesk runs it every 30 minutes); on a
+//                             server (--only-app) it also signs out any other GitHub login of gh: there the app is the
+//                             only way (a security rule, so agents never hold unlimited GitHub access). A person's own
+//                             computer keeps the login they chose.
 //   taskdesk github status    who is signed in, until when, and which repositories the token reaches
 //
 // The token goes to the GitHub CLI (`gh auth login --with-token`) and git uses it through `gh auth setup-git`, so every
@@ -259,8 +260,9 @@ export async function githubCommand(sub, flags = {}) {
     return
   }
   if (sub === 'refresh') {
-    // Every run (the service's, every 30 minutes) also signs out any GitHub login that did not come through the app.
-    const dropped = onlyAppLogin()
+    // On a server (the service passes --only-app every 30 minutes) any GitHub login that did not come through the app
+    // is signed out. The person's own computer keeps whatever login they chose there (gh auth login, VS Code, ...).
+    const dropped = flags.onlyApp ? onlyAppLogin() : 'ok'
     if (dropped === 'removed') console.log('Signed out a GitHub login that did not come through Taskdesk\'s GitHub App (only that way is allowed).')
     const r = await refresh({ force: !!flags.force })
     if (!flags.quiet || r === 'expired') console.log(r === 'expired' ? 'The GitHub sign-in ended: sign in again (taskdesk github login).' : r)
