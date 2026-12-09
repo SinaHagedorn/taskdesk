@@ -2,7 +2,7 @@
 // or "Approve for later" while the Mac is away), the person's Mac state, and ⇧D: pair the Mac, the log of what ran.
 // An agent's run_on_mac asks on a card (Run on my computer / Always run on my computer / Don't run) unless the person switched on
 // "Run on my computer without asking" here (or with "Always run on my computer" on a card).
-import { Button } from "./ui/parts.tsx";
+import { Button, IconButton } from "./ui/parts.tsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { record } from "./undo.ts";
 import { api, type ChromeBridgeStatus, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage, type UseMac } from "./api.ts";
@@ -388,20 +388,20 @@ export function PendingComputerNotice({ onOpen }: { onOpen: () => void }) {
       <div className="login-request">
         <span className="login-request-head">
           <b>{name} waits for your OK to run your tasks</b>
-          <button type="button" className="icon-btn sm login-request-x" aria-label="Hide" data-tip="Hide this notice (Your computer, ⇧D, still lists it)" onClick={hide}>
+          <IconButton size="sm" className="login-request-x" label="Hide" tip="Hide this notice (Your computer, ⇧D, still lists it)" onClick={hide}>
             <I.close />
-          </button>
+          </IconButton>
         </span>
         <span className="login-request-actions">
-          <button type="button" className="btn sm primary" disabled={busy} data-tip="It is yours: agents can run commands on it" onClick={() => void answer(true)}>
+          <Button size="sm" variant="primary" disabled={busy} tip="It is yours: agents can run commands on it" onClick={() => void answer(true)}>
             Allow
-          </button>
-          <button type="button" className="btn sm" disabled={busy} data-tip="Not yours: it stops asking (you can still allow it in Your computer)" onClick={() => void answer(false)}>
+          </Button>
+          <Button size="sm" disabled={busy} tip="Not yours: it stops asking (you can still allow it in Your computer)" onClick={() => void answer(false)}>
             Not mine
-          </button>
-          <button type="button" className="btn sm" data-tip="Your computer · ⇧D" onClick={onOpen}>
-            Details <kbd>⇧D</kbd>
-          </button>
+          </Button>
+          <Button size="sm" tip="Your computer · ⇧D" kbd="⇧D" onClick={onOpen}>
+            Details
+          </Button>
         </span>
         {error && <div className="field-error">{error}</div>}
       </div>
