@@ -39,6 +39,7 @@ test('the bundle: name, settings, the setup session\'s chat, the kit\'s export; 
   assert.ok(b.items.done.model);
   assert.ok(b.task.events.some((e: { kind: string; text?: string }) => e.kind === 'assistant' && e.text === 'Hi Sina'));
   assert.deepEqual(b.kit, { v: 1, connectors: { keys: { K: 'v' } } });
+  assert.deepEqual(b.claudeTokens, [], 'no setup-token accounts added in the app here');
   assert.ok(typeof checkBundle(b) !== 'string', 'the server takes what the computer sends');
   const agent = { person: null, actor: { kind: 'agent' as const, taskId: t.id, person: null as unknown as string } };
   assert.equal((await callApi(agent, 'GET', '/api/join-handover/bundle')).status, 403);

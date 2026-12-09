@@ -531,6 +531,12 @@ describe('service: multiplayer', () => {
     assert.equal(named.status, 200, named.body);
     assert.equal((await as('bob@example.com', 'GET', '/api/me')).json().name, 'Bobby');
     assert.notEqual((await as('ann@example.com', 'GET', '/api/me')).json().name, 'Bobby');
+    // Another person's name: only an admin changes it.
+    assert.equal((await as('bob@example.com', 'POST', '/api/people/ann', { name: 'Not Ann' })).status, 403);
+    const renamed = await as('ann@example.com', 'POST', '/api/people/bob', { name: 'Robert' });
+    assert.equal(renamed.status, 200, renamed.body);
+    assert.equal((await as('bob@example.com', 'GET', '/api/me')).json().name, 'Robert');
+    assert.equal((await as('ann@example.com', 'POST', '/api/people/nobody', { name: 'X' })).status, 400);
     const tour = await as('bob@example.com', 'POST', '/api/settings', { onboarded: true });
     assert.equal(tour.status, 200);
     // The tour is Bob's own: done for him, not for Ann.

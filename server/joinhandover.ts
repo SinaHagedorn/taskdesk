@@ -14,10 +14,15 @@
 //   memory, CLAUDE.md, `_import-from-computer` there, kit/lib/export.mjs): keys go only into the person's key store,
 //   git name/email     never into a task, a log or an answer
 //
-// Not moved: Claude Code's login and the GitHub login. Both are OAuth logins of this computer whose refresh tokens
-// rotate: two machines that refresh one login log each other out (computerimport.ts says the same). The server signs
-// in on its own (Claude: ⇧A › Add account, its setup-token flow; GitHub: `taskdesk github login`), and the moved
-// session says so in one line instead of starting the tour again. This file is the pure part (tested in
+//   Claude accounts    the computer's long-lived setup-token accounts (Settings › Claude accounts, the Keychain):
+//                      they do not rotate, so both machines can use them; on a shared server they become the
+//                      person's own accounts (accounts.ts adoptMovedAccount), no sign-in needed
+//
+// Not moved: Claude Code's own login and the GitHub login. Both are OAuth logins of this computer whose refresh tokens
+// rotate: two machines that refresh one login log each other out (computerimport.ts says the same); a plain GitHub CLI
+// token would reach every repository, which the server signs out (kit/lib/github.mjs onlyAppLogin). Instead the server
+// starts both sign-ins itself right after the move and puts ONE card with the links into the moved session
+// (movedsignin.ts): Claude is one Authorize click and a pasted code, GitHub one Authorize click with a shown code. This file is the pure part (tested in
 // joinhandover.test.ts); routes/joinhandover.ts reads and applies.
 import type { ChatEvent } from './store.ts';
 import { isStepId, type StepId, type Tour } from './onboarding.ts';
@@ -51,6 +56,8 @@ export type Bundle = {
   task: { title: string; events: MovedEvent[] } | null;
   /** Names only: who is signed in on the computer (the server signs in on its own). */
   logins: { claude: string | null; github: string | null };
+  /** The computer's setup-token Claude accounts (long-lived, never rotated): they work on both machines. */
+  claudeTokens: { email: string; plan: string; token: string }[];
   /** The kit's bundle (`taskdesk _export-bundle --json`): connectors with their keys, memory, CLAUDE.md. */
   kit: Record<string, unknown> | null;
   git: { name: string; email: string } | null;
@@ -145,9 +152,25 @@ export function checkBundle(b: unknown): Bundle | string {
     items: obj(o.items) ? (o.items as Bundle['items']) : null,
     task: task && Array.isArray(task.events) ? { title: str(task.title, 120) || 'Set up Taskdesk', events: movedEvents(task.events as ChatEvent[]) } : null,
     logins: { claude: str(logins.claude, 200) || null, github: str(logins.github, 100) || null },
+    claudeTokens: claudeTokensOf(o.claudeTokens),
     kit: obj(o.kit),
     git: git ? { name: str(git.name, 100), email: str(git.email, 200) } : null,
   };
+}
+
+const MAX_TOKENS = 5;
+/** The bundle's setup-token accounts, checked: an email and a token string each (accounts.ts checks the token). */
+function claudeTokensOf(v: unknown): Bundle['claudeTokens'] {
+  if (!Array.isArray(v)) return [];
+  const out: Bundle['claudeTokens'] = [];
+  for (const a of v.slice(0, MAX_TOKENS)) {
+    if (!a || typeof a !== 'object') continue;
+    const { email, plan, token } = a as Record<string, unknown>;
+    if (typeof email !== 'string' || !/^[^\s@]{1,100}@[^\s@]{1,100}$/.test(email.trim())) continue;
+    if (typeof token !== 'string' || token.length < 20 || token.length > 400 || /\s/.test(token)) continue;
+    out.push({ email: email.trim().toLowerCase(), plan: typeof plan === 'string' ? plan.trim().slice(0, 40) : '', token });
+  }
+  return out;
 }
 
 /** What the kit imports on the server (`taskdesk _import-from-computer`): the kit's parts and the git identity. Pure. */
@@ -174,7 +197,7 @@ export type MoveResult = {
 
 /** The first message of the moved setup session (before the server's setup brief): where it is, what came over and
  *  what the agent does first. The first line is what the chat shows. Pure. */
-export function movedNote(o: { name: string; from: string; result: Omit<MoveResult, 'task'>; claudeReady: boolean; githubReady: boolean; security: boolean }): string {
+export function movedNote(o: { name: string; from: string; result: Omit<MoveResult, 'task'>; claudeReady: boolean; githubReady: boolean; security: boolean; signInCard?: boolean }): string {
   const who = o.name.trim().split(/\s+/)[0] || 'the person';
   const lines = [
     `Moved from ${o.from} to this server: the setup session goes on here where it stopped.`,
@@ -188,7 +211,9 @@ export function movedNote(o: { name: string; from: string; result: Omit<MoveResu
   const gh = o.result.signIn.find((s) => s.id === 'github');
   if (claude && !o.claudeReady) sign.push(`Claude${claude.account ? ` (${claude.account})` : ''}: its login belongs to ${o.from} and is not copied (a shared login would sign the other machine out). ${who} adds it here once: ⇧A › Add account (the server's own sign-in, POST /api/accounts/add).`);
   if (gh && !o.githubReady) sign.push(`GitHub${gh.account ? ` (${gh.account})` : ''}: the same reason; put \`taskdesk github login\` on a command card (a one-time code at github.com/login/device), as the github item says.`);
-  if (sign.length) lines.push(`Sign in again on this server, say it to ${who} in one line each, no more: ${sign.join(' ')}`);
+  if (sign.length && o.signInCard)
+    lines.push(`Sign-ins: Taskdesk itself puts one card "Connect … on your server" into this chat with the links (Claude, GitHub). Never repeat it or add another card for them; once they are in, go on. Only when that card is closed as failed, offer the missing one: ${sign.join(' ')}`);
+  else if (sign.length) lines.push(`Sign in again on this server, say it to ${who} in one line each, no more: ${sign.join(' ')}`);
   if (o.security)
     lines.push(
       `First, before the open items: offer the security hardening of this server (setup item \`security\`), one \`ask_user\` card, "Harden the server (Recommended)" first. In two lines: a firewall that lets in only what Taskdesk needs, every other way in only over ${who}'s private network, automatic security updates, a check of the open ports afterwards. Do it with \`POST /api/server-security {action: "apply"}\` (on a tailnet server add \`closeSsh: true\` when ${who} also picks SSH only over the tailnet; on the Taskdesk network SSH stays public with keys only and fail2ban, say so), wait for \`GET /api/server-security\` to say done, and report the open ports it lists in one short line each. It keeps a way back by itself (\`{action: "undo"}\`).`,

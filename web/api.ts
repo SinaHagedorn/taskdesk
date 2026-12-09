@@ -404,6 +404,8 @@ const rawApi = {
   setServerUpdate: (r: { now?: true; channel?: UpdateChannel; auto?: boolean }) => call<ServerUpdate>('POST', '/api/server-update', r),
   // The server's security hardening (server/serversecurity.ts, scripts/server/secure.sh): firewall, updates, SSH only
   // over the private network where that works, the open ports. Admins (and their agents: the setup item `security`).
+  /** Shared server, admins: rename another person (everyone renames themselves with saveSettings({name})). */
+  renamePerson: (id: string, name: string) => call<{ id: string; name: string }>('POST', `/api/people/${encodeURIComponent(id)}`, { name }),
   serverSecurity: () => call<{ installed: boolean; state?: string; message?: string; ssh?: string; hardened?: boolean; ports?: { proto: string; port: number; addr: string; exposure: string; what?: string }[] }>('GET', '/api/server-security'),
   serverSecurityRun: (action: 'check' | 'apply' | 'undo', closeSsh?: boolean) => call<{ installed: boolean; pending?: string }>('POST', '/api/server-security', { action, ...(closeSsh ? { closeSsh } : {}) }),
   /** The code this service runs and how far it is behind the newest Taskdesk (server/serverversion.ts). */

@@ -19,6 +19,8 @@ process.env.TASKDESK_RETRO = 'off';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 process.env.TASKDESK_PEOPLE_HOME = path.join(dir, 'home');
 process.env.TASKDESK_SECURITY_STATUS = path.join(dir, 'no-security.json');
+process.env.TASKDESK_SIGNIN_WAIT_MS = '300';
+process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 const person = (id: string, name: string, admin: boolean) => ({ id, name, logins: [`${id}@taskdesk.invalid`], linuxUser: `td-${id}`, admin, git: { name, email: `${id}@example.com` }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' });
 const PEOPLE = path.join(data, 'people.json');
 fs.writeFileSync(PEOPLE, JSON.stringify({ people: [person('admin', 'Admin', true), person('kim', 'Kim', false)] }));
@@ -30,6 +32,19 @@ const { getSettings } = await import('./settings.ts');
 const { loadTour } = await import('./onboarding.ts');
 const { loadStored } = await import('./setupitems.ts');
 const j = await import('./joinhandover.ts');
+const signin = await import('./movedsignin.ts');
+// The sign-ins after the move, without `claude` or a terminal as a Linux user: Claude's flow cannot start here, GitHub
+// shows its code and waits.
+const ghExits: ((code: number) => void)[] = [];
+signin._setSignInDeps({
+  claude: async () => {
+    throw new Error('no claude here');
+  },
+  github: (o) => {
+    ghExits.push(o.onExit);
+    return { output: () => 'Open https://github.com/login/device\r\nYour one-time code: ABCD-1234\r\n' };
+  },
+});
 const ctx = (p: string) => ({ person: p, actor: { kind: 'person' as const, person: p } });
 const agent = (p: string, taskId: string) => ({ person: p, actor: { kind: 'agent' as const, taskId, person: p } });
 const nameIn = (id: string) => JSON.parse(fs.readFileSync(PEOPLE, 'utf8')).people.find((p: { id: string }) => p.id === id);
@@ -195,4 +210,78 @@ test('connectors, memory and CLAUDE.md go through the kit as the person; its rep
 test('pure: Taskdesk\'s own cards (a bug report offer) stay on the computer', () => {
   const ev = j.movedEvents([{ kind: 'user', text: 'hi' }, { kind: 'ask', question: 'Report this error to the Taskdesk team?', options: [], proposal: { kind: 'bug', report: 'br_1' } }, { kind: 'ask', question: 'Create your server?', options: [] }] as never);
   assert.deepEqual(ev.map((e) => e.kind), ['user', 'ask']);
+});
+
+const TOKEN = `sk-ant-oat01-${'a'.repeat(40)}`;
+
+test('the sign-ins: a setup-token account of the computer moves (no click); GitHub gets one card with its code', async () => {
+  const r = await callApi(ctx('kim'), 'POST', '/api/join-handover', {
+    bundle: bundle({ id: 'move-tokens-01', claudeTokens: [{ email: 'Kim@Example.com', plan: 'Max', token: TOKEN }, { email: 'bad@example.com', token: 'not-a-claude-token-at-all-xx' }], logins: { claude: 'kim@example.com', github: 'kim-gh' } }),
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const res = r.body as { task: string; moved: string[]; failed: string[] };
+  assert.ok(res.moved.includes('your Claude account kim@example.com (no sign-in needed)'));
+  assert.deepEqual(res.failed, ['Claude account bad@example.com: not a Claude token']);
+  const reg = JSON.parse(fs.readFileSync(path.join(data, 'accounts.json'), 'utf8'));
+  const acc = reg.accounts.find((a: { email: string }) => a.email === 'kim@example.com');
+  assert.equal(acc.owner, 'kim', 'the person\'s own account');
+  assert.equal(acc.plan, 'Max');
+  // Never in the answer, the result file or the chat.
+  assert.ok(!JSON.stringify(r.body).includes(TOKEN));
+  assert.ok(!fs.readFileSync(path.join(data, 'people', 'kim', 'join-handover.json'), 'utf8').includes(TOKEN));
+  assert.ok(!JSON.stringify(store.getEvents(res.task)).includes(TOKEN));
+  // The same account again: known, not twice.
+  const again = await callApi(ctx('kim'), 'POST', '/api/join-handover', { bundle: bundle({ id: 'move-tokens-02', task: null, claudeTokens: [{ email: 'kim@example.com', token: TOKEN }] }) });
+  assert.ok(!(again.body as { moved: string[] }).moved.some((m) => m.includes('Claude account')));
+  // GitHub: the card comes into the moved session within a moment (the move answered already).
+  let card: { question: string; context?: string; links: { url: string }[]; signIn?: { github?: { code: string; state: string }; claude?: unknown }; answered?: boolean } | undefined;
+  for (let i = 0; i < 40 && !card; i++) {
+    await new Promise((ok) => setTimeout(ok, 50));
+    card = store.getEvents(res.task).find((e) => e.kind === 'ask' && (e as { signIn?: unknown }).signIn) as never;
+  }
+  assert.ok(card, 'one sign-in card');
+  assert.equal(card!.question, 'Connect GitHub on your server');
+  assert.equal(card!.signIn?.github?.code, 'ABCD-1234');
+  assert.equal(card!.signIn?.claude, undefined, 'Claude is ready here: not on the card');
+  assert.ok(card!.links.some((l) => l.url === 'https://github.com/login/device'));
+  assert.match(card!.context ?? '', /ABCD-1234/);
+  const note = store.getEvents(res.task).find((e) => e.kind === 'user' && /^Moved from/.test((e as { text: string }).text)) as { text: string };
+  assert.match(note.text, /Never repeat it/);
+  // Authorized on github.com: the login command ends, the card is answered.
+  ghExits.at(-1)!(0);
+  const after = store.getEvents(res.task).find((e) => e.id === (card as unknown as { id: string }).id) as { answered?: boolean };
+  assert.equal(after.answered, true);
+});
+
+test('the Claude code typed into the sign-in card goes to the sign-in, never to the agent', async () => {
+  const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus', owner: 'kim' } as never);
+  const ask = store.addEvent(t.id, { ...signin.signInCard({ from: 'laptop', claude: { url: 'https://claude.ai/oauth/x', email: 'kim@example.com' }, github: null }), } as never);
+  store.patchEvent(t.id, ask.id, { signIn: { claude: { flow: 'no-such-flow', email: 'kim@example.com', state: 'open' } } } as never);
+  const code = `abcdefghij0123456789ABCDEFGHIJ#state-xyz`;
+  const users = () => store.getEvents(t.id).filter((e) => e.kind === 'user').length;
+  const before = users();
+  const r = await callApi(ctx('kim'), 'POST', `/api/tasks/${t.id}/reply`, { text: code, askId: ask.id });
+  assert.equal(r.status, 400, JSON.stringify(r.body));
+  assert.match(String((r.body as { error: string }).error), /No such sign-in/);
+  assert.equal(users(), before, 'the code is no message of the chat');
+  assert.ok(!JSON.stringify(store.getEvents(t.id)).includes(code));
+  // Not for the card: a short message without the card's id, and any agent.
+  assert.equal(signin.claudeCodeReply(ctx('kim'), t.id, undefined, 'ok, done'), null);
+  assert.equal(signin.claudeCodeReply(agent('kim', t.id), t.id, ask.id, code), null);
+});
+
+test('pure: the sign-in card and GitHub\'s code', () => {
+  assert.equal(signin.githubCodeOf('\x1b[1m! First copy your one-time code: 9F3A-77QK\x1b[0m'), '9F3A-77QK');
+  assert.equal(signin.githubCodeOf('nothing yet'), null);
+  const both = signin.signInCard({ from: 'laptop', claude: { url: 'https://claude.ai/x', email: 'a@example.com' }, github: { code: 'AAAA-BBBB' } });
+  assert.equal(both.question, 'Connect Claude and GitHub on your server');
+  assert.deepEqual(both.links.map((l) => l.label), ['Sign in to Claude', 'Connect GitHub']);
+  assert.ok(both.input, 'a field for Claude\'s code');
+  assert.match(both.context ?? '', /1\. \*\*Claude\*\*[\s\S]*2\. \*\*GitHub\*\*[\s\S]*`AAAA-BBBB`/);
+  const gh = signin.signInCard({ from: 'laptop', github: { code: 'AAAA-BBBB' } });
+  assert.equal(gh.input, undefined);
+  const b = j.checkBundle(bundle({ claudeTokens: [{ email: 'x@example.com', token: 'has space in it and is long' }, { email: 'nope', token: TOKEN }, ...Array.from({ length: 9 }, (_, i) => ({ email: `p${i}@example.com`, token: TOKEN }))] }));
+  assert.ok(typeof b !== 'string');
+  assert.equal((b as { claudeTokens: unknown[] }).claudeTokens.length, 3, 'at most 5 looked at, bad ones dropped');
+  assert.deepEqual(j.checkBundle(bundle({ claudeTokens: 'x' })) && (j.checkBundle(bundle({ claudeTokens: 'x' })) as { claudeTokens: unknown[] }).claudeTokens, []);
 });

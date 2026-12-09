@@ -51,6 +51,7 @@ import { declineHandover, handoverOffer, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
 import { priorityFor, priorityLeft } from '../../web/priority.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask } from '../voice.ts';
+import { claudeCodeReply } from '../movedsignin.ts';
 
 /** What a request to /api/tasks/<id>/<action> does, for authz.ts. */
 /** A reminder time for an activity row: "Mon 21 Nov, 09:00" (the server's time zone). */
@@ -848,6 +849,10 @@ export function register(router: Router) {
             return json(res, 200, { ok: true });
           }
           if (!picked) return json(res, 400, { error: 'Empty reply' });
+          // The code from claude.ai for the moved session's sign-in card (movedsignin.ts): it goes to the sign-in, never
+          // to an agent.
+          const signIn = claudeCodeReply(ctx, task.id, typeof body.askId === 'string' ? body.askId : undefined, picked);
+          if (signIn) return json(res, signIn.status, signIn.body);
           // A merge or split card (streams.ts): Taskdesk answers it, not the agent. Only its buttons answer it; other
           // text (the iPhone sends the newest open card's id with a typed message) goes to the agent as a message.
           const found = typeof body.askId === 'string' ? getEvents(task.id).find((e): e is AskEv => e.id === body.askId && e.kind === 'ask') : undefined;

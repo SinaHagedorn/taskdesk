@@ -782,6 +782,22 @@ export const addAccountStatusLocal = (id: string) => localFlow(id);
 export const addAccountCodeLocal = (id: string, code: string) => (localFlow(id), submitSetupCode(id, code));
 export const addAccountCancelLocal = (id: string) => (localFlow(id), cancelSetupFlow(id));
 
+/**
+ * Single computer, the move to a server at the join (routes/joinhandover.ts): the Claude accounts added in the app with
+ * setup-token. Their tokens are long-lived and never rotate (a shared server keeps the same kind), so this computer and
+ * the server can both use one without signing the other out. The computer's own terminal login (Claude Code's OAuth,
+ * whose refresh token rotates) is never among them. Never logged.
+ */
+export function localTokensForMove(): { email: string; plan: string; token: string }[] {
+  if (isServer()) return [];
+  const out: { email: string; plan: string; token: string }[] = [];
+  for (const a of localIndex().accounts) {
+    const token = readLocalToken(a.email);
+    if (token) out.push({ email: a.email, plan: a.plan, token });
+  }
+  return out;
+}
+
 /** Single computer: forget a setup-token account and its token. Saved logins of the kit are removed with taskdesk. */
 export function removeAccountLocal(email: string) {
   const e = email.trim().toLowerCase();
@@ -1356,6 +1372,25 @@ export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email
       return id;
     },
   });
+}
+
+/**
+ * The move from the person's computer (routes/joinhandover.ts): a setup-token account the computer had becomes the
+ * person's own account here (owner the person, shared with nobody; they can share it in ⇧A). An account this server
+ * has already stays as it is. Returns what happened; never the token.
+ */
+export function adoptMovedAccount(personId: string, a: { email: string; plan?: string; token: string }): 'added' | 'known' | 'invalid' {
+  if (!mp() || !getPerson(personId)) return 'invalid';
+  const email = String(a.email ?? '').trim().toLowerCase();
+  if (!EMAIL.test(email) || !isClaudeToken(String(a.token ?? '').trim())) return 'invalid';
+  const id = accountIdOf(email);
+  const r = registry();
+  if (r.accounts.some((x) => x.id === id || x.email.toLowerCase() === email)) return 'known';
+  writeToken(id, a.token);
+  r.accounts.push({ id, label: id.toUpperCase().replace(/-/g, '_'), email, plan: String(a.plan ?? '').slice(0, 40), org: '', owner: personId, sharedWith: [] });
+  if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
+  regSave();
+  return 'added';
 }
 
 function myFlow(ctx: Ctx, id: string): SetupView {

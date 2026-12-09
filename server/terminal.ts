@@ -149,6 +149,9 @@ onChange((msg) => {
   else if (m.type === 'task' && m.task?.status === 'archived') killTaskTerminals(m.task.id);
 });
 
+/** A terminal's output so far (with colour codes), for a flow that reads a code from it (movedsignin.ts); null when gone. */
+export const terminalBuffer = (id: string): string | null => terms.get(id)?.buffer ?? null;
+
 /** Multiplayer: who a terminal runs as. The task's owner (also when a teammate opens it), else the person in scope. */
 function terminalPerson(taskId?: string): Person {
   const id = (taskId ? getTask(taskId)?.owner : undefined) ?? currentPerson();

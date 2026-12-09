@@ -29,6 +29,8 @@ import { claudeStatus, runKitAs } from '../computerimport.ts';
 import { serverSecurity, securityDone } from '../serversecurity.ts';
 import { BUNDLE_V, checkBundle, kitImport, mergedItems, mergedTour, movedEvents, movedNote, movedSettings, type Bundle, type MoveResult } from '../joinhandover.ts';
 import { startMovedSetup } from './setup.ts';
+import { adoptMovedAccount, localTokensForMove } from '../accounts.ts';
+import { startMovedSignIns } from '../movedsignin.ts';
 
 /** The person's own app, never an agent; on a shared server a person of it. */
 function whoOf(ctx: Ctx): { person: string | null } | { status: number; error: string } {
@@ -71,6 +73,7 @@ export async function buildBundle(): Promise<Bundle> {
     items: { done: stored.done, skipped: stored.skipped, declined: stored.declined ?? {} },
     task: t && t.status !== 'archived' ? { title: t.title, events: movedEvents(getEvents(t.id)) } : null,
     logins: { claude: claude.loggedIn ? (claude.email ?? 'signed in') : null, github: await githubLoginSettled(undefined) },
+    claudeTokens: localTokensForMove(),
     kit,
     git: gitName || gitEmail ? { name: gitName, email: gitEmail } : null,
   };
@@ -140,6 +143,27 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
       failed.push(`connectors, memory and CLAUDE.md: ${(e as Error).message.slice(0, 200)}`);
     }
   }
+  // The computer's setup-token accounts: long-lived, safe on both machines; the person's own here, no sign-in.
+  let adopted = 0;
+  if (person && isMultiplayer()) {
+    for (const a of b.claudeTokens) {
+      let r: ReturnType<typeof adoptMovedAccount>;
+      try {
+        r = adoptMovedAccount(person, a);
+      } catch (e) {
+        failed.push(`Claude account ${a.email}: ${(e as Error).message.slice(0, 200)}`);
+        continue;
+      }
+      if (r === 'added') {
+        adopted++;
+        moved.push(`your Claude account ${a.email} (no sign-in needed)`);
+      } else if (r === 'invalid') failed.push(`Claude account ${a.email}: not a Claude token`);
+    }
+  }
+  if (adopted) {
+    const { resumeOnServerAccount } = await import('../runner.ts');
+    resumeOnServerAccount();
+  }
   const signIn: MoveResult['signIn'] = [];
   if (b.logins.claude) signIn.push({ id: 'claude', account: b.logins.claude === 'signed in' ? null : b.logins.claude });
   if (b.logins.github) signIn.push({ id: 'github', account: b.logins.github });
@@ -150,9 +174,14 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
     const githubReady = !!(await githubLoginSettled(p, 2000));
     const sec = isServer() ? serverSecurity() : { installed: false };
     const events = b.task.events;
+    // The sign-ins the server still needs: Taskdesk starts them itself and puts one card into the session.
+    const email = b.logins.claude && b.logins.claude !== 'signed in' ? b.logins.claude : null;
+    const claudeEmail = !claudeReady && isMultiplayer() && email ? email : null;
+    const github = !githubReady && !!p && (!!b.logins.github || !loadStored(person).declined?.github);
+    const card = !!(claudeEmail || github);
     const t = await startMovedSetup(ctx, {
       title: b.task.title,
-      lead: movedNote({ name: p?.name ?? userName(person), from: b.from, result: { moved, signIn, failed }, claudeReady, githubReady, security: sec.installed && !securityDone(sec) }),
+      lead: movedNote({ name: p?.name ?? userName(person), from: b.from, result: { moved, signIn, failed }, claudeReady, githubReady, security: sec.installed && !securityDone(sec), signInCard: card }),
       copy: (id) => {
         for (const ev of events) {
           if (ev.kind === 'user') addEvent(id, { kind: 'user', text: ev.text, by: 'person', mode: 'continue', ...(person ? { person } : {}) });
@@ -165,6 +194,8 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
     });
     task = t.id;
     moved.push('the setup session with its chat');
+    // In the background: the move answers at once; the card follows within seconds.
+    if (card) void startMovedSignIns(ctx, { taskId: t.id, from: b.from, claudeEmail, github }).catch(() => undefined);
   }
   saveTour(person, { ...tour, ...(task ? { task } : {}) });
   const result: MoveResult = { task, moved, signIn, failed };
