@@ -1483,8 +1483,6 @@ div.out-row { cursor: default; }
 .team-more { justify-content: center; font-size: var(--fs-xs); color: var(--ink-muted); background: none; border: 0; width: 100%; cursor: pointer; }
 .team-more:hover { color: var(--ink); }
 .mac-auto-title { display: flex; align-items: center; gap: 6px; }
-.logins-warn.mac-warn { background: var(--surface-strong); color: var(--ink); }
-.logins-warn.mac-warn .team-state { background: var(--action); }
 
 /* A question card the agent closed (close_question, a done report): the reason under the question */
 .ask-closed { font-size: var(--fs-xs); color: var(--ink-muted); margin-top: -2px; }

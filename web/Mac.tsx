@@ -341,6 +341,74 @@ function MacLogins() {
   );
 }
 
+/** Which waiting computer's notice the person hid in the sidebar (this device): it stays hidden until another one asks. */
+const HIDDEN_PENDING = "macPendingHidden";
+
+/**
+ * The sidebar's "<computer> waits for your OK": Allow and Not mine right there, × hides it (⇧D still lists it). A
+ * computer that joined with the person's own code never shows it (macchannel.ts pairs it at once); this is for one
+ * that joined some other way.
+ */
+export function PendingComputerNotice({ onOpen }: { onOpen: () => void }) {
+  const mac = useMac();
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(HIDDEN_PENDING) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const p = mac?.side === "server" ? mac.pending : null;
+  if (!p || p.id === hidden) return null;
+  const name = p.hostName ?? p.name;
+  const answer = async (allow: boolean) => {
+    setBusy(true);
+    setError("");
+    try {
+      await api.macPairing(allow, p.id);
+      await refreshMac();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const hide = () => {
+    setHidden(p.id);
+    try {
+      localStorage.setItem(HIDDEN_PENDING, p.id);
+    } catch {
+      // private window: hidden for this session only
+    }
+  };
+  return (
+    <div className="login-requests" aria-label="Computer waiting for your OK">
+      <div className="login-request">
+        <span className="login-request-head">
+          <b>{name} waits for your OK to run your tasks</b>
+          <button type="button" className="icon-btn sm login-request-x" aria-label="Hide" data-tip="Hide this notice (Your computer, ⇧D, still lists it)" onClick={hide}>
+            <I.close />
+          </button>
+        </span>
+        <span className="login-request-actions">
+          <button type="button" className="btn sm primary" disabled={busy} data-tip="It is yours: agents can run commands on it" onClick={() => void answer(true)}>
+            Allow
+          </button>
+          <button type="button" className="btn sm" disabled={busy} data-tip="Not yours: it stops asking (you can still allow it in Your computer)" onClick={() => void answer(false)}>
+            Not mine
+          </button>
+          <button type="button" className="btn sm" data-tip="Your computer · ⇧D" onClick={onOpen}>
+            Details <kbd>⇧D</kbd>
+          </button>
+        </span>
+        {error && <div className="field-error">{error}</div>}
+      </div>
+    </div>
+  );
+}
+
 // One shared copy of the Mac state; App fires MAC_EVENT when the server says it changed.
 let cache: MacPage | null = null;
 let loading: Promise<void> | null = null;

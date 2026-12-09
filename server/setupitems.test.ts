@@ -132,3 +132,22 @@ test('a local install offers a server of its own (recommended, not required); a 
   assert.match(server.agent.how, /nothing to do/);
   assert.ok(!('server' in server));
 });
+
+test('connecting a computer: the desktop app and a join, never git clone + install.sh; the agent reads GET /api/mac first', async () => {
+  const { setupAgentPrompt } = await import('./setupPrompt.ts');
+  for (const id of ['mac', 'desktop'] as const) {
+    const item = itemsFor('server').find((i) => i.id === id)!;
+    const text = [item.about, ...item.manual.steps, item.agent.how, item.agent.you].join('\n');
+    // Only the warning against it may name a checkout install.
+    const rest = text.replace(/never offer git clone[^)]*\)/gi, '');
+    assert.ok(!/git clone|install\.sh|TASKDESK_JOIN/.test(rest), `${id} names no checkout install`);
+    for (const file of ['Taskdesk-arm64.dmg', 'Taskdesk-x64.dmg', 'TaskdeskSetup.exe', 'Taskdesk-x86_64.AppImage']) assert.ok(text.includes(file), `${id}: ${file}`);
+  }
+  const mac = itemsFor('server').find((i) => i.id === 'mac')!;
+  assert.match(mac.agent.how, /^First read `GET \/api\/mac`/);
+  assert.match(mac.agent.how, /pending/);
+  assert.ok(!/trust it/i.test(mac.agent.you), 'no extra OK for a computer that joined');
+  const prompt = setupAgentPrompt({ platform: 'server', items: [mac] });
+  assert.match(prompt, /read `GET \/api\/mac` before any card about/);
+  assert.ok(!setupAgentPrompt({ platform: 'mac', items: [] }).includes('GET /api/mac'), 'a computer of its own has no such rule');
+});

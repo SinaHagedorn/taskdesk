@@ -9,8 +9,10 @@ The setup takes about 15 minutes, mostly waiting.
 You need:
 
 - A cloud account (DigitalOcean, AWS, Google Cloud, Vultr, Akamai (Linode), ... any provider with Ubuntu 24.04).
-- The Taskdesk desktop app ([Windows, Linux](https://github.com/taskdeskdev/taskdesk/releases/tag/desktop); on a Mac:
-  [SETUP.md](../SETUP.md)) or the phone app, on the device you open Taskdesk on.
+- The Taskdesk desktop app (Mac, Windows or Linux: the downloads in the [README](../README.md), all on the release
+  [desktop](https://github.com/taskdeskdev/taskdesk/releases/tag/desktop)) or the phone app, on the device you open
+  Taskdesk on. Joining the server from the desktop app also connects that computer to it as yours: nothing to install
+  or allow on top.
 - A model account for the agents: a Claude subscription (recommended), or Codex, OpenRouter, ... The welcome tour
   connects it after the install.
 

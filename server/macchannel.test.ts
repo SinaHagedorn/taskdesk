@@ -624,6 +624,34 @@ test('a computer that joined with the person\'s own code pairs at once and takes
   }
 });
 
+test('the first computer of a new server, joined with the person\'s setup code, is paired at once and nobody is asked', async () => {
+  const asked: string[] = [];
+  mc.setPairingAskedForTest((_p, node) => asked.push(node.id));
+  // Only this node joined with ann's own code (mesh.ts joinedWithOwnCode; the setup code root made counts, mesh.test.ts).
+  mc.setOwnJoinForTest(async (p, id) => p === 'ann' && id === '17');
+  devices['100.64.0.217'] = { node: { id: '17', name: 'anns-macbook-air' }, os: 'macOS', login: 'ann@example.com' };
+  agent.stopMacAgent();
+  mc.unpair('ann');
+  try {
+    assert.deepEqual(mc.macStatus('ann').macs, [], 'nothing paired before');
+    from = '100.64.0.217';
+    agent.startMacAgent();
+    await until(() => mc.macConnected('ann', '17'), 'paired by its setup code');
+    assert.equal(mc.macStatus('ann').pending, null, 'no "waits for your OK"');
+    assert.deepEqual(mc.macStatus('ann').pendingList ?? [], []);
+    assert.deepEqual(asked, [], 'no push, no question');
+    assert.equal(mc.macStatus('ann').primaryId, '17', 'the default computer');
+    await until(() => agent.macAgentStatus().state === 'connected', 'the computer says connected');
+  } finally {
+    agent.stopMacAgent();
+    mc.unpair('ann');
+    mc.setOwnJoinForTest(null);
+    mc.setPairingAskedForTest(null);
+    delete devices['100.64.0.217'];
+    from = '100.64.0.201';
+  }
+});
+
 test('one computer under two names', () => {
   assert.equal(mc.sameComputer({ name: 'janes-macbook-pro' }, { name: 'janes-macbook-pro-2', hostName: 'Janes-MacBook-Pro' }), true);
   assert.equal(mc.sameComputer({ name: 'x', hostName: 'Janes-MacBook-Pro.local' }, { name: 'janes-macbook-pro-2' }), true);

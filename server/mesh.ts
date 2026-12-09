@@ -104,13 +104,22 @@ export async function joinCode(ctx: Ctx, kind: 'desktop' | 'phone' = 'desktop', 
 type KeyNote = { user: string; kind: 'desktop' | 'phone'; at: number };
 const KEYS_FILE = () => path.join(process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk'), 'mesh-keys.json');
 const KEEP_MS = 30 * 24 * 3600_000;
-function readKeys(): Record<string, KeyNote> {
+/** The desktop codes root made for a person's first device (scripts/server/mesh.sh --join: the code on the setup page
+ *  of a new server, taskdesk-claim's fresh ones, `sudo taskdesk-join`). The service never writes it. Only root makes
+ *  these codes and only for the person named, so a computer that joined with one is that person's as surely as with a
+ *  code from the app (before this file, the first computer of every new server asked for an OK nobody expected). */
+const ROOT_KEYS_FILE = () => path.join(path.dirname(KEYS_FILE()), 'mesh-join-keys.json');
+function readFileKeys(file: string): Record<string, KeyNote> {
   try {
-    return JSON.parse(fs.readFileSync(KEYS_FILE(), 'utf8')) as Record<string, KeyNote>;
+    const v = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, KeyNote>) : {};
   } catch {
     return {};
   }
 }
+const readKeys = (): Record<string, KeyNote> => readFileKeys(KEYS_FILE());
+/** Every code the person made: the app's and root's. */
+const allKeys = (): Record<string, KeyNote> => ({ ...readFileKeys(ROOT_KEYS_FILE()), ...readKeys() });
 function rememberKey(id: string, note: KeyNote) {
   const keys = readKeys();
   for (const [k, v] of Object.entries(keys)) if (!(note.at - v.at < KEEP_MS)) delete keys[k];
@@ -141,8 +150,8 @@ export async function joinedWithOwnCode(person: string | null, nodeId: string): 
   if (!n || n.user?.name !== user || (n.tags ?? []).length) return false;
   const keyId = (n.pre_auth_key ?? n.preAuthKey)?.id;
   if (keyId == null) return false;
-  const note = readKeys()[String(keyId)];
-  return !!note && note.user === user && note.kind === 'desktop';
+  const note = allKeys()[String(keyId)];
+  return !!note && note.user === user && note.kind === 'desktop' && Date.now() - Number(note.at) < KEEP_MS;
 }
 
 export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null };

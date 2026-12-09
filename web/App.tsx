@@ -79,7 +79,7 @@ import { getLang, langOf, setLang, t as tr, useLang, type Lang } from "./i18n.ts
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
-import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
+import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
 import { NetworkPage } from "./Network.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
@@ -5689,13 +5689,7 @@ export function App() {
           />
         )}
         {server && <SiteLoginRequests />}
-        {server && macPage?.side === "server" && macPage.pending && (
-          <button type="button" className="logins-warn mac-warn" onClick={() => setMacOpen(true)} data-tip="Your computer · ⇧D">
-            <span className="team-state" />
-            {macPage.pending.hostName ?? macPage.pending.name} waits for your OK to run your tasks
-            <kbd>⇧D</kbd>
-          </button>
-        )}
+        {server && <PendingComputerNotice onOpen={() => setMacOpen(true)} />}
         {mp && brokenLogins > 0 && (
           <button type="button" className="logins-warn" onClick={() => setLoginsOpen(true)} data-tip="Connectors · ⇧L">
             <span className="team-state" />
