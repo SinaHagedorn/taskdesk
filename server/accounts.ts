@@ -553,6 +553,9 @@ export function accountLoginCommand(email: string, method: unknown = 'subscripti
   const e = email.trim().toLowerCase();
   if (e && !/^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]{2,}$/.test(e)) throw new Error('Enter the email address of the Claude account.');
   const hint = e ? ` --email ${shellQuote(e)}` : '';
+  // Every sign-in runs Claude Code: without it, it could only end in "Login did not finish" (a fresh computer).
+  const cli = claudeForSetup();
+  if (!cli || !fs.existsSync(cli)) throw new Error('Claude Code is not installed on this computer yet. Install it first (the welcome tour’s “Install what Taskdesk needs”), then sign in.');
   if (method === 'subscription') return `${shellQuote(KIT)} account add${hint}`;
   // Console (API billing) and SSO: Claude Code's own sign-in with that flag (`claude auth login --help`), by the
   // installed binary's full path, so it runs also when the terminal's PATH lacks it (just installed by the tour).

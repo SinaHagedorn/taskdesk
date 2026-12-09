@@ -89,4 +89,13 @@ test('skips the round while a switch holds the lock', async () => {
   assert.equal(w.calls.length, 0)
 })
 
+test('account add finds Claude Code by its full path (a fresh PATH often lacks ~/.local/bin)', () => {
+  assert.equal(accounts.claudeCli({}, root), 'claude')
+  fs.mkdirSync(path.join(root, '.local/bin'), { recursive: true })
+  fs.writeFileSync(path.join(root, '.local/bin/claude'), '#!/bin/sh\n', { mode: 0o755 })
+  assert.equal(accounts.claudeCli({}, root), path.join(root, '.local/bin/claude'))
+  assert.equal(accounts.claudeCli({ TASKDESK_CLAUDE: '/x/claude' }, root), '/x/claude')
+  assert.match(accounts.CLAUDE_MISSING, /not installed/)
+})
+
 test.after(() => fs.rmSync(root, { recursive: true, force: true }))

@@ -140,17 +140,13 @@ function spawnDetached(cmd, args) {
   }
 }
 
-function openInChrome(url) {
-  if (!/^https?:\/\//.test(url)) return shell.openExternal(url);
-  if (!MAC) {
-    const chrome = platform.findChrome();
-    if (!chrome || !spawnDetached(chrome, [url])) shell.openExternal(url);
-    return;
-  }
-  // Into the own Chrome (default profile), never the Taskdesk Chrome.
-  execFile('open', ['-na', 'Google Chrome', '--args', url], (err) => {
-    if (err) shell.openExternal(url);
-  });
+/**
+ * Every link the app's pages open (target=_blank, window.open, a sign-in page): the person's default browser, on every
+ * platform. It once went into Google Chrome by name (`open -na "Google Chrome"`, Chrome's path elsewhere): on a fresh
+ * computer without Chrome, or a Chrome that was never started, "Open sign-in page" for Claude and GitHub did nothing.
+ */
+function openInBrowser(url) {
+  shell.openExternal(url).catch((err) => console.log('[link] could not open', url, err.message));
 }
 
 // Artifact preview: the page shows claude.ai artifacts in a <webview> with its own persistent session.
@@ -422,7 +418,7 @@ app.on('web-contents-created', (_e, contents) => {
   });
   contents.setWindowOpenHandler(({ url }) => {
     if (AUTH_OK.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, webPreferences: { partition: ARTIFACT_PARTITION } } };
-    openInChrome(url);
+    openInBrowser(url);
     return { action: 'deny' };
   });
 });
@@ -743,7 +739,7 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url === 'taskdesk://private') { openPrivate(); return { action: 'deny' }; }
     if (url.startsWith('taskdesk://private-task?')) { void startPrivateTask(url); return { action: 'deny' }; }
-    openInChrome(url);
+    openInBrowser(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
@@ -779,7 +775,7 @@ function createWindow() {
     }
     if (!sameOrigin(url) && !url.startsWith('data:')) {
       e.preventDefault();
-      openInChrome(url);
+      openInBrowser(url);
     }
   });
   // The service restarted: reconnect instead of showing an error page.
@@ -820,7 +816,7 @@ function createWindow() {
 
 // The private window: the Mac's own Taskdesk service (server/private.ts). Its tasks, chats, memory and connectors stay
 // on this Mac; nothing in it goes to the server. It has no dictation or artifact sign-in (those belong to the main
-// window). Links open in Chrome like everywhere else.
+// window). Links open in the default browser like everywhere else.
 let privateWin = null;
 let privateTimer = null;
 const PRIVATE_ORIGIN = PRIVATE_URL ? new globalThis.URL(PRIVATE_URL).origin : null;
@@ -911,7 +907,7 @@ function openPrivate() {
   taskbarDetails(privateWin);
   privateWin.once('ready-to-show', () => privateWin?.show());
   privateWin.webContents.setWindowOpenHandler(({ url }) => {
-    if (url !== 'taskdesk://private') openInChrome(url);
+    if (url !== 'taskdesk://private') openInBrowser(url);
     return { action: 'deny' };
   });
   privateWin.webContents.on('will-navigate', (e, url) => {
@@ -926,7 +922,7 @@ function openPrivate() {
     } catch {}
     if (origin !== PRIVATE_ORIGIN && !url.startsWith('data:')) {
       e.preventDefault();
-      openInChrome(url);
+      openInBrowser(url);
     }
   });
   privateWin.webContents.on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {

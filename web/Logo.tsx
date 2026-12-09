@@ -21,3 +21,24 @@ export function Logo({ kind, size = 16 }: { kind: string; size?: number }) {
     </svg>
   );
 }
+
+/**
+ * The mascot: the ring-head Bot of the website's launch film (taskdeskdev/website, film/bots-data.js, set "a-ring"),
+ * without the tool it holds there: a round face, the Taskdesk arc as its ring and the green live dot. The ring takes
+ * the text colour (`.mascot-ring`); the eyes blink and the face bobs in CSS (`.mascot` in styles.css).
+ */
+export function MascotFace({ size = 56 }: { size?: number }) {
+  return (
+    <svg className="mascot-face" width={size} height={size} viewBox="20 24 140 140" aria-hidden="true">
+      <circle cx="90" cy="94" r="58" fill="#a7f3d0" />
+      <circle cx="90" cy="94" r="58" fill="none" className="mascot-ring" strokeWidth="13" strokeLinecap="round" strokeDasharray="252.48 111.95" transform="rotate(-112 90 94)" />
+      <g className="mascot-eyes">
+        <rect x="75.6" y="80.25" width="10.8" height="19.5" rx="5.4" fill="#1c1917" />
+        <rect x="109.6" y="80.25" width="10.8" height="19.5" rx="5.4" fill="#1c1917" />
+      </g>
+      <path d="M86 114q6.5 7 13 0" stroke="#1c1917" fill="none" strokeWidth="4" strokeLinecap="round" />
+      <circle cx="36.61" cy="71.34" r="12.5" className="mascot-halo" fill="none" stroke="#4ade80" strokeWidth="3" />
+      <circle cx="36.61" cy="71.34" r="12.5" fill="#4ade80" />
+    </svg>
+  );
+}

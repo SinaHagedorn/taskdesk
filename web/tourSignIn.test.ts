@@ -47,3 +47,9 @@ test('GitHub App sign-in (taskdesk github login): the code and the device page, 
   const later = `${signIn}Signed in as octocat.\n\nNow pick the repositories Taskdesk may work in (all, or only some):\nhttps://github.com/apps/taskdesk-agents/installations/new\n`;
   assert.deepEqual(tourSignIn(later, 'github'), { url, code: 'BE80-FB21', pasteCode: false });
 });
+
+test('Claude: only its OAuth page, never another claude.ai page (an installer link)', () => {
+  assert.equal(tourSignIn('curl -fsSL https://claude.ai/install.sh | bash\n', 'claude'), null);
+  assert.equal(tourSignIn('See https://claude.ai/settings\n', 'claude'), null);
+  assert.equal(tourSignIn('Open https://claude.com/cai/oauth/authorize?x=1\n', 'claude')?.url, 'https://claude.com/cai/oauth/authorize?x=1');
+});

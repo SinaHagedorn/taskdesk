@@ -29,3 +29,13 @@ test('an unknown method or a bad email is refused', () => {
   assert.throws(() => accountLoginCommand('', 'bare'), /sign-in method/);
   assert.throws(() => accountLoginCommand('not an email', 'console'), /email address/);
 });
+
+test('no sign-in before Claude Code is installed (it could only end in "Login did not finish")', () => {
+  process.env.TASKDESK_CLAUDE = path.join(dir, 'missing-claude');
+  try {
+    assert.throws(() => accountLoginCommand('', 'subscription'), /not installed/);
+    assert.throws(() => accountLoginCommand('', 'console'), /not installed/);
+  } finally {
+    process.env.TASKDESK_CLAUDE = fake;
+  }
+});

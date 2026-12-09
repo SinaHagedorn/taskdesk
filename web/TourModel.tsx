@@ -10,6 +10,7 @@ import { TerminalPane, type TermSpec } from './Terminal.tsx';
 import { TourSignIn } from './TourSignIn.tsx';
 import { reserveLoginTab, type BrowserProvider } from './tourSignIn.ts';
 import { AddAccount } from './Team.tsx';
+import { InstallList } from './TourInstall.tsx';
 
 /** Sent by the tour on Enter while the list of models is open. */
 export const TOUR_MODEL_NEXT = 'tour-model-next';
@@ -225,6 +226,8 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
   const c = CHOICES.find((x) => x.id === pick)!;
   // Only Claude needs Claude Code: without it, OpenRouter and local models run on Taskdesk's own agent loop.
   const needsInstall = missingEngine ?? (pick === 'claude' && !claudeInstalled ? 'claude' : null);
+  // A sign-in runs the provider's CLI: never before it is installed (it could only fail, "Login did not finish").
+  const signInBlocked = !server && !!needsInstall;
   return (
     <div className="tm-step">
       <div className="tm-head">
@@ -246,7 +249,10 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
       {needsInstall && !server && (
         <>
           {needsInstall === 'claude' ? (
-            <InstallClaude />
+            <>
+              <p className="tm-note">Claude Code is not on this computer yet. Install it first; the sign-in opens once it is there.</p>
+              <InstallList only={['claude']} onStatus={(st) => st.ready && onConnected()} />
+            </>
           ) : (
             <>
               <p className="tm-note">Install {c.label} on this computer, then return here to sign in.</p>
@@ -260,7 +266,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
         <>
           {!login && !keyForm && (
             <div className="tm-actions">
-              <button type="button" className="btn primary" disabled={busy} onClick={() => void begin(pick)}>
+              <button type="button" className="btn primary" disabled={busy || signInBlocked} title={signInBlocked ? 'Install Claude Code first' : undefined} onClick={() => void begin(pick)}>
                 {pick === 'claude' ? 'Open claude.com' : pick === 'codex' ? 'Sign in with ChatGPT' : 'Sign in with Google'}
               </button>
             </div>
@@ -292,14 +298,14 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
             <div className="tm-actions">
               {pick === 'claude' && (
                 <>
-                  <button type="button" className="btn sm" disabled={busy} onClick={() => void begin('claude', 'console')}>Anthropic Console</button>
-                  <button type="button" className="btn sm" disabled={busy} onClick={() => void begin('claude', 'sso')}>Single sign-on</button>
+                  <button type="button" className="btn sm" disabled={busy || signInBlocked} onClick={() => void begin('claude', 'console')}>Anthropic Console</button>
+                  <button type="button" className="btn sm" disabled={busy || signInBlocked} onClick={() => void begin('claude', 'sso')}>Single sign-on</button>
                 </>
               )}
               {pick === 'codex' && (!server || shared) && (
                 <button type="button" className="btn sm" disabled={busy} onClick={() => { reset(); setKeyForm(true); }}>Use an API key</button>
               )}
-              <button type="button" className="btn sm" disabled={busy || showTerminal} onClick={() => login ? setShowTerminal(true) : void begin(pick, 'subscription', true)}>
+              <button type="button" className="btn sm" disabled={busy || showTerminal || signInBlocked} onClick={() => login ? setShowTerminal(true) : void begin(pick, 'subscription', true)}>
                 Use a terminal
               </button>
             </div>
@@ -358,43 +364,3 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
     </div>
   );
 }
-
-/**
- * Claude Code is missing on this computer (the desktop app brings everything else): one button runs Anthropic's
- * installer in a terminal right here. The tour checks every 3 s and hides this once `claude` is there.
- */
-function InstallClaude() {
-  const [term, setTerm] = useState<TermSpec | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const install = () => {
-    setNote(null);
-    setTerm({ id: '', label: 'Installing Claude Code' });
-    api
-      .installClaude()
-      .then((r) => setTerm({ id: r.terminalId, label: 'Installing Claude Code' }))
-      .catch((e) => {
-        setTerm(null);
-        setNote((e as Error).message);
-      });
-  };
-  return (
-    <div className="tm-note">
-      <p>Install Claude Code on this computer to sign in with Claude.</p>
-      {!term && (
-        <button type="button" className="btn primary" onClick={install}>
-          Install Claude Code
-        </button>
-      )}
-      {term && term.id && (
-        <details className="tm-alternatives">
-          <summary>Show installation progress</summary>
-          <div className="tm-term">
-            <TerminalPane spec={term} onClose={() => setTerm(null)} />
-          </div>
-        </details>
-      )}
-      {note && <p>{note}</p>}
-    </div>
-  );
-}
-

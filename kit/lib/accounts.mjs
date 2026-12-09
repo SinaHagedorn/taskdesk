@@ -43,6 +43,16 @@ const user = () => process.env.USER ?? os.userInfo().username
 /** Environment without the desktop app's session login, so `claude` uses the terminal's own login. */
 const terminalEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE_CODE_|ANTHROPIC_)/.test(k)))
 
+/**
+ * Claude Code itself, by its full path: Anthropic's installer puts it into ~/.local/bin, which a fresh computer's
+ * PATH often lacks (a launchd job, a shell started before the install). By name only as the last resort.
+ */
+export function claudeCli(env = process.env, home = HOME) {
+  if (env.TASKDESK_CLAUDE) return env.TASKDESK_CLAUDE
+  return [path.join(home, '.local/bin/claude'), path.join(home, '.claude/local/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude', '/usr/bin/claude'].find(p => fs.existsSync(p)) ?? 'claude'
+}
+export const CLAUDE_MISSING = 'Claude Code is not installed on this computer. Install it first (the welcome tour does it, or: curl -fsSL https://claude.ai/install.sh | bash), then sign in again.'
+
 const loadIndex = () => ({ active: null, accounts: [], ...readJson(INDEX, {}) })
 const saveIndex = idx => writeJson(INDEX, idx)
 const parse = raw => {
@@ -251,7 +261,9 @@ export async function add({ email } = {}) {
   const before = await saveCurrent()
   if (before) console.log(`Saved ${before}.`)
   console.log('Log in to the other account in your browser…')
-  const r = spawnSync('claude', ['auth', 'login', '--claudeai', ...(email ? ['--email', email] : [])], { stdio: 'inherit', env: terminalEnv() })
+  const r = spawnSync(claudeCli(), ['auth', 'login', '--claudeai', ...(email ? ['--email', email] : [])], { stdio: 'inherit', env: terminalEnv() })
+  // Not there at all (spawn failed): say so, instead of a login that "did not finish".
+  if (r.error?.code === 'ENOENT') throw new Error(CLAUDE_MISSING)
   if (r.status !== 0) throw new Error('Login did not finish.')
   // The new login is fresh, so the profile check always works here.
   const who = await identify(live()?.claudeAiOauth)

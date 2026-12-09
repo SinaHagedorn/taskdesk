@@ -7,7 +7,9 @@
 //   GET  /api/mac-permissions          (Mac) { installed, accessibility, screenRecording }: Cua Driver's own permissions (read-only)
 //   POST /api/mac-permissions/cua      (Mac) opens Cua Driver's guide that walks through both switches
 //   POST /api/github/login             { star? }: the GitHub sign-in in a terminal; star: true stars Taskdesk after it worked
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import type { Router } from './router.ts';
 import { DEMO, json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
@@ -30,7 +32,8 @@ import { modelFor } from './accounts.ts';
 import { claudeConfigured } from '../accounts.ts';
 import { broadcast, createTask, getTask, type Task } from '../store.ts';
 import { STEP_ACTIONS, cleanSteps, computerOn, defaultSteps, isStepId, loadTour, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
-import { modelsReady } from '../modelready.ts';
+import { invalidateClaudeLogin, modelsReady } from '../modelready.ts';
+import { demoStatus, installStatus, startInstall, type InstallId } from '../installer.ts';
 import { claudeBin } from '../runner.ts';
 import { isAdmin } from '../authz.ts';
 import { featuresOf } from '../../web/features.ts';
@@ -183,7 +186,11 @@ async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task:
 //                          |  { action: 'steps', steps: [...] } (the app registers the screens it shows)
 // Each effect runs through the same functions as the app's own buttons; `by` is "agent" when a task's agent calls it.
 const macHere = platform === 'mac' && process.platform === 'darwin';
-const stepsOf = (t: Tour): StepId[] => t.steps?.length ? t.steps : defaultSteps(macHere);
+/** The kit's command for Cua Driver's connector: install.sh's link, else the one on the PATH (the desktop app's own). */
+const kitCommand = () => (fs.existsSync(path.join(os.homedir(), '.local/bin/taskdesk')) ? path.join(os.homedir(), '.local/bin/taskdesk') : 'taskdesk');
+/** Demo mode: when the made-up install started (installer.ts `demoStatus`). */
+let demoInstallAt: number | null = null;
+const stepsOf = (t: Tour): StepId[] => t.steps?.length ? t.steps : defaultSteps(macHere, isServer());
 const tourFinished = () => getSettings().onboardedAt !== null;
 const tourView = (person: string | null) => {
   const t = loadTour(person);
@@ -217,6 +224,13 @@ async function stepEffect(ctx: Ctx, step: StepId, action: StepAction, value: unk
       if (!u) throw new Refused('value: {everyday: boolean, dev: boolean} with at least one true (or "everyday", "dev", "both").', 400);
       saveSettings({ features: featuresOf({ ...getSettings().features, developer: u.dev }) });
       return u;
+    }
+    case 'install': {
+      if (action !== 'done') return value;
+      if (DEMO) return value;
+      const st = installStatus();
+      if (!st.ready) throw new Refused(`Not everything is installed yet (${st.items.filter((i) => i.state !== 'present' && i.state !== 'done').map((i) => i.title).join(', ')}): POST /api/install, then GET /api/install until ready. Or skip this step.`);
+      return st.items.map((i) => i.id);
     }
     case 'model': {
       if (action === 'skip') {
@@ -255,8 +269,8 @@ async function onboardingRoute(ctx: Ctx, body: Record<string, unknown>) {
   const by: Who = body.by === 'agent' ? 'agent' : whoOf(ctx);
   let t = loadTour(person);
   if (body.action === 'steps') {
-    const steps = cleanSteps(body.steps, macHere);
-    if (!steps) throw new Refused(`steps: a list of ${defaultSteps(macHere).join(', ')}`, 400);
+    const steps = cleanSteps(body.steps, macHere, isServer());
+    if (!steps) throw new Refused(`steps: a list of ${defaultSteps(macHere, isServer()).join(', ')}`, 400);
     saveTour(person, { ...t, steps });
     return tourView(person);
   }
@@ -300,6 +314,26 @@ export function register(router: Router) {
       if (method === 'POST') return json(res, 200, await onboardingRoute(ctx, await readBody(req)));
     } catch (e) {
       return json(res, e instanceof Refused ? e.status : 400, { error: (e as Error).message });
+    }
+    return false;
+  });
+  // "Install what Taskdesk needs" (installer.ts): Claude Code, the GitHub CLI and on a Mac Cua Driver, on this computer.
+  //   GET  /api/install   { items: [{id, title, about, state, error?}], running, progress, now, log, ready }
+  //   POST /api/install   { only?: ["claude"] }  starts what is missing (failed ones again); answers the status
+  router.add(async (_ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[0] !== 'api' || parts[1] !== 'install' || parts.length !== 2) return false;
+    if (DEMO) {
+      if (method === 'POST') demoInstallAt ??= Date.now();
+      return json(res, 200, demoStatus(demoInstallAt));
+    }
+    if (isServer()) return json(res, 404, { error: 'On a server its admin installs what Taskdesk needs.' });
+    if (method === 'GET') return json(res, 200, installStatus());
+    if (method === 'POST') {
+      const body = await readBody(req);
+      const only = Array.isArray(body.only) ? body.only.filter((x): x is InstallId => x === 'claude' || x === 'gh' || x === 'cua') : undefined;
+      const st = startInstall({ kit: kitCommand(), only, onChange: () => { invalidateClaudeLogin(); broadcast({ type: 'setup-items' }); } });
+      return json(res, 200, st);
     }
     return false;
   });

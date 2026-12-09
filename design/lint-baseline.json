@@ -128,7 +128,7 @@
     "dialog-raw": 1
   },
   "web/Onboarding.tsx": {
-    "btn-class": 17,
+    "btn-class": 9,
     "svg-inline": 1
   },
   "web/PairPhone.tsx": {
@@ -190,11 +190,8 @@
   "web/Todos.tsx": {
     "btn-class": 7
   },
-  "web/TourGithub.tsx": {
-    "btn-class": 2
-  },
   "web/TourModel.tsx": {
-    "btn-class": 20
+    "btn-class": 19
   },
   "web/TourSignIn.tsx": {
     "btn-class": 3

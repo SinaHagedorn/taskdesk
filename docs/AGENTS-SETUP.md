@@ -118,27 +118,30 @@ POST so the tour shows the step as done by an agent (a task's `api` tool is mark
 ```bash
 td() { curl -s -H 'x-taskdesk: 1' -H 'content-type: application/json' "http://127.0.0.1:5270/api/onboarding" "$@"; }
 td                                                    # steps (open, done, skipped; by person or agent), current, finished, each step's "how"
-td -d '{"step":"hello","action":"done","value":"Alex","by":"agent"}'          # saves the name
-td -d '{"step":"use","action":"done","value":{"everyday":true,"dev":true}}'   # dev turns on Settings › Features › Developer
+curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/install                  # what is installed (Claude Code, GitHub CLI, Cua Driver on a Mac)
+curl -s -H 'x-taskdesk: 1' -X POST http://127.0.0.1:5270/api/install          # installs what is missing; poll GET until "ready"
+td -d '{"step":"install","action":"done"}'    # only when everything is installed (GET /api/install: ready), else 409
 td -d '{"step":"model","action":"done"}'      # only when a model is ready (GET /api/setup: models.ready), else 409
-td -d '{"step":"github","action":"done"}'     # only when `gh` is signed in, else 409
-td -d '{"step":"computer","action":"done","value":"on"}'   # Mac only: computer use on ("off" also skips "access")
+td -d '{"step":"computer","action":"done","value":"on"}'   # Mac only: computer use on, the recommended answer ("off" also skips "access")
 td -d '{"step":"access","action":"done"}'     # Mac only: after the two macOS permissions for Cua Driver
-td -d '{"step":"practice","action":"done"}'
 td -d '{"action":"finish","then":"agent"}'    # ends the tour; with a ready model it starts the setup task
 ```
 
-Skip any step with `"action":"skip"` (model and GitHub then stay on the setup checklist as Later; computer is the
-tour's "Not now": computer use off, no permissions asked), for example:
+The tour is the AI setup only: install, model, and on a Mac computer use. The name, how the person uses Taskdesk,
+GitHub, connectors, the phone and the shortcut practice are the setup agent's, after the tour. The older steps
+(`hello`, `use`, `github`, `practice`) still take a do or skip from older apps, but no new tour shows them.
+
+Skip any step with `"action":"skip"` (install: the model step then offers Claude Code's install alone; model then
+stays on the setup checklist as Later; computer is the tour's "Not now": computer use off, no permissions asked), for example:
 
 ```bash
-for s in hello use model github practice; do td -d "{\"step\":\"$s\",\"action\":\"skip\"}" >/dev/null; done
+for s in install model; do td -d "{\"step\":\"$s\",\"action\":\"skip\"}" >/dev/null; done
 td -d '{"action":"finish","then":"none"}'
 ```
 
-`"action":"reopen"` opens a step again. The steps a computer has: `computer` and `access` only in the desktop app on
-a Mac; the list in `GET /api/onboarding` is the one that counts. Connecting the model and signing in to GitHub stay
-the person's: you only mark them done once they work.
+`"action":"reopen"` opens a step again. The steps a computer has: `install` not on a server, `computer` and `access`
+only in the desktop app on a Mac; the list in `GET /api/onboarding` is the one that counts. Connecting the model
+stays the person's: you only mark it done once it works.
 
 ## 4. What happens next
 

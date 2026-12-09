@@ -376,6 +376,9 @@ export type OnboardingState = {
   task?: string;
   note?: string;
 };
+/** GET /api/install (server/installer.ts): what Taskdesk needs on this computer and how far its install is. */
+export type InstallItem = { id: 'claude' | 'gh' | 'cua'; title: string; about: string; state: 'present' | 'missing' | 'waiting' | 'running' | 'done' | 'failed'; error?: string };
+export type InstallStatus = { items: InstallItem[]; running: boolean; progress: number; now: string; log: string; ready: boolean };
 export type SetupChecklist = { platform: 'mac' | 'server'; items: SetupItemView[]; open: number; agentTask: string | null; setupTask?: string | null };
 
 const rawApi = {
@@ -427,8 +430,9 @@ const rawApi = {
   /** Single computer: forget an account added with setup-token, with its token (a saved login of the kit stays). */
   removeAccount: (email: string) => call('POST', `/api/accounts/${encodeURIComponent(email)}/delete`, {}),
   loginAccount: (email = '', method?: 'subscription' | 'console' | 'sso') => call<{ terminalId: string }>('POST', '/api/accounts/login', { email, method }),
-  /** Computer: Anthropic's installer for Claude Code in a terminal of the app (the welcome tour's model step). */
-  installClaude: () => call<{ terminalId: string }>('POST', '/api/accounts/install-claude', {}),
+  /** Computer: "Install what Taskdesk needs" (server/installer.ts): its state, and the start of what is missing. */
+  installStatus: () => call<InstallStatus>('GET', '/api/install'),
+  install: (only?: InstallItem['id'][]) => call<InstallStatus>('POST', '/api/install', only ? { only } : {}),
   models: () => list<Model>('/api/models', 'model list'),
   places: (fresh = false) => list<Place>(`/api/places${fresh ? '?fresh=1' : ''}`, 'place list'),
   addPlace: (body: { name: string; ssh: string }) => call<Place>('POST', '/api/places', body),
