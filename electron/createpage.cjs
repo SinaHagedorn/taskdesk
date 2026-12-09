@@ -26,6 +26,7 @@ function createPage(model) {
   button.alt { background:transparent; color:var(--ink); border:1px solid var(--line) }
   button:disabled { opacity:.45; cursor:default }
   button:focus-visible, .it:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+  .it:focus-visible { outline-offset:-2px } /* inside the row: the list's rounded box clips an outer ring to one stray line */
   button kbd, .k { font:11px ui-monospace,Menlo,Consolas,monospace; opacity:.65 } button kbd { margin-left:8px }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:14px 0 }
   .fine { font-size:12px; color:var(--muted) }
@@ -47,7 +48,7 @@ function createPage(model) {
   .sum b { font-weight:600 }
   ol.prog { list-style:none; padding:0; margin:16px 0; border:1px solid var(--line); border-radius:10px }
   ol.prog li { padding:8px 12px; border-top:1px solid var(--line) } ol.prog li:first-child { border-top:0 }
-  ol.prog li::before { content:'✓'; color:var(--ok); margin-right:8px } ol.prog li:last-child::before { content:'…'; color:var(--accent) }
+  ol.prog li::before { content:'✓'; color:var(--ok); display:inline-block; width:16px; margin-right:8px } /* one width for ✓ and …: the step texts line up */ ol.prog li:last-child::before { content:'…'; color:var(--accent) }
   #help { position:fixed; inset:0; background:rgba(0,0,0,.35); display:grid; place-items:center }
   #help div { background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:18px 22px; min-width:320px }
   #help table { border-collapse:collapse; font-size:13px } #help td { padding:3px 10px 3px 0 } #help td:first-child { font:12px ui-monospace,Menlo,monospace; color:var(--muted) }
