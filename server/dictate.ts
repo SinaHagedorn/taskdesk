@@ -13,6 +13,14 @@ const VAD = path.join(MODELS, 'ggml-silero-v5.1.2.bin');
 const PORT = Number(process.env.TASKDESK_WHISPER_PORT) || 5279;
 const BIN = ['/opt/homebrew/bin/whisper-server', '/usr/local/bin/whisper-server'].find((p) => fs.existsSync(p));
 
+/**
+ * Threads for whisper-server: 8 at most, never more than the cores there are. More threads than cores make every
+ * run about twice as slow (a 4-core server: 12 s with 4 threads, 25 s with 8 for the same message).
+ */
+export function whisperThreads(cores = os.availableParallelism()): number {
+  return Math.max(1, Math.min(8, Math.floor(cores) || 1));
+}
+
 // Words Whisper gets wrong without a hint. The prompt also sets the style: punctuation, German and English mixed.
 // Add your own names and terms as "words": ["…"] in ~/.taskdesk/dictation.json (read at each service start).
 const BASE_VOCAB =
@@ -276,7 +284,7 @@ function ensure(): Promise<void> {
   if (!BIN || !fs.existsSync(MODEL)) return Promise.reject(new Error('dictation-not-installed'));
   ready = (async () => {
     if (await up()) return; // left over from an earlier service run
-    const args = ['-m', MODEL, '--host', '127.0.0.1', '--port', String(PORT), '-t', '8', '-nf', '--prompt', VOCAB];
+    const args = ['-m', MODEL, '--host', '127.0.0.1', '--port', String(PORT), '-t', String(whisperThreads()), '-nf', '--prompt', VOCAB];
     if (fs.existsSync(VAD)) args.push('--vad', '--vad-model', VAD);
     proc = spawn(BIN, args, { stdio: 'ignore' });
     // Cannot run (permissions, wrong architecture): without a listener the 'error' event would end the service.
