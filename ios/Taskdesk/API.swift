@@ -447,6 +447,9 @@ struct Me: Codable, Equatable {
     var workingChip: Bool // the person's "Working as its own chip" in the task list
     var voice: Bool? // the person's voice input switch (the mic); nil from an older server: on
     var caps: MeCaps? // what the server has set up (server/caps.ts); nil from an older server
+    /// The mic shows: voice input is on and speech to text works on the server (caps.dictation). nil fields (an older
+    /// server) count as yes, as before.
+    var micShown: Bool { voice != false && caps?.dictation != false }
 }
 
 /// What the server has set up (server/caps.ts). A missing field means an older server: show as before.
@@ -454,6 +457,7 @@ struct MeCaps: Codable, Equatable {
     var vault: Bool? // protected connectors are configured (TASKDESK_VAULT_*_CLIENT_ID)
     var logins: Bool? // website logins from 1Password are set up for this person
     var bots: Bool? // Bots are on for this person (TASKDESK_BOTS)
+    var dictation: Bool? // speech to text works here (whisper.cpp or a cloud key); false: no mic anywhere
 }
 
 /// One Bot with its stats (`GET /api/bots`, server bots.ts `BotStats`): a task with a job, a level and wake-ups.

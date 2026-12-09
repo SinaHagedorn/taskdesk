@@ -47,7 +47,13 @@ import SwiftUI
         ctx.touchIDAuthenticationAllowableReuseDuration = 10
         do {
             try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Open your Taskdesk vaults")
-        } catch { return }
+        } catch {
+            // Cancelled by the person: nothing to say. Anything else (no passcode, biometry locked) must show, or the
+            // button looks dead.
+            let code = (error as? LAError)?.code
+            if code != .userCancel && code != .systemCancel && code != .appCancel { self.error = error.localizedDescription }
+            return
+        }
         var out: [String: (String, P256.KeyAgreement.PrivateKey)] = [:]
         var problems: [String] = []
         for v in page.vaults {
@@ -113,6 +119,7 @@ import SwiftUI
         guard let api, let page else { return false }
         let id = item?.id ?? PwCrypto.newId()
         var fields: [String: Any] = [:]
+        error = nil
         do {
             for (f, val) in values {
                 let was = item.flatMap { value(v, $0, f) } ?? ""
@@ -152,6 +159,8 @@ import SwiftUI
         guard let api else { return }
         var body: [String: Any] = ["vault": v.slug, "level": level]
         if PwLevel.rank(level) < PwLevel.rank(v.level) {
+            // Less protected needs the vault's key: open the vaults first instead of failing quietly.
+            if opened[v.slug] == nil { await unlock() }
             guard let token = opened[v.slug]?.token else { error = "Open the vaults with \(Biometry.name) first: only this phone can make a vault less protected."; return }
             body["token"] = token
         }
@@ -240,6 +249,8 @@ struct PwVaultView: View {
 
     var body: some View {
         List {
+            // Errors of this page (level, delete, Face ID) show here: the list page's error line is out of sight.
+            if let e = s.error { Section { Text(e).foregroundStyle(.red).font(.subheadline) } }
             if let v = vault {
                 Section {
                     Picker(selection: Binding(get: { v.level }, set: { l in Task { await s.setLevel(store.api, vault: v, level: l) } })) {
@@ -273,10 +284,16 @@ struct PwVaultView: View {
         .onAppear { s.appeared() }
         .onDisappear { s.disappeared() }
         .toolbar {
-            if s.unlocked { Button { adding = true } label: { Image(systemName: "plus") } }
+            // Shut: a Face ID button instead of nothing, so opening (and then adding) is one tap here.
+            if s.unlocked {
+                Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("New login")
+            } else {
+                Button { Task { await s.unlock() } } label: { Image(systemName: Biometry.name == "Touch ID" ? "touchid" : "faceid") }
+                    .accessibilityLabel("Open with \(Biometry.name)")
+            }
         }
-        .sheet(item: $editing) { it in if let v = vault { PwItemEditor(s: s, vault: v, item: it) } }
-        .sheet(isPresented: $adding) { if let v = vault { PwItemEditor(s: s, vault: v, item: nil) } }
+        .sheet(item: $editing) { it in if let v = vault { PwItemEditor(s: s, vault: v, item: it).environmentObject(store) } }
+        .sheet(isPresented: $adding) { if let v = vault { PwItemEditor(s: s, vault: v, item: nil).environmentObject(store) } }
     }
 }
 
@@ -294,12 +311,15 @@ struct PwItemEditor: View {
     @State private var notes = ""
     @State private var show = false
     @State private var loaded = false
+    @State private var copied = false
 
     private var canRead: Bool { s.unlocked }
 
     var body: some View {
         NavigationStack {
             Form {
+                // Save and Face ID errors show here too: the vault page's error line is under this sheet.
+                if let e = s.error { Section { Text(e).foregroundStyle(.red).font(.subheadline) } }
                 Section {
                     TextField("Title", text: $title)
                     if item?.kind == "passkey" { LabeledContent("Website", value: url) } else {
@@ -318,7 +338,8 @@ struct PwItemEditor: View {
                         HStack {
                             if show { TextField("Password", text: $password).textInputAutocapitalization(.never).autocorrectionDisabled().font(.body.monospaced()) } else { SecureField("Password", text: $password) }
                             Button { show.toggle() } label: { Image(systemName: show ? "eye.slash" : "eye") }.buttonStyle(.borderless)
-                            Button { UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: password]], options: [.expirationDate: Date().addingTimeInterval(90), .localOnly: true]) } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.borderless)
+                            Button { PwCopy.copy(password) { copied = $0 } } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
+                                .buttonStyle(.borderless).accessibilityLabel(copied ? "Copied" : "Copy password")
                         }
                         Button("Generate a strong password") { password = PwCrypto.generate(); show = true }
                         if let sp = try? PwTotp.spec(otp) { PwLiveCode(spec: sp) }
@@ -354,6 +375,7 @@ struct PwItemEditor: View {
             .onAppear {
                 guard !loaded else { return }
                 loaded = true
+                s.error = nil
                 title = item?.title ?? ""
                 url = item?.urls.first ?? ""
                 fill()
@@ -376,14 +398,15 @@ extension PwItemEditor {
 /// The current one-time code with the seconds left; a tap copies it (expires from the clipboard in 90 s).
 struct PwLiveCode: View {
     let spec: PwTotp.Spec
+    @State private var copied = false
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { t in
             let code = PwTotp.code(spec, at: t.date)
             let left = spec.period - Int(t.date.timeIntervalSince1970) % spec.period
             Button {
-                UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: code]], options: [.expirationDate: Date().addingTimeInterval(90), .localOnly: true])
+                PwCopy.copy(code) { copied = $0 }
             } label: {
-                LabeledContent("Code now") {
+                LabeledContent(copied ? "Copied" : "Code now") {
                     HStack(spacing: 8) {
                         Text(PwLiveCode.spaced(code)).font(.title3.monospaced().weight(.semibold)).foregroundStyle(.primary)
                         Text("\(left)s").font(.caption.monospacedDigit()).foregroundStyle(left <= 5 ? .red : .secondary)
@@ -394,6 +417,21 @@ struct PwLiveCode: View {
         }
     }
     static func spaced(_ c: String) -> String { let h = (c.count + 1) / 2; return "\(c.prefix(h)) \(c.dropFirst(h))" }
+}
+
+/// Copies a secret for 90 s, this phone only, with a tap the person feels and a short "Copied": a silent copy button
+/// looks like a dead tap.
+enum PwCopy {
+    @MainActor static func copy(_ text: String, shown: @escaping @MainActor (Bool) -> Void) {
+        guard !text.isEmpty else { return }
+        UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: text]], options: [.expirationDate: Date().addingTimeInterval(90), .localOnly: true])
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        shown(true)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            shown(false)
+        }
+    }
 }
 
 /// A list row's code: dots while the vaults are shut, the live code once open.

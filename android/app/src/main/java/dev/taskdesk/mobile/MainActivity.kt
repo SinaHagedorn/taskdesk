@@ -240,7 +240,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 val media = remember(pairing) { MediaLoader(pairing?.let { Api(it) }, cacheDir) }
-                val voiceOn = me?.voice != false
+                val voiceOn = me?.micShown != false
                 val names = providers.associate { it.id to it.name.ifBlank { it.id } }
                 // Every link of a message follows Settings › Behavior › Open links (LinkOpening), like the iPhone's root openURL.
                 val links = remember { object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) = LinkOpening.open(this@MainActivity, uri) } }

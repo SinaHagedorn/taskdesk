@@ -124,7 +124,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['L, then 1 – 9', `Open a link in ${linkTarget()}`],
     ...(isServerMode() ? [['L, then ⌥↵', 'Choose again where the link opens'] as [string, string]] : []),
     ...(isServerMode() ? [['Click a link', 'Choose where it opens; ⌥-click asks again, ⌘-click opens it on this device'] as [string, string]] : []),
-    ['V', 'Artifact preview'],
+    ['V', 'Preview'],
     ['⇧V', 'Preview: full screen (Esc goes back)'],
     ['Drag a divider', 'Column width; double-click resets; ← → when focused'],
     ['P', 'Pick an element in the preview (desktop app)'],
@@ -198,7 +198,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
           <input className="help-filter" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter" aria-label="Filter the keys" spellCheck={false} />
           <CloseButton onClose={onClose} />
         </div>
-        <div className="help-body">
+        <div className="help-body" role="region" tabIndex={0} aria-label="All keys">
           {shown.length === 0 && <p className="dialog-lede">No key matches “{q}”.</p>}
           <table>
             <tbody>

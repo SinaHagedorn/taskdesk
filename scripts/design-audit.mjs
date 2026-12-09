@@ -2,7 +2,7 @@
 // design-audit: the running app checked against the design system, page by page (docs/design-system.md).
 //
 // It starts a throwaway Taskdesk (its own data folder and port, never the service's sockets) on the built web UI
-// (`pnpm build` first), opens every page in four views (desktop and phone width, light and dark) in headless Chrome
+// (`pnpm build` first), opens every page and state (STATES) in five views (desktop and phone width, light and dark, and a 760 px window) in headless Chrome
 // (scripts/headless.mjs) and reports per page and view:
 //
 //   off-token-color   a text, background or border color that is no token (rgb compared; alpha from color-mix is fine)
@@ -10,6 +10,7 @@
 //   off-token-radius  a corner radius outside the --radius-* scale (0, circles and pills are fine)
 //   overflow-x        the page scrolls sideways, or an element sticks out of the window
 //   js-error          an uncaught error on the page
+//   state-missing     a state's click found nothing (the state no longer opens: fix STATES)
 //   axe:<rule>        an accessibility rule of axe-core (WCAG 2.2 AA: contrast, names, target size, ARIA, …)
 //
 // Counts per page, view and rule are kept in design/audit-baseline.json, like the design lint: up fails (new drift),
@@ -43,9 +44,24 @@ export const PAGES = [
   ...['general', 'behavior', 'care', 'features', 'accounts', 'usage', 'memory', 'folders', 'connectors', 'passwords', 'places'].map(s => [`settings-${s}`, `#/settings/${s}`]),
 ]
 
+/**
+ * States: a page after a few steps, for what only shows after a key or a click (dialogs, the palette, a search, an
+ * open checklist item). Each step: { key, mods } a key press, { click } a CSS selector, { type } text into the focus.
+ */
+export const STATES = [
+  ['palette', '#/', [{ key: 'k', mods: ['meta'] }]],
+  ['help', '#/', [{ key: '?', mods: ['shift'] }]],
+  ['accounts', '#/', [{ key: 'A', mods: ['shift'] }]],
+  ['places', '#/', [{ key: 'P', mods: ['shift'] }]],
+  ['settings-search', '#/settings/general', [{ click: '.settings-search input' }, { type: 'features' }]],
+  ['design-setup-open', '#/design', [{ click: '.dg-rail .sr-head' }]],
+]
+
 export const VIEWS = [
   { id: 'desktop-light', width: 1280, height: 900, dark: false },
   { id: 'desktop-dark', width: 1280, height: 900, dark: true },
+  // The desktop app's window made narrow (next to Chrome), where the sidebar and the chat share 760 px.
+  { id: 'window-light', width: 760, height: 860, dark: false },
   { id: 'phone-light', width: 420, height: 860, dark: false },
   { id: 'phone-dark', width: 420, height: 860, dark: true },
 ]
@@ -177,12 +193,18 @@ export async function runAudit({ only = null, shots = null } = {}) {
   try {
     for (const view of VIEWS) {
       const page = await newPage(browser, { width: view.width, height: view.height, dark: view.dark })
-      for (const [id, hash] of PAGES) {
+      for (const [id, hash, steps = []] of [...PAGES, ...STATES]) {
         if (only && !only.includes(id)) continue
+        const at = (rule, el, detail) => findings.push({ page: id, view: view.id, rule, el, detail })
         page.errors.length = 0
         // A query per page: a full load each time (a hash change alone keeps the last page's state and fires no load).
         await page.goto(`${td.url}/?audit=${id}${hash}`, { wait: 900 })
-        const at = (rule, el, detail) => findings.push({ page: id, view: view.id, rule, el, detail })
+        for (const st of steps) {
+          if (st.key) await page.key(st.key, st.mods)
+          else if (st.type) await page.type(st.type)
+          else if (st.click && !(await page.eval(sel => { const el = document.querySelector(sel); el?.focus?.(); el?.click(); return !!el }, st.click))) at('state-missing', st.click, 'nothing to click')
+          await new Promise(r => setTimeout(r, 350))
+        }
         for (const f of await page.eval(pageChecks, names)) at(f.rule, f.el, f.detail)
         await page.addScript(axe)
         const res = await page.eval(async tags => {
@@ -249,7 +271,7 @@ async function main(argv) {
     console.log(`design-audit: baseline written, ${findings.length} findings.`)
   } else {
     const baseline = fs.existsSync(bpath) ? JSON.parse(fs.readFileSync(bpath, 'utf8')) : {}
-    const keys = only ? new Set(PAGES.filter(([id]) => only.includes(id)).flatMap(([id]) => VIEWS.map(v => `${id}/${v.id}`))) : null
+    const keys = only ? new Set([...PAGES, ...STATES].filter(([id]) => only.includes(id)).flatMap(([id]) => VIEWS.map(v => `${id}/${v.id}`))) : null
     const { up, down } = compareCounts(counts, baseline, keys)
     if (up.length) {
       console.error('design-audit: new design or access problems (docs/design-system.md):\n')

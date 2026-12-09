@@ -31,7 +31,8 @@
 #   WITH_LIMITS=1       scripts/server/limits.sh: memory ceilings for Taskdesk, the agents, Docker and each person
 #   WITH_AUTO_REBOOT=1  scripts/server/auto-reboot.sh: reboots for updates in a quiet window, never while agents work
 #   WITH_BACKUP=1       scripts/server/backup.sh: daily restic backup to a bucket (configured in /etc/taskdesk/backup.env)
-#   WITH_DICTATION=1    whisper.cpp for the iPhone app's dictation (below)
+# Speech to text is on by default (WITH_DICTATION=0 skips it): whisper.cpp built from a pinned release and its model,
+# checked by SHA-256, so the mic in every app works without any key. A cloud key in the env file is an optional upgrade.
 # Always on (CPU_PRIORITY=0 skips it): scripts/server/cpu.sh, CPU and disk weights so the app stays quick while agents
 # build and test.
 # Browser exits (VPN or proxy for the server browser only) are added one by one: scripts/server/browser-exit.sh.
@@ -94,6 +95,9 @@ apt_get() {
     return "$rc"
   done
 }
+# apt-get update that retries a package mirror in the middle of a sync and then goes on with the lists from before
+# (scripts/server/apt-update.sh): one mirror out of sync must not stop every server update.
+apt_update() { wait_apt; "$ROOT/scripts/server/apt-update.sh" -o DPkg::Lock::Timeout="$APT_LOCK_WAIT"; }
 
 step "Checking this server"
 [ "$(id -u)" = 0 ] || fail "Run it as root: sudo $0"
@@ -156,7 +160,7 @@ if [ "${WITH_HARDEN:-0}" = 1 ]; then
 fi
 
 step "System packages"
-apt_get update -qq
+apt_update
 apt_get install -y -qq ca-certificates curl gnupg git jq rsync sudo unzip build-essential python3 ffmpeg procps qrencode xvfb xdotool >/dev/null
 ok "git, curl, jq, rsync, build tools, ffmpeg, qrencode"
 
@@ -166,7 +170,7 @@ if ! node_ok; then
   install -d -m 0755 /etc/apt/keyrings
   curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
   echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_$NODE_MAJOR.x nodistro main" >/etc/apt/sources.list.d/nodesource.list
-  apt_get update -qq
+  apt_update
   apt_get install -y -qq nodejs >/dev/null
 fi
 node_ok || fail "Node $(node -v 2>/dev/null) is too old: Taskdesk needs 22.18 or newer."
@@ -182,7 +186,7 @@ if ! have gh; then
   curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg
   chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
   echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" >/etc/apt/sources.list.d/github-cli.list
-  apt_get update -qq
+  apt_update
   apt_get install -y -qq gh >/dev/null
 fi
 ok "$(gh --version | head -1)"
@@ -205,7 +209,7 @@ elif ! have docker; then
   curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
   chmod a+r /etc/apt/keyrings/docker.asc
   echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME:-noble} stable" >/etc/apt/sources.list.d/docker.list
-  apt_get update -qq
+  apt_update
   apt_get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin >/dev/null
   systemd_up && systemctl enable --now docker >/dev/null 2>&1 || true
   ok "$(docker --version)"
@@ -274,7 +278,7 @@ TASKDESK_PUBLIC_HOSTS=
 # TASKDESK_BROWSER_EXITS=careful=http://127.0.0.1:25346
 # TASKDESK_BROWSER_TZ=Europe/Berlin
 # TASKDESK_BROWSER_LANG=de-DE
-# Dictation in the cloud (OpenAI speech to text; faster than whisper.cpp on a server CPU):
+# Speech to text works without a key (whisper.cpp on this server). Faster and better with OpenAI's speech to text:
 # TASKDESK_SECRET_OPENAI_KEY=
 # Protected connectors (sign-in only on the iPhone; SETUP.md "Protected connectors"):
 # TASKDESK_VAULT_GOOGLE_CLIENT_ID=
@@ -383,8 +387,18 @@ else
   chown -h "$USER_NAME:$USER_NAME" "$SKILL"
   (cd "$APP/skills/ui-walkthrough" && as_user npm install --silent --no-audit --no-fund)
 fi
-wait_apt
-(cd "$APP/skills/ui-walkthrough" && npx --yes playwright install-deps chromium >/dev/null)
+# Playwright runs its own `apt-get update`, so a package mirror in the middle of a sync fails it too: try again, and
+# keep the system libraries of an earlier install when it still fails.
+deps_ok=0
+for try in 1 2 3 4; do
+  wait_apt
+  if (cd "$APP/skills/ui-walkthrough" && npx --yes playwright install-deps chromium >/dev/null); then deps_ok=1; break; fi
+  [ "$try" -lt 4 ] && { warn "Playwright's system libraries: apt failed (a package mirror out of sync?), try $((try + 1)) of 4 in 30s"; sleep 30; }
+done
+if [ "$deps_ok" != 1 ]; then
+  compgen -G "$HOME_DIR/.cache/ms-playwright/chromium-*" >/dev/null || fail "Playwright's system libraries could not be installed (see above)"
+  warn "Playwright's system libraries not updated this time: the ones from the last install stay"
+fi
 (cd "$APP/skills/ui-walkthrough" && as_user npx --yes playwright install chromium >/dev/null)
 ok "Playwright Chromium and its system libraries"
 
@@ -435,27 +449,52 @@ if [ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && [ "$(cat /pr
   apparmor_parser -r "$AA" && ok "AppArmor: Chrome may use its sandbox ($AA)" || warn "AppArmor profile $AA did not load: the server browser falls back to no sandbox only if you set TASKDESK_BROWSER_SANDBOX=0"
 fi
 
-step "Dictation (optional)"
-if [ "${WITH_DICTATION:-0}" != 1 ]; then
-  warn "skipped (WITH_DICTATION=1 builds whisper.cpp for the iPhone app's dictation; about 1 GB with the model)"
+step "Speech to text"
+# whisper.cpp from a pinned release (tag and its commit, out for months) and the models at a fixed Hugging Face revision,
+# each checked by SHA-256 (CLAUDE.md, supply chain). whisper-server in /usr/local/bin, the models in the user's ~/.taskdesk.
+# server/dictate.ts finds both; the mic then shows in every app. About 600 MB on disk; the model loads only while used.
+WHISPER_TAG=v1.9.5
+WHISPER_COMMIT=d1be6fde11ac6e0407606b4e42fe72d34add8037
+HF_WHISPER="https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1"
+HF_VAD="https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b"
+WHISPER_MODEL=ggml-large-v3-turbo-q5_0.bin
+WHISPER_MODEL_SHA=394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2
+VAD_MODEL=ggml-silero-v5.1.2.bin
+VAD_MODEL_SHA=29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf
+# One model file: download to .part, check, then move into place (a bad or cut download never stays).
+fetch_model() { # <url> <file> <sha256>
+  local dir="$HOME_DIR/.taskdesk/models"
+  if [ -f "$dir/$2" ] && echo "$3  $dir/$2" | sha256sum -c --status; then return 0; fi
+  as_user curl -fsSL --retry 3 -o "$dir/$2.part" "$1" || { rm -f "$dir/$2.part"; return 1; }
+  if ! echo "$3  $dir/$2.part" | sha256sum -c --status; then rm -f "$dir/$2.part"; warn "$2: checksum does not match, not used"; return 1; fi
+  mv "$dir/$2.part" "$dir/$2"
+}
+if [ "${WITH_DICTATION:-1}" = 0 ]; then
+  warn "skipped (WITH_DICTATION=0); the apps hide the mic unless a cloud key is set"
+elif [ "$(df -Pm "$HOME_DIR" | awk 'NR==2{print $4}')" -lt 2048 ]; then
+  warn "skipped: under 2 GB free disk (the model needs about 600 MB); the apps hide the mic until an update finds room"
 else
-  # whisper.cpp from source (no Ubuntu package): whisper-server in /usr/local/bin, the models in the user's ~/.taskdesk.
-  if [ ! -x /usr/local/bin/whisper-server ]; then
+  STT_OK=1
+  if [ ! -x /usr/local/bin/whisper-server ] || [ "$(cat /usr/local/lib/taskdesk-whisper.commit 2>/dev/null)" != "$WHISPER_COMMIT" ]; then
     apt_get install -y -qq cmake >/dev/null
     WDIR="$(mktemp -d)"
-    git clone -q --depth 1 --branch "${WHISPER_TAG:-v1.9.5}" https://github.com/ggml-org/whisper.cpp "$WDIR/w"
-    cmake -S "$WDIR/w" -B "$WDIR/w/build" -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF -DBUILD_SHARED_LIBS=OFF >/dev/null
-    cmake --build "$WDIR/w/build" -j "$(nproc)" --target whisper-server >/dev/null
-    install -m 0755 "$WDIR/w/build/bin/whisper-server" /usr/local/bin/whisper-server
+    if git clone -q --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp "$WDIR/w" \
+      && [ "$(git -C "$WDIR/w" rev-parse HEAD)" = "$WHISPER_COMMIT" ] \
+      && cmake -S "$WDIR/w" -B "$WDIR/w/build" -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF -DBUILD_SHARED_LIBS=OFF >/dev/null \
+      && cmake --build "$WDIR/w/build" -j "$(nproc)" --target whisper-server >/dev/null; then
+      install -m 0755 "$WDIR/w/build/bin/whisper-server" /usr/local/bin/whisper-server
+      install -d /usr/local/lib && echo "$WHISPER_COMMIT" >/usr/local/lib/taskdesk-whisper.commit
+    else
+      STT_OK=0
+      warn "whisper.cpp $WHISPER_TAG did not build (or its commit is not $WHISPER_COMMIT); local speech to text stays off"
+    fi
     rm -rf "$WDIR"
   fi
-  M="$HOME_DIR/.taskdesk/models"
-  install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$HOME_DIR/.taskdesk" "$M"
-  HF="https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
-  [ -f "$M/ggml-large-v3-turbo-q5_0.bin" ] || as_user bash -c "curl -fsL -o '$M/w.part' '$HF/ggml-large-v3-turbo-q5_0.bin' && mv '$M/w.part' '$M/ggml-large-v3-turbo-q5_0.bin'"
-  [ -f "$M/ggml-silero-v5.1.2.bin" ] || as_user bash -c "curl -fsL -o '$M/s.part' https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin && mv '$M/s.part' '$M/ggml-silero-v5.1.2.bin'"
-  grep -q '^TASKDESK_DICTATION=' "$ENV_FILE" || echo 'TASKDESK_DICTATION=1' >>"$ENV_FILE"
-  ok "whisper-server and the large-v3-turbo model (TASKDESK_DICTATION=1)"
+  install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$HOME_DIR/.taskdesk" "$HOME_DIR/.taskdesk/models"
+  fetch_model "$HF_WHISPER/$WHISPER_MODEL" "$WHISPER_MODEL" "$WHISPER_MODEL_SHA" || { STT_OK=0; warn "the speech model did not download; the next update tries again"; }
+  fetch_model "$HF_VAD/$VAD_MODEL" "$VAD_MODEL" "$VAD_MODEL_SHA" || warn "the voice detector did not download (speech to text works without it)"
+  # Older installs wrote TASKDESK_DICTATION=1 into the env file; it is the default now. A 0 an admin set stays.
+  if [ "$STT_OK" = 1 ]; then ok "whisper.cpp $WHISPER_TAG and the large-v3-turbo model: speech to text works without a key"; fi
 fi
 
 if [ "${WITH_LIMITS:-0}" = 1 ]; then

@@ -31,8 +31,11 @@ go into its PR.
 ## Design lint
 
 `pnpm design:check` (CI, job "Typecheck, test, build") reads web, iOS and Android and fails on new raw colors,
-font sizes, radii, z-index values, fixed inline styles, inline `<svg>` outside `web/icons.tsx`, own dialogs and
-`var(--…)` names that no file defines. Today's findings are in `design/lint-baseline.json`; the counts may only go
+font sizes, radii, z-index values, fixed inline styles, inline `<svg>` outside `web/icons.tsx`, own dialogs,
+`var(--…)` names that no file defines, and one-off parts: a `<button>` with a class of its own (`button-raw`), a
+hand-written class of a part that has a component (`part-class`, today `badge` → `<Badge>`), `all: unset`
+(`css-unset`), a selector given a rule a second time outside `@media` (`selector-dup`; `.a, .b { … }` lists are fine),
+and every rule in `web/styles.css` (`styles-rule`: that file only shrinks, new CSS goes into `web/css/`). Today's findings are in `design/lint-baseline.json`; the counts may only go
 down: after a fix run `node scripts/design-lint.mjs --update`. `--list` prints every finding. A value that must
 stay gets `design-lint: allow <reason>` on its line. Rules and tests: `scripts/design-lint.mjs`.
 
@@ -40,7 +43,11 @@ stay gets `design-lint: allow <reason>` on its line. Rules and tests: `scripts/d
 
 `pnpm build && pnpm design:audit` opens every main page (the gallery `#/design`, the task list, To-dos, Later,
 Scheduled, Bots, Hire a Bot and the Settings sections) on a test instance with demo data in headless Chrome, at desktop
-and phone width, light and dark, and checks what the static lint cannot see:
+width (light and dark), the desktop app's narrow window (760 px) and phone width (light and dark). It also opens
+states that only show after a key or a click (`STATES` in `scripts/design-audit.mjs`: ⌘K, ?, ⇧A, ⇧P, a settings
+search, an open setup item), and the gallery's "Notices in place" shows the floating parts (toast, update panel, setup
+checklist) with long texts in the page, so their wrapping is checked at every width. A new dialog or floating part
+goes into one of the two. It checks what the static lint cannot see:
 
 - axe-core (WCAG 2.2 AA): contrast, names of buttons and fields, roles;
 - colors, font sizes and radii on screen that are no token value;

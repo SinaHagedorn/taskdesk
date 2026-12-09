@@ -1062,10 +1062,8 @@ function cmd(id) {
 }
 // A single key (H, E, …) is handled by the page, so the menu only names it in the label. A real accelerator
 // would fire on macOS also while the person types in the reply box (registerAccelerator: false works only on Linux and Windows).
-const item = (label, id, accelerator, local = false) => {
-  const key = platform.accel(accelerator);
-  return local ? { label: `${label} (${key})`, click: () => cmd(id) } : { label, accelerator: key, click: () => cmd(id) };
-};
+const item = (label, id, accelerator, local = false) =>
+  local ? { label: `${label} (${platform.keyLabel(accelerator)})`, click: () => cmd(id) } : { label, accelerator: platform.accel(accelerator), click: () => cmd(id) };
 
 // "Run on your computer" on Windows and Linux (computeragent.cjs): this app is the computer's end of the server's
 // channel while it shows a server. The Mac's local service does this on a Mac (server/macagent.ts).
@@ -1130,22 +1128,22 @@ let upd = null;
 function updateLabel() {
   const s = upd?.state();
   const v = upd?.version();
-  if (s === 'ready') return `Restart to Update${v ? ` to ${v}` : ''} (⇧U)`;
+  if (s === 'ready') return `Restart to Update${v ? ` to ${v}` : ''} (${platform.keyLabel('Shift+U')})`;
   if (s === 'checking') return 'Checking for Updates…';
   if (s === 'downloading') return `Downloading${v ? ` ${v}` : ''}…`;
-  if (s === 'available') return `Download Taskdesk${v ? ` ${v}` : ''}… (⇧U)`;
-  return 'Update Now (⇧U)';
+  if (s === 'available') return `Download Taskdesk${v ? ` ${v}` : ''}… (${platform.keyLabel('Shift+U')})`;
+  return `Update Now (${platform.keyLabel('Shift+U')})`;
 }
 
 function menu() {
   // Windows, Linux: no app menu; its items go into File and Help (Exit, About), as Windows apps have them.
   const appItems = [
     item('Settings…', 'settings', 'Cmd+,'),
-    item('Switch Claude Account…', 'account', 'Shift+A', true),
-    item('WhatsApp…', 'whatsapp', 'Shift+H', true),
-    // Every task on this computer moves to the server before the lid closes (server/closing.ts). Only while the
-    // window shows a server (a Mac's own local service has no tasks elsewhere to move); the page's key is ⇧D, then C.
-    ...(MAC && !PRIVATE_URL ? [] : [{ label: 'I\'m Closing My Computer… (⇧D, C)', click: () => cmd('closing-computer') }]),
+    item('AI Models and Providers…', 'account', 'Shift+A', true),
+    item('Connectors…', 'connectors', 'Shift+M', true),
+    // The computer's own page and "I'm closing my computer" (server/closing.ts) only while the window shows a server:
+    // a Mac's own local service has no server to run on or tasks elsewhere to move. The page's keys are ⇧D and ⇧D, then C.
+    ...(MAC && !PRIVATE_URL ? [] : [item('Your Computer…', 'mac', 'Shift+D', true), item('I\'m Closing My Computer…', 'closing-computer', 'Shift+D, C', true)]),
   ];
   const template = [
     ...(MAC ? [] : [{
@@ -1159,7 +1157,6 @@ function menu() {
         { label: 'Change Server…', click: () => changeServer() },
         { label: 'Set Up a New Server…', click: () => openSetup(null) },
         ...(computer ? [{ label: computerLabel(), enabled: false }, ...(computer.grants().size ? [{ label: 'Ask Again for Every Task', click: () => (computer.forgetGrants(), menu()) }] : [])] : []),
-        { type: 'separator' },
         ...(upd && upd.state() !== 'off' ? [{ type: 'separator' }, { label: updateLabel(), click: () => updateNow() }] : []),
         { type: 'separator' },
         { role: 'quit', label: WIN ? 'Exit' : 'Quit' },
@@ -1169,10 +1166,9 @@ function menu() {
       label: 'Taskdesk',
       submenu: [
         { role: 'about' },
-        { label: 'Update Now (⇧U)', click: () => updateNow() },
+        { label: `Update Now (${platform.keyLabel('Shift+U')})`, click: () => updateNow() },
         { type: 'separator' },
         ...appItems,
-        item('Keyboard Shortcuts', 'help', '?', true),
         { type: 'separator' },
         { role: 'hide' },
         { role: 'hideOthers' },
@@ -1195,13 +1191,20 @@ function menu() {
     {
       label: 'Task',
       submenu: [
-        item('Reply', 'reply', 'R', true),
+        // The same names and keys as ⌘K (commands in web/App.tsx).
+        item('Write a Reply', 'reply', 'Enter', true),
+        item('Ask a Question', 'ask-side', 'Q', true),
         item('Remind Me…', 'remind', 'H', true),
         item('Remove Reminder', 'unremind'),
         item('Archive / Unarchive', 'archive', 'E', true),
+        item('Undo', 'undo', 'Z', true),
         { type: 'separator' },
         item('Stop Agent', 'stop', 'X', true),
+        item('Rewind…', 'rewind', 'Shift+R', true),
         item('End Workflow', 'unschedule'),
+        { type: 'separator' },
+        item('Model…', 'model'),
+        item('Run On…', 'place', 'Shift+P', true),
         { type: 'separator' },
         item('Open a Link…', 'links', 'L', true),
         item('Terminal in Task Folder', 'terminal', 'T', true),
@@ -1221,13 +1224,15 @@ function menu() {
         item('Next Task', 'next', 'J', true),
         item('Previous Task', 'prev', 'K', true),
         item('Search Tasks', 'search', '/', true),
+        { type: 'separator' },
+        item('To-dos', 'todos', 'G T', true),
       ],
     },
     {
       label: 'View',
       submenu: [
         item('Details Panel', 'panel', 'Cmd+\\'),
-        item('Artifact Preview', 'artifact', 'V', true),
+        item('Preview', 'artifact', 'V', true),
         { label: 'Dictation', submenu: dict ? dict.menu() : [] },
         { type: 'separator' },
         { role: 'reload' },
@@ -1241,8 +1246,7 @@ function menu() {
     {
       label: 'Window',
       submenu: [
-        ...(PRIVATE_URL ? [{ label: 'Private Sessions (Only This Computer)', accelerator: 'Alt+Cmd+P', click: () => openPrivate() }] : []),
-        { type: 'separator' },
+        ...(PRIVATE_URL ? [{ label: 'Private Sessions (Only This Computer)', accelerator: 'Alt+Cmd+P', click: () => openPrivate() }, { type: 'separator' }] : []),
         { role: 'minimize' },
         { role: 'close' },
       ],

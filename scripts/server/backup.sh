@@ -39,7 +39,7 @@ ENVF="$ETC/backup.env"
 PASSF="$ETC/restic.pass"
 
 step "restic"
-if have restic; then ok "$(restic version | cut -d' ' -f1-2)"; else run apt-get update -qq </dev/null; apt_install restic openssl </dev/null; fi
+if have restic; then ok "$(restic version | cut -d' ' -f1-2)"; else run "$APT_UPDATE" </dev/null; apt_install restic openssl </dev/null; fi
 
 step "Settings and password"
 [ -d "$ETC" ] || run install -d -o root -g root -m 0700 "$ETC"

@@ -8,6 +8,9 @@ import { I } from "./icons.tsx";
 import { Badge, Button, Dialog, Icon, IconButton, Kbd, Select, Spinner, Switch, type IconName } from "./ui.tsx";
 import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS } from "./ui/classes.ts";
 import { groupTokens, type TokenRow } from "./designsystem.ts";
+import { SetupRail } from "./SetupChecklist.tsx";
+import { Toast } from "./Toast.tsx";
+import { UpdatePanel } from "./UpdateProgress.tsx";
 
 const groups = groupTokens();
 const ICONS = Object.keys(I).filter((k) => typeof (I as Record<string, unknown>)[k] === "function").sort() as IconName[];
@@ -220,6 +223,17 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
             </div>
           </Dialog>
         )}
+      </Section>
+
+      <Section id="live" title="Notices in place" note="The app's floating parts with long texts, so the design audit checks how they wrap at every width.">
+        <div className="dg-live">
+          <Toast toast={{ text: "Archived “Connect the Google account of the team and check the shared calendars”", undo: true, next: "x" }} onUndo={() => {}} onOpen={() => {}} onNext={() => {}} />
+          <UpdatePanel feed={{ where: "server", phase: "installing", message: "Installing ff3862f again (the last install did not finish before the restart)." }} startedAt={Date.now()} onClose={() => {}} />
+          <UpdatePanel feed={{ where: "server", phase: "failed", message: "pnpm install failed: ERR_PNPM_OUTDATED_LOCKFILE Cannot install with frozen-lockfile because pnpm-lock.yaml is not up to date" }} startedAt={Date.now()} onClose={() => {}} onRetry={() => {}} />
+          <div className="dg-rail">
+            <SetupRail onOpenSection={() => false} onTerminal={() => {}} flash={() => {}} />
+          </div>
+        </div>
       </Section>
 
       <Section id="icons" title={`Icons (${ICONS.length})`} note="web/icons.tsx. Use them by name: <Icon name=… />.">

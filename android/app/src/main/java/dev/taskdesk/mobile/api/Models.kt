@@ -224,7 +224,11 @@ data class ChatEvent(
     /** This server has the incognito box (server/incognito.ts): New task offers the Incognito switch. */
     val incognito: Boolean? = null,
 ) {
-    @Serializable data class Caps(val bots: Boolean? = null)
+    /** `dictation`: speech to text works on the server (whisper.cpp or a cloud key); false: no mic anywhere. */
+    @Serializable data class Caps(val bots: Boolean? = null, val dictation: Boolean? = null)
+
+    /** The mic shows: voice input is on and speech to text works on the server. null (an older server): yes, as before. */
+    val micShown: Boolean get() = voice != false && caps?.dictation != false
 }
 
 /** One model of a provider (GET /api/models). */

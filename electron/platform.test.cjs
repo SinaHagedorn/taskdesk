@@ -53,3 +53,13 @@ test('macOS-only app calls stay behind a Mac check (app.isActive threw in the ma
   }
   assert.deepEqual(bad, []);
 });
+
+test('keyLabel: symbols on the Mac, words elsewhere', () => {
+  const { keyLabel } = require('./platform.cjs');
+  assert.equal(keyLabel('Shift+A', 'darwin'), '⇧A');
+  assert.equal(keyLabel('Shift+D, C', 'darwin'), '⇧D, C');
+  assert.equal(keyLabel('Enter', 'darwin'), '↵');
+  assert.equal(keyLabel('Cmd+K', 'win32'), 'Ctrl+K');
+  assert.equal(keyLabel('Shift+A', 'linux'), 'Shift+A');
+  assert.equal(keyLabel('G T', 'darwin'), 'G T');
+});

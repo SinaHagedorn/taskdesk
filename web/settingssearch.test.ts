@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { catalogEntries, markParts, searchSettings, settingsRows, SETTINGS_INDEX, type SearchCtx } from "./settingssearch.ts";
+import { catalogEntries, hitWhere, markParts, searchSettings, settingsRows, SETTINGS_INDEX, type SearchCtx } from "./settingssearch.ts";
 import type { SettingsId } from "./Settings.tsx";
 
 const SECTIONS: { id: SettingsId; label: string }[] = [
@@ -94,4 +94,12 @@ test("every fixed label of a settings row in web/ is in the index", () => {
 
 test("a word inside another word of the other words does not count (voice ≠ invoices)", () => {
   assert.ok(!searchSettings("voice", rows).some((h) => h.label === "Stripe"));
+});
+
+test("a hit's place names each part once", () => {
+  assert.equal(hitWhere({ isSection: false, sectionLabel: "Features", group: "Features", label: "Passwords" }), "Features");
+  assert.equal(hitWhere({ isSection: false, sectionLabel: "Passwords", group: "Passwords", label: "Your vaults" }), "Passwords");
+  assert.equal(hitWhere({ isSection: false, sectionLabel: "Passwords", group: "More", label: "Cards" }), "Passwords › More");
+  assert.equal(hitWhere({ isSection: false, sectionLabel: "General", group: "Updates", label: "Updates" }), "General");
+  assert.equal(hitWhere({ isSection: true, sectionLabel: "Care", label: "Care" }), "Section");
 });
