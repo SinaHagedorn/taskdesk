@@ -454,7 +454,7 @@ final class Panel: NSObject {
     secondary.title = v.secondary
     secondaryAction = v.secondary == "Later" ? "later" : "cancel"
     secondary.sizeToFit()
-    var right = Logic.panelW - 16
+    var right = CGFloat(Logic.panelW) - 16
     if let p = v.primary {
       primary.isHidden = false
       primary.title = p
