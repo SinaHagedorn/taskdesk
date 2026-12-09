@@ -1,0 +1,85 @@
+// The Mac's end of the channel when the local service starts before the app knows a server (first setup: the
+// service runs, then the person joins a server in the app). It must look again and connect once one is saved,
+// without a restart of the service.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-macwait-'));
+const data = path.join(dir, 'data');
+fs.mkdirSync(data, { recursive: true });
+process.env.TASKDESK_DATA = data;
+process.env.HOME = dir;
+delete process.env.TASKDESK_MAC_CHANNEL_URL;
+delete process.env.TASKDESK_MAC_CHANNEL;
+
+const agent = await import('./macagent.ts');
+
+const until = async (fn: () => boolean, what: string, ms = 5_000) => {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error(`timed out: ${what}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+};
+
+// A server end that only counts the channel's connection attempts.
+const sock = path.join(dir, 'serve.sock');
+let upgrades = 0;
+const server = http.createServer((_q, r) => r.end());
+server.on('upgrade', (_req, socket) => {
+  upgrades++;
+  socket.destroy();
+});
+await new Promise<void>((r) => server.listen(sock, r));
+
+after(() => {
+  agent.stopMacAgent();
+  server.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a service that started without a server connects once the app saved one, without a restart', async () => {
+  agent._setServerWait(50);
+  agent.startMacAgent();
+  assert.equal(agent.macAgentStatus().server, null);
+  assert.equal(agent.macAgentStatus().state, 'off');
+  // Still nothing a few rounds later: it keeps looking quietly.
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(agent.macAgentStatus().state, 'off');
+  assert.equal(upgrades, 0);
+
+  // The app saves (joins) a server.
+  process.env.TASKDESK_MAC_CHANNEL_URL = `ws+unix://${sock}:`;
+  await until(() => upgrades > 0, 'the channel connects to the new server');
+  assert.equal(agent.macAgentStatus().server, `ws+unix://${sock}:`);
+});
+
+test('stopMacAgent ends the wait for a server', async () => {
+  agent.stopMacAgent();
+  delete process.env.TASKDESK_MAC_CHANNEL_URL;
+  agent._setServerWait(30);
+  agent.startMacAgent();
+  agent.stopMacAgent();
+  const before = upgrades;
+  process.env.TASKDESK_MAC_CHANNEL_URL = `ws+unix://${sock}:`;
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(upgrades, before);
+  assert.equal(agent.macAgentStatus().state, 'off');
+});
+
+test('the channel switched off on purpose does not keep looking', async () => {
+  delete process.env.TASKDESK_MAC_CHANNEL_URL;
+  process.env.TASKDESK_MAC_CHANNEL = 'off';
+  agent._setServerWait(30);
+  agent.startMacAgent();
+  const before = upgrades;
+  delete process.env.TASKDESK_MAC_CHANNEL;
+  process.env.TASKDESK_MAC_CHANNEL_URL = `ws+unix://${sock}:`;
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(upgrades, before);
+  agent.stopMacAgent();
+});

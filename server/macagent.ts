@@ -185,13 +185,31 @@ let stopped = false;
 let retry = 2_000;
 let timer: NodeJS.Timeout | null = null;
 
+/** How often the agent looks for a server while none is known yet. */
+let waitMs = 5_000;
+/** Tests: look for a server sooner. */
+export function _setServerWait(ms: number) {
+  waitMs = ms;
+}
+
 export function startMacAgent() {
+  stopped = false;
+  if (timer) clearTimeout(timer);
+  timer = null;
   const server = channelServer();
   status.server = server;
-  if (!server) return;
+  if (!server) {
+    // The service often starts before the app saves or joins a server (first setup): look again until it has one.
+    // The channel switched off on purpose (TASKDESK_MAC_CHANNEL=off) stays off.
+    if (process.env.TASKDESK_MAC_CHANNEL === 'off') return;
+    timer = setTimeout(() => {
+      if (!stopped) startMacAgent();
+    }, waitMs);
+    timer.unref();
+    return;
+  }
   // A mark from before this start is old: this start already loaded what it was for.
   fs.rmSync(restartMark(), { force: true });
-  stopped = false;
   connect(server);
 }
 
