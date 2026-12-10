@@ -127,7 +127,7 @@ import { HireBot, type BuildExtra } from "./HireBot.tsx";
 import { Badge, Button, CloseX, Dot, Empty, IconButton, Segmented } from "./ui.tsx";
 import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
-import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
+import { parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
 import { catalogEntries, searchSettings, settingsRows } from "./settingssearch.ts";
 import { BrowserNotify, WebPushRow, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { MemoryPage } from "./Memory.tsx";
@@ -498,9 +498,6 @@ export function App() {
     store.set("settings-beside", on ? "1" : "0");
     setSettingsBesidePref(on);
   }, []);
-  const setSettingsBesideRef = useRef(setSettingsBeside);
-  const setSettingsRef = useRef(setSettings);
-  setSettingsRef.current = setSettings;
   const accounts = settings === "accounts";
   const setAccounts = useMemo(() => opener("accounts"), []); // eslint-disable-line react-hooks/exhaustive-deps
   const connectors = settings === "connectors";
@@ -2123,7 +2120,8 @@ export function App() {
           // `from`: the task whose agent asked (server/tools.ts `ui`).
           const from = String(msg.from ?? "");
           if (from && from !== selectedRef.current) {
-            if (msg.action === "open_artifact" && msg.taskId && msg.url && !String(msg.url).startsWith("#/settings")) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: msg.url });
+            // Taskdesk's own Settings (`#/settings/<section>`) waits there too and opens when the person comes to it.
+            if (msg.action === "open_artifact" && msg.taskId && msg.url) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: msg.url });
             else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
             if (["select_task", "open_artifact", "open_browser"].includes(msg.action)) {
               const title = tasksRef.current.find((t) => t.id === from)?.title;
@@ -2144,17 +2142,9 @@ export function App() {
             if (!other || agentTarget(target, selectedRef.current)) setSelected(target);
             else flashRef.current(tr("This task points you to “{title}”", { title: other.title }), { open: target });
           }
-          else if (msg.action === "open_artifact" && typeof msg.url === "string" && msg.url.startsWith("#/settings")) {
-            // Taskdesk's own Settings (`#/settings/<section>`): beside the chat, so the person reads the task while
-            // they change it. Only for the open task (checked above).
-            const r = parseRoute(msg.url);
-            if (r.page === "settings") {
-              setSettingsBesideRef.current(true);
-              setSettingsRef.current(r.section as SettingsId);
-            }
-          }
           else if (msg.action === "open_artifact" && msg.taskId && msg.url) {
-            // The preview shows: the docked server browser would hide it.
+            // The preview shows: the docked server browser would hide it. Taskdesk's own Settings (`#/settings/<section>`)
+            // is kept the same way and opens beside the chat (the effect after `kept`), so it waits in its task too.
             // A preview for another task waits there: the open task stays open (web/stayput.ts).
             setPreviewFor(msg.taskId, { label: msg.label ?? "", url: msg.url });
             const show = agentTarget(String(msg.taskId), selectedRef.current);
@@ -3123,8 +3113,19 @@ export function App() {
     return () => window.removeEventListener("taskdesk:artifact", on);
   }, [task, setPreviewFor]);
   const kept = task ? previews[task.id] : undefined;
-  const preview = kept && !kept.closed ? kept : undefined;
+  const preview = kept && !kept.closed && !settingsSection(kept.url) ? kept : undefined;
   const closedPreview = kept?.closed ? kept : undefined;
+  // Taskdesk's own Settings asked for by the agent (`ui` open_artifact "#/settings/<section>", issue #1127): kept like
+  // a page, so it waits in its task until the person opens that task, and the Preview chip and V open it again after
+  // a close; it opens as Settings beside the chat, never as a page in the preview.
+  useEffect(() => {
+    const section = task && kept && !kept.closed && !creating ? settingsSection(kept.url) : null;
+    if (!task || !section) return;
+    setSettingsBeside(true);
+    setSettings(section as SettingsId);
+    setPreviews((p) => (p[task.id] ? { ...p, [task.id]: { ...p[task.id], closed: true } } : p));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id, kept, creating]);
   // Docked mode (wide screen with a mouse): the pane stays right of the chat on every task and on New task, also
   // where the task has no tab of its own (then it shows the active tab). Full screen (phone, Expand) handles the keys itself.
   const browserDockMode = !!browserOpen && server && browserDock && dockable;
@@ -6269,7 +6270,7 @@ export function App() {
         )}
       </main>
 
-      {Object.entries(previews).filter(([, link]) => !link.closed).map(([id, link]) => (
+      {Object.entries(previews).filter(([, link]) => !link.closed && !settingsSection(link.url)).map(([id, link]) => (
         <ArtifactPane
           key={id}
           taskId={id}
