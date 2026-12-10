@@ -397,19 +397,17 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           // Not under Needs input while the orchestrator decides (no flicker, no push for a card it answers itself).
           deciding: true,
         }) as AskEv;
-        // The orchestrator decides now, inside the call: an answer goes straight back to the agent. Never for a card
-        // with a Mac command: only the person approves what runs on their Mac.
+        // The orchestrator decides now, inside the call: an answer goes straight back to the agent. Only for an open
+        // question it may know the answer to (orchestratorMayAnswer); a choice card always waits for the person.
         let answer: string | null = null;
         try {
-          // Nor for an approval card (only the person's passkey answers it) a card of several questions or a next-step box (for the person).
-          // Nor in an Inbox conversation's session: its card is the person's decision on their own message (inbox.ts).
-          answer = ev.commands.some((c) => c.where === 'mac') || approval || ev.more || ev.offer || getTask(taskId)?.channel === 'inbox' ? null : await orchestrate(taskId, 'ask');
+          answer = orchestratorMayAnswer(ev, getTask(taskId)?.channel) ? await orchestrate(taskId, 'ask') : null;
         } finally {
           if (!answer) patchEvent(taskId, ev.id, { deciding: false });
         }
         if (answer) {
           patchEvent(taskId, ev.id, { answered: true, deciding: false });
-          return text(`${n} is not needed for this. The orchestrator answers:\n${answer}\nContinue the task.`);
+          return text(`${n} is not needed for this. The orchestrator answers (not ${n}: they did not see this card, so never tell them or anyone that they approved or chose it):\n${answer}\nContinue the task.`);
         }
         outcome().ask = ev;
         updateTask(taskId, { status: 'input', pending: 'ask' });
@@ -1081,6 +1079,21 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
 const norm = (q: string) => q.toLowerCase().replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
 
 /** The open cards a quoted question means: the exact one, else those it starts (cut quotes end with "…"). */
+/**
+ * Whether the orchestrator may answer an ask_user card in the person's place. Only an open question without a choice
+ * (the answer may be in the task text, the repo's rules or the person's memory). Never:
+ * - a choice card (two or more options): the agent offers the person a decision, and an answer from the orchestrator
+ *   would show the card as answered, its options no longer clickable, while the person never picked (issue #1218);
+ * - a card with a command for the person's computer: only the person approves what runs there;
+ * - an approval card (only the person's passkey answers it), a card of several questions or a next-step box;
+ * - a card in an Inbox conversation's session: it is the person's decision on their own message (inbox.ts).
+ */
+export function orchestratorMayAnswer(card: { options: { kind?: string }[]; commands: { where?: string }[]; approval?: unknown; more?: unknown[]; offer?: boolean }, channel?: string): boolean {
+  if (card.options.filter((o) => o.kind !== 'remind').length >= 2) return false;
+  if (card.commands.some((c) => c.where === 'mac')) return false;
+  return !card.approval && !card.more?.length && !card.offer && channel !== 'inbox';
+}
+
 /** An open card asks the same: the same question and the same option labels (spaces and case aside). */
 export function sameCard(a: { question: string; options?: { label: string }[] }, question: string, labels: string[]): boolean {
   const norm = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase();
