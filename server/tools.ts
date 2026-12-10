@@ -481,7 +481,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
               kind: z
                 .enum(['here', 'new', 'remind'])
                 .describe(
-                  `"here": you do it in this session (it continues with \`reply\`). "new": archive this task and start a new task in the same folder with \`prompt\` (for a separate topic); when ${n} keeps follow-ups in the same task (their setting), it becomes a "here" step with \`prompt\` as its message. "remind": the task waits on someone outside (a support ticket, a review, a reply): the click hides it until \`at\`, then it comes back to ${n}, or you go on with \`reply\` (e.g. "Check the Telnyx ticket again").`,
+                  `"here": you do it in this session (it continues with \`reply\`). "new": archive this task and start a new task in the same folder with \`prompt\` (for a separate topic); when ${n} keeps follow-ups in the same task (their setting), it becomes a "here" step with \`prompt\` as its message. "remind": something you (the agent) can do or check once the time is right (follow up on a ticket, re-check a build, wait for a reply): the click hides the task until \`at\` and wakes you up with \`reply\` (e.g. "Check the Telnyx ticket again"), or brings it back to ${n} if \`reply\` is omitted. Never use "remind" for something only ${n} can do — put that in \`open_todos\` with a \`due\` date.`,
                 ),
               reply: z.string().optional().describe('kind "here": the message you get when clicked; default: the label. kind "remind": the message you get when the reminder is due; leave it out to only bring the task back'),
               prompt: z.string().optional().describe('kind "new": the full prompt of the new task. It must stand on its own: background, files, links, what done means.'),
@@ -499,14 +499,14 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
               z.object({
                 text: z.string().describe('The to-do, one short line'),
                 group: z.string().optional().describe(`The name of one of ${n}'s to-do groups that fits (${todoGroupsHelp(task0)})`),
-                due: z.string().optional().describe('When it is due, local time: "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM" (a deadline only, no made-up dates)'),
+                due: z.string().optional().describe('When to act on it, local time: today ("YYYY-MM-DD") if actionable right now, or the future date/time ("YYYY-MM-DD" or "YYYY-MM-DDTHH:MM") if only doable later (e.g. a form opens next Monday, a call next week)'),
               }),
             ]),
           )
           .max(10)
           .optional()
           .describe(
-            `Everything left that only ${n} can do (a form in their account, a key, a decision, a check on a device), one short line each. They show as a checklist on the card and stay on ${n}'s to-do list (across tasks) until ticked, also after Archive. Never list what you can do yourself. Give each the \`group\` that fits it (${todoGroupsHelp(task0)}); leave it out only when none fits.`,
+            `Everything left that only ${n} can do — whether now or in the future (a form in their account, a key, a decision, a check on a device, a call next week), one short line each. Set \`due\` to today ("YYYY-MM-DD") if actionable right now, or to the future date/time ("YYYY-MM-DD" or "YYYY-MM-DDTHH:MM") if only doable later. They show as a checklist on the card and stay on ${n}'s to-do list (across tasks) until ticked, also after Archive. Never list what you can do yourself (use a "remind" next step if you should check or act on it later). Give each the \`group\` that fits it (${todoGroupsHelp(task0)}); leave it out only when none fits.`,
           ),
       },
       async (args) => {

@@ -100,10 +100,17 @@ test('whereToWork: a PC or a Linux computer stops after the computer, with no Ma
     assert.doesNotMatch(w, /browser_mac|cua_mac/);
   }
 });
-
 test('#1334: agentAppend tells the agent that chat text is only for the person, never internal notes or tool narration', () => {
   const text = agentAppend('Ann');
   assert.match(text, /Chat text is only for Ann: every text block you write outside a tool call shows straight in Ann's chat/);
   assert.match(text, /Never write notes to yourself, internal instructions, or tool-call narration/);
   assert.match(text, /Monitor/);
+});
+
+test('agentAppend: to-dos are for human-only work with a due date, reminders are for agent follow-ups', () => {
+  const t = agentAppend('Ann');
+  assert.match(t, /To-do or reminder: split by who does it, not when\./);
+  assert.match(t, /reminder.*something \*\*you\*\* \(the agent\) can do or check once the time is right/i);
+  assert.match(t, /to-do.*something \*\*only Ann\*\* can do, whether now or later/i);
+  assert.match(t, /use its `due` date for \*when\* — today \(`YYYY-MM-DD`\) if actionable right now, or that future date\/time/i);
 });
