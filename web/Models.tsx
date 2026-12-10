@@ -1,7 +1,8 @@
-// Model picker for every provider: grouped by provider, with search and a typed model id (any OpenRouter or local model).
+// Models and providers for every picker (the picker itself is web/ModelPicker.tsx): the cached lists, labels and the
+// default for new tasks.
 import { Logo } from './Logo.tsx';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, type EngineCaps, type Model, type ProviderStatus, type Task } from './api.ts';
+import { useEffect, useState } from 'react';
+import { api, logoKey, type EngineCaps, type Model, type ProviderStatus, type Task } from './api.ts';
 import {
   AUTO_PICK,
   formatModelName,
@@ -11,132 +12,15 @@ import {
   type ModelPick,
   type SavedDefault,
 } from './defaultModel.ts';
-import { I } from './icons.tsx';
 import { getLang, translate, useT } from './i18n.ts';
-import { Empty } from './ui.tsx';
 
 export type Pick = ModelPick;
 export { AUTO_PICK, isAutoPick };
 
-const key = (p: Pick) => `${p.provider}\u0000${p.model}`;
-const AUTO_ROW = { provider: 'auto', id: 'auto', label: 'Automatic', typed: false }; // i18n-ignore: translated where shown
 
 /** "Opus 5.5", "qwen3-coder · OpenRouter": what a task runs on, short. */
 export function modelName(models: Model[], providers: ProviderStatus[], p: Pick) {
   return formatModelName(models, providers, p);
-}
-
-export function ModelPicker({
-  models,
-  providers,
-  current,
-  onPick,
-  onClose,
-  only,
-  auto,
-  className = 'pick right',
-}: {
-  models: Model[];
-  providers: ProviderStatus[];
-  current: Pick;
-  onPick: (p: Pick) => void;
-  onClose: () => void;
-  /** Show only this provider. */
-  only?: string;
-  /** Offer "Automatic" first (New task, New tasks use). */
-  auto?: boolean;
-  className?: string;
-}) {
-  const tr = useT();
-  const [q, setQ] = useState('');
-  const [active, setActive] = useState(0);
-  const listRef = useRef<HTMLDivElement>(null);
-  const name = (id: string) => providers.find((p) => p.id === id)?.name ?? id;
-  const ready = (id: string) => providers.find((p) => p.id === id)?.ready !== false;
-
-  const rows = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    const list = models.filter((m) => (!only || m.provider === only) && (!needle || `${m.label} ${m.id} ${name(m.provider)}`.toLowerCase().includes(needle)));
-    // Only the first models of a big list (OpenRouter has hundreds) until the person searches.
-    const per = new Map<string, number>();
-    const shown = needle ? list.slice(0, 80) : list.filter((m) => (per.set(m.provider, (per.get(m.provider) ?? 0) + 1), per.get(m.provider)! <= (only ? 60 : 8)));
-    // Every provider as an equal (vendors.ts): ready ones first, then by name; the service lists Claude first.
-    const rank = (id: string) => (ready(id) ? 0 : 1);
-    shown.sort((x, y) => rank(x.provider) - rank(y.provider) || name(x.provider).localeCompare(name(y.provider)));
-    // A typed id the lists do not have: use it on the provider in view (or the one of the current model).
-    const target = only ?? (current.provider && current.provider !== 'claude' ? current.provider : providers.find((p) => p.id !== 'claude')?.id);
-    const typed =
-      q.trim() && target && target !== 'claude' && !models.some((m) => m.provider === target && m.id === q.trim()) && /^[\w.:/@-]+$/.test(q.trim())
-        ? [{ provider: target, id: q.trim(), label: tr('Use “{id}”', { id: q.trim() }), typed: true }]
-        : [];
-    const listed = [...(auto && !only && (!needle || 'automatic auto'.includes(needle)) ? [AUTO_ROW] : []), ...shown.map((m) => ({ ...m, typed: false }))];
-    // The typed id first only when the lists have nothing like it.
-    return listed.length ? [...listed, ...typed] : typed;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [models, providers, q, only, auto, current.provider, tr]);
-
-  useEffect(() => {
-    const i = rows.findIndex((r) => key({ provider: r.provider, model: r.id }) === key(current));
-    setActive(q ? 0 : Math.max(0, i));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, rows.length]);
-  useEffect(() => {
-    listRef.current?.querySelector('.pick-row.on')?.scrollIntoView({ block: 'nearest' });
-  }, [active]);
-
-  let last = '';
-  return (
-    <div className={className} role="dialog" aria-label={tr('Choose a model')} onMouseDown={(e) => e.stopPropagation()}>
-      <input
-        autoFocus
-        className="pick-search"
-        placeholder={only && only !== 'claude' ? tr('Search models, or type a model id') : tr('Search models')}
-        value={q}
-        spellCheck={false}
-        onChange={(e) => setQ(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') setActive((a) => Math.min(rows.length - 1, a + 1));
-          else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
-          else if (e.key === 'Enter') {
-            const r = rows[active];
-            if (r) onPick({ provider: r.provider, model: r.id });
-          } else if (e.key === 'Escape') onClose();
-          else return;
-          e.preventDefault();
-          e.stopPropagation();
-          e.nativeEvent.stopImmediatePropagation();
-        }}
-      />
-      <div className="pick-list" ref={listRef}>
-        {rows.length === 0 && <Empty>{tr('No model matches.')}</Empty>}
-        {rows.map((r, i) => {
-          const head = !only && !r.typed && r.provider !== 'auto' && r.provider !== last ? name(r.provider) : null;
-          if (!r.typed) last = r.provider;
-          return (
-            <div key={`${r.typed ? 't' : ''}${r.provider}/${r.id}`}>
-              {head && (
-                <div className="pick-section">
-                  {(() => { const kind = providers.find((x) => x.id === r.provider)?.kind ?? (r.provider === 'claude' ? 'claude' : undefined); return kind ? <Logo kind={kind} size={13} /> : null; })()}
-                  {head}
-                  {!ready(r.provider) && <span className="pick-warn"> · {tr('not ready')}</span>}
-                </div>
-              )}
-              <button type="button" className={`pick-row ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => onPick({ provider: r.provider, model: r.id })}>
-                <span className="pick-name">{r.provider === 'auto' ? tr(r.label) : r.label}</span>
-                {r.provider === 'auto' && <span className="pick-path">{tr('Your subscriptions, strong or fast model per task')}</span>}
-                {!r.typed && r.label !== r.id && r.id && r.provider !== 'claude' && r.provider !== 'auto' && <span className="pick-path">{r.id}</span>}
-                {key({ provider: r.provider, model: r.id }) === key(current) && (
-                  <span className="pick-check">
-                    <I.check />
-                  </span>
-                )}
-              </button>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
 }
 
 // Models and providers, loaded once for NewSession, the chat, the panel and the footer (refresh() after a change).
@@ -264,7 +148,11 @@ export function useModels() {
     providers: cache.providers,
     use: cache.use,
     loaded: cache.loaded,
-    providerKind: (id?: string) => cache.providers.find((p) => p.id === (id || 'claude'))?.kind ?? (saved && saved.use.provider === (id || 'claude') ? saved.providerKind : undefined),
+    /** The provider's logo key (api.ts logoKey: its kind, an ACP agent's own id). */
+    providerKind: (id?: string): string | undefined => {
+      const p = cache.providers.find((x) => x.id === (id || 'claude'));
+      return p ? logoKey(p) : saved && saved.use.provider === (id || 'claude') ? saved.providerKind : undefined;
+    },
     label: (p: Pick) => formatModelName(cache.models, cache.providers, p, saved),
     taskLabel: (t: { provider?: string; model: string; route?: { pick: string } | null }) => {
       const name = formatModelName(cache.models, cache.providers, { provider: t.provider || 'claude', model: t.model }, saved);

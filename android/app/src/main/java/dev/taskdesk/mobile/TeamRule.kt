@@ -24,7 +24,12 @@ data class Viewer(val person: String?, val admin: Boolean = false, val multiplay
 }
 
 /** Mine or Everyone (web/team.ts `Who`, the iPhone's `Store.Who`). Every app start opens on Mine. */
-enum class Who(val label: String) { MINE("Mine"), ALL("Everyone") }
+enum class Who(private val en: String) {
+    MINE("Mine"), ALL("Everyone"); // i18n-ignore (English keys; `label` translates)
+
+    /** The filter's name in the app's language. */
+    val label: String get() = tr(en)
+}
 
 /**
  * Whose task is whose on a shared server: the rules of web/team.ts (`isMine`, `filterTasks`) and web/view.ts

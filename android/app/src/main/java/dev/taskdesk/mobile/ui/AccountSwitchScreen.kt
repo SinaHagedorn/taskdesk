@@ -36,6 +36,7 @@ import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.reloginAccount
 import dev.taskdesk.mobile.api.switchAccount
 import dev.taskdesk.mobile.vault.Note
+import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.launch
 
 /**
@@ -75,17 +76,17 @@ fun AccountSwitchScreen(api: Api, login: Boolean?, offline: Boolean, onSwitched:
         busy = id
         scope.launch {
             runCatching { api.reloginAccount(id) }
-                .onSuccess { note = Note(true, "Taskdesk signs ${a.title} in again by itself; its own task shows how it goes."); error = null }
+                .onSuccess { note = Note(true, tr("Taskdesk signs {name} in again by itself; its own task shows how it goes.", "name" to a.title)); error = null }
                 .onFailure { error = it.message }
             busy = null
         }
     }
 
     val shown = AccountRules.shown(accounts.orEmpty())
-    Page(if (login == true) "Sign in again" else "Switch account", onBack) {
+    Page(if (login == true) tr("Sign in again") else tr("Switch account"), onBack) {
         item {
             Text(
-                if (login != null) AccountRules.lede(login) else "Put an account first for new tasks. Tasks that wait on a usage limit go on with it.",
+                if (login != null) AccountRules.lede(login) else tr("Put an account first for new tasks. Tasks that wait on a usage limit go on with it."),
                 style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).widthIn(max = 640.dp),
             )
         }
@@ -93,7 +94,7 @@ fun AccountSwitchScreen(api: Api, login: Boolean?, offline: Boolean, onSwitched:
         error?.let { e -> item { Text(e, color = p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) } }
         when {
             accounts == null && error == null -> item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
-            accounts != null && shown.isEmpty() -> item { Foot("No Claude account yet.") }
+            accounts != null && shown.isEmpty() -> item { Foot(tr("No Claude account yet.")) }
         }
         shown.forEach { a ->
             item(key = a.id ?: a.email) {
@@ -112,7 +113,7 @@ fun AccountSwitchScreen(api: Api, login: Boolean?, offline: Boolean, onSwitched:
             OutlinedButton(
                 onClick = { checking = true; scope.launch { load(true); checking = false } },
                 enabled = !checking && !offline, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            ) { Text(if (checking) "Checking…" else "Check the accounts now") }
+            ) { Text(if (checking) tr("Checking…") else tr("Check the accounts now")) }
         }
     }
 }
@@ -136,22 +137,22 @@ private fun AccountCard(a: AccountUsage, onUse: (() -> Unit)?, onRelogin: (() ->
         }
         val problem = a.problem
         if (problem != null && (state == "problem" || state == "rejected")) Text(problem, style = MaterialTheme.typography.bodySmall, color = p.danger)
-        else if (state == "rejected") Text("Claude rejected its token. Sign it in again on the computer.", style = MaterialTheme.typography.bodySmall, color = p.danger)
-        if (state == "limited") a.limitedUntil?.let { Text("Usable again ${RemindTimes.text(it.toLong())}", style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
+        else if (state == "rejected") Text(tr("Claude rejected its token. Sign it in again on the computer."), style = MaterialTheme.typography.bodySmall, color = p.danger)
+        if (state == "limited") a.limitedUntil?.let { Text(tr("Usable again {when}", "when" to RemindTimes.text(it.toLong())), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
         val u = a.usage
         if (u?.noFiveHour == true) {
-            Bar("Week", u.sevenDay)
-            Text("Claude reports no 5-hour limit", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+            Bar(tr("Week"), u.sevenDay)
+            Text(tr("Claude reports no 5-hour limit"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
         } else {
-            Bar("5 hours", u?.fiveHour)
-            Bar("Week", u?.sevenDay)
+            Bar(tr("5 hours"), u?.fiveHour)
+            Bar(tr("Week"), u?.sevenDay)
         }
         if (onUse != null || onRelogin != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
             onRelogin?.let { r ->
-                if (onUse == null) Button(onClick = r, enabled = enabled) { Text("Sign in again") }
-                else OutlinedButton(onClick = r, enabled = enabled) { Text("Sign in again") }
+                if (onUse == null) Button(onClick = r, enabled = enabled) { Text(tr("Sign in again")) }
+                else OutlinedButton(onClick = r, enabled = enabled) { Text(tr("Sign in again")) }
             }
-            onUse?.let { u2 -> Button(onClick = u2, enabled = enabled) { Text(if (busy) "Switching…" else "Use this account") } }
+            onUse?.let { u2 -> Button(onClick = u2, enabled = enabled) { Text(if (busy) tr("Switching…") else tr("Use this account")) } }
         }
     }
 }
@@ -162,17 +163,15 @@ private fun Bar(label: String, w: AccountUsage.Win?) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = p.inkMuted, modifier = Modifier.weight(1f))
-            if (w == null) Text("not checked yet", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+            if (w == null) Text(tr("not checked yet"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
             else {
                 w.resetsAt?.takeIf { it > System.currentTimeMillis() }?.let {
-                    Text("resets ${RemindTimes.text(it.toLong())}", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+                    Text(tr("resets {when}", "when" to RemindTimes.text(it.toLong())), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
                     Box(Modifier.width(8.dp))
                 }
                 Text("${w.pct.toInt()}%", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = if (w.pct >= 90) p.danger else p.ink)
             }
         }
-        Box(Modifier.fillMaxWidth().height(6.dp).background(p.surfaceStrong, RoundedCornerShape(3.dp))) {
-            if (w != null) Box(Modifier.fillMaxWidth((w.pct / 100).toFloat().coerceIn(0.03f, 1f)).height(6.dp).background(if (w.pct >= 90) p.danger else p.ink, RoundedCornerShape(3.dp)))
-        }
+        Progress(w?.pct, if ((w?.pct ?: 0.0) >= 90) ProgressTone.bad else ProgressTone.neutral)
     }
 }

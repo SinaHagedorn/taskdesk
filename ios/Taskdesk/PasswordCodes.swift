@@ -25,39 +25,39 @@ struct AddCodeSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("Site", value: link.issuer.isEmpty ? "Unknown" : link.issuer)
-                    if !link.account.isEmpty { LabeledContent("Account", value: link.account) }
+                    LabeledContent(tr("Site"), value: link.issuer.isEmpty ? tr("Unknown") : link.issuer)
+                    if !link.account.isEmpty { LabeledContent(tr("Account"), value: link.account) }
                     TimelineView(.periodic(from: .now, by: 1)) { t in
-                        LabeledContent("Code now", value: PwTotp.code(link.spec, at: t.date)).font(.body.monospaced())
+                        LabeledContent(tr("Code now"), value: PwTotp.code(link.spec, at: t.date)).font(.body.monospaced())
                     }
-                } footer: { Text("Saved into your vault, sealed on this phone. Taskdesk fills it like a password.") }
+                } footer: { Text(tr("Saved into your vault, sealed on this phone. Taskdesk fills it like a password.")) }
                 if let e = s.error { Section { Text(e).foregroundStyle(.red).font(.subheadline) } }
                 if s.page == nil, s.error == nil {
                     Section { ProgressView() }
                 } else if !s.unlocked {
-                    Section { Button { Task { await s.unlock(); pickFirst() } } label: { Label("Open vaults with \(Biometry.name)", systemImage: "faceid") } }
+                    Section { Button { Task { await s.unlock(); pickFirst() } } label: { Label(tr("Open vaults with {biometry}", ["biometry": Biometry.name]), systemImage: "faceid") } }
                 } else {
                     let ranked = link.ranks(all)
-                    Section("Add to") {
-                        Picker("Login", selection: $target) {
+                    Section(tr("Add to")) {
+                        Picker(tr("Login"), selection: $target) {
                             ForEach(ranked, id: \.item.id) { r in Text(label(r)).tag("\(r.vault.slug)/\(r.item.id)") }
-                            ForEach((s.page?.vaults ?? []).filter { s.opened[$0.slug] != nil }) { v in Text("New login in \(v.name)").tag("new:\(v.slug)") }
+                            ForEach((s.page?.vaults ?? []).filter { s.opened[$0.slug] != nil }) { v in Text(tr("New login in {vault}", ["vault": v.name])).tag("new:\(v.slug)") }
                             ForEach(all.filter { r in !ranked.contains { $0.item.id == r.item.id } }.sorted { $0.item.title.localizedCaseInsensitiveCompare($1.item.title) == .orderedAscending }, id: \.item.id) { r in
                                 Text(label(r)).tag("\(r.vault.slug)/\(r.item.id)")
                             }
                         }
                         .pickerStyle(.navigationLink)
-                        if target.hasPrefix("new:") { TextField("Title", text: $title) }
-                        if let r = chosen, r.item.fields["otp"] != nil { Text("This login has a code already; it is replaced.").font(.caption).foregroundStyle(.orange) }
+                        if target.hasPrefix("new:") { TextField(tr("Title"), text: $title) }
+                        if let r = chosen, r.item.fields["otp"] != nil { Text(tr("This login has a code already; it is replaced.")).font(.caption).foregroundStyle(.orange) }
                     }
                 }
             }
-            .navigationTitle("Verification code")
+            .navigationTitle(tr("Verification code"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    if s.busy { ProgressView() } else { Button("Save") { Task { await save() } }.disabled(!s.unlocked || target.isEmpty) }
+                    if s.busy { ProgressView() } else { Button(tr("Save")) { Task { await save() } }.disabled(!s.unlocked || target.isEmpty) }
                 }
             }
             .task { await s.load(store.api); title = link.issuer.isEmpty ? link.account : link.issuer }
@@ -79,7 +79,7 @@ struct AddCodeSheet: View {
         if target.hasPrefix("new:") {
             guard let v = s.page?.vaults.first(where: { "new:\($0.slug)" == target }) else { return }
             let host = PwShared.hostOf(link.issuer)
-            let ok = await s.save(store.api, vault: v, item: nil, title: title.isEmpty ? "Verification code" : title, url: host.contains(".") ? "https://\(host)" : "", values: ["username": link.account, "otp": link.uri])
+            let ok = await s.save(store.api, vault: v, item: nil, title: title.isEmpty ? tr("Verification code") : title, url: host.contains(".") ? "https://\(host)" : "", values: ["username": link.account, "otp": link.uri])
             if ok { dismiss() }
         } else if let r = chosen {
             if await s.save(store.api, vault: r.vault, item: r.item, title: r.item.title, url: r.item.urls.first ?? "", values: ["otp": link.uri]) { dismiss() }

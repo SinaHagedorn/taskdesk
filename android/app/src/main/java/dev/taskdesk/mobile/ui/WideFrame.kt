@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
@@ -79,8 +80,8 @@ fun NoTaskOpen() {
     Box(Modifier.fillMaxSize().background(p.bg), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(32.dp)) {
             Icon(Icons.AutoMirrored.Filled.List, null, tint = p.inkFaint, modifier = Modifier.size(40.dp))
-            Text("No task open", style = MaterialTheme.typography.titleMedium, color = p.ink)
-            Text("Pick a task on the left.", style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, textAlign = TextAlign.Center)
+            Text(tr("No task open"), style = MaterialTheme.typography.titleMedium, color = p.ink)
+            Text(tr("Pick a task on the left."), style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, textAlign = TextAlign.Center)
         }
     }
 }
@@ -94,7 +95,7 @@ fun Modifier.readablePage(on: Boolean): Modifier =
 
 /** The chat's top-left button on a wide screen (the iPhone's): hide the list for the chat, or show it again. */
 class WideToggle(val listHidden: Boolean, val toggle: () -> Unit) {
-    val label get() = if (listHidden) "Show the list" else "Chat full width"
+    val label get() = if (listHidden) tr("Show the list") else tr("Chat full width")
     val icon get() = if (listHidden) CloseFullscreen else OpenInFull
 }
 

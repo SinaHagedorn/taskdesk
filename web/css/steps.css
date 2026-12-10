@@ -1,0 +1,33 @@
+/* The agent's steps (Steps.tsx): one line above the reply box, the whole list in the details panel. */
+/* Like Claude Code: a tab on top of the reply box, the same width, joined to it (no gap, the box's top border is its own). */
+.step-strip { margin-bottom: -1px; border: 1px solid var(--line); border-bottom: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: color-mix(in srgb, var(--surface-hover) 60%, var(--surface)); }
+.chat-foot .step-strip { width: calc(min(100%, 760px) - 24px); max-width: none; }
+.step-head { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 6px 12px; font: inherit; font-size: var(--fs-xs); color: var(--ink); text-align: left; cursor: pointer; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.step-head:hover { background: var(--surface-hover); }
+.step-title { flex: 1; font-weight: 600; color: var(--ink-muted); }
+.step-head .step-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.step-done { flex: none; color: var(--ink-faint); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
+.step-head .chev { flex: none; color: var(--ink-faint); display: inline-flex; transition: transform .12s; transform: rotate(-90deg); }
+.step-head .chev svg { width: 12px; height: 12px; }
+.step-head .chev.down { transform: rotate(90deg); }
+.step-strip .step-rows { padding: 2px 12px 10px; max-height: 40vh; overflow-y: auto; }
+/* The list like Claude Code desktop's: a round 16px mark per step, grey text for done and open steps. */
+.step-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.step-rows li { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-sm); line-height: 20px; color: var(--ink-muted); animation: step-in .22s ease-out; }
+.step-rows li.in_progress { color: var(--ink); }
+.step-rows .step-text { flex: 1; min-width: 0; overflow-wrap: anywhere; transition: color .2s ease-out; }
+.step-mark { width: 18px; height: 20px; flex: none; display: grid; place-items: center; color: var(--ink-muted); }
+.step-mark.completed { animation: mark-in .2s ease-out; }
+.step-mark svg { display: block; width: 14px; height: 14px; }
+.step-open { width: 13px; height: 13px; border-radius: 50%; border: 1.3px dashed var(--ink-faint); box-sizing: border-box; }
+.step-still { width: 9px; height: 9px; border-radius: 50%; background: var(--live); }
+@keyframes step-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes mark-in { from { opacity: 0; transform: scale(.5); } }
+@media (prefers-reduced-motion: reduce) { .step-rows li, .step-mark.completed { animation: none; } }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.steps .step-rows { padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--line); }
+/* The folded reply box: the tab sits on its field only (Ask stays beside it), set in like on the open box. */
+.reply-stub:has(.step-strip) { align-items: flex-end; }
+.reply-stub-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.reply-stub-main > .reply-stub-field { flex: none; }
+.reply-stub-main > .step-strip { width: auto; margin: 0 12px -1px; max-width: none; }

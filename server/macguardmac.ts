@@ -119,7 +119,9 @@ export async function pair(publicKey: unknown, confirm: Confirm = dialogConfirm,
   if (!(await confirm(code, !!o.loginsKey))) return { ok: false, code, error: 'Not confirmed on the computer.' };
   const s = load();
   grants = new Map();
-  save({ ...s, on: true, key: publicKey, pairedAt: Date.now(), loginsKey: o.loginsKey, grants: [] });
+  // Linking the phone does not turn the guard on (its own switch, setGuardHere): it stays as it was. A file of before
+  // without `on` counts as on while a phone was paired (guardOn), so that stays on too.
+  save({ ...s, on: guardOn(s), key: publicKey, pairedAt: Date.now(), loginsKey: o.loginsKey, grants: [] });
   return { ok: true, code, loginsKey: o.loginsKey };
 }
 

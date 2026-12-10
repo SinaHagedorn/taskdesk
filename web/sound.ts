@@ -80,7 +80,11 @@ function context(): AudioContext | null {
 }
 
 // A browser lets audio start only after a gesture: wake the context on the first one, so a later sound plays.
-if (typeof window !== "undefined") {
+// Not in the desktop app: it plays without a gesture, and on some Macs (a VM's audio device that is also an input)
+// opening audio at the first click made macOS ask for the microphone in the middle of the first-start tour. There the
+// context is made only when a sound really plays.
+const desktopApp = typeof window !== "undefined" && !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp;
+if (typeof window !== "undefined" && !desktopApp) {
   const wake = () => {
     if (context()?.state === "running") for (const k of ["pointerdown", "keydown"]) window.removeEventListener(k, wake, true);
   };

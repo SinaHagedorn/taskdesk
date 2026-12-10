@@ -239,17 +239,17 @@ struct ApprovalFace {
         switch a {
         case .connector(let g, let page):
             let write = g.mode == "write"
-            return ApprovalFace(symbol: "lock.shield.fill", kind: "Protected account", headline: page.name(g.account),
-                                rows: [("Access", write ? "Read and write" : "Read only"), ("Task", g.taskTitle), ("Lasts", "\(g.minutes) min")],
-                                reason: g.reason, warning: write ? "The agent can also send, change and delete." : nil, danger: write)
+            return ApprovalFace(symbol: "lock.shield.fill", kind: tr("Protected account"), headline: page.name(g.account),
+                                rows: [(tr("Access"), write ? tr("Read and write") : tr("Read only")), (tr("Task"), g.taskTitle), (tr("Lasts"), "\(g.minutes) min")],
+                                reason: g.reason, warning: write ? tr("The agent can also send, change and delete.") : nil, danger: write)
         case .mac(let g):
             let window = MacGuardKey.window
-            return ApprovalFace(symbol: "laptopcomputer", kind: "Your computer", headline: g.scopeText.prefix(1).uppercased() + g.scopeText.dropFirst(),
-                                rows: [("Task", g.taskTitle), ("Lasts", window == 0 ? "This step only" : "All tasks, \(MacGuardKey.windowText(window))")],
+            return ApprovalFace(symbol: "laptopcomputer", kind: tr("Your computer"), headline: g.scopeText.prefix(1).uppercased() + g.scopeText.dropFirst(),
+                                rows: [(tr("Task"), g.taskTitle), (tr("Lasts"), window == 0 ? tr("This step only") : tr("All tasks, {time}", ["time": MacGuardKey.windowText(window)]))],
                                 reason: g.reason, danger: true)
         case .sms(let r):
-            return ApprovalFace(symbol: "message.fill", kind: "SMS code", headline: r.site,
-                                rows: [("Task", r.taskTitle)] + (r.from.map { [("SMS from", $0)] } ?? []),
+            return ApprovalFace(symbol: "message.fill", kind: tr("SMS code"), headline: r.site,
+                                rows: [(tr("Task"), r.taskTitle)] + (r.from.map { [(tr("SMS from"), $0)] } ?? []),
                                 reason: r.reason)
         case .login(let g, _):
             var f: ApprovalFace
@@ -257,27 +257,27 @@ struct ApprovalFace {
                 let sites = (s.sites ?? []).joined(separator: ", ")
                 if s.kind == "logins-change" {
                     let lines = ShownChange.lines(s) ?? []
-                    f = ApprovalFace(symbol: "square.and.pencil", kind: "Change in 1Password", headline: lines.first ?? "Change", lines: Array(lines.dropFirst()),
-                                     rows: [("Task", s.task)], reason: s.reason)
+                    f = ApprovalFace(symbol: "square.and.pencil", kind: tr("Change in 1Password"), headline: lines.first ?? tr("Change"), lines: Array(lines.dropFirst()),
+                                     rows: [(tr("Task"), s.task)], reason: s.reason)
                 } else if let c = s.card {
-                    f = ApprovalFace(symbol: "creditcard.fill", kind: "Payment", headline: sites, big: c.amount.isEmpty ? nil : c.amount,
-                                     rows: [("Card", s.items?.first.map(itemLabel) ?? "Card"), ("Task", s.task), ("Valid for", c.submit ? "One payment, Taskdesk presses pay" : "One payment")],
+                    f = ApprovalFace(symbol: "creditcard.fill", kind: tr("Payment"), headline: sites, big: c.amount.isEmpty ? nil : c.amount,
+                                     rows: [(tr("Card"), s.items?.first.map(itemLabel) ?? tr("Card")), (tr("Task"), s.task), (tr("Valid for"), c.submit ? tr("One payment, Taskdesk presses pay") : tr("One payment"))],
                                      reason: s.reason, danger: true)
                 } else {
-                    f = ApprovalFace(symbol: "key.fill", kind: "Website login", headline: sites,
+                    f = ApprovalFace(symbol: "key.fill", kind: tr("Website login"), headline: sites,
                                      lines: (s.items ?? []).map { "\(itemLabel($0)) · \(s.vaultName($0.vault))" },
-                                     rows: [("Task", s.task), ("Lasts", "\((s.minutes ?? 120) / 60) h, only these logins")], reason: s.reason)
+                                     rows: [(tr("Task"), s.task), (tr("Lasts"), tr("{n} h, only these logins", ["n": (s.minutes ?? 120) / 60]))], reason: s.reason)
                 }
             } else {
                 let card = g.kind == "card"
                 f = ApprovalFace(symbol: card ? "creditcard.fill" : g.kind == "change" ? "square.and.pencil" : "key.fill",
-                                 kind: card ? "Payment" : g.kind == "change" ? "Change in 1Password" : "Website login",
+                                 kind: card ? tr("Payment") : g.kind == "change" ? tr("Change in 1Password") : tr("Website login"),
                                  headline: g.sites.joined(separator: ", "), big: card ? g.amount : nil,
-                                 lines: g.items.map { "\($0.id == nil ? "Any login for \($0.host)" : $0.title) · \(g.vaultNames?[$0.vault] ?? $0.vault)" },
-                                 rows: [("Task", g.taskTitle), ("Lasts", card ? "One payment" : "\(g.minutes / 60) h")], reason: g.reason, danger: card)
+                                 lines: g.items.map { "\($0.id == nil ? tr("Any login for {host}", ["host": $0.host]) : $0.title) · \(g.vaultNames?[$0.vault] ?? $0.vault)" }, // i18n-ignore
+                                 rows: [(tr("Task"), g.taskTitle), (tr("Lasts"), card ? tr("One payment") : "\(g.minutes / 60) h")], reason: g.reason, danger: card)
             }
-            if !g.opens.isEmpty { f.warning = "Opens the vault token of \(g.opens.joined(separator: ", ")) for this fetch." }
-            if ApproveActions.loginCannotShow(g) { f.cannot = "This change cannot be shown as it would be signed. Update Taskdesk on the server, then look again." }
+            if !g.opens.isEmpty { f.warning = tr("Opens the vault token of {vaults} for this fetch.", ["vaults": g.opens.joined(separator: ", ")]) }
+            if ApproveActions.loginCannotShow(g) { f.cannot = tr("This change cannot be shown as it would be signed. Update Taskdesk on the server, then look again.") }
             return f
         }
     }
@@ -327,18 +327,18 @@ struct ApprovalPrompt: View {
             Image(systemName: !n.ok ? "xmark.octagon.fill" : denied ? "hand.raised.fill" : "checkmark.circle.fill")
                 .font(.system(size: 64)).foregroundStyle(!n.ok ? Palette.danger : denied ? Palette.inkMuted : Palette.live)
                 .symbolEffect(.bounce, value: n.text)
-            Text(failed != nil ? "Approval failed" : !n.ok ? "Not done" : denied ? "Denied" : "Approved").font(.title2.weight(.bold))
+            Text(failed != nil ? tr("Approval failed") : !n.ok ? tr("Not done") : denied ? tr("Denied") : tr("Approved")).font(.title2.weight(.bold))
             Text(n.text).font(.callout).foregroundStyle(Palette.inkMuted).multilineTextAlignment(.center)
             if let a = failed {
                 // Not a denial: the agent is told what failed and may ask again.
-                Text(a.endsOnFailure ? "Nothing was denied. The agent is told why and may ask again." : "The request is still open.")
+                Text(a.endsOnFailure ? tr("Nothing was denied. The agent is told why and may ask again.") : tr("The request is still open."))
                     .font(.footnote).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.center)
                 VStack(spacing: 10) {
                     if canRetry(a) {
                         Button { Task { busy = true; await center.tryAgain(); busy = false } } label: {
                             HStack {
                                 if busy { ProgressView().tint(Palette.onInk) } else { Image(systemName: "arrow.clockwise") }
-                                Text("Try again")
+                                Text(tr("Try again"))
                             }
                             .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
                             .foregroundStyle(Palette.onInk)
@@ -347,7 +347,7 @@ struct ApprovalPrompt: View {
                         .disabled(busy)
                     }
                     Button { center.dismissFailure() } label: {
-                        Text("Later").font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                        Text(tr("Later")).font(.headline).frame(maxWidth: .infinity, minHeight: 48)
                             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.line, lineWidth: 1))
                     }
                     .disabled(busy)
@@ -368,10 +368,10 @@ struct ApprovalPrompt: View {
         let f = ApprovalFace.of(a)
         return VStack(spacing: 0) {
             HStack {
-                Label("Taskdesk approval", systemImage: "checkmark.shield.fill").font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                Label(tr("Taskdesk approval"), systemImage: "checkmark.shield.fill").font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted)
                 Spacer()
-                if count > 1 { Text("1 of \(count)").font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint) }
-                Button("Later") { center.putOff(a.id) }.font(.footnote.weight(.semibold)).padding(.leading, 10).disabled(busy)
+                if count > 1 { Text(tr("1 of {n}", ["n": count])).font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint) }
+                Button(tr("Later")) { center.putOff(a.id) }.font(.footnote.weight(.semibold)).padding(.leading, 10).disabled(busy)
             }
             .padding(.horizontal, 20).padding(.top, 10)
 
@@ -426,7 +426,7 @@ struct ApprovalPrompt: View {
                 .disabled(busy || f.cannot != nil || (a.isSMS && SMSCode.clean(code).count < 3))
                 .opacity(busy || f.cannot != nil || (a.isSMS && SMSCode.clean(code).count < 3) ? 0.5 : 1)
                 Button(role: .destructive) { Task { await deny(a) } } label: {
-                    Text("Deny").font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                    Text(tr("Deny")).font(.headline).frame(maxWidth: .infinity, minHeight: 48)
                         .foregroundStyle(Palette.danger)
                         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Palette.danger.opacity(0.5), lineWidth: 1))
                 }
@@ -438,18 +438,18 @@ struct ApprovalPrompt: View {
 
     private var smsField: some View {
         VStack(spacing: 6) {
-            TextField("Code from the SMS", text: Binding(get: { code }, set: { code = $0; auto = nil }))
+            TextField(tr("Code from the SMS"), text: Binding(get: { code }, set: { code = $0; auto = nil }))
                 .textContentType(.oneTimeCode).keyboardType(.numberPad)
                 .font(.title2.monospacedDigit().weight(.semibold)).multilineTextAlignment(.center)
                 .focused($codeFocus)
                 .padding(12).background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            if let s = auto?.sender { Label("From the SMS of \(s)", systemImage: "message").font(.caption).foregroundStyle(Palette.inkMuted) }
+            if let s = auto?.sender { Label(tr("From the SMS of {sender}", ["sender": s]), systemImage: "message").font(.caption).foregroundStyle(Palette.inkMuted) }
         }
     }
 
     private func approveLabel(_ a: PendingApproval) -> String {
-        if case .sms = a { return "Send with \(Biometry.name)" }
-        return "Approve with \(Biometry.name)"
+        if case .sms = a { return tr("Send with {biometry}", ["biometry": Biometry.name]) }
+        return tr("Approve with {biometry}", ["biometry": Biometry.name])
     }
 
     /// An SMS request: the newest code the Shortcuts automation kept; else the field gets the keyboard (iOS suggests it).
@@ -487,7 +487,7 @@ struct ApprovalPrompt: View {
         busy = true
         defer { busy = false }
         let failed = await ApproveActions.deny(api: API(pairing: pairing), path: a.path)
-        center.finished(a.id, failed ?? (true, "The agent is told."), denied: failed == nil)
+        center.finished(a.id, failed ?? (true, tr("The agent is told.")), denied: failed == nil)
     }
 }
 

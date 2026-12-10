@@ -10,7 +10,10 @@ import { TerminalPane, type TermSpec } from './Terminal.tsx';
 import { TourSignIn } from './TourSignIn.tsx';
 import { reserveLoginTab, type BrowserProvider } from './tourSignIn.ts';
 import { AddAccount } from './Team.tsx';
+import { InstallList } from './TourInstall.tsx';
 import { useT, useTN } from './i18n.ts';
+import { Button, Card } from './ui.tsx';
+import { buttonClass } from './ui/classes.ts';
 
 /** Sent by the tour on Enter while the list of models is open. */
 export const TOUR_MODEL_NEXT = 'tour-model-next';
@@ -207,7 +210,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
       <>
         <div className="tm-grid" role="radiogroup" aria-label={tr("Model")}>
           {CHOICES.map((c, i) => (
-            <button type="button" key={c.id} role="radio" aria-checked={sel === c.id} className={`tm-card ${sel === c.id ? 'sel' : ''}`} onClick={() => setSel(c.id)}>
+            <Card key={c.id} role="radio" aria-checked={sel === c.id} selected={sel === c.id} className={`tm-card ${sel === c.id ? 'sel' : ''}`} onClick={() => setSel(c.id)}>
               <Logo kind={c.kind} size={22} />
               <span className="tm-text">
                 <b>
@@ -217,16 +220,14 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
                 <span>{tr(c.note)}</span>
               </span>
               <span className="tm-radio" aria-hidden />
-            </button>
+            </Card>
           ))}
         </div>
         <div className="tour-foot">
-          <button type="button" className="btn ghost" onClick={onBack}>
-            {tr('Back')} <kbd>←</kbd>
-          </button>
-          <button type="button" className="btn primary" onClick={() => choose(sel)}>
-            {tr('Next##step')} <kbd>↵</kbd>
-          </button>
+          <Button variant="ghost" onClick={onBack} kbd="←">
+            {tr('Back')}</Button>
+          <Button variant="primary" onClick={() => choose(sel)} kbd="↵">
+            {tr('Next##step')}</Button>
         </div>
       </>
     );
@@ -234,20 +235,22 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
   const c = CHOICES.find((x) => x.id === pick)!;
   // Only Claude needs Claude Code: without it, OpenRouter and local models run on Taskdesk's own agent loop.
   const needsInstall = missingEngine ?? (pick === 'claude' && !claudeInstalled ? 'claude' : null);
+  // A sign-in runs the provider's CLI: never before it is installed (it could only fail, "Login did not finish").
+  const signInBlocked = !server && !!needsInstall;
   return (
     <div className="tm-step">
       <div className="tm-head">
         <Logo kind={c.kind} size={18} />
         <b>{tr(c.label)}</b>
-        <button type="button" className="btn ghost sm" disabled={busy} onClick={() => chooseAnother()}>
+        <Button variant="ghost" size="sm" disabled={busy} onClick={() => chooseAnother()}>
           {tr('Other choice')}
-        </button>
+        </Button>
       </div>
 
       {pick === 'claude' && server && (
         shared && admin ? (
           teamClaude ? <AddAccount openBrowser onDone={(m) => { setNote(m); onConnected(); }} onCancel={() => setTeamClaude(false)} /> : (
-            <button type="button" className="btn primary" onClick={() => setTeamClaude(true)}>{tr('Sign in with Claude')}</button>
+            <Button variant="primary" onClick={() => setTeamClaude(true)}>{tr('Sign in with Claude')}</Button>
           )
         ) : <p className="tm-note">{tr('A Claude account on this server is added by an admin. Every other provider you can connect here.')}</p>
       )}
@@ -255,11 +258,14 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
       {needsInstall && !server && (
         <>
           {needsInstall === 'claude' ? (
-            <InstallClaude />
+            <>
+              <p className="tm-note">{tr('Claude Code is not on this computer yet. Install it first; the sign-in opens once it is there.')}</p>
+              <InstallList only={['claude']} onReady={onConnected} />
+            </>
           ) : (
             <>
               <p className="tm-note">{tr('Install {name} on this computer, then return here to sign in.', { name: tr(c.label) })}</p>
-              <a className="btn sm" href={INSTALL_LINKS[needsInstall]} target="_blank" rel="noreferrer" data-here="">{tr('Installation instructions')}</a>
+              <a className={buttonClass("outline", "sm")} href={INSTALL_LINKS[needsInstall]} target="_blank" rel="noreferrer" data-here="">{tr('Installation instructions')}</a>
             </>
           )}
         </>
@@ -269,9 +275,9 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
         <>
           {!login && !keyForm && (
             <div className="tm-actions">
-              <button type="button" className="btn primary" disabled={busy} onClick={() => void begin(pick)}>
+              <Button variant="primary" disabled={busy || signInBlocked} title={signInBlocked ? tr('Install Claude Code first') : undefined} onClick={() => void begin(pick)}>
                 {pick === 'claude' ? tr('Open claude.com') : pick === 'codex' ? tr('Sign in with ChatGPT') : tr('Sign in with Google')}
-              </button>
+              </Button>
             </div>
           )}
           {pick === 'codex' && server && !keyForm && (
@@ -301,16 +307,16 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
             <div className="tm-actions">
               {pick === 'claude' && (
                 <>
-                  <button type="button" className="btn sm" disabled={busy} onClick={() => void begin('claude', 'console')}>{tr('Anthropic Console')}</button>
-                  <button type="button" className="btn sm" disabled={busy} onClick={() => void begin('claude', 'sso')}>{tr('Single sign-on')}</button>
+                  <Button size="sm" disabled={busy || signInBlocked} onClick={() => void begin('claude', 'console')}>{tr('Anthropic Console')}</Button>
+                  <Button size="sm" disabled={busy || signInBlocked} onClick={() => void begin('claude', 'sso')}>{tr('Single sign-on')}</Button>
                 </>
               )}
               {pick === 'codex' && (!server || shared) && (
-                <button type="button" className="btn sm" disabled={busy} onClick={() => { reset(); setKeyForm(true); }}>{tr('Use an API key')}</button>
+                <Button size="sm" disabled={busy} onClick={() => { reset(); setKeyForm(true); }}>{tr('Use an API key')}</Button>
               )}
-              <button type="button" className="btn sm" disabled={busy || showTerminal} onClick={() => login ? setShowTerminal(true) : void begin(pick, 'subscription', true)}>
+              <Button size="sm" disabled={busy || showTerminal || signInBlocked} onClick={() => login ? setShowTerminal(true) : void begin(pick, 'subscription', true)}>
                 {tr('Use a terminal')}
-              </button>
+              </Button>
             </div>
           </details>
         </>
@@ -319,12 +325,12 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
       {pick === 'openrouter' && canAuthorizeOpenRouter && (
         <div className="tm-actions">
           {openRouterUrl ? (
-            <a className="btn primary" href={openRouterUrl} target="_blank" rel="noreferrer" data-here="">{tr('Open sign-in page')}</a>
+            <a className={buttonClass("primary")} href={openRouterUrl} target="_blank" rel="noreferrer" data-here="">{tr('Open sign-in page')}</a>
           ) : (
-            <button type="button" className="btn primary" disabled={busy} onClick={() => void authorizeOpenRouter()}>{tr('Sign in with OpenRouter')}</button>
+            <Button variant="primary" disabled={busy} onClick={() => void authorizeOpenRouter()}>{tr('Sign in with OpenRouter')}</Button>
           )}
           {openRouterUrl && <CopySignInLink key={openRouterUrl} url={openRouterUrl} />}
-          {openRouterUrl && <button type="button" className="btn sm" disabled={busy} onClick={() => void authorizeOpenRouter()}>{tr('Start again')}</button>}
+          {openRouterUrl && <Button size="sm" disabled={busy} onClick={() => void authorizeOpenRouter()}>{tr('Start again')}</Button>}
         </div>
       )}
 
@@ -332,13 +338,13 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
         <details className="tm-alternatives" open={!canAuthorizeOpenRouter || undefined}>
           <summary>{canAuthorizeOpenRouter ? tr('Other ways to sign in') : tr('Connect an API key')}</summary>
           <div className="tm-actions">
-            <a className="btn sm" href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer" data-here="">{tr('Get an API key')}</a>
-            {server && !shared && <button type="button" className="btn sm" disabled={busy || !!term} onClick={enterKeyInTerminal}>{tr('Use a terminal')}</button>}
+            <a className={buttonClass("outline", "sm")} href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer" data-here="">{tr('Get an API key')}</a>
+            {server && !shared && <Button size="sm" disabled={busy || !!term} onClick={enterKeyInTerminal}>{tr('Use a terminal')}</Button>}
           </div>
           {(!server || shared) && (
             <form className="tm-row" onSubmit={(e) => { e.preventDefault(); void saveKey('openrouter'); }}>
               <input type="password" value={key} onChange={(e) => setKey(e.target.value)} aria-label={tr('API key')} placeholder={tr('OpenRouter API key')} spellCheck={false} autoComplete="off" />
-              <button type="submit" className="btn" disabled={busy || !key.trim()}>{tr('Save key')}</button>
+              <Button type="submit" disabled={busy || !key.trim()}>{tr('Save key')}</Button>
             </form>
           )}
         </details>
@@ -347,7 +353,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
       {pick === 'codex' && keyForm && (
         <form className="tm-row" onSubmit={(e) => { e.preventDefault(); void saveKey('codex'); }}>
           <input type="password" value={key} onChange={(e) => setKey(e.target.value)} aria-label={tr('API key')} placeholder={tr('OpenAI API key')} spellCheck={false} autoComplete="off" />
-          <button type="submit" className="btn" disabled={busy || !key.trim()}>{tr('Save key')}</button>
+          <Button type="submit" disabled={busy || !key.trim()}>{tr('Save key')}</Button>
         </form>
       )}
 
@@ -355,8 +361,8 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
         <>
           <p className="tm-note">{tr('Start Ollama or LM Studio and load a model before connecting.')}</p>
           <div className="tm-actions">
-            <button type="button" className="btn" disabled={busy} onClick={() => void connectLocal('ollama')}>{tr('Connect Ollama')}</button>
-            <button type="button" className="btn" disabled={busy} onClick={() => void connectLocal('lmstudio')}>{tr('Connect LM Studio')}</button>
+            <Button disabled={busy} onClick={() => void connectLocal('ollama')}>{tr('Connect Ollama')}</Button>
+            <Button disabled={busy} onClick={() => void connectLocal('lmstudio')}>{tr('Connect LM Studio')}</Button>
           </div>
           {local && <p className="tm-note" role="status">{local.status}</p>}
         </>
@@ -367,44 +373,3 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
     </div>
   );
 }
-
-/**
- * Claude Code is missing on this computer (the desktop app brings everything else): one button runs Anthropic's
- * installer in a terminal right here. The tour checks every 3 s and hides this once `claude` is there.
- */
-function InstallClaude() {
-  const tr = useT();
-  const [term, setTerm] = useState<TermSpec | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const install = () => {
-    setNote(null);
-    setTerm({ id: '', label: tr('Installing Claude Code') });
-    api
-      .installClaude()
-      .then((r) => setTerm({ id: r.terminalId, label: tr('Installing Claude Code') }))
-      .catch((e) => {
-        setTerm(null);
-        setNote((e as Error).message);
-      });
-  };
-  return (
-    <div className="tm-note">
-      <p>{tr('Install Claude Code on this computer to sign in with Claude.')}</p>
-      {!term && (
-        <button type="button" className="btn primary" onClick={install}>
-          {tr('Install Claude Code')}
-        </button>
-      )}
-      {term && term.id && (
-        <details className="tm-alternatives">
-          <summary>{tr('Show installation progress')}</summary>
-          <div className="tm-term">
-            <TerminalPane spec={term} onClose={() => setTerm(null)} />
-          </div>
-        </details>
-      )}
-      {note && <p>{note}</p>}
-    </div>
-  );
-}
-

@@ -8,6 +8,12 @@ import dev.taskdesk.mobile.api.Proposal
 import dev.taskdesk.mobile.api.VoiceMeta
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
 
 /** The cases of web/dock.test.ts: the phone opens and folds cards exactly like the web and the iPhone. */
@@ -62,18 +68,15 @@ class DockTest {
         val events = listOf(user("a"), d, user("Why X?"), s)
         val dock = Cards.dockOf(events, true)
         assertNull(dock.done)
-        assertEquals(s.id, Cards.replyArchive(events, dock, false, "input", "reply"))
-        assertEquals(s.id, Cards.replyArchive(events, dock, false, "input", "done"))
+        assertEquals(s.id, Cards.replyArchive(events, dock, false, "input"))
         val stamped = listOf(user("a"), d, user("Why X?", asks = true), s)
-        assertNull(Cards.replyArchive(stamped, Cards.dockOf(stamped, true), false, "input", "done"))
-        assertNull(Cards.replyArchive(events, dock, true, "input", "reply"))
-        assertNull(Cards.replyArchive(events, dock, false, "input", "error"))
-        assertNull(Cards.replyArchive(events + user("more"), dock, false, "input", "reply"))
-        val asking = listOf(user("a"), said("PR #12 is open. Should I merge it?"))
-        assertNull(Cards.replyArchive(asking, Cards.dockOf(asking, true), false, "input", "reply"))
-        val inCode = listOf(user("a"), said("Fixed `a ? b : c` in https://example.com/x?y=1."))
-        assertEquals(inCode[1].id, Cards.replyArchive(inCode, Cards.dockOf(inCode, true), false, "input", "reply"))
-        assertEquals(asking[1].id, Cards.replyArchive(asking, Cards.dockOf(asking, true), false, "input", "done"))
+        assertNull(Cards.replyArchive(stamped, Cards.dockOf(stamped, true), false, "input"))
+        assertNull(Cards.replyArchive(events, dock, true, "input"))
+        assertNull(Cards.replyArchive(events, dock, false, "working"))
+        assertNull(Cards.replyArchive(events + user("more"), dock, false, "input"))
+        // A reply that asks something ("Which demo do you mean?") still gets Archive: the person may just end the task.
+        val asking = listOf(user("Try the demo"), said("Which demo do you mean?"))
+        assertEquals(asking[1].id, Cards.replyArchive(asking, Cards.dockOf(asking, true), false, "input"))
     }
 
     @Test fun wantsTextWithInputOrNothingToClick() {
@@ -171,5 +174,30 @@ class DockTest {
     @Test fun firstSentence() {
         assertEquals("Removed the old demo tasks.", Cards.firstSentence("**Removed the old demo tasks.** Then more."))
         assertEquals("No dot here", Cards.firstSentence("No dot here\nsecond line"))
+    }
+
+    /** Every case of web/cardfold.cases.json (the test resources include web/): the open card folds to one line once
+     *  the person sends something while it stays open, like the web (dock.test.ts) and the iPhone (CardFoldTests). */
+    @Test fun openCardFoldsSharedCases() {
+        val cases = kotlinx.serialization.json.Json.parseToJsonElement(javaClass.classLoader!!.getResource("cardfold.cases.json")!!.readText()).jsonObject
+        val sent = cases["sent"]!!.jsonArray
+        org.junit.Assert.assertTrue(sent.size >= 5)
+        for (c in sent) {
+            val o = c.jsonObject
+            val events = o["events"]!!.jsonArray.map { dev.taskdesk.mobile.api.json.decodeFromJsonElement(ChatEvent.serializer(), it) }
+            assertEquals(o["name"]!!.jsonPrimitive.content, o["n"]!!.jsonPrimitive.int, Cards.sentAfterCard(events, o["card"]!!.jsonPrimitive.content))
+        }
+        for (c in cases["folded"]!!.jsonArray) {
+            val o = c.jsonObject
+            val opened = o["opened"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.jsonObject
+            val got = Cards.cardFolded(
+                o["card"]!!.jsonPrimitive.content, o["sent"]!!.jsonPrimitive.int,
+                fold = o["fold"]?.jsonPrimitive?.contentOrNull, opened = opened?.get("id")?.jsonPrimitive?.content, openedAt = opened?.get("n")?.jsonPrimitive?.int ?: 0,
+            )
+            assertEquals(o["name"]!!.jsonPrimitive.content, o["folded"]!!.jsonPrimitive.boolean, got)
+        }
+        assertEquals("Done · Shipped the fix.", Cards.foldLineText(ChatEvent("d", kind = "done", summary = "**Shipped** the fix.\n\nMore text.")))
+        assertEquals("Which region?", Cards.foldLineText(ask("Which `region`?")))
+        assertEquals("Taskdesk suggests · Merge with X?", Cards.foldLineText(ask("Merge with X?", proposal = Proposal("merge"))))
     }
 }

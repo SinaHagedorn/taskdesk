@@ -1,0 +1,73 @@
+{
+  "note": "Shared by electron/allowpanel.cjs (allowpanel.test.cjs) and native/allowpanel.swift (taskdesk-allow --selftest). Frames are top-left screen coordinates in points.",
+  "deepLink": [
+    { "kind": "accessibility", "want": "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" },
+    { "kind": "screenRecording", "want": "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" },
+    { "kind": "inputMonitoring", "want": "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent" },
+    { "kind": "microphone", "want": null }
+  ],
+  "order": [
+    { "kinds": ["screenRecording", "accessibility"], "want": ["accessibility", "screenRecording"] },
+    { "kinds": ["inputMonitoring", "accessibility", "inputMonitoring", "camera"], "want": ["inputMonitoring", "accessibility"] }
+  ],
+  "place": [
+    { "name": "right of the window", "win": { "x": 200, "y": 100, "w": 715, "h": 600 }, "screen": { "x": 0, "y": 25, "w": 1512, "h": 920 }, "want": { "x": 927, "y": 152, "side": "right" } },
+    { "name": "left when the right has no room", "win": { "x": 900, "y": 100, "w": 600, "h": 600 }, "screen": { "x": 0, "y": 25, "w": 1512, "h": 920 }, "want": { "x": 588, "y": 152, "side": "left" } },
+    { "name": "inside when neither side fits", "win": { "x": 100, "y": 100, "w": 1300, "h": 700 }, "screen": { "x": 0, "y": 25, "w": 1512, "h": 920 }, "want": { "x": 1084, "y": 634, "side": "inside" } },
+    { "name": "kept on the screen near its bottom", "win": { "x": 100, "y": 850, "w": 700, "h": 600 }, "screen": { "x": 0, "y": 25, "w": 1512, "h": 920 }, "want": { "x": 812, "y": 787, "side": "right" } },
+    { "name": "a second screen to the left", "win": { "x": -1600, "y": 200, "w": 715, "h": 600 }, "screen": { "x": -1920, "y": 0, "w": 1920, "h": 1080 }, "want": { "x": -873, "y": 252, "side": "right" } }
+  ],
+  "view": [
+    { "input": { "phase": "working", "kind": "accessibility", "index": 0, "total": 2, "listed": false, "name": "Taskdesk" },
+      "want": { "title": "Turn on Taskdesk", "body": "Not in the list yet? Drag it in from here. Then turn its switch on. This panel closes by itself.", "step": "Step 1 of 2 · Accessibility", "icon": true, "primary": null, "secondary": "Cancel" } },
+    { "input": { "phase": "working", "kind": "inputMonitoring", "index": 0, "total": 1, "listed": true, "name": "Taskdesk" },
+      "want": { "title": "Turn on Taskdesk", "body": "Find Taskdesk in the list and turn its switch on. This panel closes by itself.", "step": "Input Monitoring", "icon": true, "primary": null, "secondary": "Cancel" } },
+    { "input": { "phase": "restart", "kind": "screenRecording", "index": 1, "total": 2, "listed": false, "name": "Cua Driver" },
+      "want": { "title": "Screen & System Audio Recording is on", "body": "Cua Driver needs a restart to use it.", "step": "Step 2 of 2 · Screen & System Audio Recording", "icon": false, "primary": "Restart Cua Driver", "secondary": "Later" } }
+  ],
+  "run": [
+    {
+      "name": "two steps: hidden behind other apps and the password sheet, closes when both are on, then restart",
+      "steps": ["accessibility", "screenRecording"],
+      "do": [
+        { "tick": { "now": 0, "found": false, "front": false, "sheet": false, "granted": {} }, "visible": false, "events": [] },
+        { "tick": { "now": 250, "found": true, "front": true, "sheet": false, "granted": {} }, "visible": true, "events": [] },
+        { "tick": { "now": 500, "found": true, "front": false, "sheet": false, "granted": {} }, "visible": false, "events": [] },
+        { "tick": { "now": 750, "found": true, "front": true, "sheet": true, "granted": {} }, "visible": false, "events": [] },
+        { "tick": { "now": 1000, "found": true, "front": true, "sheet": false, "granted": { "accessibility": true } }, "visible": true, "events": [{ "event": "granted", "kind": "accessibility" }, { "event": "open", "kind": "screenRecording" }] },
+        { "tick": { "now": 1250, "found": true, "front": true, "sheet": false, "granted": { "accessibility": true, "screenRecording": true } }, "visible": true, "events": [{ "event": "granted", "kind": "screenRecording" }] },
+        { "press": "restart", "events": [{ "event": "restart" }, { "event": "done" }] }
+      ],
+      "phase": "done"
+    },
+    {
+      "name": "already on at the start: done at once",
+      "steps": ["accessibility", "inputMonitoring"],
+      "do": [
+        { "tick": { "now": 0, "found": false, "front": false, "sheet": false, "granted": { "accessibility": true, "inputMonitoring": true } }, "visible": false, "events": [{ "event": "granted", "kind": "accessibility" }, { "event": "open", "kind": "inputMonitoring" }, { "event": "granted", "kind": "inputMonitoring" }, { "event": "done" }] }
+      ],
+      "phase": "done"
+    },
+    {
+      "name": "System Settings closed: gives up after 20 s",
+      "steps": ["accessibility"],
+      "do": [
+        { "tick": { "now": 0, "found": true, "front": true, "sheet": false, "granted": {} }, "visible": true, "events": [] },
+        { "tick": { "now": 1000, "found": false, "front": false, "sheet": false, "granted": {} }, "visible": false, "events": [] },
+        { "tick": { "now": 20000, "found": false, "front": false, "sheet": false, "granted": {} }, "visible": false, "events": [] },
+        { "tick": { "now": 21001, "found": false, "front": false, "sheet": false, "granted": {} }, "visible": false, "events": [{ "event": "cancelled" }] }
+      ],
+      "phase": "cancelled"
+    },
+    {
+      "name": "Cancel",
+      "steps": ["inputMonitoring"],
+      "do": [
+        { "tick": { "now": 0, "found": true, "front": true, "sheet": false, "granted": {} }, "visible": true, "events": [] },
+        { "press": "later", "events": [] },
+        { "press": "cancel", "events": [{ "event": "cancelled" }] }
+      ],
+      "phase": "cancelled"
+    }
+  ]
+}

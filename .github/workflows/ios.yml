@@ -3,27 +3,27 @@ name: iOS
 # The iPhone/iPad app: builds it for the simulator and takes screenshots against a real Taskdesk in server mode
 # (its server browser and the phone listener). Only when ios/ or the phone listener changes.
 on:
-  pull_request:
-    # labeled/unlabeled: the label ios-shots runs every shot on the PR.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
-    paths: ['ios/**', 'mesh/**', 'scripts/mesh-ios.sh', 'scripts/mesh-go.sh', 'web/view.cases.json', 'web/picker.cases.json', 'web/quote.cases.json', 'web/serverinfo.cases.json', 'web/care.cases.json', 'web/plan.cases.json', 'server/shown.cases.json', 'server/mobile.ts', 'server/browser.ts', 'scripts/ios-shots.sh', '.github/workflows/ios.yml']
+  # Only after the merge (and by hand): PR merges wait only for the core checks (ci.yml). A red run on master
+  # gets a fix run from the master CI watch.
+  workflow_dispatch:
   # After the merge: every shot (PRs take only the checked ones, scripts/ios-shots.sh SHOTS_SET).
   push:
     branches: [master]
-    paths: ['ios/**', 'mesh/**', 'scripts/mesh-ios.sh', 'scripts/mesh-go.sh', 'web/view.cases.json', 'web/picker.cases.json', 'web/quote.cases.json', 'web/serverinfo.cases.json', 'web/care.cases.json', 'web/plan.cases.json', 'server/shown.cases.json', 'server/mobile.ts', 'server/browser.ts', 'scripts/ios-shots.sh', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'mesh/**', 'scripts/mesh-ios.sh', 'scripts/mesh-go.sh', 'web/view.cases.json', 'web/connection.cases.json', 'web/picker.cases.json', 'web/quote.cases.json', 'web/serverinfo.cases.json', 'web/care.cases.json', 'web/plan.cases.json', 'web/sharetargets.cases.json', 'server/shown.cases.json', 'server/mobile.ts', 'server/browser.ts', 'scripts/ios-shots.sh', '.github/workflows/ios.yml']
 
 permissions:
   contents: read
 
 concurrency:
-  # Another label added or taken off a PR: a group of its own (the job skips), so it never cancels the real run.
-  group: ios-${{ github.ref }}-${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'ios-shots' && github.run_id || 'run' }}
-  cancel-in-progress: true
+  # Runs only on master and by hand: at most one running and one waiting (the newest commit) per branch. A started run
+  # always finishes; a waiting run of an older commit drops out, since the newer run checks its code too. A run takes a
+  # macOS runner for about 40 min, and there are 5 for the whole organization (scripts/merge-queue/README.md).
+  group: ios-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
     name: Build and screenshots
-    if: (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'ios-shots'
     # Depot's macOS 26 runner (Xcode 26.6) in the maintainers' repository, GitHub's macos-26 for fork PRs.
     # The TestFlight upload stays on GitHub's Xcode 27 image (testflight.yml), so it still builds with the iOS 27 SDK.
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-macos-26' || 'macos-26' }}
@@ -45,11 +45,30 @@ jobs:
         run: |
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
           xcrun simctl boot "$DEV" || true
-      - name: Build for the simulator
+      - name: Taskdesk network from the cache
+        # gomobile takes about 10 min; scripts/mesh-ios.sh builds again only when its stamp (mesh/ and the scripts)
+        # does not match, so a stale or missing cache only means a fresh build.
+        id: meshcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/TaskdeskNet.xcframework
+          key: mesh-ios-${{ runner.os }}-${{ hashFiles('mesh/**/*.go', 'mesh/go.mod', 'mesh/go.sum', 'scripts/mesh-go.sh', 'scripts/mesh-ios.sh') }}
+      - name: Taskdesk network (gomobile)
         working-directory: ios
         run: |
           "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
           "$(git rev-parse --show-toplevel)/scripts/mesh-ios.sh"  # the Taskdesk network (gomobile, pinned Go)
+      - name: Taskdesk network into the cache
+        # Saved right after the build, not at the job's end: runs on master go in parallel, and one that starts while
+        # this one still builds the app then finds it.
+        if: steps.meshcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/TaskdeskNet.xcframework
+          key: ${{ steps.meshcache.outputs.cache-primary-key }}
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
           TASKDESK_TEAM="" TASKDESK_ENTITLEMENTS="" TASKDESK_BUNDLE_ID=dev.taskdesk.mobile xcodegen generate --quiet
           xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build-for-testing -quiet
@@ -64,6 +83,11 @@ jobs:
         # A PR: only the shots that are checked (about 1 min), unless it has the label ios-shots. master: all of them.
         env:
           SHOTS_SET: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ios-shots') && 'checked' || 'all' }}
+        run: ./scripts/ios-shots.sh
+      - name: Screenshots in German
+        # The app in German (the person's setting `language`): a few shots named de-*.
+        env:
+          SHOTS_ONLY: german
         run: ./scripts/ios-shots.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

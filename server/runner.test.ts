@@ -329,6 +329,28 @@ test('a bare Claude Code crash is tried again twice, an error with a cause is no
   assert.equal(d(undefined, 1), null);
 });
 
+test('keyRefused: another provider refusing its key, not ordinary text or other errors (#875)', async () => {
+  const { keyRefused, crashRetryDelay } = await import('./runner.ts');
+  const { notABug } = await import('./bugreport.ts');
+  const issue = 'Failed to authenticate. API Error: 401 API key is invalid, expired, or revoked.';
+  assert.equal(keyRefused([issue, 'Claude Code process exited with code 1']), issue);
+  assert.equal(keyRefused([null, 'Claude Code process exited with code 1']), null, 'a bare crash stays a crash');
+  assert.ok(keyRefused(['API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}']));
+  assert.ok(keyRefused(['API Error: 403 {"error":{"message":"Key not allowed","code":403}}']));
+  assert.ok(keyRefused(['Invalid API key · Fix external API key']));
+  assert.ok(keyRefused(['some text', 'API Error: 401 Unauthorized']), 'the error is read too');
+  assert.equal(keyRefused(['Fixed the 401 handling in the login page.']), null, 'the agent writing about a 401');
+  assert.equal(keyRefused(['I checked: the API key is invalid in the old config, so I replaced it.']), null);
+  assert.equal(keyRefused(['API Error: 500 Internal server error']), null);
+  assert.equal(keyRefused(['API Error: 400 invalid_request_error']), null);
+  assert.equal(keyRefused([undefined, '']), null);
+  assert.equal(keyRefused(['API Error: 401 ' + 'x'.repeat(400) + ' invalid api key'])!.length, 200);
+  // The error the turn ends with: not retried as a crash, no bug-report offer.
+  const error = `My endpoint refused the key (${issue.replace(/\.$/, '')}). Check the key in Settings › Models.`;
+  assert.equal(crashRetryDelay(error, 1, 3), null);
+  assert.ok(notABug(error));
+});
+
 test('a lost session and short API or network errors are tried again too', async () => {
   const { crashRetryDelay, SESSION_LOST } = await import('./runner.ts');
   const d = (e: string | undefined, n: number) => crashRetryDelay(e, n, 3);
@@ -428,6 +450,16 @@ test('neverStarted: a new task whose start a restart cut off (folder or place ch
   assert.equal(neverStarted({ ...base, busy: true }), false);
   assert.equal(neverStarted({ ...base, status: 'input' }), false);
   assert.equal(neverStarted({ ...base, pending: 'limit' }), false);
+});
+
+test('cutBetweenTurns: a restart while the orchestrator decided (or the placement ran) does not leave the task working for good', async () => {
+  const { cutBetweenTurns } = await import('./runner.ts');
+  const base = { status: 'working' as const, busy: false, sessionId: 'abc', placeWait: null, macWait: null };
+  assert.equal(cutBetweenTurns(base), true);
+  assert.equal(cutBetweenTurns({ ...base, busy: true }), false, 'a turn: resumed as before');
+  assert.equal(cutBetweenTurns({ ...base, sessionId: null }), false, 'never started: neverStarted starts it');
+  assert.equal(cutBetweenTurns({ ...base, status: 'input' }), false);
+  assert.equal(cutBetweenTurns({ ...base, placeWait: { since: 1, reason: 'busy', text: 'x', mode: 'continue' } } as never), false, 'waits for room on purpose');
 });
 
 test('an incognito task runs in its box: no Taskdesk prompt, tools or name; Taskdesk\'s own messages become one neutral line', async () => {

@@ -109,7 +109,7 @@ struct MediaViewer: View {
             VStack {
                 HStack(spacing: 12) {
                     Button { dismiss() } label: { chrome("xmark") }
-                        .accessibilityLabel("Close")
+                        .accessibilityLabel(tr("Close"))
                     Spacer()
                     if paths.count > 1 {
                         Text("\(index + 1) / \(paths.count)").font(.footnote.weight(.semibold).monospacedDigit())
@@ -122,7 +122,7 @@ struct MediaViewer: View {
                         else { chrome("square.and.arrow.up") }
                     }
                     .disabled(preparing)
-                    .accessibilityLabel("Share or save")
+                    .accessibilityLabel(tr("Share or save"))
                 }
                 .padding(.horizontal, 16).padding(.top, 8)
                 Spacer()

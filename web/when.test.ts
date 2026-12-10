@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseWhen } from './when.ts';
+import { spawnSync } from 'node:child_process';
+import { parseWhen, suggestWhen } from './when.ts';
 
 // Friday 20 Nov 2026, 12:08 local time.
 const NOW = new Date(2026, 10, 20, 12, 8).getTime();
@@ -17,6 +18,63 @@ test('relative times, also written out (like Superhuman)', () => {
   assert.equal(parseWhen('1 month', NOW), d(2026, 12, 20, 12, 8));
   assert.equal(parseWhen('2 days 9am', NOW), d(2026, 11, 22, 9));
   assert.equal(parseWhen('2 hours 9am', NOW), null);
+});
+
+test('a month later: a day the month lacks becomes its last day', () => {
+  assert.equal(parseWhen('1 month', d(2027, 1, 31, 10)), d(2027, 2, 28, 10));
+  assert.equal(parseWhen('1 month', d(2028, 1, 31, 10)), d(2028, 2, 29, 10));
+  assert.equal(parseWhen('in 1 month', d(2027, 3, 31, 10)), d(2027, 4, 30, 10));
+  assert.equal(parseWhen('1 month', d(2026, 12, 31, 10)), d(2027, 1, 31, 10));
+  assert.equal(parseWhen('3 months', d(2026, 11, 30, 10)), d(2027, 2, 28, 10));
+  assert.deepEqual(suggestWhen('1 mo', d(2027, 1, 31, 10)), [{ label: 'In 1 month', at: d(2027, 2, 28, 10) }]);
+});
+
+// Tomorrow is the next calendar day at the time asked for, also on a night the clocks change. Each time zone runs in
+// a node of its own (TZ is read at start), on the evening before the change; UTC has none (the plain case). Nuuk's
+// clocks jump at 23:00, so the day after a Friday 23:30 has no 23:30; Santiago's jump at midnight, so that day has no 0:00.
+const EVES: Record<string, Record<string, [string, string]>> = {
+  'Europe/Berlin': { spring: ['2027-03-27', '2027-03-28'], fall: ['2027-10-30', '2027-10-31'] },
+  'America/Los_Angeles': { spring: ['2027-03-13', '2027-03-14'], fall: ['2027-11-06', '2027-11-07'] },
+  'America/Nuuk': { spring: ['2027-03-26', '2027-03-27'] },
+  'America/Santiago': { spring: ['2027-09-04', '2027-09-05'] },
+  UTC: { plain: ['2027-03-27', '2027-03-28'] },
+};
+const IN_ZONE = `
+const w = await import('./when.ts');
+const p = (n) => String(n).padStart(2, '0');
+const local = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
+const out = {};
+for (const [name, [eve]] of Object.entries(JSON.parse(process.env.EVES))) {
+  const [y, m, day] = eve.split('-').map(Number);
+  const t = (h, min = 0) => new Date(y, m - 1, day, h, min).getTime();
+  const late = t(23, 30);
+  const nextName = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][(new Date(late).getDay() + 1) % 7];
+  out[name] = {
+    passed: local(w.parseWhen('9am', t(10))),
+    ahead: local(w.parseWhen('9am', t(8))),
+    named: [w.parseWhen('tomorrow 9am', late), w.parseWhen(nextName + ' 9am', late)].map(local),
+    card: local(w.cardPresets(late).find((c) => c.label === 'Tomorrow 9:00').at),
+    tomorrow: ['tomorrow', 'in 3 days'].map((s) => w.whenText(w.parseWhen(s, late), late).startsWith('tomorrow ')),
+    hours: (w.parseWhen('1 day', t(10)) - t(10)) / 3600000,
+  };
+}
+console.log(JSON.stringify(out));`;
+
+test('tomorrow is the next calendar day at that time, also when the clocks change that night', () => {
+  for (const [tz, eves] of Object.entries(EVES)) {
+    const r = spawnSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', IN_ZONE], { cwd: import.meta.dirname, env: { ...process.env, TZ: tz, EVES: JSON.stringify(eves) }, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const got = JSON.parse(r.stdout);
+    for (const [name, [today, next]] of Object.entries(eves)) {
+      assert.deepEqual(
+        got[name],
+        // "9am" after 9: tomorrow 9:00, before 9: today; "tomorrow 9am" and the next day's name at 23:30; the card's
+        // Tomorrow 9:00; that night the next day reads "tomorrow", three days on does not; "1 day" stays 24 hours.
+        { passed: `${next} 09:00`, ahead: `${today} 09:00`, named: [`${next} 09:00`, `${next} 09:00`], card: `${next} 09:00`, tomorrow: [true, false], hours: 24 },
+        `${tz} ${name}`,
+      );
+    }
+  }
 });
 
 test('days and parts of the day', () => {
@@ -53,8 +111,7 @@ test('times and dates', () => {
   assert.equal(parseWhen('', NOW), null);
 });
 
-test('autocomplete: short forms complete, unclear input lists every reading', async () => {
-  const { suggestWhen } = await import('./when.ts');
+test('autocomplete: short forms complete, unclear input lists every reading', () => {
   const labels = (q: string) => suggestWhen(q, NOW).map((s) => s.label);
   assert.deepEqual(suggestWhen('2d', NOW), [{ label: 'In 2 days', at: NOW + 48 * H }]);
   assert.deepEqual(labels('2 da'), ['In 2 days']);

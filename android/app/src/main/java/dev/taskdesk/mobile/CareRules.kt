@@ -13,56 +13,57 @@ object CareRules {
     data class Label(val text: String, val tone: String)
     data class Line(val text: String, val warn: Boolean)
 
-    /** id, label, tip; the web's REPORT_CHOICES. */
-    val reports: List<Triple<String, String, String>> = listOf(
-        Triple("issue", "Issue", "A GitHub issue for each problem in Taskdesk itself, masked, after a search for the same one (default)"),
-        Triple("issue+pr", "Issue and fix", "Also a pull request with the fix and a test from a fork or a worktree; never merged by itself"),
-        Triple("off", "Off", "Nothing leaves by itself; Report a bug still works"),
+    /** id, label, tip; the web's REPORT_CHOICES. Label and tip in the app's language (a getter: they follow a change). */
+    val reports: List<Triple<String, String, String>> get() = listOf(
+        Triple("issue", tr("Issue"), tr("A GitHub issue for each problem in Taskdesk itself, masked, after a search for the same one (default)")),
+        Triple("issue+pr", tr("Issue and fix"), tr("Also a pull request with the fix and a test from a fork or a worktree; never merged by itself")),
+        Triple("off", tr("Off"), tr("Nothing leaves by itself; Report a bug still works")),
     )
 
     fun kindLabel(k: String): String = when (k) {
-        "run-failed" -> "Run failed"
-        "gate-error" -> "Gate failed"
-        "gate-timeout" -> "Gate too slow"
-        "paused" -> "Job paused"
-        "stuck" -> "Bot stuck"
-        "turn-error" -> "Error"
+        "run-failed" -> tr("Run failed")
+        "gate-error" -> tr("Gate failed")
+        "gate-timeout" -> tr("Gate too slow")
+        "paused" -> tr("Job paused")
+        "stuck" -> tr("Bot stuck")
+        "turn-error" -> tr("Error")
         else -> k
     }
 
     /** The one-word state of a failure: fixed, repairing, reported, open. */
     fun failureState(f: CareFailure): Label = when {
-        f.fixedAt != null && f.fixedAt != 0.0 -> Label(if (f.report != null) "Fixed · reported" else "Fixed", "ok")
-        f.repair?.state == "started" -> Label("Repairing", "now")
-        f.repair?.state == "queued" -> Label("Repair waits", "now")
-        f.report != null -> Label("Reported", "muted")
-        else -> Label("Open", "warn")
+        f.fixedAt != null && f.fixedAt != 0.0 -> Label(if (f.report != null) tr("Fixed · reported") else tr("Fixed"), "ok")
+        f.repair?.state == "started" -> Label(tr("Repairing"), "now")
+        f.repair?.state == "queued" -> Label(tr("Repair waits"), "now")
+        f.report != null -> Label(tr("Reported"), "muted")
+        else -> Label(tr("Open"), "warn")
     }
 
     /** The update line: up to date, behind, failed or off (a server or a single computer). */
     fun updateLine(u: CareStatus.Update): Line {
         val server = u.mode == "server"
-        if (server && u.installed == false) return Line("Not set up on this server (one root command, see General)", true)
-        if (u.state == "failed") return Line("The last update failed" + (u.message?.takeIf { it.isNotEmpty() }?.let { ": $it" } ?: ""), true)
-        if (server && u.auto == false) return Line("Automatic updates are off", true)
+        if (server && u.installed == false) return Line(tr("Not set up on this server (one root command, see General)"), true)
+        if (u.state == "failed") return Line(u.message?.takeIf { it.isNotEmpty() }?.let { tr("The last update failed: {message}", "message" to it) } ?: tr("The last update failed"), true)
+        if (server && u.auto == false) return Line(tr("Automatic updates are off"), true)
         val b = u.version?.behind
         if (b != null && b.commits > 0) {
-            return Line("${b.commits} change${if (b.commits == 1) "" else "s"} behind" + (if (server) "" else "; this computer updates within 5 minutes"), b.stale == true)
+            val gap = if (b.commits == 1) tr("{n} change behind", "n" to b.commits) else tr("{n} changes behind", "n" to b.commits)
+            return Line(if (server) gap else tr("{gap}; this computer updates within 5 minutes", "gap" to gap), b.stale == true)
         }
-        if (server && !u.channel.isNullOrEmpty()) return Line("Up to date · automatic · ${ServerInfo.channelName(u.channel).lowercase()}", false)
-        return Line("Up to date · automatic", false)
+        if (server && !u.channel.isNullOrEmpty()) return Line(tr("Up to date · automatic · {channel}", "channel" to ServerInfo.channelName(u.channel).lowercase()), false)
+        return Line(tr("Up to date · automatic"), false)
     }
 
     /** What the last nightly care run did, in one line. `now` in milliseconds. */
     fun nightlyLine(n: CareStatus.Nightly, now: Double = System.currentTimeMillis().toDouble()): String {
-        if (!n.available) return n.why ?: "Not on this install"
-        if (!n.on) return "Off"
+        if (!n.available) return n.why ?: tr("Not on this install")
+        if (!n.on) return tr("Off")
         fun whenOf(t: Double): String {
             val h = ((now - t) / 3_600_000).roundToInt()
-            return if (h < 1) "less than an hour ago" else if (h < 48) "$h h ago" else "${(h / 24.0).roundToInt()} days ago"
+            return if (h < 1) tr("less than an hour ago") else if (h < 48) tr("{h} h ago", "h" to h) else tr("{n} days ago", "n" to (h / 24.0).roundToInt())
         }
         if (!n.summary.isNullOrEmpty() && n.summaryAt != null && n.summaryAt != 0.0) return "${whenOf(n.summaryAt)}: ${n.summary}"
         if (n.lastRunAt != null && n.lastRunAt != 0.0) return whenOf(n.lastRunAt) + (n.last?.takeIf { it.isNotEmpty() }?.let { ": $it" } ?: "")
-        return "Not run yet; every night at 03:30"
+        return tr("Not run yet; every night at 03:30")
     }
 }

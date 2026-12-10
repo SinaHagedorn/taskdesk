@@ -1,6 +1,8 @@
 // Approval cards (server/approval.ts) in the Mac app: the passkey page of another site opens as a small Chrome app
 // window (no tabs, no address bar), next to the Taskdesk window. Electron itself has no iCloud Keychain passkeys for
 // other sites (that needs Apple's browser entitlement); Chrome has them, so the passkey sheet of macOS shows there.
+// Chrome is only the nicer window here, never required: without it the page opens in the person's default browser
+// (main.cjs, `platform.findChrome`), which has passkeys too, and the person closes that tab.
 // When Taskdesk saw the approval, the card closes and the page asks to close that window again.
 
 /** The page as a clean https URL, else null (never a file:, javascript: or local address). */

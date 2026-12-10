@@ -16,16 +16,17 @@ object ConnectorRules {
     /** A group of the page: its id (LoginConnector.group), title and one line of what it is. */
     data class Group(val id: String, val title: String, val about: String)
 
-    val groups = listOf(
-        Group("login", "Browser logins", "You signed in once in the browser; the server renews the login by itself. When one breaks: Sign in again."),
-        Group("key", "API keys", "Sign in with a key you made at the service. When it expires or was revoked: Replace key, with a new one from the service."),
-        Group("account", "Google and Microsoft accounts", "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link."),
-        Group("server", "Without sign-in", "Run on the server and need no login."),
+    /** In the app's language (a getter: it follows a change). */
+    val groups get() = listOf(
+        Group("login", tr("Browser logins"), tr("You signed in once in the browser; the server renews the login by itself. When one breaks: Sign in again.")),
+        Group("key", tr("API keys"), tr("Sign in with a key you made at the service. When it expires or was revoked: Replace key, with a new one from the service.")),
+        Group("account", tr("Google and Microsoft accounts"), tr("The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link.")),
+        Group("server", tr("Without sign-in"), tr("Run on the server and need no login.")),
     )
 
     /** What a button does: sign a connector in again, or store a new value for a key (`add`: it is not stored yet). */
     sealed class Action(val label: String) {
-        class SignIn(val name: String) : Action("Sign in again")
+        class SignIn(val name: String) : Action(tr("Sign in again"))
         class Key(val secret: LoginSecret, label: String, val add: Boolean = false) : Action(label)
     }
 
@@ -53,11 +54,11 @@ object ConnectorRules {
 
     /** The one button that fixes a broken item, right in "Needs you". */
     fun fix(b: LoginBroken, page: LoginsPage): Action? {
-        if (b.kind == "secret") return page.secrets.firstOrNull { "secret:${it.id}" == b.id }?.let { Action.Key(it, "Replace") }
+        if (b.kind == "secret") return page.secrets.firstOrNull { "secret:${it.id}" == b.id }?.let { Action.Key(it, tr("Replace")) }
         val c = page.connectors.firstOrNull { "connector:${it.name}" == b.id } ?: return null
         if (c.canLogin) return Action.SignIn(c.name)
-        keysOf(c).firstOrNull { stored(it, page) == null }?.let { return Action.Key(missingSecret(it), "Add key", add = true) }
-        return keysOf(c).firstNotNullOfOrNull { stored(it, page) }?.let { Action.Key(it, "Replace") }
+        keysOf(c).firstOrNull { stored(it, page) == null }?.let { return Action.Key(missingSecret(it), tr("Add key"), add = true) }
+        return keysOf(c).firstNotNullOfOrNull { stored(it, page) }?.let { Action.Key(it, tr("Replace")) }
     }
 
     /** A connector row's actions: the button itself when there is one clear action, else a menu (⋯). */
@@ -68,7 +69,7 @@ object ConnectorRules {
         if (!c.canLogin && keys.isEmpty()) return RowActions(null, emptyList())
         val keyActions = keys.map { k ->
             val s = stored(k, page)
-            Action.Key(s ?: missingSecret(k), if (keys.size > 1) "Replace ${keyName(k)}" else "Replace key", add = s == null)
+            Action.Key(s ?: missingSecret(k), if (keys.size > 1) tr("Replace {name}", "name" to keyName(k)) else tr("Replace key"), add = s == null)
         }
         return when {
             keys.isEmpty() -> RowActions(Action.SignIn(c.name), emptyList())
@@ -82,42 +83,46 @@ object ConnectorRules {
     fun sub(c: LoginConnector, page: LoginsPage, ago: (String) -> String): String {
         page.broken.firstOrNull { it.id == "connector:${c.name}" }?.let { if (c.ok) return it.reason }
         when (c.state) {
-            "error" -> return "Sign-in broken: " + (c.error?.replaceFirst(Regex("^[^:]*: "), "") ?: "the last renewal failed")
-            "expired" -> return "Sign-in expired"
-            "needs-login" -> return "Not signed in on the server"
+            "error" -> return tr("Sign-in broken: {error}", "error" to (c.error?.replaceFirst(Regex("^[^:]*: "), "") ?: tr("the last renewal failed")))
+            "expired" -> return tr("Sign-in expired")
+            "needs-login" -> return tr("Not signed in on the server")
         }
         return when (c.group) {
-            "login" -> c.refreshedAt?.let { "Renews itself · renewed ${ago(it)}" } ?: "Logged in · renews itself"
+            "login" -> c.refreshedAt?.let { tr("Renews itself · renewed {ago}", "ago" to ago(it)) } ?: tr("Logged in · renews itself")
             "key" -> {
                 val keys = keysOf(c)
-                if (keys.isEmpty()) "Uses a key" else keys.joinToString(", ") { k ->
-                    val s = stored(k, page) ?: return@joinToString "${keyName(k)}: missing"
+                if (keys.isEmpty()) tr("Uses a key") else keys.joinToString(", ") { k ->
+                    val s = stored(k, page) ?: return@joinToString tr("{name}: missing", "name" to keyName(k))
                     val ch = s.check
                     val ok = ch?.ok ?: return@joinToString keyName(k)
-                    "${keyName(k)} · ${if (ok) "works" else "failed"} ${ago(ch.at)}"
+                    if (ok) tr("{name} · works {ago}", "name" to keyName(k), "ago" to ago(ch.at)) else tr("{name} · failed {ago}", "name" to keyName(k), "ago" to ago(ch.at))
                 }
             }
-            "account" -> c.email ?: "Account on the server"
-            else -> "Runs on the server"
+            "account" -> c.email ?: tr("Account on the server")
+            else -> tr("Runs on the server")
         }
     }
 
     /** The line under a stored key. */
     fun sub(s: LoginSecret, ago: (String) -> String): String {
-        val stored = s.updatedAt?.let { "Stored ${ago(it)}" } ?: "Stored"
+        val stored = s.updatedAt?.let { tr("Stored {ago}", "ago" to ago(it)) } ?: tr("Stored")
         val c = s.check ?: return stored
-        val r = when (c.ok) { true -> "works"; false -> "failed" + (c.detail?.let { " ($it)" } ?: ""); null -> "not checked" }
-        return "$stored · checked ${ago(c.at)}: $r"
+        val r = when (c.ok) { true -> tr("works"); false -> c.detail?.let { tr("failed ({detail})", "detail" to it) } ?: tr("failed"); null -> tr("not checked") }
+        return tr("{stored} · checked {ago}: {result}", "stored" to stored, "ago" to ago(c.at), "result" to r)
     }
 
     /** The note after a key was replaced. */
     fun replacedNote(s: LoginSecret, ok: Boolean?, detail: String?): String =
-        s.label + " replaced" + when (ok) { true -> " and checked: works."; false -> ", but the check failed: ${detail.orEmpty()}"; null -> "." }
+        when (ok) {
+            true -> tr("{key} replaced and checked: works.", "key" to s.label)
+            false -> tr("{key} replaced, but the check failed: {detail}", "key" to s.label, "detail" to detail.orEmpty())
+            null -> tr("{key} replaced.", "key" to s.label)
+        }
 
     /** The note after the sign-in page sent the browser back (taskdesk://logins?connectorLogin=…&ok=1 or &error=…). */
     fun returnNote(name: String, ok: Boolean, error: String?): String =
-        if (ok) "$name: signed in again. Your sessions use it from their next turn."
-        else "$name: ${error?.takeIf { it.isNotBlank() } ?: "the sign-in did not finish"}"
+        if (ok) tr("{name}: signed in again. Your sessions use it from their next turn.", "name" to name)
+        else "$name: ${error?.takeIf { it.isNotBlank() } ?: tr("the sign-in did not finish")}"
 }
 
 /** The account switcher (the iPhone's AccountSwitchView): which accounts it lists and what each one offers. */
@@ -135,18 +140,19 @@ object AccountRules {
     fun canRelogin(a: AccountUsage): Boolean = a.id != null && rejected(a)
 
     fun stateLabel(a: AccountUsage): String = when (a.effectiveState()) {
-        "limited" -> "Limited"; "problem" -> "Skipped"; "rejected" -> "Token rejected"; "no-token" -> "No token"
-        else -> if (a.active == true) "In use" else "OK"
+        "limited" -> tr("Limited"); "problem" -> tr("Skipped"); "rejected" -> tr("Token rejected"); "no-token" -> tr("No token")
+        else -> if (a.active == true) tr("In use") else "OK"
     }
 
     fun lede(login: Boolean): String =
-        if (login) "The Claude login expired. Sign it in again or use another account, then reply to go on."
-        else "The Claude account hit its usage limit. Use another account and the task goes on."
+        if (login) tr("The Claude login expired. Sign it in again or use another account, then reply to go on.")
+        else tr("The Claude account hit its usage limit. Use another account and the task goes on.")
 
     /** The chat's row of a task that waits on a limit (pending "limit"), with its button. */
-    fun limitRow(login: Boolean): Pair<String, String> =
-        if (login) "The Claude login expired. Sign in again (or switch the account), then reply to go on." to "Sign in again"
-        else "The Claude account hit its usage limit. Switch the account and the task goes on." to "Switch account"
+    fun limitRow(login: Boolean, noModel: Boolean = false): Pair<String, String> =
+        if (noModel) tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.") to tr("Connect a model")
+        else if (login) tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.") to tr("Sign in again")
+        else tr("The Claude account hit its usage limit. Switch the account and the task goes on.") to tr("Switch account")
 }
 
 /** The people on a shared server (GET /api/people): owner and author names, as the iPhone's Store does. */

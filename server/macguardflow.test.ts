@@ -77,6 +77,11 @@ test('setup: the Mac connects with a paired iPhone', async () => {
   const nonce = Buffer.alloc(16, 1).toString('base64');
   mac.pairBegin(sig.pairCommit(pub, nonce), null);
   assert.equal((await mac.pair(pub, async () => true, nonce)).ok, true);
+  // Linking does not turn the guard on: the person does at the computer (Touch ID there).
+  assert.equal(mac.guardInfo().on, false);
+  mac._setConfirm(async () => true);
+  assert.equal((await mac.setGuardHere(true)).ok, true);
+  mac._setConfirm(null);
   agent.startMacAgent();
   await until(() => agent.macAgentStatus().state === 'waiting-for-ok', 'pending');
   mc.answerPairing('ann', true);

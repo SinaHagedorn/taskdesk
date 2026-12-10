@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { featureOn, featuresOf, passwordsEntry } from './features.ts';
+import { featureOfSection, featureOn, featuresOf, passwordsEntry } from './features.ts';
 
 test('a side product is off until it is in use, and the own switch wins', () => {
   assert.equal(featureOn('inbox', {}, {}), false);
@@ -30,4 +30,12 @@ test('Settings › Passwords is always listed on a server, so the first vault ca
   // A computer's own service has no vaults (they live on a server).
   assert.equal(passwordsEntry(false, false), null);
   assert.equal(passwordsEntry(false, true), null);
+});
+
+test('a section or page of a module names that module, so opening it turns the module on', () => {
+  assert.equal(featureOfSection('passwords'), 'passwords');
+  assert.equal(featureOfSection('inbox'), 'inbox');
+  for (const m of ['whatsapp', 'telegram', 'slack', 'discord', 'email']) assert.equal(featureOfSection(m), 'assistant');
+  assert.equal(featureOfSection('general'), null);
+  assert.equal(featureOfSection('logins'), null);
 });

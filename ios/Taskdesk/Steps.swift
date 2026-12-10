@@ -14,10 +14,10 @@ struct StepStrip: View {
                 Button { withAnimation(.snappy) { open.toggle() } } label: {
                     HStack(spacing: 8) {
                         StepMark(status: current.status)
-                        Text("Step \(h.index + 1) of \(h.of)").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted).fixedSize()
+                        Text(tr("Step {n} of {of}", ["n": h.index + 1, "of": h.of])).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted).fixedSize()
                         Text(current.text).font(.footnote).foregroundStyle(Palette.ink).lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text("\(h.done) done").font(.caption).foregroundStyle(Palette.inkFaint).fixedSize()
+                        Text(tr("{n} done", ["n": h.done])).font(.caption).foregroundStyle(Palette.inkFaint).fixedSize()
                         Image(systemName: "chevron.up").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
                             .rotationEffect(.degrees(open ? 180 : 0))
                     }
@@ -25,8 +25,8 @@ struct StepStrip: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Step \(h.index + 1) of \(h.of): \(current.text). \(h.done) done")
-                .accessibilityHint(open ? "Hides the steps" : "Shows all steps")
+                .accessibilityLabel(tr("Step {n} of {of}", ["n": h.index + 1, "of": h.of]) + ": \(current.text). " + tr("{n} done", ["n": h.done]))
+                .accessibilityHint(open ? tr("Hide the steps") : tr("Show all steps"))
                 if open {
                     Rectangle().fill(Palette.line).frame(height: 0.5)
                     StepRows(plan: plan).padding(.horizontal, 12).padding(.vertical, 8)
@@ -66,7 +66,7 @@ struct StepRows: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
-                .accessibilityValue(p.status == .completed ? "Done" : p.status == .in_progress ? "In progress" : "Open")
+                .accessibilityValue(p.status == .completed ? tr("Done") : p.status == .in_progress ? tr("In progress") : tr("Open##step"))
             }
         }
     }

@@ -7,7 +7,11 @@
 //   GET  /api/mac-permissions          (Mac) { installed, accessibility, screenRecording }: Cua Driver's own permissions (read-only)
 //   POST /api/mac-permissions/cua      (Mac) opens Cua Driver's guide that walks through both switches
 //   POST /api/github/login             { star? }: the GitHub sign-in in a terminal; star: true stars Taskdesk after it worked
+//   POST /api/setup/create-server      { provider?, size? }: opens "Create my server" in the person's open desktop app
+//                                      (also for the setup agent); 409 with the docs/deploy.md way when none is open
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import type { Router } from './router.ts';
 import { DEMO, json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
@@ -22,7 +26,7 @@ import { linkedServer } from '../private.ts';
 import { macGuardShown, macStatus } from '../macchannel.ts';
 import { phoneSeen, phonesOf } from '../push.ts';
 import { summary, whatsappAvailable } from '../whatsapp.ts';
-import { hasVaults } from '../sitelogins.ts';
+import { vaultsOf } from '../sitelogins.ts';
 import { accountsOf } from '../vault.ts';
 import { isMultiplayer } from '../people.ts';
 import { NAME_RULE, getSettings, saveSettings, setOwnName, userName } from '../settings.ts';
@@ -31,19 +35,21 @@ import { modelFor } from './accounts.ts';
 import { claudeConfigured } from '../accounts.ts';
 import { broadcast, createTask, getTask, type Task } from '../store.ts';
 import { STEP_ACTIONS, cleanSteps, computerOn, defaultSteps, isStepId, loadTour, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
-import { modelsReady } from '../modelready.ts';
+import { invalidateClaudeLogin, modelsReady } from '../modelready.ts';
+import { INSTALL_IDS, demoStatus, installStatus, startInstall, type InstallId } from '../installer.ts';
 import { claudeBin } from '../runner.ts';
 import { isAdmin } from '../authz.ts';
 import { featuresOf } from '../../web/features.ts';
 import { setupAgentPrompt } from '../setupPrompt.ts';
 import { origin } from './tasks.ts';
 import { send } from '../runner.ts';
-import { setupBase } from './system.ts';
+import { capsFor, setupBase } from './system.ts';
 import { dictationStatus } from '../dictate.ts';
 import { cuaPermissions, startCuaGrant } from '../macperms.ts';
 import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubLoginSettled } from '../github.ts';
 import { openTerminal } from '../terminal.ts';
-import { ACTIONS, applyAction, isItemId, isMailConnector, itemsFor, loadStored, openItems, resolve, saveStored, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
+import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneItemFor, phoneState, resolve, saveStored, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
+import { createServerPreset, desktopOpen } from '../desktopwindows.ts';
 
 /** WhatsApp: the cheap summary of `GET /api/whatsapp` (available, linked, state, masked number, allowed count). */
 function whatsappState(person: string | null): Detected {
@@ -98,7 +104,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     place: platform === 'server' ? { ok: true, detail: `Runs on ${os.hostname()}` } : linkedServer() ? { ok: true, detail: 'Server set up; this computer keeps private sessions' } : places.length ? { ok: true, detail: `This computer + ${plural(places.length, 'place')}` } : { ok: false },
     folders: s.folders > 0 ? { ok: true, detail: plural(s.folders, 'folder') } : { ok: false },
     connectors: conns.length ? { ok: true, detail: plural(conns.length, 'connector') } : { ok: false },
-    iphone: !ui.mobile ? { ok: false, na: 'The phone listener is not set up here' } : phones.length ? { ok: true, detail: phones.map((d) => d.name).filter(Boolean).join(', ') || plural(phones.length, 'phone') } : phoneSeen(person) ? { ok: true, detail: 'Phone paired' } : { ok: false },
+    iphone: phoneState({ listener: ui.mobile, mesh: ui.mesh, phones: phones.map((d) => d.name ?? ''), seen: phoneSeen(person) }),
     whatsapp: wa,
     desktop: stored.desktopAt ? { ok: true, detail: 'Desktop app seen' } : { ok: false },
     mail: mailState(person, s.connections),
@@ -107,21 +113,25 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
   const gh = await githubLoginSettled(isMultiplayer() ? ctxPerson(ctx) : undefined);
   out.github = gh ? { ok: true, detail: gh } : { ok: false };
   if (platform === 'server') {
-    out.logins = hasVaults(isMultiplayer() ? (person ?? '') : '') ? { ok: true, detail: '1Password connected' } : { ok: false };
+    out.logins = loginsState(vaultsOf(isMultiplayer() ? (person ?? '') : ''));
     const sec = serverSecurity();
     out.security = !sec.installed ? { ok: false, na: 'Comes with the next server update' } : securityDone(sec) ? { ok: true, detail: `Firewall on, SSH ${sec.ssh === 'private' ? 'only over the private network' : sec.ssh === 'public' ? 'public with keys only' : 'off'}` } : { ok: false };
-    out.mac = macStatus(person).online ? { ok: true, detail: 'Online' } : macGuardShown(person) ? { ok: true, detail: 'Paired, offline now' } : { ok: false };
+    const mac = macStatus(person);
+    out.mac = mac.online ? { ok: true, detail: 'Online' } : mac.macs.length || macGuardShown(person) ? { ok: true, detail: 'Paired, offline now' } : mac.pending ? { ok: false, detail: `${mac.pending.hostName ?? mac.pending.name} waits for your OK (⇧D)` } : { ok: false };
   } else {
     out.chrome = s.chrome ? (s.connections.some((c) => /chrome-devtools/i.test(c)) ? { ok: true, detail: 'Chrome and its connector' } : { ok: false, detail: 'Connector not added (taskdesk add chrome-devtools)' }) : { ok: false, detail: 'Google Chrome is not installed' };
-    out.dictation = dictationStatus().installed ? { ok: true, detail: 'Installed' } : { ok: false, detail: 'Not installed (run install.sh again)' };
-    out.cua = await cuaState(s.connections.some((c) => /cua/i.test(c)));
+    out.dictation = dictationStatus().installed ? { ok: true, detail: 'Installed' } : { ok: false, detail: 'Not installed (the setup session installs it)' };
+    // Cua Driver is not touched before the person's yes to computer use: running it (even its read-only status) makes
+    // macOS attribute app access to Taskdesk, and its notice came in the middle of the first-start tour.
+    out.cua = getSettings(ctx.person ?? null).features.computerUse === true ? await cuaState(s.connections.some((c) => /cua/i.test(c))) : { ok: false, detail: 'Waiting for your yes to computer use' };
     out.awake = getSettings().keepAwake ? { ok: true, detail: 'On' } : { ok: false };
   }
   return out;
 }
 
 async function checklist(ctx: Ctx) {
-  const items = itemsFor(platform);
+  const caps = capsFor(ctx);
+  const items = phoneItemFor(itemsFor(platform), { listener: caps.mobile, mesh: caps.mesh });
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
   return {
     platform,
@@ -159,8 +169,10 @@ async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task:
   if (open && open.status === 'working') return { task: open };
   const items = itemsFor(platform);
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
-  const todo = want ? items.filter((i) => want.includes(i.id) && states.find((s) => s.id === i.id)?.state !== 'na') : openItems(items, states);
-  if (!todo.length) return { error: 'Nothing open on the checklist.' };
+  const left = want ? items.filter((i) => want.includes(i.id) && states.find((s) => s.id === i.id)?.state !== 'na') : openItems(items, states);
+  if (!left.length) return { error: 'Nothing open on the checklist.' };
+  // The whole setup: only what the session asks, in its order; the rest goes into "Set up the rest later" at its end.
+  const { ask: todo, later } = want ? { ask: left, later: [] } : sessionItems(left, { platform, developer: getSettings(ctx.person ?? null).features.developer });
   // The person's default model (⇧A), else Claude when signed in, else the first provider that is ready.
   const use = defaultProvider(ctx.person);
   const provider = use.provider;
@@ -168,7 +180,7 @@ async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task:
   if (model === null) return { error: `Pick a model for ${getProvider(provider).name} first.` };
   const name = ctxPerson(ctx)?.name ?? userName();
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, name, only: !!want }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name, only: !!want }),
     cwd: homeOf(ctx), provider, model, place: 'mac',
     title: todo.length === 1 ? `Set up ${todo[0].title.toLowerCase()}` : 'Set up Taskdesk',
     ...origin(ctx),
@@ -188,12 +200,12 @@ async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task:
 export async function startMovedSetup(ctx: Ctx, o: { title: string; lead: string; copy: (taskId: string) => void }): Promise<Task> {
   const items = itemsFor(platform);
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
-  const todo = openItems(items, states);
+  const { ask: todo, later } = sessionItems(openItems(items, states), { platform, developer: getSettings(ctx.person ?? null).features.developer });
   const use = defaultProvider(ctx.person);
   const model = (await modelFor(getProvider(use.provider), use.model)) ?? '';
   const name = ctxPerson(ctx)?.name ?? userName();
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, name }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name }),
     cwd: homeOf(ctx), provider: use.provider, model, place: 'mac',
     title: o.title,
     ...origin(ctx),
@@ -211,7 +223,11 @@ export async function startMovedSetup(ctx: Ctx, o: { title: string; lead: string
 //                          |  { action: 'steps', steps: [...] } (the app registers the screens it shows)
 // Each effect runs through the same functions as the app's own buttons; `by` is "agent" when a task's agent calls it.
 const macHere = platform === 'mac' && process.platform === 'darwin';
-const stepsOf = (t: Tour): StepId[] => t.steps?.length ? t.steps : defaultSteps(macHere);
+/** The kit's command for Cua Driver's connector: install.sh's link, else the one on the PATH (the desktop app's own). */
+const kitCommand = () => (fs.existsSync(path.join(os.homedir(), '.local/bin/taskdesk')) ? path.join(os.homedir(), '.local/bin/taskdesk') : 'taskdesk');
+/** Demo mode: when the made-up install started (installer.ts `demoStatus`). */
+let demoInstallAt: number | null = null;
+const stepsOf = (t: Tour): StepId[] => t.steps?.length ? t.steps : defaultSteps(macHere, isServer());
 const tourFinished = () => getSettings().onboardedAt !== null;
 const tourView = (person: string | null) => {
   const t = loadTour(person);
@@ -249,8 +265,15 @@ async function stepEffect(ctx: Ctx, step: StepId, action: StepAction, value: unk
       if (action !== 'done' || value === undefined) return value;
       const u = usesOf(value);
       if (!u) throw new Refused('value: {everyday: boolean, dev: boolean} with at least one true (or "everyday", "dev", "both").', 400);
-      saveSettings({ features: featuresOf({ ...getSettings().features, developer: u.dev }) });
+      saveSettings({ features: featuresOf({ ...getSettings(ctx.person ?? null).features, developer: u.dev }) }, ctx.person ?? null);
       return u;
+    }
+    case 'install': {
+      if (action !== 'done') return value;
+      if (DEMO) return value;
+      const st = installStatus();
+      if (!st.ready) throw new Refused(`Not everything is installed yet (${st.items.filter((i) => i.state !== 'present' && i.state !== 'done').map((i) => i.title).join(', ')}): POST /api/install, then GET /api/install until ready. Or skip this step.`);
+      return st.items.map((i) => i.id);
     }
     case 'model': {
       if (action === 'skip') {
@@ -289,8 +312,8 @@ async function onboardingRoute(ctx: Ctx, body: Record<string, unknown>) {
   const by: Who = body.by === 'agent' ? 'agent' : whoOf(ctx);
   let t = loadTour(person);
   if (body.action === 'steps') {
-    const steps = cleanSteps(body.steps, macHere);
-    if (!steps) throw new Refused(`steps: a list of ${defaultSteps(macHere).join(', ')}`, 400);
+    const steps = cleanSteps(body.steps, macHere, isServer());
+    if (!steps) throw new Refused(`steps: a list of ${defaultSteps(macHere, isServer()).join(', ')}`, 400);
     saveTour(person, { ...t, steps });
     return tourView(person);
   }
@@ -334,6 +357,26 @@ export function register(router: Router) {
       if (method === 'POST') return json(res, 200, await onboardingRoute(ctx, await readBody(req)));
     } catch (e) {
       return json(res, e instanceof Refused ? e.status : 400, { error: (e as Error).message });
+    }
+    return false;
+  });
+  // "Install what Taskdesk needs" (installer.ts): Claude Code, the GitHub CLI and on a Mac Cua Driver, on this computer.
+  //   GET  /api/install   { items: [{id, title, about, state, error?}], running, progress, now, log, ready }
+  //   POST /api/install   { only?: ["claude"] }  starts what is missing (failed ones again; the optional "clt" only by name); answers the status
+  router.add(async (_ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[0] !== 'api' || parts[1] !== 'install' || parts.length !== 2) return false;
+    if (DEMO) {
+      if (method === 'POST') demoInstallAt ??= Date.now();
+      return json(res, 200, demoStatus(demoInstallAt));
+    }
+    if (isServer()) return json(res, 404, { error: 'On a server its admin installs what Taskdesk needs.' });
+    if (method === 'GET') return json(res, 200, installStatus());
+    if (method === 'POST') {
+      const body = await readBody(req);
+      const only = Array.isArray(body.only) ? body.only.filter((x): x is InstallId => INSTALL_IDS.includes(x)) : undefined;
+      const st = startInstall({ kit: kitCommand(), only, onChange: () => { invalidateClaudeLogin(); broadcast({ type: 'setup-items' }); } });
+      return json(res, 200, st);
     }
     return false;
   });
@@ -395,4 +438,19 @@ export function register(router: Router) {
     }
     return false;
   });
+  // "Create my server" (electron/createpage.cjs) in the person's desktop app: the window gets `create-server` and asks
+  // the app (preload openCreateServer). The provider token is still pasted there by the person, never through here.
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[0] !== 'api' || parts[1] !== 'setup' || parts[2] !== 'create-server' || parts.length !== 3 || method !== 'POST') return false;
+    const body = await readBody(req).catch(() => ({} as Record<string, unknown>));
+    const preset = createServerPreset(body);
+    const person = ctx.person ?? null;
+    if (!desktopOpen(person)) return json(res, 409, { error: NO_DESKTOP, fallback: 'docs/deploy.md' });
+    broadcast({ type: 'create-server', preset, ...(person ? { person } : {}) });
+    return json(res, 200, { ok: true, preset, note: 'Sent to the open desktop app: its window now shows Create my server. The person picks or confirms the provider there and pastes the API token on that page (never in the chat). If the window still shows Taskdesk, the desktop app is older than this call: walk them through docs/deploy.md instead.' });
+  });
 }
+
+const NO_DESKTOP =
+  'Create my server is a page of the Taskdesk desktop app, and no desktop app window is open here. Ask the person to open the desktop app (Mac, Windows or Linux) and call this again; or, without it, walk them through docs/deploy.md: Make a setup token at taskdesk.dev/setup/ and paste the user data it shows into a new Ubuntu 24.04 machine at their provider.';

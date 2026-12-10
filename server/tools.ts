@@ -23,11 +23,11 @@ import { isMultiplayer, getPerson } from './people.ts';
 import { asPerson, getSettings, userName } from './settings.ts';
 import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
-import { type AskEv, sudoCardError } from './asks.ts';
+import { type AskEv, answerFirst, commandNotShown, replacedUnseen, sudoCardError } from './asks.ts';
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
-import { approvedOption, parseApproval } from './approval.ts';
-import { closableAsks, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
+import { approvedOption, parseApproval, renewOption } from './approval.ts';
+import { askBeforeAnswer, closableAsks, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { jobConnectors } from './schedgate.ts';
 import { addJob, checkCron } from './addjob.ts';
 import { workText } from './worklist.ts';
@@ -57,6 +57,10 @@ import { memoryChanged, memoryMode, memoryOp, whoOf } from './memory.ts';
 import { notDoneWhilePrOpen } from './prompts.ts';
 
 /** What a tool call changes of the running turn: the card it showed, or the done report. */
+
+/** ask_user cards refused by `commandNotShown`, by task: the question, so the same card goes up on the next try. */
+const refusedNoCommand = new Map<string, string>();
+
 export type ToolOutcome = { ask: AskEv | null; done: Extract<ChatEvent, { kind: 'done' }> | null };
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
@@ -267,7 +271,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       `Stop and ask ${n} for something only they can give (a decision, an approval on their device, 2FA, a payment, an action, a key or login you cannot get yourself). Before you ask for a key, token or value, check saved logins (login_list: sign in with login_fill and make it), the key store (\`taskdesk secret list --all\`), connectors, memory and files. Shows a card in the Taskdesk app; it replaces your earlier open card${computer ? `, except one whose command waits for ${n}'s ${cw} (that one stays and runs when the ${cw} is back)` : ''}. End your turn right after this call.`,
       {
         question: z.string().describe('The question, short, standing on its own. Markdown allowed. Text to copy: its own line or list item as `inline code` (a Copy button shows next to it).'),
-        context: z.string().optional().describe(`1-3 sentences of background so ${n} can answer without reading the whole chat. Markdown allowed.`),
+        context: z.string().optional().describe(`The summary ${n} reads first, standing on its own without the chat: what you did and found that matters here, the answer to each open question of theirs, and what is still open. Short paragraphs or a short list. Markdown allowed. A command ${n} must run goes into \`commands\`, not only here.`),
         options: z
           .array(
             z.object({
@@ -325,7 +329,12 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
             check: z
               .string()
               .optional()
-              .describe(`An https address that answers 2xx once ${n} approved and 404 (or any non-2xx) before, e.g. the guard's proof of this request (https://<guard>/api/proof/<id>). Taskdesk asks it every 5 s while the card is open; on 2xx the card closes by itself and you get a message to continue. Leave it out when there is none: then watch the state yourself and close the card with close_question.`),
+              .describe(`An https address that answers 2xx once ${n} approved, 410 Gone once the request expired or was refused, and 404 (or any other non-2xx) while it waits, e.g. the guard's proof of this request (https://<guard>/api/proof/<id>). Taskdesk asks it while the card is open; on 2xx the card closes by itself and you get a message to continue. Leave it out when there is none: then watch the state yourself and close the card with close_question.`),
+            expires: z
+              .string()
+              .optional()
+              .describe(`When the site's request ends, ISO 8601 with a zone (e.g. "2026-12-10T09:00:00Z"); or give minutes. Always set one of them when the site says how long a request lasts: from then on the card tells ${n} it expired instead of opening a page with nothing to approve.`),
+            minutes: z.number().optional().describe("How many minutes from now the site's request stays valid (instead of expires)."),
           })
           .optional()
           .describe(`A passkey (WebAuthn) approval on a page of another site that only ${n} can give: a production guard, a release OK, a shell window. The card shows "<label> waits for your passkey" with one button that opens the page inside the Taskdesk app on the device ${n} uses (phone: an in-app browser sheet; desktop app: a small window; web: a popup), and the task shows "Passkey" in the lists. Use it for every such approval instead of putting the link into \`links\`; never open it in the server browser yourself.`),
@@ -344,8 +353,22 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         // On a server sudo cannot work in the terminal: a sudo card could only fail at the click.
         const sudoErr = sudoBlocked() ? sudoCardError((args.commands ?? []) as { command: string; where?: string }[], n) : null;
         if (sudoErr) return text(sudoErr, true);
+        // The person asked something: the answer goes into the chat first, not into a card's context.
+        if (askBeforeAnswer(taskId)) return text(answerFirst(n), true);
+        // The card asks for a command it never shows (the command sat only in a folded tool call).
+        // Once per question: a card that only refers to a command shown in an earlier turn goes up on the second try.
+        const hidden = commandNotShown(getEvents(taskId), args, n);
+        if (hidden && refusedNoCommand.get(taskId) !== args.question) {
+          refusedNoCommand.set(taskId, args.question);
+          return text(hidden, true);
+        }
         const media = await cardMedia(taskId, args.media ?? []);
         if (typeof media === 'string') return text(`${media} Call ask_user again.`, true);
+        // The same question again while its card is still open and unanswered (a model that ignores "End your turn now"
+        // and calls ask_user in a loop): keep the card that is up instead of replacing it with a copy, and no new
+        // orchestrator call for it.
+        const same = openAsks(taskId).find((a) => sameCard(a, args.question, (args.options ?? []).map((o) => o.label)));
+        if (same) return text(`This card is already shown to ${n} and waits for their answer. Do not call ask_user again for it: end your turn now.`);
         const want = isServer() && typeof (args as { browser?: unknown }).browser === 'string' ? (args as { browser: string }).browser : '';
         // Only a real http(s) URL (`https://` alone passes a prefix check but makes new URL throw).
         const host = /^https?:\/\//.test(want) && URL.canParse(want) ? new URL(want).hostname : '';
@@ -353,7 +376,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const loginOption = login ? [{ label: 'Signed in', reply: `I signed in to ${host} in the server browser. Continue.` }] : [];
         const approval = args.approval === undefined ? null : parseApproval(args.approval);
         if (typeof approval === 'string') return text(`${approval} Call ask_user again.`, true);
-        const approvalOption = approval ? [approvedOption(n)] : [];
+        const approvalOption = approval ? [approvedOption(n), renewOption(n)] : [];
         const ev = addEvent(taskId, {
           kind: 'ask',
           question: args.question,
@@ -391,12 +414,21 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         // Only one card is open at a time: the new card replaces the earlier open ones. Not a card whose command waits for
         // the computer: closing it would drop the job (it runs when the computer is back, then that card closes itself).
         const older = openAsks(taskId).filter((a) => a.id !== ev.id && !waitsForComputer(a));
-        for (const a of older) closeAsk(taskId, a.id, 'Replaced by a newer card.');
+        const evs = getEvents(taskId);
+        for (const a of older) {
+          closeAsk(taskId, a.id, 'Replaced by a newer card.');
+          if (replacedUnseen(evs, a)) patchEvent(taskId, a.id, { hidden: 'replaced' });
+        }
         const replaced = older.length
           ? `\nOnly one card is open at a time, so this card replaced your earlier open ${older.length === 1 ? 'card' : 'cards'}:\n${older.map((a) => `- ${a.question}`).join('\n')}\nIf ${n} must still answer one of them and this card does not ask it, call ask_user once more with everything on one card. Else end your turn.`
           : '';
-        const watch = approval?.check ? ` Taskdesk asks ${approval.check} every few seconds and sends you a message as soon as it answers 2xx (the card then closes by itself).` : approval ? ` There is no \`check\` address, so nothing closes the card by itself: when you see the approval went through, close the card with close_question.` : '';
-        return text(`Shown to ${n}. End your turn now. Their answer comes as the next message.${watch}${replaced}`);
+        const watch = approval?.check ? ` Taskdesk asks ${approval.check} while the card is open and sends you a message as soon as it answers 2xx (the card then closes by itself).` : approval ? ` There is no \`check\` address, so nothing closes the card by itself: when you see the approval went through, close the card with close_question.` : '';
+        const life = approval
+          ? approval.expires
+            ? ` The card says the request expired after ${new Date(approval.expires).toISOString()}; when ${n} then picks "New request", make a new one and put the card up again.`
+            : ` The card does not know when the site's request ends: if the site says (e.g. "valid for 1 hour"), call ask_user again with approval.expires or approval.minutes. If ${n} picks "New request", make a new request and put the card up again.`
+          : '';
+        return text(`Shown to ${n}. End your turn now. Their answer comes as the next message.${watch}${life}${replaced}`);
       },
     ),
     closeQuestionTool(taskId, n, outcome),
@@ -406,7 +438,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       'report_done',
       `Report that the task is finished and verified ("Done means finished" in your Taskdesk instructions; its card has Archive on it). End your turn right after this call. When new problems, follow-ups or obvious next steps came up, list them in next_steps: ${n} then acts on them with one click instead of only archiving. Anything left that only ${n} can do goes into open_todos (not only into the summary): they stay on ${n}'s to-do list, also after the task is archived. In a workflow task (one with a schedule) a report without next_steps and open_todos goes straight back to Workflows and does not show under Needs you: give it next steps or to-dos only when ${n} really has something to decide or do.`,
       {
-        summary: z.string().describe('What is now true, what you verified and how, what is not done. Markdown.'),
+        summary: z.string().describe('The summary the person reads first, standing on its own without the chat: what is now true, what you verified and how, the answer to each open question of theirs, what is not done. Markdown.'),
         links: z.array(linkSchema).optional().describe(`PR, pages, deploys to look at. ${PREVIEW_LINKS(n)}`),
         media: mediaSchema,
         next_steps: z
@@ -604,7 +636,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'api',
-      `Do anything ${n} can do in the Taskdesk app, without a click: one call of the app's own API (find it with \`api_list\`), in process and as ${n}${multi ? ' (the same rights as their own clicks)' : ''}. Fill \`\${…}\` in the path with the values (use \`self\` for this task, e.g. \`/api/tasks/self/bot\`), and pass the call's arguments as body. For a flow that needs ${n} in a browser (adding a Claude account, a connector sign-in), the result has the link: open it in ${n}'s browser yourself (computer use or the browser tools) and finish it there; ask ${n} only for what only they can do (2FA).`,
+      `Do anything ${n} can do in the Taskdesk app, without a click: one call of the app's own API (find it with \`api_list\`), in process and as ${n}${multi ? ' (the same rights as their own clicks)' : ''}. Fill \`\${…}\` in the path with the values (use \`self\` for this task, e.g. \`/api/tasks/self/bot\`), and pass the call's arguments as body. For a flow that needs ${n} in a browser (adding a Claude account, a connector sign-in), the result has the link: open it in ${n}'s browser yourself (computer use or the browser tools) and finish it there; ask ${n} only for what only they can do (2FA). A Bot: \`POST /api/tasks/self/bot\` (or \`/api/tasks/<id>/bot\`) with \`{name, face, job, level, company, unit, budget, team, manager, notify}\` (\`face\` a drawn icon \`"g:<glyph>:<color>"\`, glyph one of flask coffee bell calendar checklist timer note heart bolt star smile ghost owl sun moon cloud home gift ticket book cap atom dna planet bulb palette brush, color one of red orange yellow green teal blue purple pink; \`level\` 0–3: watch, propose, merge, deploy; \`unit\` its team in the org, \`"Engineering / Platform"\` for a subteam; \`team\` the people who work with it; \`budget\` is monthly company spend in $, raising it asks ${n} on a card).`,
       {
         method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
         path: z.string().describe('The API path, starting with /api/, e.g. /api/accounts/add or /api/tasks/self/bot'),
@@ -730,7 +762,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'ui',
-      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId: another task shows ${n} a note with an Open it button, it never switches the window away from this task, so name the task in your answer too), "open_artifact" (taskId default this task (another task's preview waits there, with a note; the window stays on this task), url or path, label: opens the preview next to the chat, the way to show ${n} a page you built (before your card or report); \`path\` (or an absolute path as the url): a file or folder of yours (HTML, SVG, PDF, images, Markdown, text; a folder opens its index.html): Taskdesk serves it itself with the files next to it, no server or port needed; \`url\`: claude.ai artifacts, pages on ${n}'s computer (http://localhost:<port>) and tailnet pages (https://<host>.<tailnet>.ts.net); other pages get an "Open in Chrome" note; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only when ${n} must act in it themselves (a sign-in only they can do, a captcha); a page to read, like a Google Doc or a dashboard, goes to ${n} as a link in your message instead), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or the app menu, e.g. search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, account, help, palette; commands that leave this task (next, prev, new, side chats, back/forward) do nothing: only ${n} moves to another task).`,
+      `Drive the Taskdesk window like ${n} does. It acts only while ${n} has this task open (it never takes ${n} away from another task). action: "select_task" (taskId: another task shows ${n} a note with an Open it button, it never switches the window away from this task, so name the task in your answer too), "open_artifact" (taskId default this task (another task's preview waits there, with a note; the window stays on this task), url or path, label: opens the preview next to the chat, the way to show ${n} a page you built (before your card or report); \`path\` (or an absolute path as the url): a file or folder of yours (HTML, SVG, PDF, images, Markdown, text; a folder opens its index.html): Taskdesk serves it itself with the files next to it, no server or port needed; \`url\`: claude.ai artifacts, pages on ${n}'s computer (http://localhost:<port>) and tailnet pages (https://<host>.<tailnet>.ts.net); other pages get an "Open in your browser" note; \`url\` "#/settings/<section>" (e.g. #/settings/behavior, connectors, accounts, places, memory) opens Taskdesk's own Settings on that section beside the chat, when ${n} must change a setting there while reading this task; it stays when ${n} switches tasks; when ${n} closes it, a Preview chip in the task's header and V open the same page again until the next open_artifact), "close_artifact" (taskId), "open_browser" (url optional, taskId default this task: shows the server browser docked right of the chat, with this task's tab on that address; ${n} watches and uses it there; only when ${n} must act in it themselves (a sign-in only they can do, a captcha); a page to read, like a Google Doc or a dashboard, goes to ${n} as a link in your message instead), "close_browser", "set_view" (view: input|working|workflows|reminders|archived), "panel" (show: true|false, the details panel), "command" (id: any command of the ⌘K palette or the app menu, e.g. search, reply, remind, unremind, undo, archive, stop, unschedule, links, artifact, terminal, rename, tile, panel, account, help, palette; commands that leave this task (next, prev, new, side chats, back/forward) do nothing: only ${n} moves to another task).`,
       {
         action: z.enum(['select_task', 'open_artifact', 'close_artifact', 'open_browser', 'close_browser', 'set_view', 'panel', 'command']),
         taskId: z.string().optional(),
@@ -756,10 +788,12 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           }
           if (!args.label) args.label = path.basename(file.replace(/\/$/, ''));
         }
-        if (args.action === 'open_artifact' && args.url && target && (!multi || target.owner === owner)) updateTask(target.id, { previews: addPreview(target.previews, args.url, args.label ?? '') });
+        // Taskdesk's own Settings (`#/settings/<section>`) opens beside the chat: no preview to keep, no page card.
+        const ownSettings = args.action === 'open_artifact' && !!args.url?.startsWith('#/settings');
+        if (args.action === 'open_artifact' && args.url && !ownSettings && target && (!multi || target.owner === owner)) updateTask(target.id, { previews: addPreview(target.previews, args.url, args.label ?? '') });
         // A page card in the chat (C3, like Claude's): which page the agent opened and where, with Open. Older apps
         // show it as an activity row with the same text.
-        if ((args.action === 'open_artifact' || args.action === 'open_browser') && args.url && target && (!multi || target.owner === owner)) pageRow(target.id, args.url, args.label ?? '', args.action === 'open_browser' ? 'browser' : 'preview');
+        if ((args.action === 'open_artifact' || args.action === 'open_browser') && args.url && !ownSettings && target && (!multi || target.owner === owner)) pageRow(target.id, args.url, args.label ?? '', args.action === 'open_browser' ? 'browser' : 'preview');
         broadcast({ type: 'ui', ...args, taskId: args.taskId ?? taskId, from: taskId, ...(multi && owner ? { person: owner } : {}) });
         return text(`Sent to the Taskdesk window. It acts only while ${n} has this task open; otherwise ${n} sees a short notice and nothing moves.`);
       },
@@ -771,7 +805,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ...memoryTools(taskId, n),
     def(
       'widget',
-      `Show an artifact inline in the chat, right where you write about it, like Conductor's artifacts: a small visual (a diagram, a chart, a calculator with a slider) or a whole page (design options to choose from, a mockup, a report, slides). Use it when a picture, a page or a control explains faster than text. It shows as a card at the chat's width with its title, Download and Full screen; in full screen ${n} can click any element and comment on it, and the comments go into ${n}'s reply box. Two kinds: a fragment (no <html> tag) grows to its height, up to 640 px, and gets the app's font and button look; a whole page (starts with <!doctype html>) keeps its own styles and shows in a fixed shape that scrolls inside: \`aspect\` 16:9 by default, 4:3 for a taller page, 2:1 for a short strip, 1:1 for a tall diagram. Everything inline: <style> and <script> only, no network (no external scripts, images or fetch: they are blocked; only Google Fonts load, so a design can use its product's real font), SVG and data: images are fine. It runs in a sandbox and never sees Taskdesk or ${n}'s data. The app's colors are CSS variables --ink, --muted, --line, --surface, --soft, --accent, --add, --del (it follows light and dark mode); a mockup of another product uses that product's own look instead. A button that should ask you something calls taskdesk.prompt("the text"): that only puts the text into ${n}'s reply box, ${n} sends it. Max 200 KB. To change it, call widget again with the same title and the whole new version: it becomes the next version (v1, v2, … Latest), and the full screen lets ${n} switch between them. ${n} can also Publish a page there, a public link anyone can open (only ${n}'s click does that; you cannot), so never put private data into a page meant to be shared.`,
+      `Show an artifact inline in the chat, right where you write about it, like Conductor's artifacts: a small visual (a diagram, a chart, a calculator with a slider) or a whole page (design options to choose from, a mockup, a report, slides). Use it when a picture, a page or a control explains faster than text. It shows as a card at the chat's width with its title, Download and Full screen; in full screen ${n} can click any element and comment on it, and the comments go into ${n}'s reply box. Two kinds: a fragment (no <html> tag) grows to its height, up to 640 px, and gets the app's font and button look; a whole page (starts with <!doctype html>) keeps its own styles and shows in a fixed shape that scrolls inside: \`aspect\` 16:9 by default, 4:3 for a taller page, 2:1 for a short strip, 1:1 for a tall diagram. Everything inline: <style> and <script> only, no network (no external scripts, images or fetch: they are blocked; only Google Fonts load, so a design can use its product's real font), SVG and data: images are fine. It runs in a sandbox and never sees Taskdesk or ${n}'s data. The app's colors are CSS variables --ink, --muted, --line, --surface, --soft, --accent, --add, --del (it follows light and dark mode); a mockup of another product uses that product's own look instead. A button that should ask you something calls taskdesk.prompt("the text"): that only puts the text into ${n}'s reply box, ${n} sends it. Max 200 KB. To change it, call widget again with the same title and the whole new version: it becomes the next version (v1, v2, … Latest), and the full screen lets ${n} switch between them. ${n} can also Publish a page there, a public link anyone can open (only ${n}'s click does that; you cannot), so never put private data into a page meant to be shared. Design options (${n} asks for designs, variants or versions to pick from): one whole HTML page (\`<!doctype html>\`) shown inline with the \`widget\` tool, like a Conductor artifact (or Claude Design); not in the preview, not as screenshots, not several widgets. ${n} opens it full screen, so design it for a wide window (1200 to 1500 px) that still works narrow. Make it look finished, like the real product: read its code first and use its real colors, font (Google Fonts load), logo, navigation labels, components and wording. The page: a title and one line of sample data, then 3 to 5 numbered tabs (1, 2, 3 … and a short name; the tab bar scrolls sideways when narrow), each a really different idea (place, form or concept, not colour tweaks). Each tab: the option at its real size inside a frame of the product (a browser bar with the page's address, the product's own sidebar, grey placeholder bars for content that does not matter, the option in focus), where it helps its states below it (e.g. normal, warning, used up), and beside it a column: a heading, one or two sentences, Strengths, Weaknesses and Effort (with the code it touches). Sample data only, never ${n}'s real customer data. Write in ${n}'s language. Say which one you recommend and why, on the page and in one sentence of chat. Use \`aspect\` 4:3 when it is taller than wide. Above it in the chat: one or two sentences; below it: \`ask_user\` with the question and one option per tab ("1 · Corner card", …), nothing that repeats the page. ${n} can comment on elements in full screen and send the comments; then show the changed page with \`widget\` and the same title (it becomes the next version).`,
       {
         title: z.string().describe('Short label above it, e.g. "Calls per month" or "How a turn flows"'),
         html: z.string().describe('The HTML fragment (inline style and script)'),
@@ -1040,6 +1074,13 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
 const norm = (q: string) => q.toLowerCase().replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
 
 /** The open cards a quoted question means: the exact one, else those it starts (cut quotes end with "…"). */
+/** An open card asks the same: the same question and the same option labels (spaces and case aside). */
+export function sameCard(a: { question: string; options?: { label: string }[] }, question: string, labels: string[]): boolean {
+  const norm = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase();
+  const mine = (a.options ?? []).map((o) => norm(o.label));
+  return norm(a.question) === norm(question) && mine.length === labels.length && labels.every((l, i) => norm(l) === mine[i]);
+}
+
 export function matchAsks<T extends { question: string }>(open: T[], quoted: string): T[] {
   const q = norm(quoted).replace(/(…|\.\.\.)$/, '').trim();
   if (!q) return [];
@@ -1276,46 +1317,50 @@ onLoginGrantChange((g, change) => {
     void send(g.taskId, g.state === 'active' ? (g.kind === 'card' ? `[Taskdesk: ${name} approved the card for ${sitesText(g)}. Call card_fill again now (same card, same amount, same submit).]` : `[Taskdesk: ${name} approved the login for ${sitesText(g)}. Call login_fill again now.]`) : g.kind === 'card' ? `[Taskdesk: ${name} denied the payment on ${sitesText(g)}. Do not try another way to pay.]` : `[Taskdesk: ${name} denied the login for ${sitesText(g)}. Do not try another way to sign in there.]`, 'continue', 'system');
 });
 
-/** `login_fill`, `login_otp`, `login_list`: only for people with password-manager vaults (Taskdesk's own, 1Password, Bitwarden, KeePassXC) for the server browser. */
+/** `login_fill`, `login_otp`, `login_list`: only for people with password-manager vaults (Taskdesk's own, 1Password, Bitwarden, KeePassXC); fills go into the server browser or the person's own Chrome (browser_mac through the extension). */
 function siteLoginTools(taskId: string, n: string): ToolDef[] {
   const task0 = getTask(taskId);
   if (!isServer() || !task0 || task0.incognito) return [];
   const person = isMultiplayer() ? (task0.owner ?? '') : '';
   if (!hasVaults(person)) return [];
+  // Only a person with a paired computer hears of browser_mac (device words: no Mac for people without one).
+  const pc = computerPlatform(task0.owner ?? null) === 'mac';
   const flowCtx = () => ({ person, taskId, taskTitle: getTask(taskId)?.title ?? taskId, name: n });
   const deps = async () => {
     const b = await import('./browser.ts');
-    return { tab: b.taskTab, fill: b.fillIn, fillCard: b.fillCardIn, onFill: (t: string, line: string) => void activity(t, 'access', line) };
+    return { tab: b.loginTab, fill: b.loginFillIn, fillCard: b.fillCardIn, onFill: (t: string, line: string) => void activity(t, 'access', line) };
   };
   const out = (r: { text: string; isError?: boolean }) => text(r.text, r.isError);
   return [
     def(
       'login_fill',
-      `Sign in on the page of your server-browser tab with a login from ${n}'s password manager (Taskdesk's own vaults, 1Password, Bitwarden or KeePassXC): Taskdesk types the username and password (and a one-time code when the page asks for one) into the form and sends it; you never see them. Only into a tab on the item's own site. Some vaults fill at once, others need ${n}'s approval on the phone or the Mac (Touch ID): then the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval covers this task and that site for a while. Use it before asking ${n} to sign in. A site with "Sign in with Google" (or Microsoft, Apple): click that button and call it on the provider's page.`,
+      `Sign in on the page of your tab with a login from ${n}'s password manager (Taskdesk's own vaults, 1Password, Bitwarden or KeePassXC): Taskdesk types the username and password (and a one-time code when the page asks for one) into the form and sends it; you never see them. Works in your server-browser tab${pc ? ` and in your browser_mac tab (${n}'s own Chrome on the computer, for sites that block the server browser; only a tab you opened there or one ${n}'s tab shared with this task)` : ''}. Only into a tab on the item's own site. Some vaults fill at once, others need ${n}'s approval on the phone or the Mac (Touch ID): then the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval covers this task and that site for a while. Use it before asking ${n} to sign in. A site with "Sign in with Google" (or Microsoft, Apple): click that button and call it on the provider's page.`,
       {
         reason: z.string().describe(`One short sentence for ${n}'s lock screen: what you sign in for (needed when an approval is asked)`),
         url: z.string().optional().describe('Part of the address of the tab to fill, when this task has several tabs; default: the tab you used last'),
+        ...(pc ? { browser: z.enum(['server', 'computer']).optional().describe('server: your server-browser tab; computer: your browser_mac tab (Chrome on the computer). Default: the tab you used last of the two') } : {}),
         item_id: z.string().optional().describe('The item to use when several fit (from a previous answer or login_list)'),
         submit: z.boolean().optional().describe('Send the form after filling (default true)'),
         search: z.boolean().optional().describe(`true: ask ${n} for this site also when no known item fits (an on-request vault changed since its list was read)`),
         vault: z.string().optional().describe('With search: the on-request vault to ask for'),
       },
-      async (args) => out(await loginFill(flowCtx(), args, 'login', await deps())),
+      async (args) => out(await loginFill(flowCtx(), args as typeof args & { browser?: 'server' | 'computer' }, 'login', await deps())),
     ),
     def(
       'login_otp',
-      `Fill the current one-time code (TOTP) of the site's saved login (from the password manager) into the 2FA field of your tab, and send it. You never see the code. Same rules as login_fill.`,
+      `Fill the current one-time code (TOTP) of the site's saved login (from the password manager) into the 2FA field of your tab${pc ? ' (server browser or browser_mac)' : ''}, and send it. You never see the code. Same rules as login_fill.`,
       {
         reason: z.string().optional().describe(`For ${n}'s lock screen, when an approval is still needed`),
         url: z.string().optional().describe('Part of the address of the tab, when this task has several'),
+        ...(pc ? { browser: z.enum(['server', 'computer']).optional().describe('server or computer (browser_mac); default: the tab you used last of the two') } : {}),
         item_id: z.string().optional(),
         submit: z.boolean().optional().describe('Send the form after filling (default true)'),
       },
-      async (args) => out(await loginFill(flowCtx(), args, 'otp', await deps())),
+      async (args) => out(await loginFill(flowCtx(), args as typeof args & { browser?: 'server' | 'computer' }, 'otp', await deps())),
     ),
     def(
       'card_fill',
-      `Pay with a credit card from ${n}'s password manager: Taskdesk types the card (name, number, expiry, security code, billing ZIP/address when asked) into the payment form of your server-browser tab, also inside payment iframes (Stripe, Braintree, Adyen, Recurly, …); you never see the number or the code. Every card fill needs ${n}'s approval on the phone or the Mac (Touch ID) for exactly one payment on the tab's site: the call waits up to 90 s; still open, end your turn with one short line and call again (same card, same amount, same submit) after Taskdesk says ${n} approved. Open the payment form first (the card fields visible). submit=true lets Taskdesk press the pay button after the fill (shown on the approval); default: you check the form and press pay yourself.`,
+      `Pay with a credit card from ${n}'s password manager: Taskdesk types the card (name, number, expiry, security code, billing ZIP/address when asked) into the payment form of your server-browser tab${pc ? ' (only there, not in browser_mac)' : ''}, also inside payment iframes (Stripe, Braintree, Adyen, Recurly, …); you never see the number or the code. Every card fill needs ${n}'s approval on the phone or the Mac (Touch ID) for exactly one payment on the tab's site: the call waits up to 90 s; still open, end your turn with one short line and call again (same card, same amount, same submit) after Taskdesk says ${n} approved. Open the payment form first (the card fields visible). submit=true lets Taskdesk press the pay button after the fill (shown on the approval); default: you check the form and press pay yourself.`,
       {
         reason: z.string().describe(`One short sentence for ${n}'s approval: what you pay for`),
         item_id: z.string().optional().describe('The card (from card_list) when there are several'),

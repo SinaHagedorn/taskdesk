@@ -16,8 +16,10 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # SHOTS_ONLY=imagerefs for a sent message whose "[image #n]" labels show as chips with thumbnails.
 # SHOTS_ONLY=preview for the pages an agent opened in the preview, and elements picked in it (Previews.swift).
 # SHOTS_ONLY=quote for a reply that quotes an earlier message, and a quote above the reply box.
+# SHOTS_ONLY=german for the app in German (the person's setting `language`), shots named de-*.
 mkdir -p "$OUT" "$DATA/events"
 [ "${SHOTS_ONLY:-}" = workingchip ] && echo '{"workingChip":true}' > "$DATA/settings.json"
+[ "${SHOTS_ONLY:-}" = german ] && echo '{"language":"de"}' > "$DATA/settings.json"
 # The phone listener binds to a Tailscale address only: give the loopback one.
 ifconfig | grep -q "inet $IP " || sudo ifconfig lo0 alias "$IP" up
 NOW=$(($(date +%s) * 1000))
@@ -388,6 +390,13 @@ dark_shots() { # the main screens in dark mode (contrast: nothing light on light
   shot 66-dark-new-task 8 -demoNew 1
   xcrun simctl ui "$DEV" appearance light
 }
+# SHOTS_ONLY=share: "Share to…" after a share from another app, and the chat of the picked task with it in the reply box.
+share_shots() {
+  local icon="$ROOT/ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png"
+  shot 80-share-picker 8 -demoShare "https://example.com/invoice-march" -demoShareFile "$icon"
+  shot 81-share-into-task 10 -demoShare "https://example.com/invoice-march" -demoShareFile "$icon" -demoShareInto demo-remind-done
+}
+if [ "${SHOTS_ONLY:-}" = share ]; then share_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = dark ]; then dark_shots; kill %1 2>/dev/null || true; exit 0; fi
 # SHOTS_ONLY=bots: the Bots section of the list and a Bot's stat tiles.
 bot_shots() {
@@ -400,6 +409,16 @@ if [ "${SHOTS_ONLY:-}" = bots ]; then bot_shots; kill %1 2>/dev/null || true; ex
 if [ "${SHOTS_ONLY:-}" = addbutton ]; then
   shot 90-add-bar-tasks 8
   shot 91-add-bar-todos 8 -demoSection todos
+  kill %1 2>/dev/null || true; exit 0
+fi
+if [ "${SHOTS_ONLY:-}" = german ]; then
+  shot de-1-list 10
+  shot de-2-ask-card 10 -demoOpen demo-ask
+  shot de-3-done-card 10 -demoOpen demo-tls
+  shot de-4-todos 8 -demoSection todos
+  shot de-5-settings 8 -demoSettings 1
+  shot de-6-behavior 8 -demoSettings 1 -demoBehavior 1
+  shot de-7-bot-tiles 10 -demoOpen demo-bot
   kill %1 2>/dev/null || true; exit 0
 fi
 if [ "${SHOTS_ONLY:-}" = workingchip ]; then
@@ -420,7 +439,7 @@ issue_shots() { # the Issues tab (Issues.swift), on the in-app demo (Demo.swift)
   shot 80-issues-lanes 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane agents -issueMine 0 -issueGroupFilter all
   shot 81-issues-you 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane people -issueMine 0 -issueGroupFilter all
   shot 82-issues-list 10 -demoInApp 1 -demoTab issues -issueView list -issueMine 0 -issueGroupFilter all
-  shot 83-issue-page 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane people -demoIssue WA-10
+  shot 83-issue-page 10 -demoInApp 1 -demoTab issues -issueView lanes -issueLane people -demoIssue CO-3
 }
 if [ "${SHOTS_ONLY:-}" = issues ]; then issue_shots; kill %1 2>/dev/null || true; exit 0; fi
 # SHOTS_ONLY=quote: a sent reply with its quote, and a quote above the reply box.
@@ -443,6 +462,10 @@ if full; then shot 48-answered-cards 10 -demoOpen demo-answered; fi
 if full; then shot 49-reply-archive 10 -demoOpen demo-reply; fi
 if full; then shot 2-live-view 16 -demoBrowser https://example.com/; fi
 if full; then shot 4-task-list 8; fi
+# The list while the app cannot reach Taskdesk yet: the note says from when the list on screen is.
+shot 4f-task-list-stale 8 -demoStaleList 1
+# Opening on an old list: shadow rows in its place until the new list is in.
+shot 4g-task-list-shadow 8 -demoShadow 1
 if full; then voice_shots; fi
 if full; then voice_shots2; fi
 if full; then shot 4b-settings 8 -demoSettings 1; fi
@@ -481,6 +504,7 @@ if full; then cards_shots; fi
 if full; then approval_shots; fi
 if full; then dark_shots; fi
 if full; then bot_shots; fi
+if full; then share_shots; fi
 shot 12-text-ask-sent 12 -demoOpen demo-text -demoDraft "Acme Support" -demoSend 1
 ev demo-text | node -e '
 const ev = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -489,4 +513,6 @@ if (!ev.find((e) => e.id === "t3")?.answered) { console.error("text ask: card no
 console.log("text ask: reply sent, card answered");'
 # Last: these switch the app to its in-app demo.
 if full; then issue_shots; fi
+# End the server, so a second run (SHOTS_ONLY=german in the iOS workflow) gets its port.
+kill %1 2>/dev/null || true; wait %1 2>/dev/null || true
 cat "$OUT/server.log"

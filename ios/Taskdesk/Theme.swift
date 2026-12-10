@@ -25,6 +25,8 @@ enum Palette {
     /// Priority tasks only (the ⚡ in the list, the heads-up banner): amber, readable as small text in both modes.
     static let priority = Color(hex: 0xB45309, dark: 0xFBBF24)
     static let prioritySoft = Color(hex: 0xFEF3C7, dark: 0x2E2412)
+    /// Something needs a look but is not broken (Notice warn, Dot warn, Progress warn): the web's warn.
+    static let warn = Color(hex: 0xB45309, dark: 0xF59E0B)
     /// Swipe actions: iOS always draws their label white, so these stay dark in both modes (ink is near white in dark).
     static let swipe = Color(hex: 0x09090B, dark: 0x52525B)
     static let swipeQuiet = Color(hex: 0x52525B, dark: 0x3F3F46)
@@ -93,7 +95,7 @@ struct DockFoldButton: View {
                     .contentShape(Rectangle().inset(by: -8))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Fold the card away")
+            .accessibilityLabel(tr("Fold the card away"))
         }
     }
 }
@@ -253,17 +255,214 @@ struct OwnerBadge: View {
             if showName { Text(person.name).font(.caption.weight(.medium)).foregroundStyle(Palette.inkMuted).lineLimit(1) }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(person.name)'s task")
+        .accessibilityLabel(tr("{name}'s task", ["name": person.name]))
     }
 }
 
 /// No connection to the server: what shows is the last copy, and nothing can be sent or changed until it is back.
 struct OfflineNote: View {
+    /// The time of the copy shown (Store.staleSince), when known.
+    var since: Date? = nil
     var body: some View {
-        Label("Offline · view only. Showing the last copy; sending works again when \(Host.name) is reachable.", systemImage: "wifi.slash")
+        Label(since.map { tr("Offline · view only. Showing the list from {time}; sending works again when {host} is reachable.", ["time": listTime($0), "host": Host.name]) }
+              ?? tr("Offline · view only. Showing the last copy; sending works again when {host} is reachable.", ["host": Host.name]), systemImage: "wifi.slash")
             .font(.footnote).foregroundStyle(Palette.inkMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
+
+/// When an old list is from: the time today ("01:24"), else the day and time ("Tue 01:24").
+func listTime(_ d: Date, now: Date = Date()) -> String {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: L10n.shared.lang == .de ? "de_DE" : "en_GB")
+    f.setLocalizedDateFormatFromTemplate(Calendar.current.isDate(d, inSameDayAs: now) ? "HH:mm" : "EEE HH:mm")
+    return f.string(from: d)
+}
+
+/// The list on screen is old and no new one is in yet (the app just opened, the network is slow): says from when it
+/// is, in a box like OfflineNote, so the old copy never looks current.
+struct StaleNote: View {
+    var since: Date
+    var body: some View {
+        Label(tr("Connecting to {host}… Showing the list from {time}.", ["host": Host.name, "time": listTime(since)]), systemImage: "arrow.triangle.2.circlepath")
+            .font(.footnote).foregroundStyle(Palette.inkMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+// MARK: - Shared parts
+
+/// The shared parts of the web (web/ui/parts.tsx) with the same names, variants and sizes: Notice, Chip, Dot and
+/// Progress. web/ui/parts.cases.json is the spec; PartsTests checks these against it, and scripts/tokens.mjs checks
+/// that each palette colour is its web token's value (design/tokens.json, `mobile`).
+enum PartColor {
+    /// A web token's colour on the phone (the names parts.cases.json uses).
+    static func of(_ token: String) -> Color? {
+        switch token {
+        case "ink": Palette.ink
+        case "ink-muted": Palette.inkMuted
+        case "ink-faint": Palette.inkFaint
+        case "surface": Palette.surface
+        case "surface-strong": Palette.surfaceStrong
+        case "line": Palette.line
+        case "live": Palette.live
+        case "danger": Palette.danger
+        case "danger-soft": Palette.dangerSoft
+        case "info": Palette.info
+        case "warn": Palette.warn
+        case "prio": Palette.priority
+        case "action": Palette.ink
+        default: nil
+        }
+    }
+}
+
+/// Dot: a status dot. `ok` live or done, `wait` an empty ring (not yet), `bad`, `info`, `warn`, `prio`, `muted`, `accent`.
+enum DotTone: String, CaseIterable {
+    case ok, wait, bad, info, warn, prio, muted, accent
+    var token: String {
+        switch self {
+        case .ok: "live"
+        case .wait, .muted: "ink-faint"
+        case .bad: "danger"
+        case .info: "info"
+        case .warn: "warn"
+        case .prio: "prio"
+        case .accent: "action"
+        }
+    }
+    var ring: Bool { self == .wait }
+}
+
+enum PartSize: String, CaseIterable { case sm, md }
+
+struct Dot: View {
+    var tone: DotTone = .muted
+    var size: PartSize = .md
+    var label: String? = nil
+
+    static func side(_ size: PartSize) -> CGFloat { size == .sm ? 6 : 8 }
+
+    var body: some View {
+        let c = PartColor.of(tone.token) ?? Palette.inkFaint
+        Group {
+            if tone.ring { Circle().strokeBorder(c, lineWidth: 1.5) } else { Circle().fill(c) }
+        }
+        .frame(width: Dot.side(size), height: Dot.side(size))
+        .accessibilityHidden(label == nil)
+        .accessibilityLabel(label ?? "")
+    }
+}
+
+/// Progress: a track with a fill, 0–100.
+enum ProgressTone: String, CaseIterable {
+    case neutral, muted, accent, ok, info, warn, bad
+    var token: String {
+        switch self {
+        case .neutral: "ink"
+        case .muted: "ink-muted"
+        case .accent: "action"
+        case .ok: "live"
+        case .info: "info"
+        case .warn: "warn"
+        case .bad: "danger"
+        }
+    }
+}
+
+enum ProgressSize: String, CaseIterable {
+    case xs, sm, md
+    var height: CGFloat { switch self { case .xs: 3; case .sm: 4; case .md: 6 } }
+}
+
+struct PartProgress: View {
+    var value: Double?
+    var tone: ProgressTone = .neutral
+    var size: ProgressSize = .md
+    var label: String? = nil
+
+    static let track = "surface-strong"
+
+    /// The value clamped to 0–100; nil or not a number is empty (parts.cases.json `progress.clamp`).
+    static func clamp(_ v: Double?) -> Double {
+        guard let v, v.isFinite else { return 0 }
+        return min(100, max(0, v))
+    }
+
+    var body: some View {
+        let v = PartProgress.clamp(value)
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(PartColor.of(PartProgress.track) ?? Palette.surfaceStrong)
+                Capsule().fill(PartColor.of(tone.token) ?? Palette.ink).frame(width: g.size.width * v / 100)
+            }
+        }
+        .frame(height: size.height)
+        .accessibilityElement()
+        .accessibilityLabel(label ?? "")
+        .accessibilityValue("\(Int(v.rounded())) %")
+        .accessibilityHidden(label == nil)
+    }
+}
+
+/// Chip: a round toggle or small action in a row of choices; `on` marks it picked.
+struct Chip<Label: View>: View {
+    var on = false
+    var size: PartSize = .md
+    let action: () -> Void
+    @ViewBuilder var label: () -> Label
+
+    static func height(_ size: PartSize) -> CGFloat { size == .sm ? 22 : 26 }
+    static var onColors: (fill: String, text: String) { ("ink", "surface") }
+    static var offColors: (fill: String, text: String, border: String) { ("surface", "ink-muted", "line") }
+
+    var body: some View {
+        let off = Chip.offColors, onc = Chip.onColors
+        Button(action: action) {
+            label()
+                .font(.caption.weight(.medium)).lineLimit(1)
+                .padding(.horizontal, size == .sm ? 8 : 10).frame(height: Chip.height(size))
+                .foregroundStyle(PartColor.of(on ? onc.text : off.text) ?? Palette.ink)
+                .background(PartColor.of(on ? onc.fill : off.fill) ?? Palette.surface, in: Capsule())
+                .overlay(Capsule().strokeBorder(PartColor.of(on ? onc.fill : off.border) ?? Palette.line, lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// Notice: a message about the state of things, a box with a soft fill per tone.
+enum NoticeTone: String, CaseIterable {
+    case neutral, info, warn, danger
+    var text: String { switch self { case .neutral: "ink"; case .info: "ink-muted"; case .warn: "warn"; case .danger: "danger" } }
+    var fill: String { switch self { case .neutral: "surface-strong"; case .info: "info"; case .warn: "warn"; case .danger: "danger-soft" } }
+    /// The share of `fill` over the background; nil = the colour as it is.
+    var fillPercent: Int? { switch self { case .info: 8; case .warn: 12; default: nil } }
+    /// Screen readers: danger is an alert, everything else a status (parts.cases.json `notice.role`).
+    var role: String { self == .danger ? "alert" : "status" }
+}
+
+struct Notice<Content: View>: View {
+    var tone: NoticeTone = .neutral
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let fill = PartColor.of(tone.fill) ?? Palette.surfaceStrong
+        content()
+            .font(.footnote)
+            .foregroundStyle(PartColor.of(tone.text) ?? Palette.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(tone.fillPercent.map { fill.opacity(Double($0) / 100) } ?? fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay {
+                if tone == .info { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(fill.opacity(0.25), lineWidth: 1) }
+            }
+            .accessibilityElement(children: .combine)
+    }
+}
+

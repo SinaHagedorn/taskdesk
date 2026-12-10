@@ -54,7 +54,7 @@ final class LiveBrowser: ObservableObject {
     /// The page's size in CSS pixels for the current picture (taps are mapped onto it).
     @Published var page = CGSize(width: 1280, height: 800)
     @Published var state: LiveState?
-    @Published var status = "Connecting…"
+    @Published var status = "Connecting…" // i18n-ignore: shown through tr()
     @Published var error: String?
     /// The page's focused element after a tap: a text field (with the keyboard that fits it) or not. Every report is new.
     @Published var focus: LiveFocus?
@@ -114,7 +114,7 @@ final class LiveBrowser: ObservableObject {
     private func connect() async {
         generation += 1
         let gen = generation
-        status = "Connecting…"
+        status = "Connecting…" // i18n-ignore: shown through tr()
         do {
             let path = try await api.browserTicket(url: startURL)
             startURL = nil // only the first connection opens the page; a reconnect shows what is there
@@ -138,7 +138,7 @@ final class LiveBrowser: ObservableObject {
         } catch {
             guard !closed, gen == generation else { return }
             self.error = error.localizedDescription
-            status = "Not connected"
+            status = "Not connected" // i18n-ignore: shown through tr()
             retry(after: 4, gen)
         }
     }
@@ -170,7 +170,7 @@ final class LiveBrowser: ObservableObject {
             case .failure:
                 Task { @MainActor in
                     guard let self, gen == self.generation, !self.closed else { return }
-                    self.status = "Disconnected, connecting again…"
+                    self.status = "Disconnected, connecting again…" // i18n-ignore: shown through tr()
                     self.retry(after: 2, gen)
                 }
             }
@@ -215,10 +215,10 @@ final class LiveBrowser: ObservableObject {
             // The server sends the next picture only after this: on a slow link no backlog of old pictures.
             send(["t": "ack"])
             if size.width > 0, size.height > 0 { page = size }
-            if status != "Connected" { status = "Connected"; error = nil }
+            if status != "Connected" { status = "Connected"; error = nil } // i18n-ignore: shown through tr()
         case let .state(s):
             state = s
-            status = "Connected"
+            status = "Connected" // i18n-ignore: shown through tr()
             error = nil
         case let .error(text):
             error = text
@@ -326,7 +326,7 @@ struct LiveContext: Equatable {
         if let link { return linkText.flatMap { $0.isEmpty ? nil : $0 } ?? link }
         if let image { return URL(string: image)?.lastPathComponent ?? image }
         if let text { return "“\(text.count > 80 ? String(text.prefix(80)) + "…" : text)”" }
-        return "Text field"
+        return tr("Text field")
     }
 }
 
@@ -423,10 +423,10 @@ struct LiveBrowserView: View {
             askFiles = c != nil
             if c == nil { uploading = false }
         }
-        .confirmationDialog(browser.state?.fileChooser?.multiple == true ? "The page asks for files" : "The page asks for a file", isPresented: $askFiles, titleVisibility: .visible) {
-            Button("Photos") { photosOpen = true }
-            Button("Files") { filesOpen = true }
-            Button("Cancel", role: .cancel) { browser.sendFiles([]) }
+        .confirmationDialog(browser.state?.fileChooser?.multiple == true ? tr("The page asks for files") : tr("The page asks for a file"), isPresented: $askFiles, titleVisibility: .visible) {
+            Button(tr("Photos")) { photosOpen = true }
+            Button(tr("Files")) { filesOpen = true }
+            Button(tr("Cancel"), role: .cancel) { browser.sendFiles([]) }
         }
         .photosPicker(isPresented: $photosOpen, selection: $photoItems, maxSelectionCount: browser.state?.fileChooser?.multiple == true ? 10 : 1, matching: .any(of: [.images, .videos]))
         .onChange(of: photoItems) { _, items in
@@ -453,8 +453,8 @@ struct LiveBrowserView: View {
     // MARK: Bars
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) { Button("Done", action: close) }
-        ToolbarItem(placement: .principal) { Text("Server browser").font(.headline) }
+        ToolbarItem(placement: .cancellationAction) { Button(tr("Done"), action: close) }
+        ToolbarItem(placement: .principal) { Text(tr("Server browser")).font(.headline) }
         ToolbarItem(placement: .primaryAction) { keyboardButton }
         // The system's own overflow, not a Menu of ours: in a bar without room the buttons join it instead of
         // folding our menu into theirs (one tap to every action).
@@ -463,23 +463,23 @@ struct LiveBrowserView: View {
 
     private var keyboardButton: some View {
         Button { autoKeyboard = false; keyboard.toggle() } label: {
-            Label(keyboard ? "Hide the keyboard" : "Type into the page", systemImage: keyboard ? "keyboard.chevron.compact.down" : "keyboard")
+            Label(keyboard ? tr("Hide the keyboard") : tr("Type into the page"), systemImage: keyboard ? "keyboard.chevron.compact.down" : "keyboard")
         }
     }
 
     /// The ⋯ in the inline address bar (no navigation bar there).
     private var moreMenu: some View {
         Menu { moreItems } label: { Image(systemName: "ellipsis.circle") }
-            .accessibilityLabel("More")
+            .accessibilityLabel(tr("More"))
     }
 
     /// Every browser action flat in one menu: tabs and zoom inline (a section, a row of three), no submenus.
     @ViewBuilder private var moreItems: some View {
-                Button("Back", systemImage: "chevron.backward") { browser.send(["t": "back"]) }
-                Button("Forward", systemImage: "chevron.forward") { browser.send(["t": "forward"]) }
-                Button("Reload", systemImage: "arrow.clockwise") { browser.send(["t": "reload"]) }
+                Button(tr("Back"), systemImage: "chevron.backward") { browser.send(["t": "back"]) }
+                Button(tr("Forward"), systemImage: "chevron.forward") { browser.send(["t": "forward"]) }
+                Button(tr("Reload"), systemImage: "arrow.clockwise") { browser.send(["t": "reload"]) }
                 Divider()
-                Button("New tab", systemImage: "plus.square.on.square") { browser.send(["t": "newtab"]) }
+                Button(tr("New tab"), systemImage: "plus.square.on.square") { browser.send(["t": "newtab"]) }
                 if tabs.count > 1 {
                     Section {
                         ForEach(tabs) { t in
@@ -487,37 +487,37 @@ struct LiveBrowserView: View {
                                 if t.id == browser.state?.active { Label(tabTitle(t), systemImage: "checkmark") } else { Text(tabTitle(t)) }
                             }
                         }
-                    } header: { Text("Tabs") }
+                    } header: { Text(tr("Tabs")) }
                 }
                 Divider()
                 ControlGroup {
-                    Button("Zoom out", systemImage: "minus.magnifyingglass") { zoomBy(1 / 1.5) }.disabled(zoom <= 1.01)
-                    Button("Whole page", systemImage: "arrow.down.right.and.arrow.up.left") { resetZoom() }.disabled(zoom <= 1.01)
-                    Button("Zoom in", systemImage: "plus.magnifyingglass") { zoomBy(1.5) }.disabled(zoom >= maxZoom - 0.01)
+                    Button(tr("Zoom out"), systemImage: "minus.magnifyingglass") { zoomBy(1 / 1.5) }.disabled(zoom <= 1.01)
+                    Button(tr("Whole page"), systemImage: "arrow.down.right.and.arrow.up.left") { resetZoom() }.disabled(zoom <= 1.01)
+                    Button(tr("Zoom in"), systemImage: "plus.magnifyingglass") { zoomBy(1.5) }.disabled(zoom >= maxZoom - 0.01)
                 }
                 // Like Safari: the phone gets the mobile site; the desktop site is one tap away (and back).
-                Button(fitOn ? "Request Desktop Website" : "Request Mobile Website", systemImage: fitOn ? "desktopcomputer" : "iphone") {
+                Button(fitOn ? tr("Request Desktop Website") : tr("Request Mobile Website"), systemImage: fitOn ? "desktopcomputer" : "iphone") {
                     fitOn.toggle()
                     browser.sendFit(fitOn ? stageSize : nil, reload: true)
                 }
                 if let s = browser.state {
-                    Button(s.manualPause ? "Let agents go on" : "Pause agents", systemImage: s.manualPause ? "play" : "pause") { browser.send(["t": "pause", "on": !s.manualPause]) }
+                    Button(s.manualPause ? tr("Let agents go on") : tr("Pause agents"), systemImage: s.manualPause ? "play" : "pause") { browser.send(["t": "pause", "on": !s.manualPause]) }
                 }
     }
 
     private var addressBar: some View {
         HStack(spacing: 8) {
             if inline {
-                Button("Done", action: close).fontWeight(.semibold)
+                Button(tr("Done"), action: close).fontWeight(.semibold)
             }
             Button { browser.send(["t": "back"]) } label: { Image(systemName: "chevron.backward").frame(width: 30, height: 34) }
-                .accessibilityLabel("Back")
+                .accessibilityLabel(tr("Back"))
             HStack(spacing: 6) {
                 Image(systemName: address.hasPrefix("https://") ? "lock.fill" : "globe").font(.system(size: 11)).foregroundStyle(Palette.inkFaint)
                 // The field is as wide as its text inside a sideways scroll view: a long address can be swiped left and
                 // right to read it whole (a plain text field only moves with the cursor).
                 ScrollView(.horizontal, showsIndicators: false) {
-                    TextField("Address", text: $address)
+                    TextField(tr("Address"), text: $address)
                         .focused($addressFocused)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go)
                         .font(.subheadline)
@@ -536,7 +536,7 @@ struct LiveBrowserView: View {
             .padding(.horizontal, 10).frame(height: 34)
             .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             Button { browser.send(["t": "reload"]) } label: { Image(systemName: "arrow.clockwise").frame(width: 30, height: 34) }
-                .accessibilityLabel("Reload")
+                .accessibilityLabel(tr("Reload"))
             if inline {
                 keyboardButton.frame(width: 30, height: 34)
                 moreMenu.frame(width: 30, height: 34)
@@ -556,7 +556,7 @@ struct LiveBrowserView: View {
                     HStack(spacing: 4) {
                         Button { browser.send(["t": "tab", "id": t.id]) } label: { Text(tabTitle(t)).lineLimit(1).frame(maxWidth: 150) }
                         Button { browser.send(["t": "closetab", "id": t.id]) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
-                            .accessibilityLabel("Close tab")
+                            .accessibilityLabel(tr("Close tab"))
                     }
                     .font(.caption)
                     .padding(.horizontal, 10).frame(height: 28)
@@ -565,7 +565,7 @@ struct LiveBrowserView: View {
                 }
                 Button { browser.send(["t": "newtab"]) } label: { Image(systemName: "plus").font(.caption.weight(.semibold)).frame(width: 28, height: 28) }
                     .background(Palette.surfaceHover, in: Circle()).foregroundStyle(Palette.ink)
-                    .accessibilityLabel("New tab")
+                    .accessibilityLabel(tr("New tab"))
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
         }
@@ -575,10 +575,10 @@ struct LiveBrowserView: View {
     private func agentBanner(_ s: LiveState) -> some View {
         HStack(spacing: 10) {
             Image(systemName: s.paused ? "pause.circle" : "sparkles").foregroundStyle(Palette.info)
-            Text(s.paused ? "Agents are paused." : "An agent is using this tab.")
+            Text(s.paused ? tr("Agents are paused.") : tr("An agent is using this tab."))
                 .font(.footnote).foregroundStyle(Palette.ink)
             Spacer(minLength: 0)
-            Button(s.manualPause ? "Let them go on" : "Pause agents") { browser.send(["t": "pause", "on": !s.manualPause]) }
+            Button(s.manualPause ? tr("Let them go on") : tr("Pause agents")) { browser.send(["t": "pause", "on": !s.manualPause]) }
                 .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
@@ -609,7 +609,7 @@ struct LiveBrowserView: View {
                 } else {
                     VStack(spacing: 10) {
                         ProgressView()
-                        Text(browser.error ?? browser.status).font(.footnote).foregroundStyle(browser.error == nil ? Palette.inkMuted : Palette.danger)
+                        Text(browser.error ?? tr(browser.status)).font(.footnote).foregroundStyle(browser.error == nil ? Palette.inkMuted : Palette.danger)
                             .multilineTextAlignment(.center)
                     }
                     .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -644,7 +644,7 @@ struct LiveBrowserView: View {
                         .foregroundStyle(Palette.onInk)
                         .background(Palette.ink.opacity(0.78), in: Capsule())
                     }
-                    .accessibilityLabel("Show the whole page")
+                    .accessibilityLabel(tr("Show the whole page"))
                     .padding(10)
                 }
             }
@@ -750,7 +750,7 @@ struct LiveBrowserView: View {
     private func upload(_ files: [(name: String, data: Data)]) {
         let total = files.reduce(0) { $0 + $1.data.count }
         if total > 50 * 1024 * 1024 {
-            browser.error = "Files up to 50 MB."
+            browser.error = tr("Files up to 50 MB.")
             browser.sendFiles([])
             return
         }
@@ -771,20 +771,20 @@ struct LiveBrowserView: View {
 
     @ViewBuilder private func contextActions(_ c: LiveContext) -> some View {
         if let link = c.link {
-            Button("Open in new tab") { browser.send(["t": "newtab", "url": link]) }
-            Button("Open") { browser.send(["t": "nav", "url": link]) }
-            Button("Copy link") { UIPasteboard.general.string = link }
+            Button(tr("Open in new tab")) { browser.send(["t": "newtab", "url": link]) }
+            Button(tr("Open")) { browser.send(["t": "nav", "url": link]) }
+            Button(tr("Copy link")) { UIPasteboard.general.string = link }
         }
         if let image = c.image {
-            Button("Open image in new tab") { browser.send(["t": "newtab", "url": image]) }
-            Button("Copy image address") { UIPasteboard.general.string = image }
+            Button(tr("Open image in new tab")) { browser.send(["t": "newtab", "url": image]) }
+            Button(tr("Copy image address")) { UIPasteboard.general.string = image }
         }
-        if let text = c.text { Button("Copy") { UIPasteboard.general.string = text } }
+        if let text = c.text { Button(tr("Copy")) { UIPasteboard.general.string = text } }
         if c.editable {
-            Button("Paste") { if let t = UIPasteboard.general.string { browser.type(t) } }
-            Button("Select all") { browser.send(["t": "shortcut", "key": "a"]) }
+            Button(tr("Paste")) { if let t = UIPasteboard.general.string { browser.type(t) } }
+            Button(tr("Select all")) { browser.send(["t": "shortcut", "key": "a"]) }
         }
-        Button("Cancel", role: .cancel) {}
+        Button(tr("Cancel"), role: .cancel) {}
     }
 
     // MARK: Text fields
@@ -827,16 +827,16 @@ struct LiveBrowserView: View {
 
     private var statusBar: some View {
         HStack(spacing: 8) {
-            Circle().fill(browser.status == "Connected" && browser.error == nil ? Palette.live : Palette.inkFaint).frame(width: 6, height: 6)
+            Dot(tone: browser.status == "Connected" && browser.error == nil ? .ok : .muted, size: .sm) // i18n-ignore: compares the state
             if let e = browser.error {
                 Text(e).foregroundStyle(Palette.danger).lineLimit(2)
             } else if uploading {
                 ProgressView().controlSize(.mini)
-                Text("Sending the file to the page…").foregroundStyle(Palette.inkMuted)
+                Text(tr("Sending the file to the page…")).foregroundStyle(Palette.inkMuted)
             } else if let s = browser.state, !s.running {
-                Text("The server browser is not running.").foregroundStyle(Palette.inkMuted)
+                Text(tr("The server browser is not running.")).foregroundStyle(Palette.inkMuted)
             } else {
-                Text(browser.state?.title.isEmpty == false ? browser.state!.title : browser.status).foregroundStyle(Palette.inkMuted).lineLimit(1)
+                Text(browser.state?.title.isEmpty == false ? browser.state!.title : tr(browser.status)).foregroundStyle(Palette.inkMuted).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
@@ -845,7 +845,7 @@ struct LiveBrowserView: View {
         .background(Palette.surface)
     }
 
-    private func tabTitle(_ t: LiveTab) -> String { t.title.isEmpty ? (t.url.isEmpty ? "New tab" : t.url) : t.title }
+    private func tabTitle(_ t: LiveTab) -> String { t.title.isEmpty ? (t.url.isEmpty ? tr("New tab") : t.url) : t.title }
 }
 
 /// One finger is a real touch on the page: taps, scrolling, swipes, sliders, drag and drop, holding a button.
@@ -1084,7 +1084,7 @@ struct LiveBrowserButton: View {
         Button { if let beside { beside(url) } else { open = true } } label: {
             HStack(spacing: 8) {
                 Image(systemName: "globe")
-                Text("Open server browser").font(.subheadline.weight(.semibold))
+                Text(tr("Open server browser")).font(.subheadline.weight(.semibold))
                 Spacer(minLength: 4)
                 if let host = url.flatMap({ URL(string: $0)?.host }) { Text(host).font(.caption).opacity(0.7).lineLimit(1) }
             }

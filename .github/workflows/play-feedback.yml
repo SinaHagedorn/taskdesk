@@ -1,0 +1,48 @@
+# Android users' feedback for the maintainers' triage: Play store reviews with text and the crash/ANR clusters of
+# Android vitals, read with the Play service account (keyless, like android-release.yml) by
+# scripts/play-feedback.mjs. The JSON is the run's artifact (reviewer names left out; reviews are public on Play
+# anyway); the maintainers' triage reads the newest one and files issues.
+name: Play feedback
+
+on:
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # the GitHub OIDC token Google exchanges for the Play service account
+
+concurrency:
+  group: play-feedback
+  cancel-in-progress: true
+
+jobs:
+  read:
+    if: github.repository == 'taskdeskdev/taskdesk'
+    name: Read Play reviews and vitals
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: play
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts/play-feedback.mjs
+          sparse-checkout-cone-mode: false
+      - name: Sign in to Google (no key)
+        id: gauth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher,https://www.googleapis.com/auth/playdeveloperreporting
+      - name: Read
+        env:
+          PLAY_TOKEN: ${{ steps.gauth.outputs.access_token }}
+        run: node scripts/play-feedback.mjs play-feedback.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: play-feedback
+          path: play-feedback.json
+          retention-days: 3

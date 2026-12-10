@@ -92,3 +92,14 @@ export function nightlyLine(n: CareStatus["nightly"], now = Date.now()): string 
   if (n.lastRunAt) return `${when(n.lastRunAt)}${n.last ? `: ${n.last}` : ""}`;
   return tr("Not run yet; every night at 03:30");
 }
+
+/**
+ * One track: SERVER = DESKTOP = MOBILE (docs/RELEASING.md "One track"). The warning when the desktop app is not on the
+ * server's channel, or null when it is (or when there is nothing to compare: a browser, an older app).
+ */
+export function trackWarning(server?: string, desktop?: string | null): string | null {
+  const s = server === "trunk" ? "edge" : server;
+  const d = desktop === "trunk" ? "edge" : desktop;
+  if (!s || !d || s === d) return null;
+  return `This desktop app is on ${channelName(d)}, the server on ${channelName(s)}. Keep both on one track.`;
+}

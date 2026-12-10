@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -114,10 +115,10 @@ fun BotSheet(
             topBar = {
                 TopAppBar(
                     title = { Text(b?.let { dev.taskdesk.mobile.BotRules.botTitle(it.face, it.name) } ?: "Bot", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close") } },
+                    navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, tr("Close")) } },
                     actions = {
                         if (busy == "save") CircularProgressIndicator(Modifier.padding(end = 16.dp).size(20.dp), strokeWidth = 2.dp)
-                        else if (b != null) TextButton(onClick = ::save, enabled = !offline && busy == null && edit.valid && edit.changed(b)) { Text("Save") }
+                        else if (b != null) TextButton(onClick = ::save, enabled = !offline && busy == null && edit.valid && edit.changed(b)) { Text(tr("Save")) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
                 )
@@ -130,34 +131,34 @@ fun BotSheet(
                 ) {
                     if (stats == null || b == null) {
                         if (task.isBot) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
-                        else SheetFoot("This is no longer a Bot.")
+                        else SheetFoot(tr("This is no longer a Bot."))
                         return@Column
                     }
                     SheetGroup {
-                        Fact("State", Bots.state(stats))
-                        b.metric?.text?.takeIf { it.isNotBlank() }?.let { Fact("Outcome", it) }
-                        Fact("Spend", BotRules.spendText(stats.spent, stats.budget))
-                        stats.aiCost?.let { Fact("Claude use this week", BotRules.money(it)) }
+                        Fact(tr("State"), Bots.state(stats))
+                        b.metric?.text?.takeIf { it.isNotBlank() }?.let { Fact(tr("Outcome"), it) }
+                        Fact(tr("Spend"), BotRules.spendText(stats.spent, stats.budget))
+                        stats.aiCost?.let { Fact(tr("Claude use this week"), BotRules.money(it)) }
                     }
-                    SheetHead("Work")
+                    SheetHead(tr("Work"))
                     val all = WorkRules.sorted(task.work)
                     val open = all.filter { it.status != "done" }
                     val done = all.filter { it.status == "done" }
                     var showDone by remember { mutableStateOf(false) }
                     SheetGroup {
-                        if (open.isEmpty()) Text("Nothing in progress or waiting.", color = p.inkMuted)
+                        if (open.isEmpty()) Text(tr("Nothing in progress or waiting."), color = p.inkMuted)
                         open.forEach { WorkRow(it) }
                         if (done.isNotEmpty()) {
-                            Text((if (showDone) "▾ " else "▸ ") + "Done (${done.size})", color = p.inkMuted,
+                            Text((if (showDone) "▾ " else "▸ ") + tr("Done ({n})", "n" to done.size), color = p.inkMuted,
                                 modifier = Modifier.fillMaxWidth().clickable { showDone = !showDone }.padding(vertical = 4.dp))
                             if (showDone) done.forEach { WorkRow(it) }
                         }
                     }
-                    SheetFoot("The Bot keeps this list itself. Ask it in the chat to add or change work.")
-                    SheetHead("Routines")
+                    SheetFoot(tr("The Bot keeps this list itself. Ask it in the chat to add or change work."))
+                    SheetHead(tr("Routines"))
                     val jobs = task.workflow?.jobs.orEmpty()
                     SheetGroup {
-                        if (jobs.isEmpty()) Text("No routine: it wakes up only when you write to it.", color = p.inkMuted)
+                        if (jobs.isEmpty()) Text(tr("No routine: it wakes up only when you write to it."), color = p.inkMuted)
                         jobs.forEachIndexed { i, j ->
                             if (i > 0) Spacer(Modifier.size(6.dp))
                             Routine(j, enabled = !offline && busy == null, working = stats.working, busy = busy == j.id) { action ->
@@ -165,42 +166,42 @@ fun BotSheet(
                             }
                         }
                     }
-                    SheetFoot("Run now starts a wake-up at once. A paused routine does not run and costs nothing.")
+                    SheetFoot(tr("Run now starts a wake-up at once. A paused routine does not run and costs nothing."))
                     SheetHead("Bot")
                     SheetGroup {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(face, { face = it }, singleLine = true, placeholder = { Text("🤖") }, label = { Text("Face") },
+                            OutlinedTextField(face, { face = it }, singleLine = true, placeholder = { Text("🤖") }, label = { Text(tr("Face")) },
                                 textStyle = MaterialTheme.typography.bodyLarge.copy(textAlign = TextAlign.Center), modifier = Modifier.width(84.dp))
-                            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") },
+                            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(tr("Name")) },
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words), modifier = Modifier.weight(1f))
                         }
-                        OutlinedTextField(job, { job = it }, minLines = 2, maxLines = 6, label = { Text("Job") },
-                            placeholder = { Text("What it owns, in one or two sentences") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(job, { job = it }, minLines = 2, maxLines = 6, label = { Text(tr("Job")) },
+                            placeholder = { Text(tr("What it owns, in one or two sentences")) }, modifier = Modifier.fillMaxWidth())
                     }
                     SheetGroup {
-                        OutlinedTextField(budget, { budget = it }, singleLine = true, label = { Text("Budget") }, placeholder = { Text("0") },
-                            prefix = { Text("$") }, suffix = { Text("a month", color = p.inkMuted) }, isError = edit.budgetValue == null,
+                        OutlinedTextField(budget, { budget = it }, singleLine = true, label = { Text(tr("Budget")) }, placeholder = { Text("0") },
+                            prefix = { Text("$") }, suffix = { Text(tr("a month"), color = p.inkMuted) }, isError = edit.budgetValue == null,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                         LevelPicker(level) { level = it }
                     }
-                    SheetFoot("Budget: company spend it may decide on (domains, tools), not Claude use; 0 = every payment is a card first. Level: what it may do without asking; everything above it becomes a card.")
+                    SheetFoot(tr("Budget: company spend it may decide on (domains, tools), not Claude use; 0 = every payment is a card first. Level: what it may do without asking; everything above it becomes a card."))
                     Spacer(Modifier.size(8.dp))
                     SheetGroup {
                         TextButton(onClick = { confirmEnd = true }, enabled = !offline && busy == null, contentPadding = PaddingValues(0.dp)) {
-                            if (busy == "end") CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("End Bot…", color = p.danger)
+                            if (busy == "end") CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text(tr("End Bot…"), color = p.danger)
                         }
                     }
-                    SheetFoot("The task and its routines stay; it is a normal task again.")
+                    SheetFoot(tr("The task and its routines stay; it is a normal task again."))
                 }
             }
         }
     }
     if (confirmEnd) AlertDialog(
         onDismissRequest = { confirmEnd = false },
-        title = { Text("End the Bot?") },
-        text = { Text("The task and its routines stay.") },
-        confirmButton = { TextButton(onClick = { confirmEnd = false; act("bot", mapOf("off" to true), "end", onDismiss) }) { Text("End Bot", color = p.danger) } },
-        dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text("Cancel") } },
+        title = { Text(tr("End the Bot?")) },
+        text = { Text(tr("The task and its routines stay.")) },
+        confirmButton = { TextButton(onClick = { confirmEnd = false; act("bot", mapOf("off" to true), "end", onDismiss) }) { Text(tr("End Bot"), color = p.danger) } },
+        dismissButton = { TextButton(onClick = { confirmEnd = false }) { Text(tr("Cancel")) } },
     )
 }
 
@@ -241,7 +242,7 @@ private fun WorkRow(w: TaskItem.WorkItem) {
             if (url != null) Text(w.title, color = p.ink, modifier = Modifier.clickable { runCatching { uri.openUri(url) } }, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)
             else Text(w.title, color = p.ink)
             w.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
-            w.from?.takeIf { it.isNotBlank() }?.let { Text("from $it", style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
+            w.from?.takeIf { it.isNotBlank() }?.let { Text(tr("from {name}", "name" to it), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
         }
     }
 }
@@ -254,7 +255,7 @@ private fun Routine(j: TaskItem.Workflow.Job, enabled: Boolean, working: Boolean
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(BotRules.cronWords(j.cron), fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-            Text(if (paused) "Paused" else j.nextRunAt?.let { "Next " + BotRules.whenText(it) }.orEmpty(),
+            Text(if (paused) tr("Paused") else j.nextRunAt?.let { tr("Next {when}", "when" to BotRules.whenText(it)) }.orEmpty(),
                 style = MaterialTheme.typography.labelMedium, color = if (paused) p.danger else p.inkMuted)
         }
         val n = j.title?.takeIf { it.isNotBlank() }
@@ -262,9 +263,9 @@ private fun Routine(j: TaskItem.Workflow.Job, enabled: Boolean, working: Boolean
         else j.prompt?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         j.about?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.ink) }
         j.last?.let { l ->
-            val tone = when (l.end) { "failed" -> p.danger; "quiet" -> p.live; else -> p.info }
+            val tone = when (l.end) { "failed" -> DotTone.bad; "quiet" -> DotTone.ok; else -> DotTone.info }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(6.dp).background(tone, CircleShape))
+                Dot(tone, PartSize.sm)
                 Text(WorkRules.lastText(l) + " · " + BotRules.whenText(l.at), style = MaterialTheme.typography.bodySmall,
                     color = if (l.end == "failed") p.danger else p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -272,10 +273,10 @@ private fun Routine(j: TaskItem.Workflow.Job, enabled: Boolean, working: Boolean
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val small = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
             OutlinedButton(onClick = { onAction("run-job") }, enabled = enabled && !working && j.id != null, contentPadding = small) {
-                Icon(Icons.Filled.PlayArrow, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Run now")
+                Icon(Icons.Filled.PlayArrow, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Run now"))
             }
             OutlinedButton(onClick = { onAction(if (paused) "resume-job" else "pause-job") }, enabled = enabled && j.id != null, contentPadding = small) {
-                Icon(if (paused) Icons.Filled.Refresh else Glyphs.Pause, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(if (paused) "Resume" else "Pause")
+                Icon(if (paused) Icons.Filled.Refresh else Glyphs.Pause, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(if (paused) tr("Resume") else tr("Pause"))
             }
             if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
         }
@@ -288,7 +289,8 @@ private fun LevelPicker(level: Int, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Level", modifier = Modifier.weight(1f))
+            Text(tr("Level"), modifier = Modifier.weight(1f))
+            // i18n-ignore: the number and BotRules' level name (translated there)
             Text("$level · ${BotRules.LEVELS.getOrElse(level) { "" }}", color = p.inkMuted)
             Text("  ▾", color = p.inkFaint)
         }

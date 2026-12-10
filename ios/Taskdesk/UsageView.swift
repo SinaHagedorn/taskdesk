@@ -100,10 +100,10 @@ struct ProviderUsage: Codable, Identifiable {
 
     static func windowLabel(_ window: String) -> String {
         switch window {
-        case "5h": return "5 hours"
-        case "day": return "Day"
-        case "week": return "Week"
-        case "month": return "Month"
+        case "5h": return tr("5 hours")
+        case "day": return tr("Day")
+        case "week": return tr("Week")
+        case "month": return tr("Month")
         default: return window
         }
     }
@@ -111,19 +111,20 @@ struct ProviderUsage: Codable, Identifiable {
     /// Groups the providers other than the Claude accounts (which have a list of their own) by vendor (Google, OpenAI, Open source), preserving order; empty sections omitted.
     static func byVendor(_ list: [ProviderUsage]) -> [VendorSection] {
         let others = list.filter { $0.id != "claude" && $0.kind != "claude" }
-        let vendors: [(String, String)] = [("google", "Google"), ("openai", "OpenAI"), ("open", "Open source")]
+        let vendors: [(String, String)] = [("google", "Google"), ("openai", "OpenAI"), ("open", tr("Open source"))]
         return vendors.compactMap { id, label in
             let matches = others.filter { vendorId(for: $0.kind) == id }
             return matches.isEmpty ? nil : VendorSection(id: id, label: label, providers: matches)
         }
     }
 
-    /// The order of the sections (web/vendors.ts `vendorOrder`): no provider comes first by itself. Sections with
-    /// something ready to use first, then the rest, each part by name. Empty sections are left out by the caller.
+    /// The order of the sections (web/vendors.ts `vendorOrder`): Claude always first (ready or not), then sections
+    /// with something ready to use, then the rest, each part by name. Empty sections are left out by the caller.
     static func vendorOrder<S>(_ sections: [S], label: (S) -> String, ready: (S) -> Bool) -> [S] {
-        sections.enumerated().sorted { a, b in
-            let ra = ready(a.element), rb = ready(b.element)
-            if ra != rb { return ra }
+        func rank(_ s: S) -> Int { label(s) == "Claude" ? 0 : ready(s) ? 1 : 2 }
+        return sections.enumerated().sorted { a, b in
+            let ra = rank(a.element), rb = rank(b.element)
+            if ra != rb { return ra < rb }
             // The same name key as web/vendors.ts `nameKey`: lower case, no spaces ("OpenAI" before "Open source").
             let ka = label(a.element).lowercased().filter { !$0.isWhitespace }, kb = label(b.element).lowercased().filter { !$0.isWhitespace }
             if ka != kb { return ka < kb }
@@ -132,7 +133,7 @@ struct ProviderUsage: Codable, Identifiable {
     }
 
     /// The text a list shows while no AI provider is set up (web/vendors.ts `NO_PROVIDER`): every provider named, none first.
-    static let noProvider = "No AI provider yet. Add one: Claude, Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio or any endpoint."
+    static var noProvider: String { tr("No AI provider yet. Add one: Claude, Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio or any endpoint.") }
 
     /// The provider's usage grouped by model group (e.g. Antigravity's Gemini vs Claude and GPT), preserving order.
     func groups(now: Double = Date().timeIntervalSince1970 * 1000) -> [Group] {
@@ -215,8 +216,8 @@ struct UsageView: View {
                         HStack(spacing: 10) {
                             Image(systemName: "chart.bar.xaxis").foregroundStyle(Palette.inkMuted)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Cost").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                                Text("List price, actually paid, subscriptions, per day, kind and task")
+                                Text(tr("Cost")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                Text(tr("List price, actually paid, subscriptions, per day, kind and task"))
                                     .font(.caption).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.leading)
                             }
                             Spacer(minLength: 4)
@@ -239,7 +240,7 @@ struct UsageView: View {
                             case .claude:
                                 SectionHeading(title: "Claude").padding(.top, 6)
                                 ForEach(shown) { a in UsageCard(account: a) }
-                                Text("Your tasks use the first account in your order that has room. Pull down to check every account now.")
+                                Text(tr("Your tasks use the first account in your order that has room. Pull down to check every account now."))
                                     .font(.caption).foregroundStyle(Palette.inkFaint)
                                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 4)
                             case .vendor(let v):
@@ -251,7 +252,7 @@ struct UsageView: View {
                             Button { adding = true } label: {
                                 HStack(spacing: 10) {
                                     Image(systemName: "plus.circle").foregroundStyle(Palette.inkMuted)
-                                    Text("Add an account or key").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                    Text(tr("Add an account or key")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                                     Spacer(minLength: 4)
                                 }
                                 .padding(14)
@@ -263,7 +264,7 @@ struct UsageView: View {
                         if loadingProviders && vendorSections.isEmpty && accounts != nil {
                             HStack(spacing: 8) {
                                 ProgressView().controlSize(.small)
-                                Text("Checking providers…").font(.caption).foregroundStyle(Palette.inkFaint)
+                                Text(tr("Checking providers…")).font(.caption).foregroundStyle(Palette.inkFaint)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 4).padding(.top, 6)
@@ -275,16 +276,16 @@ struct UsageView: View {
             .background(Palette.bg)
             .refreshable { await load(refresh: true) }
             .task { await load(refresh: false) }
-            .navigationTitle("Usage")
+            .navigationTitle(tr("Usage"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // Add an account or a provider key (AddAccountView.swift); a shared server or a single computer.
                 if store.addsAccounts {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add account")
+                        Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel(tr("Add account"))
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { dismiss() } }
             }
             .sheet(isPresented: $adding) {
                 AddAccountsView { Task { await load(refresh: false) } }
@@ -355,7 +356,7 @@ private struct ProviderUsageCard: View {
                 ProviderStateBadge(ready: provider.ready, limited: limit != nil)
             }
             if let until = limit?.resetsAt {
-                Text("Usable again \(resetText(until))").font(.footnote).foregroundStyle(Palette.inkMuted)
+                Text(tr("Usable again {when}", ["when": resetText(until)])).font(.footnote).foregroundStyle(Palette.inkMuted)
             }
             if groups.count == 1 {
                 VStack(spacing: 10) {
@@ -372,7 +373,7 @@ private struct ProviderUsageCard: View {
                                 Text(g.name).font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
                                 Spacer(minLength: 4)
                                 if g.limited {
-                                    Text("Limited").font(.caption.weight(.semibold))
+                                    Text(tr("Limited")).font(.caption.weight(.semibold))
                                         .padding(.horizontal, 8).frame(minHeight: 20)
                                         .background(Palette.dangerSoft, in: Capsule())
                                         .foregroundStyle(Palette.danger)
@@ -380,7 +381,7 @@ private struct ProviderUsageCard: View {
                                 }
                             }
                             if g.limited, let until = g.limitedUntil {
-                                Text("Usable again \(resetText(until))").font(.caption).foregroundStyle(Palette.inkMuted)
+                                Text(tr("Usable again {when}", ["when": resetText(until)])).font(.caption).foregroundStyle(Palette.inkMuted)
                             }
                             VStack(spacing: 10) {
                                 ForEach(g.windows) { w in
@@ -403,7 +404,7 @@ private struct ProviderStateBadge: View {
     let limited: Bool
 
     var body: some View {
-        let (text, bad): (String, Bool) = !ready ? ("Not ready", true) : limited ? ("Limited", true) : ("Ready", false)
+        let (text, bad): (String, Bool) = !ready ? (tr("Not ready"), true) : limited ? (tr("Limited"), true) : (tr("Ready"), false)
         Text(text).font(.caption.weight(.semibold))
             .padding(.horizontal, 8).frame(minHeight: 20)
             .background(bad ? Palette.dangerSoft : Palette.surfaceStrong, in: Capsule())
@@ -432,45 +433,45 @@ private struct UsageCard: View {
             if let problem = account.problem, account.effectiveState == "problem" || account.effectiveState == "rejected" {
                 Text(problem).font(.footnote).foregroundStyle(Palette.danger).fixedSize(horizontal: false, vertical: true)
             } else if account.effectiveState == "rejected" {
-                Text("Claude rejected its token. Sign it in again on the computer.").font(.footnote).foregroundStyle(Palette.danger)
+                Text(tr("Claude rejected its token. Sign it in again on the computer.")).font(.footnote).foregroundStyle(Palette.danger)
             }
             if let until = account.limitedUntil, account.effectiveState == "limited" {
-                Text("Usable again \(resetText(until))").font(.footnote).foregroundStyle(Palette.inkMuted)
+                Text(tr("Usable again {when}", ["when": resetText(until)])).font(.footnote).foregroundStyle(Palette.inkMuted)
             }
             VStack(spacing: 10) {
                 if account.usage?.noFiveHour == true {
-                    UsageBar(label: "Week", window: account.usage?.sevenDay)
-                    Text("Claude reports no 5-hour limit").font(.caption).foregroundStyle(Palette.inkFaint)
+                    UsageBar(label: tr("Week"), window: account.usage?.sevenDay)
+                    Text(tr("Claude reports no 5-hour limit")).font(.caption).foregroundStyle(Palette.inkFaint)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    UsageBar(label: "5 hours", window: account.usage?.fiveHour)
-                    UsageBar(label: "Week", window: account.usage?.sevenDay)
+                    UsageBar(label: tr("5 hours"), window: account.usage?.fiveHour)
+                    UsageBar(label: tr("Week"), window: account.usage?.sevenDay)
                 }
             }
             HStack(spacing: 6) {
                 let n = account.tasks?.count ?? 0
                 if n > 0 {
-                    Circle().fill(Palette.live).frame(width: 6, height: 6)
-                    Text("\(n) \(n == 1 ? "task" : "tasks") running").foregroundStyle(Palette.inkMuted)
+                    Dot(tone: .ok, size: .sm)
+                    Text(n == 1 ? tr("{n} task running", ["n": n]) : tr("{n} tasks running", ["n": n])).foregroundStyle(Palette.inkMuted)
                 } else {
-                    Text("No task running").foregroundStyle(Palette.inkFaint)
+                    Text(tr("No task running")).foregroundStyle(Palette.inkFaint)
                 }
                 Spacer()
                 if let d = account.checked {
-                    Text("checked \(d, format: .relative(presentation: .named))").foregroundStyle(Palette.inkFaint)
+                    Text(tr("checked {when}", ["when": d.formatted(Date.RelativeFormatStyle(presentation: .named, locale: L10n.shared.locale))])).foregroundStyle(Palette.inkFaint)
                 } else {
-                    Text("not checked yet").foregroundStyle(Palette.inkFaint)
+                    Text(tr("not checked yet")).foregroundStyle(Palette.inkFaint)
                 }
             }
             .font(.caption)
             if onUse != nil || onRelogin != nil {
                 HStack(spacing: 10) {
                     if let onRelogin {
-                        Button(action: onRelogin) { CardButtonLabel(text: "Sign in again", primary: onUse == nil) }
+                        Button(action: onRelogin) { CardButtonLabel(text: tr("Sign in again"), primary: onUse == nil) }
                             .buttonStyle(PressStyle()).disabled(busy)
                     }
                     if let onUse {
-                        Button(action: onUse) { CardButtonLabel(text: busy ? "Switching…" : "Use this account", primary: true) }
+                        Button(action: onUse) { CardButtonLabel(text: busy ? tr("Switching…") : tr("Use this account"), primary: true) }
                             .buttonStyle(PressStyle()).disabled(busy)
                     }
                     Spacer(minLength: 0)
@@ -516,8 +517,8 @@ struct AccountSwitchView: View {
             ScrollView {
                 LazyVStack(spacing: 12) {
                     Text(login
-                         ? "The Claude login expired. Sign it in again or use another account, then reply to go on."
-                         : "The Claude account hit its usage limit. Use another account and the task goes on.")
+                         ? tr("The Claude login expired. Sign it in again or use another account, then reply to go on.")
+                         : tr("The Claude account hit its usage limit. Use another account and the task goes on."))
                         .font(.footnote).foregroundStyle(Palette.inkMuted)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
                     if let note {
@@ -531,7 +532,7 @@ struct AccountSwitchView: View {
                     if accounts == nil && error == nil {
                         ProgressView().padding(.top, 40)
                     } else if accounts != nil && shown.isEmpty {
-                        Text("No Claude account yet.").font(.subheadline).foregroundStyle(Palette.inkFaint).padding(.top, 40)
+                        Text(tr("No Claude account yet.")).font(.subheadline).foregroundStyle(Palette.inkFaint).padding(.top, 40)
                     }
                     ForEach(shown) { a in
                         UsageCard(account: a,
@@ -545,9 +546,9 @@ struct AccountSwitchView: View {
             .background(Palette.bg)
             .refreshable { await load(refresh: true) }
             .task { await load(refresh: false) }
-            .navigationTitle(login ? "Sign in again" : "Switch account")
+            .navigationTitle(login ? tr("Sign in again") : tr("Switch account"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { dismiss() } } }
         }
     }
 
@@ -583,7 +584,7 @@ struct AccountSwitchView: View {
         Task {
             do {
                 try await api.reloginAccount(id)
-                withAnimation(.snappy) { note = "Taskdesk signs \(a.title) in again by itself; its own task shows how it goes."; error = nil }
+                withAnimation(.snappy) { note = tr("Taskdesk signs {name} in again by itself; its own task shows how it goes.", ["name": a.title]); error = nil }
             } catch {
                 self.error = error.localizedDescription
             }
@@ -598,12 +599,12 @@ private struct StateBadge: View {
     var body: some View {
         let (text, bad): (String, Bool) = {
             switch account.effectiveState {
-            case "limited": return ("Limited", true)
-            case "capped": return ("At its cap", true)
-            case "problem": return ("Skipped", true)
-            case "rejected": return ("Token rejected", true)
-            case "no-token": return ("No token", true)
-            default: return (account.active == true ? "In use" : "OK", false)
+            case "limited": return (tr("Limited"), true)
+            case "capped": return (tr("At its cap"), true)
+            case "problem": return (tr("Skipped"), true)
+            case "rejected": return (tr("Token rejected"), true)
+            case "no-token": return (tr("No token"), true)
+            default: return (account.active == true ? tr("In use") : tr("OK"), false)
             }
         }()
         Text(text).font(.caption.weight(.semibold))
@@ -625,23 +626,14 @@ private struct UsageBar: View {
                 Spacer()
                 if let w = window {
                     if let r = w.resetsAt, r > Date().timeIntervalSince1970 * 1000 {
-                        Text("resets \(resetText(r))").font(.caption).foregroundStyle(Palette.inkFaint)
+                        Text(tr("resets {when}", ["when": resetText(r)])).font(.caption).foregroundStyle(Palette.inkFaint)
                     }
                     Text("\(Int(w.pct.rounded()))%").font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(w.pct >= 90 ? Palette.danger : Palette.ink)
                 } else {
-                    Text("not checked yet").font(.caption).foregroundStyle(Palette.inkFaint)
+                    Text(tr("not checked yet")).font(.caption).foregroundStyle(Palette.inkFaint)
                 }
             }
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Palette.surfaceStrong)
-                    if let w = window {
-                        Capsule().fill(w.pct >= 90 ? Palette.danger : Palette.ink)
-                            .frame(width: max(4, g.size.width * min(1, max(0, w.pct / 100))))
-                    }
-                }
-            }
-            .frame(height: 6)
+            PartProgress(value: window?.pct, tone: (window?.pct ?? 0) >= 90 ? .bad : .neutral)
         }
     }
 }
@@ -650,7 +642,7 @@ private struct UsageBar: View {
 private func resetText(_ ms: Double) -> String {
     let d = Date(timeIntervalSince1970: ms / 1000)
     let cal = Calendar.current
-    if cal.isDateInToday(d) { return d.formatted(date: .omitted, time: .shortened) }
-    if d.timeIntervalSinceNow < 6 * 86400 { return d.formatted(.dateTime.weekday(.abbreviated).hour().minute()) }
-    return d.formatted(.dateTime.day().month(.abbreviated))
+    if cal.isDateInToday(d) { return d.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.shared.locale)) }
+    if d.timeIntervalSinceNow < 6 * 86400 { return d.formatted(.dateTime.weekday(.abbreviated).hour().minute().locale(L10n.shared.locale)) }
+    return d.formatted(.dateTime.day().month(.abbreviated).locale(L10n.shared.locale))
 }

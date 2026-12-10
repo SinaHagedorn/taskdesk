@@ -19,6 +19,13 @@ const other = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 
 const grantText = (over: Record<string, unknown> = {}) => JSON.stringify({ v: 1, kind: 'grant', id: 'mac_abc', mac: mac.guardInfo().mac, task: 't1', scopes: ['shell'], notAfter: Date.now() + 10 * 60_000, reason: 'test', ...over });
 
+/** The person turns the guard on at the computer (Touch ID there, setGuardHere). */
+const turnOn = async () => {
+  mac._setConfirm(async () => true);
+  assert.equal((await mac.setGuardHere(true)).ok, true);
+  mac._setConfirm(null);
+};
+
 test('without a paired iPhone everything runs as before', () => {
   assert.equal(mac.guardInfo().on, false);
   assert.deepEqual(mac.allowed({ t: 'run' }), { ok: true });
@@ -53,6 +60,9 @@ test('pairing: commit, then reveal; the one code covers both keys and both nonce
   const yes = await mac.pair(pub, async () => true, nonce);
   assert.equal(yes.ok, true);
   assert.equal(yes.loginsKey, logins);
+  // Linking the phone does not turn the guard on: it is a switch of its own (Touch ID on the computer).
+  assert.deepEqual({ on: mac.guardInfo().on, paired: mac.guardInfo().paired }, { on: false, paired: true });
+  await turnOn();
   assert.equal(mac.guardInfo().on, true);
   assert.equal(JSON.parse(fs.readFileSync(mac.guardFile(), 'utf8')).loginsKey, logins);
   assert.equal((fs.statSync(mac.guardFile()).mode & 0o777).toString(8), '600');
@@ -142,7 +152,8 @@ test('"Unpair this iPhone" keeps the guard on; an older unpair cannot end a newe
   const nonce = Buffer.alloc(16, 7).toString('base64');
   mac.pairBegin(sig.pairCommit(pub, nonce), null);
   assert.equal((await mac.pair(pub, async () => true, nonce)).ok, true);
-  assert.deepEqual({ on: mac.guardInfo().on, paired: mac.guardInfo().paired, phone: mac.guardInfo().phone }, { on: true, paired: true, phone: pub });
+  assert.deepEqual({ on: mac.guardInfo().on, paired: mac.guardInfo().paired, phone: mac.guardInfo().phone }, { on: false, paired: true, phone: pub });
+  await turnOn();
   const id = mac.guardInfo().mac;
   // Signed before this pairing (a server kept it): refused.
   const old = JSON.stringify({ v: 1, kind: 'unpair', mac: id, keep: true, at: Date.now() - 10 * 60_000 });

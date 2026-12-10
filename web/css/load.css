@@ -1,0 +1,20 @@
+/* Settings › Load (G L, Load.tsx): the verdict, the key figures (.usum of Usage) and a chart of CPU and memory. */
+.lverdict { display: flex; align-items: flex-start; gap: var(--space-3); margin: 0 0 var(--space-3); padding: var(--space-3) 14px; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-sm); }
+.lverdict > :first-child { flex: none; }
+.lverdict p { margin: 0 0 4px; }
+.lverdict p:last-child { margin: 0; }
+.lchart { padding: 12px 14px 8px; }
+.lchart svg { display: block; width: 100%; height: 140px; overflow: visible; }
+.lchart-grid { stroke: var(--line-soft); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.lchart-limit { stroke: var(--danger); stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.5; vector-effect: non-scaling-stroke; }
+.lchart-busy { fill: var(--danger-soft); }
+.lchart-cpu-area { fill: var(--info-soft); }
+.lchart-cpu { fill: none; stroke: var(--info); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.lchart-mem { fill: none; stroke: var(--warn); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.lchart-ticks { display: flex; justify-content: space-between; margin-top: 4px; font-size: var(--fs-2xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.lchart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: var(--fs-xs); color: var(--ink-muted); }
+.lchart-key::before { content: ""; display: inline-block; width: 10px; height: 3px; margin-right: 6px; vertical-align: middle; border-radius: var(--radius-2xs); }
+.lchart-key.cpu::before { background: var(--info); }
+.lchart-key.mem::before { background: var(--warn); }
+.lchart-key.busy::before { height: 10px; background: var(--danger-soft); }
+.lchart-empty { padding: var(--space-3) 14px; }

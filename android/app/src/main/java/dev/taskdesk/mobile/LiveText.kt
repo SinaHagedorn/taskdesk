@@ -25,7 +25,7 @@ import kotlin.concurrent.thread
  */
 object LiveText {
     /** "auto" (German or English, by the phone's language), "de-DE" or "en-US"; the iPhone's choices. */
-    val languages = listOf("auto" to "German + English", "de-DE" to "German", "en-US" to "English")
+    val languages get() = listOf("auto" to tr("German + English"), "de-DE" to tr("German"), "en-US" to tr("English"))
     val language = MutableStateFlow("auto")
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("behavior", 0)

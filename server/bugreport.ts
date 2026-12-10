@@ -63,7 +63,9 @@ export type Report = {
   screenshot?: string;
 };
 
-export type Stored = { id: string; person: string | null; task?: string; status: 'offered' | 'pending' | 'sent' | 'kept' | 'refused' | 'declined' | 'github'; at: number; githubTask?: string; tries: number; triedAt?: number; sentAt?: number; lastError?: string; report: Report };
+export type Stored = { id: string; person: string | null; task?: string; status: 'offered' | 'pending' | 'sent' | 'kept' | 'refused' | 'declined' | 'github'; at: number; githubTask?: string; tries: number; triedAt?: number; sentAt?: number; lastError?: string; report: Report; /** An issue text an agent wrote for the person to approve (`offerDraft`), masked. */ draft?: Draft };
+
+export type Draft = { title: string; body: string };
 
 // ---------- masking ----------
 
@@ -485,7 +487,7 @@ export function startReportTimers() {
 
 /** Errors that are not Taskdesk's bugs: limits, the person's own stop, a computer that went away, sign-ins. */
 export function notABug(text: string): boolean {
-  return /usage limit|rate.?limit|quota|out of (?:credits|quota)|stopped by|you stopped|not logged in|not signed in|please run \/login|invalid api key|overloaded|credit balance|went offline|is offline|not connected/i.test(text);
+  return /usage limit|rate.?limit|quota|out of (?:credits|quota)|stopped by|you stopped|not logged in|not signed in|please run \/login|invalid api key|refused the key|overloaded|credit balance|went offline|is offline|not connected|is not installed/i.test(text);
 }
 
 const offered = new Map<string, number>();
@@ -526,6 +528,40 @@ export function offerReport(taskId: string, source: Exclude<ReportSource, 'manua
     proposal: { kind: 'bug', report: report.report_id },
   });
   return { ok: true };
+}
+
+/**
+ * An agent's issue text for GitHub, bug or idea (issue #963): a card with the exact text, masked as it will be posted,
+ * and Send / Not now. The person's click on Send is the approval (`answerDraft` in routes/tasks.ts starts the task that
+ * posts it); typing a message closes the card like any question card, and the agent puts the changed text up again.
+ * The card is a plain question card (no `proposal`), so every client shows its whole text; `report` marks it as Taskdesk's.
+ * Not shown for incognito tasks; the person's "Never ask" (offers on errors) does not apply: they asked for this one.
+ */
+export function offerDraft(taskId: string, kind: ReportKind, title: string, body: string, now = Date.now()): { ok: true; id: string; card: string } | { ok: false; why: string } {
+  const task = getTask(taskId);
+  if (!task || task.incognito) return { ok: false, why: 'no task' };
+  const known = knownWords();
+  const t = mask(title.replace(/\s+/g, ' ').trim().slice(0, 200), known);
+  const b = mask(body.trim().slice(0, TEXT_MAX), known);
+  if (!t) return { ok: false, why: 'title: the issue title' };
+  if (!b) return { ok: false, why: 'text: the issue text in Markdown' };
+  const person = task.owner ?? null;
+  const report = buildReport({ person, source: 'manual', kind, text: b, task: null, include: { system: true, errors: false, steps: false, screenshot: false }, now });
+  saveStored({ id: report.report_id, person, task: taskId, status: 'offered', at: now, tries: 0, report, draft: { title: t, body: b } });
+  const what = kind === 'idea' ? 'idea' : 'bug report';
+  const card = addEvent(taskId, {
+    kind: 'ask',
+    question: `Send this ${what} to the Taskdesk team on GitHub?`,
+    context: `**${t}**\n\n${b}\n\n---\n\nSend posts it as a public issue in ${reportRepo()} with your GitHub account, exactly as shown (keys, emails, names and hosts are masked). A new task posts it and, when it can, opens a pull request. To change it, write what to change.`,
+    options: [
+      { label: 'Send', reply: 'report-send', description: `Post it in ${reportRepo()} (public)` },
+      { label: 'Not now', reply: 'report-no', description: 'Nothing is posted' },
+    ],
+    links: [],
+    commands: [],
+    report: report.report_id,
+  });
+  return { ok: true, id: report.report_id, card: card.id };
 }
 
 /** The person's pick on an offer card. `note` is their typed text, which goes into the report. */

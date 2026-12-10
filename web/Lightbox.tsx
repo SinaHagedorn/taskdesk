@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
+import { IconButton } from "./ui.tsx";
+import { iconButtonClass } from "./ui/classes.ts";
 
 /** A file on the server goes through /media; a local preview (blob:, data:) is used as it is. */
 export const mediaSrc = (p: string) => (/^(blob|data):/.test(p) ? p : `/media?path=${encodeURIComponent(p)}`);
@@ -74,26 +76,26 @@ export function Lightbox({ paths, names, start, from, onClose }: { paths: string
         </span>
         {!isVideo(path) && (
           <>
-            <button type="button" className="lightbox-btn" onClick={() => zoomTo(zoom / 1.5)} data-tip={tr("Zoom out · −")} aria-label={tr("Zoom out")}>−</button>
-            <button type="button" className="lightbox-btn" onClick={() => zoomTo(1)} data-tip={tr("Fit · 0")} aria-label={tr("Fit")}>{Math.round(zoom * 100)}%</button>
-            <button type="button" className="lightbox-btn" onClick={() => zoomTo(zoom * 1.5)} data-tip={tr("Zoom in · +")} aria-label={tr("Zoom in")}>+</button>
+            <IconButton glass className="lightbox-btn" onClick={() => zoomTo(zoom / 1.5)} tip={tr("Zoom out · −")} label={tr("Zoom out")}>−</IconButton>
+            <IconButton glass className="lightbox-btn" onClick={() => zoomTo(1)} tip={tr("Fit · 0")} label={tr("Fit")}>{Math.round(zoom * 100)}%</IconButton>
+            <IconButton glass className="lightbox-btn" onClick={() => zoomTo(zoom * 1.5)} tip={tr("Zoom in · +")} label={tr("Zoom in")}>+</IconButton>
           </>
         )}
-        <a className="lightbox-btn" href={mediaSrc(path)} download={name} data-tip={tr("Download")} aria-label={tr("Download")}>
+        <a className={iconButtonClass("md", { glass: true }, "lightbox-btn")} href={mediaSrc(path)} download={name} data-tip={tr("Download")} aria-label={tr("Download")}>
           <I.download />
         </a>
-        <button type="button" className="lightbox-btn" onClick={onClose} data-tip={tr("Close · esc")} aria-label={tr("Close")}>
+        <IconButton glass className="lightbox-btn" onClick={onClose} tip={tr("Close · esc")} label={tr("Close")}>
           <I.close />
-        </button>
+        </IconButton>
       </div>
       {many && (
         <>
-          <button type="button" className="lightbox-nav prev" onClick={(e) => (e.stopPropagation(), go(-1))} data-tip={tr("Previous · ←")} aria-label={tr("Previous")}>
+          <IconButton glass className="lightbox-nav prev" onClick={(e) => (e.stopPropagation(), go(-1))} tip={tr("Previous · ←")} label={tr("Previous")}>
             <I.back />
-          </button>
-          <button type="button" className="lightbox-nav next" onClick={(e) => (e.stopPropagation(), go(1))} data-tip={tr("Next · →")} aria-label={tr("Next##step")}>
+          </IconButton>
+          <IconButton glass className="lightbox-nav next" onClick={(e) => (e.stopPropagation(), go(1))} tip={tr("Next · →")} label={tr("Next##step")}>
             <I.back />
-          </button>
+          </IconButton>
         </>
       )}
       <div

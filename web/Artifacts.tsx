@@ -1,7 +1,7 @@
 // The Artifacts tab at the top of the details panel, like Conductor's Artifacts tab next to the chat: tiles of
-// what the session made, newest first (web/artifacts.ts). A page the agent showed with `widget` opens full screen
-// with its versions and comments, a preview opens next to the chat again, an image or video in the lightbox, and a
-// pull request on GitHub.
+// the pages the session made, newest first (web/artifacts.ts): a page the agent showed with `widget` opens full
+// screen with its versions and comments, a preview opens next to the chat again. Images, videos and pull requests
+// are in Outputs. The heading folds it (kept on this device).
 import { useMemo, useState, type ReactElement } from 'react';
 import type { ChatEvent, Task } from './api.ts';
 import { I } from './icons.tsx';
@@ -12,11 +12,21 @@ import { t, useT } from './i18n.ts';
 import { artifactMeta, collectArtifacts, type ArtifactItem } from './artifacts.ts';
 
 const FIRST = 6;
+const FOLD_KEY = 'panel:artifacts-folded';
+// Only what opens as a page here (the preview next to the chat, or a design page full screen); images, videos and
+// pull requests are in Outputs below.
+const VIEWABLE = new Set<ArtifactItem['kind']>(['page', 'preview']);
 
 export function ArtifactsPanel({ task, events, onPreview }: { task: Task; events: ChatEvent[] | undefined; onPreview?: (p: { url: string; label: string }) => void }) {
-  const items = useMemo(() => collectArtifacts((events ?? []) as Parameters<typeof collectArtifacts>[0], task.previews ?? []).filter((it) => it.kind !== 'preview' || onPreview), [events, task.previews, onPreview]);
+  const items = useMemo(() => collectArtifacts((events ?? []) as Parameters<typeof collectArtifacts>[0], task.previews ?? []).filter((it) => VIEWABLE.has(it.kind) && (it.kind !== 'preview' || onPreview)), [events, task.previews, onPreview]);
   const tr = useT();
   const [all, setAll] = useState(false);
+  // Folds with a click on its heading (or Enter), like the panel's other sections; kept on this device.
+  const [folded, setFolded] = useState(() => localStorage.getItem(FOLD_KEY) === '1');
+  const fold = () => {
+    localStorage.setItem(FOLD_KEY, folded ? '0' : '1');
+    setFolded(!folded);
+  };
   const [page, setPage] = useState<Extract<ArtifactItem, { kind: 'page' }> | null>(null);
   const [media, setMedia] = useState<{ path: string; from: DOMRect } | null>(null);
   if (!items.length) return null;
@@ -28,31 +38,45 @@ export function ArtifactsPanel({ task, events, onPreview }: { task: Task; events
     else window.open(it.url, '_blank', 'noopener,noreferrer');
   };
   return (
-    <section className="art-panel">
-      <h3>
-        {tr('Artifacts')} <span className="pcount">{items.length}</span>
-      </h3>
-      <div className="art-grid">
-        {shown.map((it) => (
-          <button type="button" key={it.key} className={`art-tile k-${it.kind}`} onClick={(e) => open(it, e.currentTarget)} data-tip={tip(it)}>
-            <span className="art-thumb">
-              <Thumb it={it} />
-            </span>
-            <span className="art-title">{it.title}</span>
-            <span className="art-meta">
-              {artifactMeta(it)} · {ago(it.at) === tr('now') ? tr('just now') : tr('{t} ago', { t: ago(it.at) })}
-            </span>
+    <div className={`psec${folded ? ' folded' : ''}`} data-sec="artifacts">
+      <section className="art-panel">
+        <h3
+          tabIndex={0}
+          role="button"
+          aria-expanded={!folded}
+          title={`${folded ? tr('Open') : tr('Fold')} (↵)`}
+          onClick={fold}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              fold();
+            }
+          }}
+        >
+          {tr('Artifacts')} <span className="pcount">{items.length}</span>
+        </h3>
+        <div className="art-grid">
+          {shown.map((it) => (
+            <button type="button" key={it.key} className={`art-tile k-${it.kind}`} onClick={(e) => open(it, e.currentTarget)} data-tip={tip(it)}>
+              <span className="art-thumb">
+                <Thumb it={it} />
+              </span>
+              <span className="art-title">{it.title}</span>
+              <span className="art-meta">
+                {artifactMeta(it)} · {ago(it.at) === tr('now') ? tr('just now') : tr('{t} ago', { t: ago(it.at) })}
+              </span>
+            </button>
+          ))}
+        </div>
+        {items.length > FIRST && (
+          <button type="button" className="art-more" onClick={() => setAll((a) => !a)}>
+            {all ? tr('Show fewer') : tr('Show all {n}', { n: items.length })}
           </button>
-        ))}
-      </div>
-      {items.length > FIRST && (
-        <button type="button" className="art-more" onClick={() => setAll((a) => !a)}>
-          {all ? tr('Show fewer') : tr('Show all {n}', { n: items.length })}
-        </button>
-      )}
-      {page && <FullView id={page.versions[page.versions.length - 1].id} taskId={task.id} title={page.title} versions={page.versions} onClose={() => setPage(null)} />}
-      {media && <Lightbox paths={[media.path]} start={0} from={media.from} onClose={() => setMedia(null)} />}
-    </section>
+        )}
+        {page && <FullView id={page.versions[page.versions.length - 1].id} taskId={task.id} title={page.title} versions={page.versions} onClose={() => setPage(null)} />}
+        {media && <Lightbox paths={[media.path]} start={0} from={media.from} onClose={() => setMedia(null)} />}
+      </section>
+    </div>
   );
 }
 

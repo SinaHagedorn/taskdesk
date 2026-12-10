@@ -13,7 +13,7 @@ searches for the same issue, shows the issue text on a card before it posts, ope
 can, makes the fix in a fork or a worktree with a test and opens a pull request (`Fixes #…`); it never merges.
 The setup checklist's GitHub step says so too. Sending privately to the team (below) stays for what should not be public.
 
-**Nothing leaves without the person's click, with one exception: care.** Everything on this page waits for the
+**Nothing leaves without the person's click (on the sheet, an offer card or an agent's draft card), with one exception: care.** Everything on this page waits for the
 person. The nightly care run ([care.md](care.md)) reports failures whose cause is in Taskdesk itself on its own, as an
 issue in the same repo (a duplicate gets a comment instead), with the same masked report and no screenshot, or through
 the private endpoint without a GitHub login. That is on by default and switched in Settings › Care ("Report problems in
@@ -39,6 +39,17 @@ Taskdesk": Issue, Issue and fix, Off); only the person changes it. The manual fl
   `GET /api/bug-reports/<id>`), and Send there passes `offer: <id>`, which also answers the card.
   At most one offer per error and day; none while another card is open; "Never ask" (or ⌘K / Settings, the phones'
   Behavior page) turns offers off (`bugOffers`, `POST /api/settings/bug-offers {on}`).
+- **The agent's draft** (bugs and ideas, issue #963): when the person tells an agent about a bug in Taskdesk or a
+  feature they want, the agent writes the issue with them and calls `POST /api/bug-reports/offer` with
+  `{task: 'self', kind: 'bug'|'idea', title, text}` (`offerDraft` in `bugreport.ts`). The card shows the exact title and
+  text, masked as it will be posted, with Send and Not now. It is a plain question card (`report: <id>`, no
+  `proposal`), so the web, the desktop app and both phone apps show the whole text with no change of their own, and it
+  replaces the agent's earlier open card. **The person's click on Send is the approval**: the reply route
+  (`answerDraft` in `routes/tasks.ts`) starts the task that posts exactly that text (`githubReportPrompt` with
+  `approved`: no second card; a duplicate gets it as a comment), and the agent gets a note. Only the task's owner
+  presses Send; an agent's own `report-send` is refused (403), and `POST /api/bug-reports/github` stays the person's
+  own. A message typed instead closes the card like any card: the agent changes the text and puts it up again.
+  "Never ask" (offers on errors) does not stop these: the person asked for them.
 - Settings › Care › Bug reports (web, desktop app and phones): the page keeps Report a bug and GitHub; one row
   "Show all reported bugs" opens the person's sent reports with their state on their own view.
 
@@ -51,9 +62,9 @@ Taskdesk": Issue, Issue and fix, Off); only the person changes it. The manual fl
 | `POST /api/bug-reports` | input below + `contact?`, `offer?` → `{id, status, error}`; the person only, 10 an hour |
 | `POST /api/bug-reports/github` | input below + `offer?` → `{ok, task}`: the new task that takes it to GitHub; the person only |
 | `GET /api/bug-reports/<id>` | an offered report of the person: `{id, status, task, report}` |
-| `POST /api/bug-reports/offer` | `{task ('self' for an agent), summary}`: puts the offer card up |
+| `POST /api/bug-reports/offer` | `{task ('self' for an agent), summary}`: puts the offer card up; with `{kind, title, text}` the agent's draft card with Send |
 | `POST /api/settings/bug-offers` | `{on: boolean}` |
-| `POST /api/tasks/<id>/reply` | answers an offer card: `{askId, text: 'bug-github'|'bug-send'|'bug-look'|'bug-no'|'bug-never', note?, client?}`; `bug-github` answers `{ok, newTaskId}` |
+| `POST /api/tasks/<id>/reply` | a draft card: `{askId, text: 'report-send'|'report-no'}` (the owner only; Send answers `{ok, newTaskId}`). An offer card: `{askId, text: 'bug-github'|'bug-send'|'bug-look'|'bug-no'|'bug-never', note?, client?}`; `bug-github` answers `{ok, newTaskId}` |
 
 Input: `{kind: 'bug'|'idea', text, task?, include?: {system, errors, steps, screenshot}, client?: {platform, version,
 device, screen, userAgent}, clientErrors?: string[], screenshot?: <data:image/png|jpeg;base64,…> or the path an

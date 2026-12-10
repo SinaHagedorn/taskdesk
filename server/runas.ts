@@ -17,10 +17,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { RelayChild } from './relaychild.ts';
+import { WRAPPER_MODES } from './acpagents.ts';
+import { agentEnvOk } from './loginmethods.ts';
 
 /** What runAs needs of a person (people.ts `Person` fits). */
 export type RunAsPerson = { linuxUser: string };
-export type RunAsMode = 'claude' | 'agy' | 'codex' | 'pty' | 'kit' | 'git' | 'incognito' | 'incognito-put';
+/** `acp-<id>`: one mode per pinned ACP agent (acpagents.ts AGENTS); the wrapper starts its fixed root-owned file. */
+export type RunAsMode = 'claude' | 'agy' | 'codex' | 'pty' | 'kit' | 'git' | 'incognito' | 'incognito-put' | `acp-${string}`;
 /** `box`: the incognito box (incognito.ts), only with the incognito modes; `cwd` is then a path inside the box. */
 /** `relay`: mode claude under the relay (the session outlives the service; attach with attachCommand). */
 export type RunAsOpts = { cwd: string; env?: Record<string, string>; secrets?: Record<string, string>; unit?: string; box?: string; relay?: boolean };
@@ -31,7 +34,7 @@ const sudoPath = () => process.env.TASKDESK_RUNAS_SUDO || '/usr/bin/sudo';
 const wrapperPath = () => process.env.TASKDESK_RUNAS_WRAPPER || '/usr/local/libexec/taskdesk-as';
 const relayPath = () => process.env.TASKDESK_RUNAS_RELAY || '/usr/local/libexec/taskdesk-relay.mjs';
 
-const MODES = new Set<RunAsMode>(['claude', 'agy', 'codex', 'pty', 'kit', 'git', 'incognito', 'incognito-put']);
+const MODES = new Set<RunAsMode>(['claude', 'agy', 'codex', 'pty', 'kit', 'git', 'incognito', 'incognito-put', ...WRAPPER_MODES]);
 /** Modes that may run under the relay (the wrapper's --relay). */
 const RELAY_MODES = new Set<RunAsMode>(['claude', 'codex', 'agy']);
 const BOX = /^[a-z0-9][a-z0-9-]{0,59}$/;
@@ -44,6 +47,10 @@ export const SECRET_KEYS = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'GH_
 const SECRET_KEY = new Set<string>(SECRET_KEYS);
 /** Never as plain env, even when the key would pass ENV_KEY (CLAUDE_CODE_OAUTH_TOKEN, TASKDESK_SECRET_*, …). */
 const SECRET_LIKE = /(^TASKDESK_(SECRET|ACCOUNT)_)|(_(TOKEN|KEY|SECRET|PASSWORD)$)/;
+/** An agent mode (Antigravity, an ACP agent): it may also get its own API key as a secret (KIRO_API_KEY, GEMINI_API_KEY;
+ *  loginmethods.ts agentEnvOk, the same rule as the wrapper's SECRET_SHIM). */
+const agentMode = (mode: RunAsMode) => mode === 'agy' || mode.startsWith('acp-');
+export const secretAllowed = (mode: RunAsMode, k: string) => SECRET_KEY.has(k) || (agentMode(mode) && agentEnvOk(k));
 
 /** systemd unit for a task: "td-task-<id>", lower case, only [a-z0-9-]; long or changed ids get a hash so they stay unique. */
 export function unitForTask(taskId: string): string {
@@ -74,7 +81,7 @@ export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[
   }
   const lines: string[] = [];
   for (const [k, v] of Object.entries(opts.secrets ?? {})) {
-    if (!SECRET_KEY.has(k)) throw new Error(`runAs: secret key not allowed: ${k}`);
+    if (!secretAllowed(mode, k)) throw new Error(`runAs: secret key not allowed: ${k}`);
     if (!v || /[\0\r\n]/.test(v)) throw new Error(`runAs: secret ${k} is empty or has a newline`);
     lines.push(`${k}=${v}\n`);
   }
@@ -148,6 +155,16 @@ export function wrapperHasIncognito(file = wrapperPath()): boolean {
 export function wrapperHasEngineRelay(file = wrapperPath(), relay = relayPath()): boolean {
   try {
     return fs.readFileSync(file, 'utf8').includes('(relay-modes)') && fs.existsSync(relay);
+  } catch {
+    return false;
+  }
+}
+
+/** The wrapper takes an agent's own API key as a secret in the modes agy and acp-* (an older one refuses it, and the
+ *  agent would not start at all): only then does a shared server offer and pass agent keys. */
+export function wrapperHasAgentKeys(file = wrapperPath()): boolean {
+  try {
+    return fs.readFileSync(file, 'utf8').includes('agent=$2');
   } catch {
     return false;
   }

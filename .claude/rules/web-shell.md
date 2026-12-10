@@ -1,0 +1,10 @@
+---
+paths:
+  - "web/App.tsx"
+  - "web/Chat.tsx"
+  - "web/Panel.tsx"
+  - "web/NewSession.tsx"
+  - "web/dialogs.tsx"
+---
+
+`web/App.tsx` (shell, keys, footer), `Chat.tsx`, `Panel.tsx`, `NewSession.tsx` (New task: folder chips, the Repeat chip, the composer), `Models.tsx` (the model list cache and labels), `ModelPicker.tsx` (the model picker for all providers: a bar of provider icons on top, search, favourites, ⌘1–9, the Reasoning column and Speed/Ultracode for the picked model; the reply box's model button `ModelTrigger`, ⌘⇧M / ⌘⇧E; rules in `modelpicker.ts`, the options per model in `modeloptions.ts`, a task's picks in `Task.traits`, tested), `dialogs.tsx` (also ⇧A accounts and providers), `Onboarding.tsx` (welcome tour), `styles.css`.

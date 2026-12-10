@@ -2,12 +2,14 @@
 // added in the app: OpenRouter, Ollama, LM Studio and any Anthropic-compatible endpoint run on Claude Code with
 // another base URL (same tools, same loop), or on Taskdesk's own agent loop (agentloop.ts, `ownLoop`) when it is
 // turned on or Claude Code is not installed; OpenAI Codex runs on the Codex SDK, Google Antigravity on its CLI over ACP
-// (antigravity.ts). A new provider is one entry in KINDS.
+// (antigravity.ts), and every other ACP agent (Kiro, OpenCode, Cursor, Gemini CLI, Copilot, …) as kind `acp` with its
+// `agent` (acpagents.ts). A new provider is one entry in KINDS.
 // Keys are never stored here: only the name of the Keychain item (taskdesk service), read at turn start.
 // Server mode has no Keychain: the key NAME comes from the environment as TASKDESK_SECRET_<NAME> (root-only env file).
 // Multiplayer: keys are per person, in the token store (secrets/providers/<person>/<NAME>, tokenstore.ts); the person
 // sets them in the app. A session of that person gets the key as a secret through the run-as wrapper (providerSecrets).
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { type ChildProcess, execFile, execFileSync, spawn } from 'node:child_process';
@@ -15,17 +17,21 @@ import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './store.ts';
 import { cleanEnv } from './env.ts';
 import { caps, isServer } from './mode.ts';
-import { getPerson, isMultiplayer } from './people.ts';
-import { runAs } from './runas.ts';
+import { getPerson, isMultiplayer, listPeople } from './people.ts';
+import { runAs, wrapperHasAgentKeys } from './runas.ts';
 import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, type UsageWindow } from './antigravity.ts';
 import { readProviderKey } from './tokenstore.ts';
 import { deleteSecret, getSecret, setSecret } from '../kit/lib/secrets.mjs';
-import { claudeConfigured } from './accounts.ts';
+import { accountLoginCommand, claudeConfigured } from './accounts.ts';
+import { agentEnvOf, agentKeyNames, agentStoreKey, loginMethodsOf, type LoginMethod, type MethodCommands } from './loginmethods.ts';
 import { tierModels, type TierModel } from './fallback.ts';
+import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
+import { AGENTS, agentSpec, learnedOptions, type AcpAgentSpec } from './acpagents.ts';
+import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe } from './acpprobe.ts';
 
 import { ENGINES, can, type Engine, type EngineCaps } from './engines.ts';
 export type { Engine } from './engines.ts';
-export type Kind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'ollama' | 'lmstudio' | 'anthropic';
+export type Kind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'acp' | 'ollama' | 'lmstudio' | 'anthropic';
 export type Provider = {
   id: string;
   kind: Kind;
@@ -38,8 +44,13 @@ export type Provider = {
   models: string[];
   /** Run on Taskdesk's own agent loop instead of Claude Code (OpenRouter, local models, custom endpoints; ownLoop). */
   loop?: boolean;
+  /** A custom endpoint that takes no key (a keyless gateway on any address): the person chose "No key". */
+  keyless?: boolean;
+  /** Kind `acp`: which agent (an id of acpagents.ts AGENTS, the ACP registry's id). */
+  agent?: string;
 };
-export type Model = { provider: string; id: string; label: string };
+/** `options`: what the model lets the person set besides itself (reasoning, speed, …; web/modeloptions.ts). */
+export type Model = { provider: string; id: string; label: string; options?: OptionDescriptor[] };
 /** `usage`: the plan's limits where the provider reports them (Antigravity, Codex, OpenRouter resetting key cap).
  * `limitedUntil`: when the provider itself hit a runtime limit and is skipped until (ms; fallback.ts `LimitBook`). */
 export type ProviderStatus = Provider & {
@@ -53,7 +64,12 @@ export type ProviderStatus = Provider & {
   ready: boolean;
   status: string;
   keyCommand?: string;
+  /** The first sign-in command (older clients); `loginMethods` has every way to sign in. */
   loginCommand?: string;
+  /** Every way this provider signs in, best first (loginmethods.ts; the add-provider wizard). */
+  loginMethods: LoginMethod[];
+  /** The provider's own docs (the wizard's "Open docs"). */
+  docs?: string;
   usage?: UsageWindow[];
   limitedUntil?: number | null;
 };
@@ -103,6 +119,14 @@ export const KINDS: Record<Kind, KindInfo> = {
     models: [''],
     hint: 'Google Antigravity agent (Gemini): sign in with your Google account and its Google AI plan (Pro or Ultra for Gemini 4 Neon).',
   },
+  acp: {
+    label: 'ACP agent',
+    engine: 'acp',
+    fixedUrl: true,
+    keyOptional: true,
+    models: [''],
+    hint: 'A coding agent that speaks the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Pi, goose, Qwen Code, …), signed in with its own account.',
+  },
   ollama: { label: 'Ollama', engine: 'claude', baseUrl: 'http://127.0.0.1:11434', keyOptional: true, models: [], hint: 'Local models in Ollama (0.14 or newer). Runs on Claude Code, or on Taskdesk\'s own agent loop without it.' },
   lmstudio: { label: 'LM Studio', engine: 'claude', baseUrl: 'http://127.0.0.1:1234', keyOptional: true, models: [], hint: 'Local models in LM Studio (0.4.1 or newer, server on). Runs on Claude Code, or on Taskdesk\'s own agent loop without it.' },
   anthropic: { label: 'Custom endpoint', engine: 'claude', baseUrl: '', keyOptional: true, models: [], hint: 'Any Anthropic-compatible API (a LiteLLM proxy, a gateway, the Anthropic API with a key).' },
@@ -112,14 +136,18 @@ const FILE = path.join(DATA_DIR, 'providers.json');
 const CLAUDE: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models: KINDS.claude.models };
 const DEMO = process.env.TASKDESK_DEMO === '1';
 
-function load(): Provider[] {
+/** The list as saved. Only add, update and remove read it: they save it back unchanged but for their own change. */
+function loadSaved(): Provider[] {
   try {
     const list = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Provider[];
-    return Array.isArray(list) ? list.filter((p) => p.id !== 'claude' && p.kind in KINDS) : [];
+    return Array.isArray(list) ? list.filter((p) => p.id !== 'claude' && p.kind in KINDS && (p.kind !== 'acp' || !!agentSpec(p.agent))) : [];
   } catch {
     return [];
   }
 }
+/** The list as everything else sees it: a custom endpoint's default key name and address fix applied at read time
+ *  (never saved), so a later change of the rule reaches providers saved before it. */
+const load = (): Provider[] => loadSaved().map(withCustomKey);
 function save(list: Provider[]) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(FILE, JSON.stringify(list, null, 2));
@@ -179,45 +207,120 @@ export function inferProvider(model: unknown, fallback: string, providers: Provi
 }
 
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/;
-const HTTPS = /^https:\/\/[a-z0-9.-]+(:\d+)?(\/[^\s'"`$;|&<>]*)?$/i;
+const HTTPS = /^https:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/i;
+
+/** A host on this computer, the local network or the tailnet: loopback, private and link-local ranges (IPv4, IPv6 and
+ *  IPv4-mapped), Tailscale's 100.64.0.0/10 and *.ts.net, and .local, .lan, .internal, .home.arpa names. */
+export function nearHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
+  if (/^(localhost|[a-z0-9.-]+\.(local|lan|internal|home\.arpa|ts\.net))$/.test(h)) return true;
+  const v4 = h.match(/^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  }
+  // The URL parser writes ::ffff:127.0.0.1 as ::ffff:7f00:1.
+  const mapped = h.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (mapped) {
+    const [hi, lo] = [parseInt(mapped[1], 16), parseInt(mapped[2], 16)];
+    return nearHost(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
+  // ::1, unique local fc00::/7, link-local fe80::/10.
+  return h === '::1' || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h);
+}
+/** Is this address on this computer, the local network or the tailnet? Only there a custom endpoint goes without a key by itself. */
+export function nearAddress(url: string): boolean {
+  try {
+    return nearHost(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+/** The key name a custom endpoint gets when none is given, from its address's host (https://llm.example.com →
+ *  CUSTOM_LLM_EXAMPLE_COM_API_KEY): another host never picks up a key stored for this one. */
+export function defaultKeyName(url: string): string {
+  let host = '';
+  try {
+    host = new URL(url).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  } catch {
+    // no host: the plain name
+  }
+  let slug = host.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  if (slug.length > 40) slug = `${slug.slice(0, 32)}_${createHash('sha256').update(host).digest('hex').slice(0, 6).toUpperCase()}`;
+  return slug ? `CUSTOM_${slug}_API_KEY` : 'CUSTOM_API_KEY';
+}
+/** Claude Code adds /v1/messages itself: an address with /v1 at its end would ask /v1/v1/messages. */
+const withoutV1 = (url: string) => url.replace(/\/+$/, '').replace(/\/v1$/i, '');
+/** A custom endpoint as it is used (read time only, never saved): its address without a trailing /v1, and on an
+ *  address not nearby a key name, unless the person chose "No key". Without one every request went out with a dummy
+ *  key and failed with 401, and the person had nowhere to enter a key (issue #874). */
+export function withCustomKey(p: Provider): Provider {
+  if (p.kind !== 'anthropic' || !p.baseUrl) return p;
+  const baseUrl = withoutV1(p.baseUrl);
+  const out = baseUrl === p.baseUrl ? p : { ...p, baseUrl };
+  if (out.key || out.keyless || nearAddress(baseUrl)) return out;
+  const key = defaultKeyName(baseUrl);
+  return KEY_NAME.test(key) ? { ...out, key } : out;
+}
+/** Does a session on this provider need its key (a missing key is an error, not a dummy)? */
+export const needsKey = (p: Provider) => p.kind !== 'claude' && (!KINDS[p.kind].keyOptional || (p.kind === 'anthropic' && !!p.key && !p.keyless));
 
 /** The address and key name of a provider, checked: a key only goes where its kind allows, and a key name is never shell code. */
-function checked(kind: Kind, baseUrl: string | undefined, key: string | undefined): { baseUrl: string; key: string } {
+function checked(kind: Kind, baseUrl: string | undefined, key: string | undefined, keyless = false): { baseUrl: string; key: string } {
   const info = KINDS[kind];
-  const url = (baseUrl ?? info.baseUrl ?? '').trim().replace(/\/+$/, '');
-  const name = (key ?? '').trim();
+  let url = (baseUrl ?? info.baseUrl ?? '').trim().replace(/\/+$/, '');
+  if (kind === 'anthropic') url = withoutV1(url);
+  let name = keyless ? '' : (key ?? '').trim();
   if (name && !KEY_NAME.test(name)) throw new Error('The key name has only A-Z, 0-9 and _ (e.g. OPENROUTER_API_KEY).');
+  // AGENT_… is the agents' own namespace (loginmethods.ts agentStoreKey): no other provider reads or writes a key there.
+  if (/^AGENT_/.test(name)) throw new Error('Key names that start with AGENT_ are for coding agents; pick another name.');
   if (kind === 'openrouter' && url !== info.baseUrl) throw new Error(`OpenRouter always uses ${info.baseUrl}.`);
   if ((kind === 'ollama' || kind === 'lmstudio') && !LOCAL.test(url)) throw new Error('Local models need an address on this computer (http://127.0.0.1:port).');
   if (kind === 'codex' && url && !HTTPS.test(url) && !LOCAL.test(url)) throw new Error('Give an https:// address, or leave it empty for OpenAI.');
   if (kind === 'anthropic' && !HTTPS.test(url) && !LOCAL.test(url)) throw new Error('Give the address: https://… (or http://127.0.0.1:port for a proxy on this computer).');
   if (!info.keyOptional && !name) throw new Error('Give the key name.');
+  // The default key name is not saved: it comes from the address at read time (withCustomKey).
+  if (kind === 'anthropic' && name === defaultKeyName(url) && !nearAddress(url)) name = '';
   return { baseUrl: url, key: name };
 }
 
-export function addProvider(input: { kind: string; name?: string; baseUrl?: string; key?: string; models?: string[] }): Provider {
+export function addProvider(input: { kind: string; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string }, person?: string | null): Provider {
   if (!(input.kind in KINDS) || input.kind === 'claude') throw new Error('Unknown provider type.');
   const kind = input.kind as Kind;
   const info = KINDS[kind];
-  const { baseUrl, key } = checked(kind, input.baseUrl, input.key ?? info.key);
-  const list = load();
-  const base = kind === 'anthropic' ? 'custom' : kind;
+  // An ACP agent: one of the known ones (the wrapper has a mode for each), no address or key of its own.
+  const spec = kind === 'acp' ? agentSpec(input.agent) : undefined;
+  if (kind === 'acp' && !spec) throw new Error(`Unknown agent. Known: ${AGENTS.map((a) => a.id).join(', ')}.`);
+  const keyless = kind === 'anthropic' && input.keyless === true;
+  const { baseUrl, key } = kind === 'acp' ? { baseUrl: '', key: agentKey({ kind, agent: spec?.id }, input.key, person) } : kind === 'antigravity' ? { baseUrl: '', key: agentKey({ kind }, input.key, person) } : checked(kind, input.baseUrl, input.key ?? info.key, keyless);
+  const list = loadSaved();
+  const base = kind === 'anthropic' ? 'custom' : spec ? spec.id : kind;
+  const label = spec ? spec.label : info.label;
   let id = base;
   for (let n = 2; list.some((p) => p.id === id); n++) id = `${base}-${n}`;
   const p: Provider = {
     id,
     kind,
-    name: (input.name ?? '').trim().slice(0, 40) || (id === base ? info.label : `${info.label} ${id.split('-').pop()}`),
+    name: (input.name ?? '').trim().slice(0, 40) || (id === base ? label : `${label} ${id.split('-').pop()}`),
+    ...(spec ? { agent: spec.id } : {}),
     ...(baseUrl ? { baseUrl } : {}),
     ...(key ? { key } : {}),
+    ...(keyless ? { keyless } : {}),
     models: (input.models?.map((m) => m.trim()).filter(Boolean) ?? []).length ? input.models!.map((m) => m.trim()).filter(Boolean) : info.models,
   };
   save([...list, p]);
-  return p;
+  if (DEMO) demoFresh.add(p.id);
+  return withCustomKey(p);
 }
 
-export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' | 'baseUrl' | 'key' | 'models' | 'loop'>>): Provider {
-  const list = load();
+/** The demo: a provider added while it runs is not signed in until its sign-in ran once (the wizard shows each step);
+ *  the ones there at start stay ready, as before. Nothing real happens: no terminal command, no key stored. */
+const demoFresh = new Set<string>();
+export const demoPending = (id: string) => DEMO && demoFresh.has(id);
+export const demoSignIn = (id: string) => void demoFresh.delete(id);
+
+export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' | 'baseUrl' | 'key' | 'models' | 'loop' | 'keyless'>>, person?: string | null): Provider {
+  const list = loadSaved();
   const i = list.findIndex((p) => p.id === id);
   if (i < 0) throw new Error('Unknown provider.');
   const next: Provider = { ...list[i], ...(patch.name !== undefined ? { name: String(patch.name).trim().slice(0, 40) || list[i].name } : {}), ...(patch.models ? { models: patch.models } : {}) };
@@ -226,19 +329,53 @@ export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' 
     if (patch.loop) next.loop = true;
     else delete next.loop;
   }
-  if (patch.baseUrl !== undefined || patch.key !== undefined) {
-    const c = checked(next.kind, patch.baseUrl ?? list[i].baseUrl, patch.key ?? list[i].key);
+  if (patch.keyless !== undefined && next.kind === 'anthropic') {
+    if (patch.keyless) next.keyless = true;
+    else delete next.keyless;
+  }
+  if (patch.key !== undefined && (next.kind === 'acp' || next.kind === 'antigravity')) {
+    const k = agentKey(next, patch.key, person);
+    if (k) next.key = k;
+    else delete next.key;
+  } else if ((patch.baseUrl !== undefined || patch.key !== undefined || patch.keyless !== undefined) && next.kind !== 'acp' && next.kind !== 'antigravity') {
+    const c = checked(next.kind, patch.baseUrl ?? list[i].baseUrl, patch.key ?? list[i].key, !!next.keyless);
     next.baseUrl = c.baseUrl || undefined;
     next.key = c.key || undefined;
   }
-  if (patch.models) next.models = patch.models.map((m) => m.trim()).filter((m, j, a) => (m || next.kind === 'codex' || next.kind === 'antigravity') && a.indexOf(m) === j);
+  if (patch.models) next.models = patch.models.map((m) => m.trim()).filter((m, j, a) => (m || next.kind === 'codex' || next.kind === 'antigravity' || next.kind === 'acp') && a.indexOf(m) === j);
   list[i] = next;
   save(list);
-  return next;
+  return withCustomKey(next);
+}
+
+/** An agent provider's key name (ACP agents, Antigravity): one of the env vars the agent names, kept under the agent's
+ *  own store name (`agentStoreKey`, AGENT_<AGENT>_<VAR>), so it never reads or overwrites another provider's key. The
+ *  env var name or the store name both work. A store name another provider already uses is refused. */
+function agentKey(p: { id?: string; kind: string; agent?: string }, key: string | undefined, person?: string | null): string {
+  const k = (key ?? '').trim().toUpperCase();
+  if (!k) return '';
+  const auth = p.agent ? authMethodsOf(p.agent, person) : [];
+  const env = agentKeyNames(p, auth).includes(k) ? k : agentEnvOf(p, k, auth);
+  if (!env) throw new Error(`This agent takes no key named ${k}.`);
+  const stored = agentStoreKey(p, env);
+  if (listProviders().some((x) => x.id !== p.id && x.key === stored && (x.kind !== p.kind || x.agent !== p.agent))) throw new Error(`This agent takes no key named ${k}.`);
+  return stored;
+}
+
+/** An agent's own API key as its env (ACP agents, Antigravity), when its provider keeps one and the key is stored:
+ *  the store name mapped back to the agent's env var here, at the start, and nowhere else. On a shared server the
+ *  person's own key (their token store), which the run-as wrapper hands over as a secret on stdin (runas.ts
+ *  secretAllowed). Never logged, never in an event, never argv. */
+export function agentKeyEnv(p: Provider, person: string | null | undefined): Record<string, string> | undefined {
+  if ((p.kind !== 'acp' && p.kind !== 'antigravity') || !p.key || (perPerson() && !wrapperHasAgentKeys())) return undefined;
+  const env = agentEnvOf(p, p.key, p.agent ? authMethodsOf(p.agent, person) : []);
+  if (!env) return undefined;
+  const value = readKeyFor(p.key, person);
+  return value ? { [env]: value } : undefined;
 }
 
 export function removeProvider(id: string) {
-  save(load().filter((p) => p.id !== id));
+  save(loadSaved().filter((p) => p.id !== id));
 }
 
 // ---- Keys (Keychain, taskdesk service) ----
@@ -264,6 +401,21 @@ export function readKey(name: string | undefined): string | null {
 const KEY_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 const kitCommand = () => `${shellQuote(process.execPath)} ${shellQuote(path.join(ROOT, 'kit/bin/taskdesk'))}`;
+
+/**
+ * The apiKeyHelper command that hands Claude Code a provider key from where this install keeps it, per platform
+ * (pure, tested in providers.test.ts): a server reads it from the service's environment (Linux /proc), a Mac from
+ * the Keychain (/usr/bin/security), Linux and Windows computers from the kit's own key store (`taskdesk secret get`).
+ * Claude Code runs the helper through the platform's shell: sh on macOS and Linux, cmd.exe on Windows (Node's
+ * `shell: true`), so Windows quotes with double quotes (a path there holds no `"`).
+ */
+export function keyHelperCommand(o: { platform: NodeJS.Platform; keychain: boolean; key: string; pid: number; node: string; kit: string }): string {
+  if (!KEY_NAME.test(o.key)) throw new Error('Bad key name.');
+  if (!o.keychain) return `tr '\\0' '\\n' < /proc/${o.pid}/environ | sed -n 's/^TASKDESK_SECRET_${o.key}=//p'`;
+  if (o.platform === 'darwin') return `/usr/bin/security find-generic-password -s taskdesk -a ${o.key} -w`;
+  const q = o.platform === 'win32' ? (v: string) => `"${v}"` : shellQuote;
+  return `${q(o.node)} ${q(o.kit)} secret get ${o.key}`;
+}
 
 export const keyCommand = (name: string) => {
   if (!KEY_NAME.test(name)) throw new Error('Bad key name.');
@@ -336,9 +488,9 @@ export function resetCodexBin() {
   codexMissAt = 0;
 }
 
-function run(bin: string, args: string[], timeout = 10_000): Promise<{ ok: boolean; out: string }> {
+function run(bin: string, args: string[], timeout = 10_000, env?: Record<string, string>): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolve) => {
-    execFile(bin, args, { env: cleanEnv(), timeout }, (err, stdout, stderr) => resolve({ ok: !err, out: `${stdout}${stderr}`.trim() }));
+    execFile(bin, args, { env: { ...cleanEnv(), ...(env ?? {}) }, timeout }, (err, stdout, stderr) => resolve({ ok: !err, out: `${stdout}${stderr}`.trim() }));
   });
 }
 
@@ -486,15 +638,37 @@ function codexRpc(bin: string, person: string | null | undefined, method: string
   });
 }
 
-/** Codex's own model list (`model/list`, as the person): ids with their description and the default. Empty when it does
- *  not answer. */
-async function codexModelList(person: string | null | undefined): Promise<TierModel[]> {
+/** One model of Codex's `model/list` (app-server protocol v2 `Model`, Codex 0.174): the fields Taskdesk reads. */
+type CodexListed = TierModel & { supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown; serviceTiers?: unknown; additionalSpeedTiers?: unknown };
+
+/** Codex's own model list (`model/list`, as the person): ids with their description, the default, and what each model
+ *  lets the person set (reasoning levels, service tiers; codexOptions). Empty when it does not answer. */
+async function codexModelList(person: string | null | undefined): Promise<CodexListed[]> {
   const bin = codexBin();
   if (!bin) return [];
-  const raw = (await codexRpc(bin, person, 'model/list', 8_000)) as { data?: { id?: unknown; displayName?: unknown; description?: unknown; isDefault?: unknown; hidden?: unknown }[] } | null | undefined;
+  type Raw = { id?: unknown; displayName?: unknown; description?: unknown; isDefault?: unknown; hidden?: unknown; supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown; serviceTiers?: unknown; additionalSpeedTiers?: unknown };
+  const raw = (await codexRpc(bin, person, 'model/list', 8_000)) as { data?: Raw[] } | null | undefined;
   return (raw?.data ?? [])
     .filter((m) => typeof m.id === 'string' && m.hidden !== true)
-    .map((m) => ({ id: m.id as string, label: typeof m.displayName === 'string' ? m.displayName : undefined, description: typeof m.description === 'string' ? m.description : undefined, isDefault: m.isDefault === true }));
+    .map((m) => ({
+      id: m.id as string,
+      label: typeof m.displayName === 'string' ? m.displayName : undefined,
+      description: typeof m.description === 'string' ? m.description : undefined,
+      isDefault: m.isDefault === true,
+      supportedReasoningEfforts: m.supportedReasoningEfforts,
+      defaultReasoningEffort: m.defaultReasoningEffort,
+      serviceTiers: m.serviceTiers,
+      additionalSpeedTiers: m.additionalSpeedTiers,
+    }));
+}
+
+/** Whose Codex lists the models for everyone (`providerModels` has no person; the list is the same for everyone of a
+ *  plan): on a shared server the first person whose Codex reported a ChatGPT plan, else the first person; the one
+ *  account elsewhere. Undefined when nobody can run it. */
+function codexLister(): string | null | undefined {
+  if (!perPerson()) return null;
+  for (const [id, c] of codexPlans) if (id && c.plan && getPerson(id)) return id;
+  return listPeople()[0]?.id;
 }
 
 const tierCache = new Map<string, { at: number; tiers: { strong: string; fast: string } }>();
@@ -545,21 +719,22 @@ export function parseOpenRouterUsage(data: { limit?: number | null; limit_remain
 export const agyModels = new Map<string, { id: string; label: string }[]>();
 
 /** Runs a short agy command as the person (multiplayer: through the run-as wrapper, mode agy; else this user). */
-export function agyRun(args: string[], person: string | null | undefined, timeout = 20_000): Promise<{ ok: boolean; out: string }> {
-  return cliRun('agy', agyBin(), args, person, timeout);
+export function agyRun(args: string[], person: string | null | undefined, timeout = 20_000, env?: Record<string, string>): Promise<{ ok: boolean; out: string }> {
+  return cliRun('agy', agyBin(), args, person, timeout, env);
 }
 
 /** Runs a short command of an engine's CLI as the person: on a shared server through the run-as wrapper (the person's
  *  own sign-in in their home), else this user with `bin`. */
-function cliRun(mode: 'agy' | 'codex', bin: string | null, args: string[], person: string | null | undefined, timeout: number): Promise<{ ok: boolean; out: string }> {
-  if (!perPerson()) return bin ? run(bin, args, timeout) : Promise.resolve({ ok: false, out: `${mode} is not installed` });
+function cliRun(mode: 'agy' | 'codex', bin: string | null, args: string[], person: string | null | undefined, timeout: number, env?: Record<string, string>): Promise<{ ok: boolean; out: string }> {
+  if (!perPerson()) return bin ? run(bin, args, timeout, env) : Promise.resolve({ ok: false, out: `${mode} is not installed` });
   const who = person ? getPerson(person) : undefined;
   if (!who) return Promise.resolve({ ok: false, out: 'No person to run as.' });
   return new Promise((resolve) => {
     let out = '';
     let child: ReturnType<typeof runAs>;
     try {
-      child = runAs(who, mode, args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser) });
+      // `env`: an agent's own key (agentKeyEnv), a secret on stdin.
+      child = runAs(who, mode, args, { cwd: path.join(process.env.TASKDESK_PEOPLE_HOME ?? '/home', who.linuxUser), ...(env ? { secrets: env } : {}) });
     } catch (e) {
       return resolve({ ok: false, out: (e as Error).message });
     }
@@ -592,9 +767,7 @@ export function claudeSettings(p: Provider, person?: string | null): { apiKeyHel
     // Server mode: the key is only in the service's environment (systemd EnvironmentFile); the helper reads it from
     // there, so it is not in the session's environment. Same Unix user as the service: no isolation from the agent
     // (that comes with per-task containers).
-    if (!caps.keychain) return { apiKeyHelper: `tr '\\0' '\\n' < /proc/${process.pid}/environ | sed -n 's/^TASKDESK_SECRET_${p.key}=//p'` };
-    if (process.platform !== 'darwin') return { apiKeyHelper: `${kitCommand()} secret get ${p.key}` };
-    return { apiKeyHelper: `/usr/bin/security find-generic-password -s taskdesk -a ${p.key} -w` };
+    return { apiKeyHelper: keyHelperCommand({ platform: process.platform, keychain: caps.keychain, key: p.key, pid: process.pid, node: process.execPath, kit: path.join(ROOT, 'kit/bin/taskdesk') }) };
   }
   // Local servers take any token; a helper also stops Claude Code from using the Claude login.
   return { apiKeyHelper: `echo ${p.kind}` };
@@ -607,7 +780,7 @@ export function claudeEnv(p: Provider, model: string, person?: string | null): R
   const url = p.baseUrl || info.baseUrl;
   if (!url) throw new Error(`${p.name} has no address. Remove it and add it again (⇧A).`);
   if (!model) throw new Error(`No model chosen for ${p.name}. Pick one: ⌘K → Change the model of this task.`);
-  if (!info.keyOptional && !readKeyFor(p.key, person))
+  if (needsKey(p) && !readKeyFor(p.key, person))
     throw new Error(perPerson() ? `Your key ${p.key} for ${p.name} is not set. Add it: ⇧A → ${p.name} → Enter key.` : caps.keychain ? `The key ${p.key} for ${p.name} is not in the key store. Add it: ⇧A → ${p.name} → Enter key.` : `The key ${p.key} for ${p.name} is not set: add TASKDESK_SECRET_${p.key} to /etc/taskdesk/env and restart the service.`);
   return {
     ANTHROPIC_BASE_URL: url,
@@ -671,6 +844,8 @@ export const runsElsewhere = (p: Provider) => !elsewhereProblem(p, '', '');
 // ---- Models and status ----
 
 const modelCache = new Map<string, { at: number; models: Model[] }>();
+const MODELS_CACHE_MS = 5 * 60_000;
+const MODELS_EMPTY_MS = 30_000;
 
 async function getJson(url: string, headers: Record<string, string> = {}): Promise<unknown> {
   const r = await fetch(url, { headers, signal: AbortSignal.timeout(4000) });
@@ -681,15 +856,20 @@ async function getJson(url: string, headers: Record<string, string> = {}): Promi
 const short = (id: string) => (id.includes('/') ? id.split('/').slice(1).join('/') : id);
 const LABELS: Record<string, string> = { opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2', '': 'Default model' };
 
-/** The models a provider offers: its favourites first, then what its API lists (local models, OpenRouter's tool models). */
-export async function providerModels(p: Provider): Promise<Model[]> {
-  const hit = modelCache.get(p.id);
-  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.models;
+/** The models a provider offers: its favourites first, then what its API lists (local models, OpenRouter's tool models).
+ *  An ACP agent's are what `person`'s own sessions reported (acpprobe.ts keeps them per person). */
+export async function providerModels(p: Provider, person?: string | null): Promise<Model[]> {
+  const cacheKey = p.kind === 'acp' ? `${p.id}\0${person ?? ''}` : p.id;
+  const hit = modelCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < MODELS_CACHE_MS) return hit.models;
   const ids = [...p.models];
   if (DEMO && p.kind === 'ollama' && !ids.length) ids.push('qwen3-coder:30b', 'gpt-oss:20b', 'llama3.2:3b');
   if (DEMO && p.kind === 'lmstudio' && !ids.length) ids.push('qwen3-coder-30b', 'gpt-oss-20b');
   try {
-    if (p.kind === 'antigravity') {
+    if (p.kind === 'acp') {
+      // What the person's sessions of the agent reported (the status probe, every turn): acpprobe.ts keeps them.
+      ids.push(...acpModelsOf(p, person).map((m) => m.id));
+    } else if (p.kind === 'antigravity') {
       // What the people's own agy listed at their last status check (the ids are the same for everyone; a plan adds some).
       for (const list of agyModels.values()) ids.push(...list.map((m) => m.id));
     } else if (p.kind === 'ollama') {
@@ -705,23 +885,147 @@ export async function providerModels(p: Provider): Promise<Model[]> {
   } catch {
     // offline or not running: only the favourites
   }
+  // Codex: its live list with each model's options (favourites first); only the favourites when it does not answer.
+  let codexListed: CodexListed[] = [];
+  // Demo: a sample of what Codex lists (no CLI behind it).
+  if (p.kind === 'codex' && DEMO)
+    codexListed = [
+      { id: 'gpt-5.5', label: 'GPT-5.5', supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh'], defaultReasoningEffort: 'medium', serviceTiers: ['fast'] },
+      { id: 'gpt-5.5-mini', label: 'GPT-5.5 mini', supportedReasoningEfforts: ['minimal', 'low', 'medium', 'high'], defaultReasoningEffort: 'medium' },
+    ] as CodexListed[];
+  if (p.kind === 'codex' && DEMO) ids.push(...codexListed.map((m) => m.id));
+  if (p.kind === 'codex' && !DEMO) {
+    const who = codexLister();
+    if (who !== undefined) codexListed = await codexModelList(who).catch(() => []);
+    // The lister's Codex gave nothing (not signed in, or no answer in time): the asking person's own Codex.
+    if (!codexListed.length && person !== undefined && person !== who) codexListed = await codexModelList(person).catch(() => []);
+    ids.push(...codexListed.map((m) => m.id));
+  }
   if (p.kind === 'antigravity') ids.splice(0, ids.length, ...ids.filter(isGoogleModel));
   const agyLabel = (id: string) => [...agyModels.values()].flat().find((m) => m.id === id)?.label;
-  const models = [...new Set(ids)].map((id) => ({ provider: p.id, id, label: LABELS[id] ?? (p.kind === 'antigravity' ? agyLabel(id) : undefined) ?? (p.kind === 'openrouter' ? id : short(id)) }));
-  modelCache.set(p.id, { at: Date.now(), models });
+  const optionsOf = (id: string): OptionDescriptor[] | undefined => {
+    if (p.kind === 'claude') return claudeOptions(id);
+    if (p.kind === 'acp') return DEMO ? demoAcpOptions(id) : learnedOptions(learnedAll(person), p.agent ?? '', id);
+    const listed = codexListed.find((m) => m.id === id);
+    return listed ? codexOptions(listed) : undefined;
+  };
+  const models = [...new Set(ids)].map((id): Model => {
+    const listed = codexListed.find((m) => m.id === id);
+    const options = optionsOf(id);
+    const acpLabel = p.kind === 'acp' ? acpModelsOf(p, person).find((m) => m.id === id)?.label : undefined;
+    return { provider: p.id, id, label: LABELS[id] ?? (p.kind === 'antigravity' ? agyLabel(id) : undefined) ?? acpLabel ?? listed?.label ?? (p.kind === 'openrouter' ? id : short(id)), ...(options?.length ? { options } : {}) };
+  });
+  // A Codex list that did not answer is kept for 30 s only (MODELS_EMPTY_MS): with the usual 5 minutes, one slow start of
+  // Codex left every picker with only "Default model" for that long.
+  const emptyCodex = p.kind === 'codex' && !DEMO && !codexListed.length;
+  modelCache.set(cacheKey, { at: emptyCodex ? Date.now() - (MODELS_CACHE_MS - MODELS_EMPTY_MS) : Date.now(), models });
   return models;
 }
 
-export async function allModels(): Promise<Model[]> {
-  const lists = await Promise.all(listProviders().map((p) => providerModels(p)));
+// ---- ACP agents (acpagents.ts, acpprobe.ts) ----
+
+/** Demo (TASKDESK_DEMO=1): sample models and a thought_level option, so the picker shows ACP agents without installs. */
+const DEMO_ACP: Record<string, { id: string; label: string }[]> = {
+  kiro: [{ id: 'auto', label: 'Auto' }, { id: 'claude-sonnet-5.5', label: 'Claude Sonnet 5.5' }, { id: 'claude-haiku-5.5', label: 'Claude Haiku 5.5' }],
+  cursor: [{ id: 'auto', label: 'Auto' }, { id: 'composer-3', label: 'Composer 3' }, { id: 'gpt-5.5', label: 'GPT-5.5' }],
+  gemini: [{ id: 'gemini-4-pro', label: 'Gemini 4 Pro' }, { id: 'gemini-4-flash', label: 'Gemini 4 Flash' }],
+  opencode: [{ id: 'opencode/big-pickle', label: 'Big Pickle' }, { id: 'anthropic/claude-sonnet-5.5', label: 'Claude Sonnet 5.5' }],
+};
+function demoAcpOptions(model: string): OptionDescriptor[] {
+  const levels = /flash|haiku|auto|pickle/.test(model) ? ['low', 'medium'] : ['low', 'medium', 'high', 'max'];
+  const level: OptionDescriptor = {
+    id: 'thought_level',
+    label: 'Thinking', // i18n-ignore: the agent's own word
+    type: 'select',
+    role: 'reasoning',
+    options: levels.map((l) => ({ id: l, label: l.charAt(0).toUpperCase() + l.slice(1), ...(l === 'medium' ? { isDefault: true } : {}) })),
+  };
+  const mode: OptionDescriptor = { id: 'mode', label: 'Mode', type: 'select', options: [{ id: 'code', label: 'Code', isDefault: true }, { id: 'architect', label: 'Architect' }] }; // i18n-ignore: the agent's own words
+  return [level, mode];
+}
+/** The models the person's sessions of an agent reported (demo: the samples). */
+function acpModelsOf(p: Provider, person: string | null | undefined): { id: string; label: string }[] {
+  if (DEMO) return DEMO_ACP[p.agent ?? ''] ?? DEMO_ACP.kiro;
+  return learnedAll(person)[p.agent ?? '']?.models ?? [];
+}
+/** Drops a provider's cached model lists (every person's for an ACP agent). */
+const dropModels = (id: string) => {
+  for (const k of modelCache.keys()) if (k === id || k.startsWith(`${id}\0`)) modelCache.delete(k);
+};
+
+/** An ACP provider's status: installed, signed in (its own check, else one short session), its models. */
+async function acpStatus(p: Provider, spec: AcpAgentSpec, base: Omit<ProviderStatus, 'ready' | 'status'>, person: string | null | undefined): Promise<ProviderStatus> {
+  if (!acpBin(spec)) return { ...base, ready: false, status: notInstalled(spec) };
+  const loginCommand = acpLoginCommand(spec);
+  // The probe may have learned the agent's own sign-in methods (`initialize.authMethods`).
+  const loginMethods = loginMethodsOf(p, place(), { acp: loginCommand, acpStart: acpStart(spec), acpAuth: authMethodsOf(spec.id, person) });
+  // A shared server starts the agent as a person only once they use it (signed in, added it, ran a task on it).
+  if (!mayProbe(spec, person)) return { ...base, loginMethods, ready: false, status: `Not checked yet: sign in to ${spec.label} first`, ...(loginCommand ? { loginCommand } : {}) };
+  const r = await probe(spec, person, undefined, agentKeyEnv(p, person));
+  dropModels(p.id);
+  if (r.ok) return { ...base, loginMethods, ready: true, status: r.models.length ? `Signed in · ${r.models.length} model${r.models.length === 1 ? '' : 's'}` : 'Signed in', ...(loginCommand ? { loginCommand } : {}) };
+  return { ...base, loginMethods, ready: false, status: r.signedOut ? `Not signed in: ${spec.hint}` : `${spec.label} does not start: ${r.error ?? 'no answer'}`, ...(loginCommand ? { loginCommand } : {}) };
+}
+
+export async function allModels(person?: string | null): Promise<Model[]> {
+  const lists = await Promise.all(listProviders().map((p) => providerModels(p, person)));
   return lists.flat();
+}
+
+/** The docs of each kind (the wizard's "Open docs"); an ACP agent has its own (acpagents.ts `docs`). */
+const KIND_DOCS: Partial<Record<Kind, string>> = {
+  claude: 'https://code.claude.com/docs/en/setup',
+  codex: 'https://developers.openai.com/codex/cli',
+  antigravity: 'https://antigravity.google/docs/cli/tutorial/',
+  openrouter: 'https://openrouter.ai/docs/quickstart',
+  ollama: 'https://docs.ollama.com/integrations/claude-code',
+  lmstudio: 'https://lmstudio.ai/docs/developer',
+};
+
+const place = () => ({ server: isServer(), shared: perPerson(), agentKeys: perPerson() && wrapperHasAgentKeys() });
+const shq = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
+/** An ACP agent's start (for an ACP terminal sign-in method: the agent's command plus the method's args). */
+function acpStart(spec: AcpAgentSpec): string | null {
+  const bin = perPerson() ? spec.system : acpBin(spec);
+  return bin ? [shq(bin), ...spec.args.map(shq)].join(' ') : null;
+}
+/** The sign-in commands of a provider here (loginmethods.ts gets them resolved). */
+function commandsOf(p: Provider, spec: AcpAgentSpec | undefined, person: string | null | undefined): MethodCommands {
+  // The demo shows every method (its sign-in runs nothing real, routes/accounts.ts).
+  if (DEMO && p.kind !== 'claude') return { codex: '"codex"', agy: "agy -p '/login'", ...(spec ? { acp: [spec.bin, ...spec.login].join(' '), acpStart: [spec.bin, ...spec.args].join(' ') } : {}) };
+  if (p.kind === 'claude' && !isServer()) {
+    const claude: MethodCommands['claude'] = {};
+    for (const m of ['subscription', 'console', 'sso'] as const) {
+      try {
+        claude[m] = accountLoginCommand('', m);
+      } catch {
+        // Claude Code not installed yet: no command (the wizard says so and links the docs).
+      }
+    }
+    return { claude };
+  }
+  if (p.kind === 'codex') {
+    const bin = codexCli();
+    return { codex: bin ? `"${bin}"` : null };
+  }
+  if (p.kind === 'antigravity') {
+    const bin = agyBin();
+    return { agy: bin ? `"${perPerson() ? AGY_SYSTEM : bin}" ${agyLoginArgs.map((a) => `'${a}'`).join(' ')}` : null };
+  }
+  if (spec) return { acp: acpLoginCommand(spec) ?? null, acpStart: acpStart(spec), acpAuth: authMethodsOf(spec.id, person) };
+  return {};
 }
 
 /** Whether the provider can run now, in one line for the switch dialog. */
 export async function providerStatus(p: Provider, person?: string | null): Promise<ProviderStatus> {
   const info = KINDS[p.kind];
   const engine = engineOf(p);
-  const base = { ...p, engine, caps: ENGINES[engine], editableUrl: !info.fixedUrl, ...(info.signIn ? { signIn: info.signIn } : {}), ...(p.key && KEY_NAME.test(p.key) ? { keyCommand: keyCommand(p.key) } : {}) };
+  const signIn = p.kind === 'acp' ? agentSpec(p.agent)?.label : info.signIn;
+  const spec = p.kind === 'acp' ? agentSpec(p.agent) : undefined;
+  const docs = spec?.docs ?? KIND_DOCS[p.kind];
+  const base = { ...p, engine, caps: ENGINES[engine], editableUrl: !info.fixedUrl, loginMethods: loginMethodsOf(p, place(), commandsOf(p, spec, person)), ...(docs ? { docs } : {}), ...(signIn ? { signIn } : {}), ...(p.key && KEY_NAME.test(p.key) ? { keyCommand: keyCommand(p.key) } : {}) };
+  if (demoPending(p.id)) return { ...base, ready: false, status: p.kind === 'ollama' || p.kind === 'lmstudio' ? `Not running at ${p.baseUrl ?? info.baseUrl ?? ''}` : p.key && !base.loginMethods.some((m) => m.kind !== 'key') ? `Key missing: ${p.key}` : 'Not signed in' };
+  if (DEMO && p.kind === 'acp') return { ...base, ready: true, status: `Signed in · ${acpModelsOf(p, person).length} models` };
   if (DEMO && p.kind !== 'claude') {
     const h = 3_600_000;
     const usage: UsageWindow[] | undefined =
@@ -771,13 +1075,19 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     const usage = ok ? await readCodexUsage(bin, person) : [];
     return { ...base, ready: ok, status: ok ? r.out.split('\n')[0] : 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login, ...(usage.length ? { usage } : {}) };
   }
+  if (p.kind === 'acp') {
+    const spec = agentSpec(p.agent);
+    if (!spec) return { ...base, ready: false, status: 'Unknown agent' };
+    return acpStatus(p, spec, base, person);
+  }
   if (p.kind === 'antigravity') {
     const bin = agyBin();
     // Multiplayer: the sign-in is the person's own (their ~/.gemini): the terminal and the check run as them.
     const login = `"${perPerson() ? AGY_SYSTEM : bin}" ${agyLoginArgs.map((a) => `'${a}'`).join(' ')}`;
     if (!bin) return { ...base, ready: false, status: 'Antigravity is not installed (scripts/install-agy.sh)' };
     // The plan's limits: agy's own read-only /usage (no model call, about a second).
-    const [r, u] = await Promise.all([agyRun(['models'], person, 30_000), agyRun(['-p', '/usage'], person, 30_000)]);
+    const keyEnv = agentKeyEnv(p, person);
+    const [r, u] = await Promise.all([agyRun(['models'], person, 30_000, keyEnv), agyRun(['-p', '/usage'], person, 30_000, keyEnv)]);
     // Only Google's models: Claude runs through Taskdesk's own Claude accounts (googleModels).
     const models = googleModels(parseModels(r.out));
     if (r.ok && models.length) {
@@ -805,3 +1115,59 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
 }
 
 export const label = (p: Provider, model: string) => `${LABELS[model] ?? (model ? short(model) : 'Default model')}${p.kind === 'claude' ? '' : ` · ${p.name}`}`;
+
+// ---- The add-provider wizard's list (web/ProviderWizard.tsx) ----
+
+/** Where install-server.sh keeps the deploy checkout (the admin's install commands name it). */
+const DEPLOY = '/opt/taskdesk-deploy';
+export type CatalogEntry = {
+  kind: Kind;
+  /** Kind `acp`: the agent. */
+  agent?: string;
+  label: string;
+  hint: string;
+  vendor?: string;
+  docs?: string;
+  /** Its CLI is on this machine (agents, Codex, Antigravity); missing = nothing to install. */
+  installed?: boolean;
+  /** Not installed: the exact command an admin runs on a server (the pinned install scripts); a computer: none. */
+  install?: string;
+  /** Several of it make sense (two OpenRouter keys, two endpoints); one sign-in per person otherwise. */
+  multi: boolean;
+};
+/** The agents deploy/acp-agents.json pins with a release day (install-acp-agent.sh installs only these). */
+function pinnedAgents(): Set<string> {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(ROOT, 'deploy/acp-agents.json'), 'utf8')) as { agents?: Record<string, { published?: string | null }> };
+    return new Set(Object.entries(j.agents ?? {}).filter(([, v]) => !!v?.published).map(([k]) => k));
+  } catch {
+    return new Set();
+  }
+}
+/** Every kind and every known ACP agent, with what the wizard needs to offer it. Admin-only parts: `install`. */
+export function providerCatalog(): CatalogEntry[] {
+  const server = isServer();
+  // The demo shows both: most agents installed, two not (the admin's install command).
+  const demoMissing = new Set(['muse-code', 'goose']);
+  const kinds: CatalogEntry[] = (['claude', 'codex', 'antigravity', 'openrouter', 'ollama', 'lmstudio', 'anthropic'] as Kind[]).map((kind) => {
+    const info = KINDS[kind];
+    const installed = kind === 'codex' ? DEMO || !!codexCli() : kind === 'antigravity' ? DEMO || !!agyBin() : undefined;
+    const script = kind === 'codex' ? 'install-codex.sh' : kind === 'antigravity' ? 'install-agy.sh' : null;
+    return {
+      kind,
+      label: info.label,
+      hint: info.hint,
+      ...(KIND_DOCS[kind] ? { docs: KIND_DOCS[kind] } : {}),
+      ...(installed !== undefined ? { installed } : {}),
+      ...(installed === false && server && script ? { install: `sudo ${DEPLOY}/scripts/${script}` } : {}),
+      multi: kind === 'openrouter' || kind === 'anthropic' || kind === 'ollama' || kind === 'lmstudio',
+    };
+  });
+  const pins = pinnedAgents();
+  const agents: CatalogEntry[] = AGENTS.map((a) => {
+    const installed = DEMO ? !demoMissing.has(a.id) : !!acpBin(a);
+    // Only an agent with a pin that has its release day (out 3 days) installs: install-acp-agent.sh refuses the rest.
+    return { kind: 'acp' as const, agent: a.id, label: a.label, hint: a.hint, vendor: a.vendor, ...(a.docs ? { docs: a.docs } : {}), installed, ...(!installed && server && pins.has(a.id) ? { install: `sudo ${DEPLOY}/scripts/install-acp-agent.sh ${a.id}` } : {}), multi: false };
+  });
+  return [...kinds, ...agents];
+}

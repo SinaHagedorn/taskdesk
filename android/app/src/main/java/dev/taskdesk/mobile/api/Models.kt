@@ -60,6 +60,7 @@ data class TaskItem(
     val approval: String? = null,
     /** Pending "limit" because Claude rejected the login (else a usage limit): the chat's row says "Sign in again". */
     val limitLogin: Boolean? = null,
+    val limitNoModel: Boolean? = null,
 ) : ViewTask, PeopleTask {
     @Serializable data class PriorityMark(val at: Double = 0.0, val until: Double? = null)
     /** One page of the preview: a task's file (`/preview/…`) or a web address, the agent's label, when (ms). */
@@ -88,12 +89,12 @@ data class TaskItem(
     val listTime: Double get() = viewAt ?: updatedAt
     val archivedTime: Double get() = archivedAt ?: updatedAt
     fun isPriority(now: Double = System.currentTimeMillis().toDouble()): Boolean = dev.taskdesk.mobile.Priority.isOn(priority, now)
-    val folderName: String get() = if (incognito == true) "Incognito" else cwd.trimEnd('/').substringAfterLast('/')
+    val folderName: String get() = if (incognito == true) dev.taskdesk.mobile.tr("Incognito") else cwd.trimEnd('/').substringAfterLast('/')
 
     val pendingLabel: String?
         get() = when (pending) {
-            "ask" -> "Question"; "done" -> "Done"; "reply" -> "Reply"; "stopped" -> "Stopped"
-            "error" -> "Error"; "limit" -> "Usage limit"; else -> null
+            "ask" -> "Question"; "done" -> "Done"; "reply" -> "Reply"; "stopped" -> "Stopped" // i18n-ignore (English; the screens translate it)
+            "error" -> "Error"; "limit" -> "Usage limit"; else -> null // i18n-ignore
         }
 }
 
@@ -109,7 +110,11 @@ data class TaskItem(
 @Serializable data class Link(val label: String = "", val url: String = "")
 @Serializable data class Command(val label: String = "", val command: String = "", val cwd: String? = null, val secret: Boolean? = null, val where: String? = null)
 @Serializable data class Todo(val text: String = "", val done: Boolean? = null)
-@Serializable data class Approval(val url: String = "", val label: String? = null, val done: Double? = null)
+/** An approval card's page; `expires` when the site's request ends, `expired` when Taskdesk saw it end (web/approval.ts). */
+@Serializable data class Approval(val url: String = "", val label: String? = null, val done: Double? = null, val expires: Double? = null, val expired: Double? = null) {
+    /** The site's request ended: its page has nothing to approve any more (web `approvalGone`). */
+    fun gone(nowMs: Double = System.currentTimeMillis().toDouble()): Boolean = done == null && (expired != null || (expires != null && expires <= nowMs))
+}
 /** "Taskdesk suggests" (merge, split, move, mac, budget, bug, …): any kind parses; the rest of its fields are read only
  *  where the app needs them. `report`: a bug offer's report id (proposal kind "bug"). */
 @Serializable data class Proposal(val kind: String = "", val report: kotlinx.serialization.json.JsonElement? = null) {
@@ -196,8 +201,8 @@ data class ChatEvent(
     /** The line under its name: how much memory is free there, or why it cannot be reached. */
     val subtitle: String get() {
         val s = status ?: return ""
-        if (!s.ok) return s.error ?: "Not reachable"
-        if (s.memAvailableMb != null && s.memTotalMb != null) return "%.1f of %.0f GB free".format(s.memAvailableMb / 1024, s.memTotalMb / 1024)
+        if (!s.ok) return s.error ?: dev.taskdesk.mobile.tr("Not reachable")
+        if (s.memAvailableMb != null && s.memTotalMb != null) return dev.taskdesk.mobile.tr("{free} of {total} GB free", "free" to "%.1f".format(dev.taskdesk.mobile.I18n.locale, s.memAvailableMb / 1024), "total" to "%.0f".format(s.memTotalMb / 1024))
         return ""
     }
 }
@@ -220,6 +225,8 @@ data class ChatEvent(
     val workingChip: Boolean = false,
     /** Voice input (the mic); null from an older server: on. */
     val voice: Boolean? = null,
+    /** The person's UI language, "en" or "de" (web/i18n.ts, I18n.kt); null from an older server. */
+    val language: String? = null,
     val caps: Caps? = null,
     /** This server has the incognito box (server/incognito.ts): New task offers the Incognito switch. */
     val incognito: Boolean? = null,
@@ -302,6 +309,8 @@ data class ChatEvent(
     /** The task an agent does it in ("Let an agent do it"). */
     val agentTask: String? = null,
     val at: Double = 0.0,
+    /** 0 none, 1 urgent … 4 low (the issue's; older servers leave it out). */
+    val priority: Int = 0,
 )
 /** One issue (server/issues.ts `Issue`, GET /api/issues). `assignee`: a person id, "agent" or null (nobody yet). */
 @Serializable data class Issue(
@@ -458,10 +467,25 @@ data class ChatEvent(
     val version: VersionInfo? = null,
 )
 
+/** GET /api/track (server/track.ts `TrackReport`): SERVER = DESKTOP = MOBILE. Whether this app's build can be on the
+ *  server's channel and, when not, the warning and what to do about it; the iPhone's TrackReport. */
+@Serializable data class TrackReport(
+    val server: String = "stable",
+    val state: String = "unknown",
+    val warning: String? = null,
+    val actions: List<Action> = emptyList(),
+) {
+    /** kind: `switch` (the server and the desktop app to `channel`) or `link` (`url`: a store, an opt-in page or a mailto). */
+    @Serializable data class Action(val kind: String = "link", val label: String = "", val channel: String? = null, val url: String? = null)
+    val mismatch: Boolean get() = state == "mismatch"
+}
+
 /** GET /api/version (server/serverversion.ts): the code this Taskdesk runs and how far it is behind its channel. */
 @Serializable data class VersionInfo(
     val mode: String? = null,
     val channel: String? = null,
+    /** The Taskdesk version (package.json), the same name on every platform (docs/RELEASING.md, "Version names"). */
+    val version: String? = null,
     val commit: String? = null,
     val at: Double? = null,
     val behind: Behind? = null,

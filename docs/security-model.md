@@ -33,7 +33,7 @@ More about each:
 
 ## The Mac guard
 
-When a server can run commands on your Mac (`run_on_mac`, Mac as a place), the Mac guard makes the Mac refuse every job of the server unless you approved it: with Face ID on your paired iPhone (a grant signed by the iPhone's Secure Enclave key) or with Touch ID on the Mac. Grants are limited in time (at most 24 h) and checked by the Mac with its own clock. Turning the guard off, ending a grant and unpairing are signed too, so a taken-over server cannot create, extend or switch off the guard. Details: [CLAUDE.md](../CLAUDE.md), "Mac guard".
+When a server can run commands on your Mac (`run_on_mac`, Mac as a place), the Mac guard makes the Mac refuse every job of the server unless you approved it: with Face ID on your paired iPhone (a grant signed by the iPhone's Secure Enclave key) or with Touch ID on the Mac. Grants are limited in time (at most 24 h) and checked by the Mac with its own clock. Turning the guard off, ending a grant and unpairing are signed too, so a taken-over server cannot create, extend or switch off the guard. Details: [.claude/rules/mac-guard.md](../.claude/rules/mac-guard.md).
 
 ## Website logins and payment cards
 

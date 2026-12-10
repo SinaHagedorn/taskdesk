@@ -69,7 +69,11 @@ test('the task prompt shows built pages in the preview next to the chat', async 
   const p = agentAppend('Ann');
   assert.match(p, /`ui` open_artifact/);
   assert.match(p, /put the link on the card too/);
-  assert.match(p, /inside a frame of the product/);
+  // The design-options guide lives in the widget tool (loaded when used); the prompt points there.
+  assert.match(p, /The `widget` tool says how to build the page/);
+  const { taskdeskTools } = await import('./tools.ts');
+  const widget = taskdeskTools('t1', () => ({ ask: null, done: null })).find((t) => t.name === 'widget')!;
+  assert.match(widget.description, /inside a frame of the product/);
   const { previewCommand } = await import('./prompts.ts');
   assert.match(previewCommand({}), /^tailscale serve --bg --https=<port> /);
   assert.equal(previewCommand({ TASKDESK_PREVIEW_COMMAND: ' sudo my-preview <port> ' }), 'sudo my-preview <port>');

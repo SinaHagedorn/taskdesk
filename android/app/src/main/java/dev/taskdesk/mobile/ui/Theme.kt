@@ -1,6 +1,31 @@
 package dev.taskdesk.mobile.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -23,19 +48,23 @@ data class Palette(
     val inkMuted: Color, val inkFaint: Color, val bubble: Color, val live: Color, val danger: Color, val info: Color,
     /** Priority tasks only: the bolt, the time left and the banner's edge. */
     val amber: Color,
+    /** Something needs a look but is not broken (Notice, Dot and Progress warn): the web's warn. */
+    val warn: Color,
+    /** The soft fill of a danger Notice: the web's danger-soft. */
+    val dangerSoft: Color,
 )
 
 private val Light = Palette(
     bg = Color(0xFFFAFAFA), surface = Color(0xFFFFFFFF), surfaceStrong = Color(0xFFE4E4E7), line = Color(0xFFE4E4E7),
     ink = Color(0xFF09090B), onInk = Color(0xFFFAFAFA), inkMuted = Color(0xFF52525B), inkFaint = Color(0xFF71717A),
     bubble = Color(0xFFF4F4F5), live = Color(0xFF15803D), danger = Color(0xFFB42318), info = Color(0xFF4A5F7A),
-    amber = Color(0xFFB45309),
+    amber = Color(0xFFB45309), warn = Color(0xFFB45309), dangerSoft = Color(0xFFFDECEA),
 )
 private val Dark = Palette(
     bg = Color(0xFF0C0C0E), surface = Color(0xFF09090B), surfaceStrong = Color(0xFF27272A), line = Color(0xFF27272A),
     ink = Color(0xFFFAFAFA), onInk = Color(0xFF18181B), inkMuted = Color(0xFFA1A1AA), inkFaint = Color(0xFF8B8B94),
     bubble = Color(0xFF27272A), live = Color(0xFF4ADE80), danger = Color(0xFFF07A6E), info = Color(0xFF9FB2CC),
-    amber = Color(0xFFFBBF24),
+    amber = Color(0xFFFBBF24), warn = Color(0xFFF59E0B), dangerSoft = Color(0xFF2D1A17),
 )
 
 val LocalPalette = staticCompositionLocalOf { Light }
@@ -87,4 +116,103 @@ private val TaskdeskType = Typography().let { t ->
         bodyLarge = t.bodyLarge.g(), bodyMedium = t.bodyMedium.g(), bodySmall = t.bodySmall.g(),
         labelLarge = t.labelLarge.g(0.0), labelMedium = t.labelMedium.g(0.0), labelSmall = t.labelSmall.g(0.02),
     )
+}
+
+// Shared parts: the web's Notice, Chip, Dot and Progress (web/ui/parts.tsx) with the same names, variants and sizes.
+// web/ui/parts.cases.json is the spec; PartsTest checks these against it, and scripts/tokens.mjs checks that each
+// palette colour is its web token's value (design/tokens.json, `mobile`).
+
+/** A web token's colour on the phone (the names parts.cases.json uses); null for a name the phones do not have. */
+fun Palette.part(token: String): Color? = when (token) {
+    "ink", "action" -> ink
+    "ink-muted" -> inkMuted
+    "ink-faint" -> inkFaint
+    "surface" -> surface
+    "surface-strong" -> surfaceStrong
+    "line" -> line
+    "live" -> live
+    "danger" -> danger
+    "danger-soft" -> dangerSoft
+    "info" -> info
+    "warn" -> warn
+    "prio" -> amber
+    else -> null
+}
+
+enum class PartSize(val dot: Int, val chip: Int) { sm(6, 22), md(8, 26) }
+
+/** Dot: a status dot. `ok` live or done, `wait` an empty ring (not yet), `bad`, `info`, `warn`, `prio`, `muted`, `accent`. */
+enum class DotTone(val token: String, val ring: Boolean = false) {
+    ok("live"), wait("ink-faint", ring = true), bad("danger"), info("info"), warn("warn"), prio("prio"), muted("ink-faint"), accent("action")
+}
+
+@Composable
+fun Dot(tone: DotTone = DotTone.muted, size: PartSize = PartSize.md, label: String? = null, modifier: Modifier = Modifier) {
+    val c = LocalPalette.current.part(tone.token) ?: LocalPalette.current.inkFaint
+    val m = modifier.size(size.dot.dp).let { if (label != null) it.semantics { contentDescription = label } else it }
+    if (tone.ring) Box(m.border(1.5.dp, c, CircleShape)) else Box(m.background(c, CircleShape))
+}
+
+/** Progress: a track with a fill, 0–100. */
+enum class ProgressTone(val token: String) { neutral("ink"), muted("ink-muted"), accent("action"), ok("live"), info("info"), warn("warn"), bad("danger") }
+enum class ProgressSize(val height: Int) { xs(3), sm(4), md(6) }
+const val PROGRESS_TRACK = "surface-strong"
+
+/** The value clamped to 0–100; null or not a number is empty (parts.cases.json `progress.clamp`). */
+fun progressValue(v: Double?): Double = if (v == null || !v.isFinite()) 0.0 else v.coerceIn(0.0, 100.0)
+
+@Composable
+fun Progress(value: Double?, tone: ProgressTone = ProgressTone.neutral, size: ProgressSize = ProgressSize.md, label: String? = null, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val v = progressValue(value)
+    Box(
+        modifier.fillMaxWidth().height(size.height.dp).clip(CircleShape).background(p.part(PROGRESS_TRACK) ?: p.surfaceStrong)
+            .semantics { if (label != null) contentDescription = label; progressBarRangeInfo = ProgressBarRangeInfo((v / 100).toFloat(), 0f..1f) },
+    ) {
+        Box(Modifier.fillMaxWidth((v / 100).toFloat()).fillMaxHeight().clip(CircleShape).background(p.part(tone.token) ?: p.ink))
+    }
+}
+
+/** Chip: a round toggle or small action in a row of choices; `on` marks it picked. */
+object ChipColors {
+    val on = mapOf("fill" to "ink", "text" to "surface")
+    val off = mapOf("fill" to "surface", "text" to "ink-muted", "border" to "line")
+}
+
+@Composable
+fun Chip(on: Boolean = false, size: PartSize = PartSize.md, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    val fill = p.part(if (on) ChipColors.on.getValue("fill") else ChipColors.off.getValue("fill")) ?: p.surface
+    val text = p.part(if (on) ChipColors.on.getValue("text") else ChipColors.off.getValue("text")) ?: p.ink
+    val border = if (on) fill else p.part(ChipColors.off.getValue("border")) ?: p.line
+    Box(
+        modifier.height(size.chip.dp).clip(CircleShape).background(fill).border(1.dp, border, CircleShape)
+            .selectable(selected = on, role = Role.Button, onClick = onClick)
+            .padding(horizontal = if (size == PartSize.sm) 8.dp else 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides text, LocalTextStyle provides MaterialTheme.typography.labelMedium) { content() }
+    }
+}
+
+/** Notice: a message about the state of things, a box with a soft fill per tone. `fillPercent` is the share of `fill` over
+ *  the background (null: the colour as it is); a danger notice is announced at once (alert), the rest politely (status). */
+enum class NoticeTone(val text: String, val fill: String, val fillPercent: Int? = null) {
+    neutral("ink", "surface-strong"), info("ink-muted", "info", 8), warn("warn", "warn", 12), danger("danger", "danger-soft");
+    val role: String get() = if (this == danger) "alert" else "status"
+}
+
+@Composable
+fun Notice(tone: NoticeTone = NoticeTone.neutral, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    val fill = p.part(tone.fill) ?: p.surfaceStrong
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier.fillMaxWidth().clip(shape).background(tone.fillPercent?.let { fill.copy(alpha = it / 100f) } ?: fill)
+            .let { if (tone == NoticeTone.info) it.border(1.dp, fill.copy(alpha = 0.25f), shape) else it }
+            .semantics(mergeDescendants = true) { liveRegion = if (tone.role == "alert") LiveRegionMode.Assertive else LiveRegionMode.Polite }
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+    ) {
+        CompositionLocalProvider(LocalContentColor provides (p.part(tone.text) ?: p.ink), LocalTextStyle provides MaterialTheme.typography.bodySmall) { content() }
+    }
 }

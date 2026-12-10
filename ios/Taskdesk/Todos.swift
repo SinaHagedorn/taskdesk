@@ -8,6 +8,9 @@ enum TodoRules {
     static let steps: [(min: Int, label: String)] = [(15, "15 min"), (60, "1 hour"), (180, "3 hours"), (1440, "1 day"), (2880, "2 days"), (10080, "1 week")]
     enum Tone { case overdue, today, soon, later }
     static let buckets = ["Overdue", "Today", "Next 7 days", "Later", "No date"]
+    /// The other grouping, by priority (web/todos.ts PRIO_BUCKETS): urgent first, none last.
+    static let prioBuckets = ["Urgent", "High", "Medium", "Low", "No priority"]
+    static func prioBucket(_ p: Int) -> String { (1...4).contains(p) ? prioBuckets[p - 1] : "No priority" }
 
     static func parts(_ due: String) -> DateComponents? {
         let p = due.split(separator: "T")
@@ -28,18 +31,20 @@ enum TodoRules {
         let cal = Calendar.current
         let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: d)).day ?? 0
         let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX") // English day and month names, like the web and Android (TodoRules.kt)
+        // Day and month names in the app's language (English as before: en_US_POSIX, like the web and Android, TodoRules.kt).
+        let german = L10n.shared.lang == .de
+        f.locale = german ? L10n.shared.locale : Locale(identifier: "en_US_POSIX")
         f.dateFormat = "HH:mm"
         let time = hasTime(due) ? " \(f.string(from: d))" : ""
         let overdue = hasTime(due) ? d < now : days < 0
         if overdue {
-            if days < 0 { return (days == -1 ? "Yesterday\(time)" : "\(-days) days overdue", .overdue) }
-            return ("Today\(time)", .overdue)
+            if days < 0 { return (days == -1 ? tr("Yesterday") + time : tr("{n} days overdue", ["n": -days]), .overdue) }
+            return (tr("Today") + time, .overdue)
         }
-        if days == 0 { return ("Today\(time)", .today) }
-        if days == 1 { return ("Tomorrow\(time)", .soon) }
+        if days == 0 { return (tr("Today") + time, .today) }
+        if days == 1 { return (tr("Tomorrow") + time, .soon) }
         if days < 7 { f.dateFormat = "EEE"; return ("\(f.string(from: d))\(time)", days <= 3 ? .soon : .later) }
-        f.dateFormat = cal.component(.year, from: d) == cal.component(.year, from: now) ? "d MMM" : "d MMM yyyy"
+        f.dateFormat = cal.component(.year, from: d) == cal.component(.year, from: now) ? (german ? "d. MMM" : "d MMM") : (german ? "d. MMM yyyy" : "d MMM yyyy")
         return ("\(f.string(from: d))\(time)", .later)
     }
 
@@ -81,12 +86,14 @@ struct TodoEntry: Identifiable, Equatable {
     var index: Int?
     /// The task an agent does it in ("Let an agent do it").
     var agentTask: String? = nil
+    /// 0 none, 1 urgent … 4 low (own to-dos; a done card's have none).
+    var priority: Int = 0
 }
 
 extension Store {
     /// My open to-dos, own and from done cards, earliest due first; the ones without a date after them, newest first.
     var todoEntries: [TodoEntry] {
-        var out = ownTodos.filter { $0.done != true }.map { TodoEntry(id: "own:\($0.id)", text: $0.text, notes: $0.notes, due: $0.due, remind: $0.remind ?? [], group: $0.group, at: $0.at, own: $0, task: $0.taskId.flatMap { task($0) }, agentTask: $0.agentTask) }
+        var out = ownTodos.filter { $0.done != true }.map { TodoEntry(id: "own:\($0.id)", text: $0.text, notes: $0.notes, due: $0.due, remind: $0.remind ?? [], group: $0.group, at: $0.at, own: $0, task: $0.taskId.flatMap { task($0) }, agentTask: $0.agentTask, priority: $0.priority ?? 0) }
         for t in tasks where !isTeammates(t) {
             for td in t.openTodos ?? [] {
                 out.append(TodoEntry(id: "\(t.id)#\(td.i)", text: td.text, due: td.due, remind: td.remind ?? [], group: td.group, at: t.updatedAt, task: t, index: td.i, agentTask: td.agentTask))
@@ -179,29 +186,29 @@ struct TodoGroupChips: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                chip("All", on: filter == "all") { filter = "all" }
+                chip(tr("All"), on: filter == "all") { filter = "all" }
                 ForEach(store.todoGroups) { g in
                     Button { filter = filter == g.id ? "all" : g.id } label: { GroupTag(group: g).padding(.horizontal, 10).frame(height: 28) }
                         .buttonStyle(ChipStyle(on: filter == g.id))
                         .contextMenu {
-                            Button(role: .destructive) { Task { try? await store.api?.deleteTodoGroup(g.id); if filter == g.id { filter = "all" }; await store.refresh() } } label: { Label("Remove group (its to-dos stay)", systemImage: "trash") }
+                            Button(role: .destructive) { Task { try? await store.api?.deleteTodoGroup(g.id); if filter == g.id { filter = "all" }; await store.refresh() } } label: { Label(tr("Remove group (its to-dos stay)"), systemImage: "trash") }
                         }
                 }
                 Button { adding = true } label: { Image(systemName: "plus").padding(.horizontal, 10).frame(height: 28) }
-                    .buttonStyle(ChipStyle(on: false)).accessibilityLabel("New group")
+                    .buttonStyle(ChipStyle(on: false)).accessibilityLabel(tr("New group"))
             }
             .font(.footnote)
             .padding(.horizontal, 16)
         }
-        .alert("New group", isPresented: $adding) {
-            TextField("Name, e.g. Private", text: $name)
-            Button("Add") {
+        .alert(tr("New group"), isPresented: $adding) {
+            TextField(tr("Name, e.g. Private"), text: $name)
+            Button(tr("Add")) {
                 let n = name.trimmingCharacters(in: .whitespaces)
                 name = ""
                 guard !n.isEmpty else { return }
                 Task { if let g = try? await store.api?.addTodoGroup(n) { filter = g.id }; await store.refresh() }
             }
-            Button("Cancel", role: .cancel) { name = "" }
+            Button(tr("Cancel"), role: .cancel) { name = "" }
         }
     }
 
@@ -251,27 +258,27 @@ struct TodoEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("What needs doing", text: $text, axis: .vertical)
+                    TextField(tr("What needs doing"), text: $text, axis: .vertical)
                     if entry?.own != nil || entry == nil {
-                        TextField("Notes", text: $notes, axis: .vertical).foregroundStyle(Palette.inkMuted)
+                        TextField(tr("Notes"), text: $notes, axis: .vertical).foregroundStyle(Palette.inkMuted)
                     }
                 }
-                Section("Group") {
-                    Picker("Group", selection: $group) {
-                        Text("None").tag(String?.none)
+                Section(tr("Group")) {
+                    Picker(tr("Group"), selection: $group) {
+                        Text(tr("None")).tag(String?.none)
                         ForEach(store.todoGroups) { g in GroupTag(group: g).tag(Optional(g.id)) }
                     }
-                    Button("New group…") { newGroup = true }
+                    Button(tr("New group…")) { newGroup = true }
                 }
                 Section {
-                    Toggle("Due date", isOn: $hasDue.animation())
+                    Toggle(tr("Due date"), isOn: $hasDue.animation())
                     if hasDue {
-                        DatePicker("Day", selection: $date, displayedComponents: .date)
-                        Toggle("At a time", isOn: $withTime.animation())
-                        if withTime { DatePicker("Time", selection: $date, displayedComponents: .hourAndMinute) }
+                        DatePicker(tr("Day"), selection: $date, displayedComponents: .date)
+                        Toggle(tr("At a time"), isOn: $withTime.animation())
+                        if withTime { DatePicker(tr("Time"), selection: $date, displayedComponents: .hourAndMinute) }
                     }
                 } footer: {
-                    if hasDue { Text(withTime ? "Due at this time." : "Due that day at 9:00.") }
+                    if hasDue { Text(withTime ? tr("Due at this time.") : tr("Due that day at 9:00.")) }
                 }
                 if hasDue {
                     Section {
@@ -280,61 +287,61 @@ struct TodoEditor: View {
                                 if remind.contains(s.min) { remind.remove(s.min) } else { remind.insert(s.min) }
                             } label: {
                                 HStack {
-                                    Text("\(s.label) before").foregroundStyle(Palette.ink)
+                                    Text(tr("{time} before", ["time": tr(s.label)])).foregroundStyle(Palette.ink)
                                     Spacer()
                                     if remind.contains(s.min) { Image(systemName: "checkmark").foregroundStyle(Palette.ink) }
                                 }
                             }
                         }
-                    } header: { Text("Remind me") } footer: { Text("A notification at the due time, and at each step you pick.") }
+                    } header: { Text(tr("Remind me")) } footer: { Text(tr("A notification at the due time, and at each step you pick.")) }
                 }
                 if let e = entry {
                     Section {
                         if let openTask {
                             if let agent = store.agentTask(of: e) {
-                                Button("Open the agent's task") { dismiss(); openTask(agent.id) }
+                                Button(tr("Open the agent's task")) { dismiss(); openTask(agent.id) }
                             } else {
                                 Button {
                                     Task { await handOff(e) }
-                                } label: { Label("Let an agent do it", systemImage: "play") }
+                                } label: { Label(tr("Let an agent do it"), systemImage: "play") }
                                 .disabled(busy)
                             }
                         }
                         if let t = e.task, let openTask {
-                            Button("Open the task") { dismiss(); openTask(t.id) }
+                            Button(tr("Open the task")) { dismiss(); openTask(t.id) }
                         }
                         if let own = e.own {
-                            Button("Delete", role: .destructive) {
+                            Button(tr("Delete"), role: .destructive) {
                                 Task { try? await store.api?.deleteTodo(own.id); await store.refresh(); dismiss() }
                             }
                         }
                     } footer: {
                         VStack(alignment: .leading, spacing: 4) {
                             if store.agentTask(of: e) == nil && openTask != nil {
-                                Text(e.own == nil ? "A new task does this to-do and ticks it when done." : "A new task does this to-do and ticks it when done; the notes go along.")
+                                Text(e.own == nil ? tr("A new task does this to-do and ticks it when done.") : tr("A new task does this to-do and ticks it when done; the notes go along."))
                             }
-                            if e.own == nil, let t = e.task { Text("From the done card of “\(t.title)”.") }
+                            if e.own == nil, let t = e.task { Text(tr("From the done card of “{title}”.", ["title": t.title])) }
                         }
                     }
                 }
             }
-            .navigationTitle(entry == nil ? "New to-do" : "To-do")
+            .navigationTitle(entry == nil ? tr("New to-do") : tr("To-do"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(entry == nil ? "Add" : "Save") { Task { await save() } }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
+                    Button(entry == nil ? tr("Add") : tr("Save")) { Task { await save() } }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
                 }
             }
-            .alert("New group", isPresented: $newGroup) {
-                TextField("Name", text: $groupName)
-                Button("Add") {
+            .alert(tr("New group"), isPresented: $newGroup) {
+                TextField(tr("Name"), text: $groupName)
+                Button(tr("Add")) {
                     let n = groupName.trimmingCharacters(in: .whitespaces)
                     groupName = ""
                     guard !n.isEmpty else { return }
                     Task { if let g = try? await store.api?.addTodoGroup(n) { store.todoGroups.append(g); group = g.id } }
                 }
-                Button("Cancel", role: .cancel) { groupName = "" }
+                Button(tr("Cancel"), role: .cancel) { groupName = "" }
             }
         }
         .onAppear(perform: fill)
@@ -405,12 +412,12 @@ struct TodoRowView: View {
                     .frame(width: 28, height: 28).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel(done ? "Not done: \(entry.text)" : "Done: \(entry.text)")
+            .accessibilityLabel(done ? tr("Not done: {text}", ["text": entry.text]) : tr("Done: {text}", ["text": entry.text]))
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.text).font(.body).foregroundStyle(done ? Palette.inkFaint : Palette.ink).strikethrough(done).multilineTextAlignment(.leading)
                 let due = entry.due.map { TodoRules.label($0) }
-                let agentLine = agent != nil && !done ? (agent?.status == "archived" ? "Agent finished" : "Agent on it") : nil
-                if due != nil || group != nil || agentLine != nil || (entry.task != nil && entry.own == nil) {
+                let agentLine = agent != nil && !done ? (agent?.status == "archived" ? tr("Agent finished") : tr("Agent on it")) : nil
+                if due != nil || group != nil || agentLine != nil || entry.priority > 0 || (entry.task != nil && entry.own == nil) {
                     HStack(spacing: 8) {
                         if let due, !done {
                             HStack(spacing: 3) {
@@ -418,6 +425,15 @@ struct TodoRowView: View {
                                 if !entry.remind.isEmpty { Image(systemName: "bell").font(.caption2) }
                             }
                             .foregroundStyle(TodoRules.color(due.tone))
+                        }
+                        // The priority, like the To-dos page's rows (urgent spelled out in red).
+                        if entry.priority > 0 && !done {
+                            HStack(spacing: 3) {
+                                Image(systemName: IssueRules.priorityIcon(entry.priority))
+                                if entry.priority == 1 { Text(tr("Urgent")).fontWeight(.medium) }
+                            }
+                            .foregroundStyle(entry.priority == 1 ? Palette.danger : Palette.inkMuted)
+                            .accessibilityLabel(tr(IssueRules.priorities[entry.priority]))
                         }
                         if let group { GroupTag(group: group).foregroundStyle(Palette.inkFaint) }
                         if let agentLine { Text(agentLine).fontWeight(.medium).foregroundStyle(Palette.inkMuted) }
@@ -433,13 +449,13 @@ struct TodoRowView: View {
                         Image(systemName: "arrow.right.circle").font(.system(size: 18)).foregroundStyle(Palette.inkMuted).frame(width: 28, height: 28).contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel("Open the agent's task")
+                    .accessibilityLabel(tr("Open the agent's task"))
                 } else if agent == nil, let handOff {
                     Button(action: handOff) {
                         Image(systemName: "play").font(.system(size: 15)).foregroundStyle(Palette.inkMuted).frame(width: 28, height: 28).contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel("Let an agent do it: \(entry.text)")
+                    .accessibilityLabel(tr("Let an agent do it: {text}", ["text": entry.text]))
                 }
             }
         }

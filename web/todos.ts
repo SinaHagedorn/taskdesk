@@ -143,6 +143,17 @@ export function byDue<T extends { due?: string | null; at: number }>(a: T, b: T)
   return b.at - a.at;
 }
 
+/** How the list groups open to-dos (this device, `todos:by`): by due date (the default) or by priority. */
+export type TodoGrouping = 'due' | 'priority';
+export const cleanGrouping = (v: string | null | undefined): TodoGrouping => (v === 'priority' ? 'priority' : 'due');
+
+/** The headings by priority (web/issues.ts PRIORITY_NAMES): urgent first, no priority last. */
+export type PrioBucket = 'Urgent' | 'High' | 'Medium' | 'Low' | 'No priority';
+export const PRIO_BUCKETS: PrioBucket[] = ['Urgent', 'High', 'Medium', 'Low', 'No priority'];
+export function prioBucketOf(priority: number | null | undefined): PrioBucket {
+  return priority && priority >= 1 && priority <= 4 ? PRIO_BUCKETS[priority - 1] : 'No priority';
+}
+
 /** A group's name: trimmed, one line, at most 40 characters. */
 export function cleanGroupName(v: unknown): string | null {
   if (typeof v !== 'string') return null;

@@ -103,10 +103,10 @@ object Previews {
     /** How long ago (web/previews.ts `previewAgo`): now, 5 min, 2 h, 3 d. */
     fun ago(at: Double, now: Double): String {
         val m = Math.round((now - at) / 60_000.0)
-        if (m < 1) return "now"
-        if (m < 60) return "$m min"
+        if (m < 1) return tr("now")
+        if (m < 60) return tr("{n} min", "n" to m)
         val h = Math.round(m / 60.0)
-        return if (h < 24) "$h h" else "${Math.round(h / 24.0)} d"
+        return if (h < 24) tr("{n} h", "n" to h) else tr("{n} d", "n" to Math.round(h / 24.0))
     }
 
     /** True when the page shown is not the one the agent opened any more (the start page button then shows). */

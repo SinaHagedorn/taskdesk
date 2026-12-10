@@ -29,3 +29,12 @@ test('GitHub CLI device sign-in: the code comes before the link', () => {
   const gh = '! First copy your one-time code: 1A2B-3C4D\r\nPress Enter to open https://github.com/login/device in your browser... ';
   assert.deepEqual(signInFrom(gh), { url: 'https://github.com/login/device', code: '1A2B-3C4D' });
 });
+
+test('an installer is never the sign-in page: the echoed command and script links are left out', () => {
+  // The app's terminal echoes the command first (server/terminal.ts); an old build offered this link as "Open sign-in page".
+  const install = '\x1b[2m$ curl -fsSL https://claude.ai/install.sh | bash\x1b[0m\r\nSetting up Claude Code...\r\n';
+  assert.equal(signInFrom(install), null);
+  assert.equal(signInFrom('Get it with https://example.com/install.sh now\n'), null);
+  // The sign-in link that follows still counts.
+  assert.equal(signInFrom(`${install}Visit https://claude.ai/oauth/authorize?code=true\n`)?.url, 'https://claude.ai/oauth/authorize?code=true');
+});

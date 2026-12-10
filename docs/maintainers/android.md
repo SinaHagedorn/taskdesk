@@ -102,8 +102,9 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   The mic shows only while the person's Voice input is on. RECORD_AUDIO is asked on the first tap.
 - Attachments: the system photo picker (no storage permission), the camera through a FileProvider in the cache folder,
   or any file; each is uploaded (`/api/upload`, 50 MB, the listener's limit) and named in the message with the same
-  "Attached files" text as the web (`Attachments` in `Media.kt`, tested). The share sheet (text, links, files) opens New
-  task with them.
+  "Attached files" text as the web (`Attachments` in `Media.kt`, tested). The share sheet (text, links, files) opens
+  "Share to…" (`ui/SharePickerScreen.kt`, the list rule `ShareTargets.kt` with web/sharetargets.cases.json): New task
+  with them, or one of my tasks, whose chat opens with them in the reply box.
 - Media: a card's `media` and file links to images and videos show in the chat, read through `/media` with the phone's
   token (`MediaLoader`, no image library); a tap opens them full screen (swipe, pinch and double-tap zoom, videos in a
   VideoView). Voice messages play from `/media?voice=`.
@@ -267,16 +268,18 @@ scopes. (The sealed box's AAD names its purpose since 06.12.2026, docs/logins.md
 - `.github/workflows/android-release.yml` releases to internal testing (the `edge` channel, docs/RELEASING.md
   "Channels and promotion") on every merge to `master` that changes `android/` or `mesh/`, every night (02:17 UTC) as
   a fallback when something in `android/` or `mesh/` changed since the last release tag, by hand (track, default `internal`; status `completed`, or `draft` while the
-  app itself is still a draft in Play), or on a tag `android-v<version>` (versionName from the tag). versionCode =
-  100 + the run number (1 was the first bundle, uploaded by hand); versionName = `android/VERSION` (major.minor) +
-  `.` + the versionCode, e.g. `1.0.143`. Raise `android/VERSION` for a bigger step. Builds `bundleRelease` (R8 on), keeps the AAB and `mapping.txt` as the run's artifact and uploads both to
+  app itself is still a draft in Play). versionCode = 100 + the run number (1 was the first bundle, uploaded by hand),
+  the counter; versionName = `package.json`'s version, the same on every platform (docs/RELEASING.md, "Version
+  names"; `android/VERSION` is its copy, so a version change starts a build; up to versionCode 182 it was
+  `1.0.<versionCode>`). Builds `bundleRelease` (R8 on), keeps the AAB and `mapping.txt` as the run's artifact and uploads both to
   Play (`r0adkll/upload-google-play`) with "What's new": the subjects of the `android/` commits since the last tag
-  (at most 500 characters). Every completed upload is tagged `android-v<versionName>` on its commit, so the next run
-  knows what is new.
+  (at most 500 characters). Every completed upload is tagged `android-b<versionCode>` on its commit (its Play release is
+  named "<versionName> (build <versionCode>)"), so the next run knows what is new; the older `android-v<versionName>`
+  tags count too.
 - Channels: internal testing is `edge` (the maintainers), open testing (track `beta`, opt in at
   https://play.google.com/apps/testing/dev.taskdesk.mobile) is `beta`, production is `stable`. A build moves on only
   through `.github/workflows/promote.yml` (`gh workflow run promote.yml -f to=beta` / `-f to=stable`), which makes the
-  newest `android-v*` build on or before the promoted commit that track's release (`scripts/play-promote.mjs`, Play
+  newest `android-b*` (or older `android-v*`) build on or before the promoted commit that track's release (`scripts/play-promote.mjs`, Play
   Developer API edits, status completed, the release notes it had on internal). The service account may only
   release to testing tracks: production gets a 403 until it also has "Release to production, exclude devices, and use
   Play App Signing" (Play Console › Users and permissions); the step then says so and the other platforms go on. By

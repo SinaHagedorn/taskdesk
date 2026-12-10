@@ -34,7 +34,7 @@ struct DockOption: View {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     // Long labels wrap; they never end in "…".
-                    Text(note ? "\(label) + note" : label).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
+                    Text(note ? tr("{label} + note", ["label": label]) : label).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
                         .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                     if let d = description, !d.isEmpty, !note {
                         Text(d).font(.caption).opacity(0.72).multilineTextAlignment(.leading)
@@ -43,7 +43,7 @@ struct DockOption: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if note && primary {
-                    Text("Send").font(.caption.weight(.semibold)).opacity(0.8)
+                    Text(tr("Send")).font(.caption.weight(.semibold)).opacity(0.8)
                 } else if let tag {
                     HStack(spacing: 3) {
                         if let tagIcon { Image(systemName: tagIcon).font(.caption2.weight(.bold)) }
@@ -87,7 +87,7 @@ struct BellChips: View {
                     }
                     .buttonStyle(PressStyle())
                     .disabled(tap == nil)
-                    .accessibilityLabel("\(item.label), remind \(when)")
+                    .accessibilityLabel(tr("{label}, remind {when}", ["label": item.label, "when": when]))
                 }
             }
         }
@@ -119,7 +119,7 @@ struct DockAskCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            CardHead(icon: event.approval != nil ? "lock.fill" : "questionmark", title: event.approval != nil ? (owner.map { "Needs \($0)'s passkey" } ?? "Needs your passkey") : "Needs \(owner ?? "you")", strong: true)
+            CardHead(icon: event.approval != nil ? "lock.fill" : "questionmark", title: event.approval != nil ? (owner.map { tr("Needs {name}'s passkey", ["name": $0]) } ?? tr("Needs your passkey")) : (owner.map { tr("Needs {what}", ["what": $0]) } ?? tr("Needs you")), strong: true)
             Text(Markdown.inline(event.question ?? "")).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             if let c = event.context, !c.isEmpty {
@@ -137,12 +137,12 @@ struct DockAskCard: View {
                         let first = i == options.first?.id && event.approval == nil
                         let recommended = first && !o.label.localizedCaseInsensitiveContains("recommend")
                         HStack(spacing: 6) {
-                            DockOption(label: o.label, description: o.description, primary: first, tag: recommended ? "Recommended" : nil,
+                            DockOption(label: o.label, description: o.description, primary: first, tag: recommended ? tr("Recommended") : nil,
                                        note: note && !multi) {
                                 if multi { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } else { pick(i) }
                             }
                             .contextMenu {
-                                if let explain { Button("Explain", systemImage: "questionmark.bubble") { explain(i) } }
+                                if let explain { Button(tr("Explain"), systemImage: "questionmark.bubble") { explain(i) } }
                             }
                             if multi {
                                 Button { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } label: {
@@ -152,7 +152,7 @@ struct DockAskCard: View {
                                         .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                                 }
                                 .buttonStyle(PressStyle())
-                                .accessibilityLabel(picked.contains(i) ? "Picked" : "Pick")
+                                .accessibilityLabel(picked.contains(i) ? tr("Picked") : tr("Pick"))
                             }
                             if let explain { ExplainButton { explain(i) } }
                         }
@@ -163,7 +163,7 @@ struct DockAskCard: View {
                             picked = []
                             pickMany(p)
                         } label: {
-                            Label(note ? "Send \(picked.count) + note" : "Send \(picked.count)", systemImage: "paperplane.fill")
+                            Label(note ? tr("Send {n} + note", ["n": picked.count]) : tr("Send {n}", ["n": picked.count]), systemImage: "paperplane.fill")
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14).frame(height: 34)
                                 .background(Palette.ink, in: Capsule())
@@ -190,21 +190,21 @@ struct DockAskCard: View {
     @ViewBuilder private func commandRow(_ i: Int, _ c: CommandItem) -> some View {
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(c.where == "mac" ? "On your computer · \(c.label)" : c.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                Text(c.where == "mac" ? tr("On your computer · {label}", ["label": c.label]) : c.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
                 Text(c.command).font(.caption.monospaced()).lineLimit(2).foregroundStyle(Palette.ink)
                 if let r = ran[i] { Text(r).font(.caption).foregroundStyle(Palette.inkFaint) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if c.secret == true {
-                Text("Run it on the web").font(.caption).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.trailing).frame(width: 70)
+                Text(tr("Run it on the web")).font(.caption).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.trailing).frame(width: 70)
             } else if let run {
                 Button {
-                    ran[i] = "Starting…"
+                    ran[i] = tr("Starting…")
                     Task {
                         do { ran[i] = try await run(i) } catch { ran[i] = error.localizedDescription }
                     }
                 } label: {
-                    Text(c.where == "mac" ? "Run on computer" : "Run").font(.caption.weight(.semibold))
+                    Text(c.where == "mac" ? tr("Run on computer") : tr("Run")).font(.caption.weight(.semibold))
                         .padding(.horizontal, 12).frame(height: 30)
                         .background(Palette.ink, in: Capsule())
                         .foregroundStyle(Palette.onInk)
@@ -243,7 +243,7 @@ struct DockDoneCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            CardHead(icon: "checkmark", title: "Done", strong: false)
+            CardHead(icon: "checkmark", title: tr("Done"), strong: false)
             Markdown(text: event.summary ?? "").font(.callout).foregroundStyle(Palette.ink)
             MediaList(paths: event.mediaPaths)
             if !todos.isEmpty {
@@ -267,15 +267,15 @@ struct DockDoneCard: View {
             }
             // The next steps as one list, the first (recommended) one dark; several can be ticked and sent together.
             if !steps.isEmpty {
-                Text("Next steps").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                Text(tr("Next steps")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(steps) { item in
                         let i = item.id
                         let s = item.value
                         HStack(spacing: 6) {
                             DockOption(label: s.label, description: s.description, primary: i == steps.first?.id,
-                                       tag: s.kind == "new" ? "New task" : nil, tagIcon: s.kind == "new" ? "plus" : nil, note: note) { next(i) }
-                                .contextMenu { if let explain { Button("Explain", systemImage: "questionmark.bubble") { explain(i) } } }
+                                       tag: s.kind == "new" ? tr("New task") : nil, tagIcon: s.kind == "new" ? "plus" : nil, note: note) { next(i) }
+                                .contextMenu { if let explain { Button(tr("Explain"), systemImage: "questionmark.bubble") { explain(i) } } }
                             if steps.count > 1 {
                                 Button { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } label: {
                                     Image(systemName: picked.contains(i) ? "checkmark.square.fill" : "square")
@@ -284,7 +284,7 @@ struct DockDoneCard: View {
                                         .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                                 }
                                 .buttonStyle(PressStyle())
-                                .accessibilityLabel(picked.contains(i) ? "Picked" : "Pick")
+                                .accessibilityLabel(picked.contains(i) ? tr("Picked") : tr("Pick"))
                             }
                             if let explain { ExplainButton { explain(i) } }
                         }
@@ -295,7 +295,7 @@ struct DockDoneCard: View {
                             picked = []
                             nextMany(p)
                         } label: {
-                            Label(note ? "Send \(picked.count) together + note" : "Send \(picked.count) together", systemImage: "paperplane.fill")
+                            Label(note ? tr("Send {n} together + note", ["n": picked.count]) : tr("Send {n} together", ["n": picked.count]), systemImage: "paperplane.fill")
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14).frame(height: 34)
                                 .background(Palette.ink, in: Capsule())
@@ -308,14 +308,14 @@ struct DockDoneCard: View {
             if canArchive {
                 HStack(spacing: 10) {
                     Button(action: archive) {
-                        Label(archiveLabel, systemImage: "archivebox").font(.subheadline.weight(.semibold))
+                        Label(ArchiveWord.shown(archiveLabel), systemImage: "archivebox").font(.subheadline.weight(.semibold))
                             .padding(.horizontal, 16).frame(height: 38)
                             .background(steps.isEmpty ? Palette.ink : Palette.surfaceHover, in: Capsule())
                             .overlay(Capsule().strokeBorder(steps.isEmpty ? .clear : Palette.line, lineWidth: 1))
                             .foregroundStyle(steps.isEmpty ? Palette.onInk : Palette.ink)
                     }
                     .buttonStyle(PressStyle())
-                    if openTodos > 0 { Text("Open to-dos stay in Your to-dos.").font(.caption).foregroundStyle(Palette.inkFaint) }
+                    if openTodos > 0 { Text(tr("Open to-dos stay in Your to-dos.")).font(.caption).foregroundStyle(Palette.inkFaint) }
                 }
             }
             BellChips(items: reminds, tap: remind)
@@ -350,7 +350,7 @@ struct SuggestBar: View {
                 Image(systemName: icon).font(.system(size: 11, weight: .semibold))
                     .frame(width: 22, height: 22).background(Palette.surfaceStrong, in: Circle()).foregroundStyle(Palette.inkMuted)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Taskdesk suggests").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint)
+                    Text(tr("Taskdesk suggests")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint)
                     Text(event.question ?? "").font(.footnote.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
                 }
                 Spacer(minLength: 4)
@@ -380,16 +380,28 @@ struct SuggestBar: View {
             switch event.options?[safe: i]?.reply {
             case "bug-github": return BugReport.githubText
             case "bug-send": return BugReport.sentText("sent")
-            case "bug-never": return "No more bug report offers"
-            default: return "Not now"
+            case "bug-never": return tr("No more bug report offers")
+            default: return tr("Not now")
             }
         }
-        guard i == 0 else { return "Sent: \(event.options?[safe: i]?.label ?? "")" }
+        guard i == 0 else { return tr("Sent: {label}", ["label": event.options?[safe: i]?.label ?? ""]) }
         switch event.proposal?.kind {
-        case "split": return "Split into its own task"
-        case "merge": return "Merged"
-        case "move": return "Moved"
-        default: return "Sent"
+        case "split": return tr("Split into its own task")
+        case "merge": return tr("Merged")
+        case "move": return tr("Moved")
+        default: return tr("Sent")
+        }
+    }
+}
+
+/// The Archive button's word in the app's language: `TaskItem.archiveLabel` and the cards keep the English
+/// ("Archive", "Back to Workflows"); only the button shows it translated.
+enum ArchiveWord {
+    static func shown(_ label: String) -> String {
+        switch label {
+        case "Archive": return tr("Archive##verb")
+        case "Back to Workflows": return tr("Back to Workflows")
+        default: return label
         }
     }
 }
@@ -424,7 +436,7 @@ struct FoldedCard: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityLabel("Fold the card")
+                .buttonStyle(.plain).accessibilityLabel(tr("Fold the card"))
                 DoneCard(event: event)
                 if let note = answer?.note, !note.isEmpty {
                     Text(note).font(.subheadline).foregroundStyle(Palette.inkMuted)
@@ -434,7 +446,7 @@ struct FoldedCard: View {
         } else {
             let steps = (event.chosenMany ?? event.chosen.map { [$0] } ?? []).compactMap { i -> String? in
                 guard let s = event.nextSteps?[safe: i] else { return nil }
-                return s.kind == "new" ? s.label + " (new task)" : s.label
+                return s.kind == "new" ? tr("{label} (new task)", ["label": s.label]) : s.label
             }
             let note = answer?.note ?? ""
             Button(action: { withAnimation(.snappy) { toggle() } }) {
@@ -457,7 +469,7 @@ struct FoldedCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Shows the card")
+            .accessibilityHint(tr("Shows the card"))
         }
     }
 
@@ -483,7 +495,7 @@ struct FoldedCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Shows the card")
+            .accessibilityHint(tr("Shows the card"))
         }
     }
 }
@@ -497,13 +509,27 @@ struct ApprovalButton: View {
     @State private var showing = false
 
     var body: some View {
+        // Drawn again every 30 s, so a request that runs out shows as expired without a server round.
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in content(gone: approval.gone(now: ctx.date)) }
+            .sheet(isPresented: $showing) {
+                if let url = URL(string: approval.url) { SafariView(url: url).ignoresSafeArea() }
+            }
+            .onChange(of: open) { _, now in if !now { showing = false } }
+            .onChange(of: approval.expired) { _, now in if now != nil { showing = false } }
+    }
+
+    private func clock(_ ms: Double) -> String {
+        Date(timeIntervalSince1970: ms / 1000).formatted(date: .omitted, time: .shortened)
+    }
+
+    @ViewBuilder private func content(gone: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            (Text(approval.label ?? "This approval").font(.subheadline.weight(.semibold)) + Text(" waits for your passkey").font(.subheadline))
+            Text(LocalizedStringKey(tr("{label} waits for your passkey", ["label": "**" + (approval.label ?? tr("This approval")) + "**"]))).font(.subheadline)
                 .foregroundStyle(Palette.ink)
             Button { showing = true } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "lock.fill")
-                    Text("Approve with passkey").font(.subheadline.weight(.semibold))
+                    Text(tr("Approve with passkey")).font(.subheadline.weight(.semibold))
                     Spacer(minLength: 4)
                     Text(approval.host).font(.caption).opacity(0.7).lineLimit(1)
                 }
@@ -513,16 +539,18 @@ struct ApprovalButton: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
-            .disabled(!open || URL(string: approval.url) == nil)
-            Text(approval.check != nil ? "This card closes by itself once you approved." : "Tap Approved below when you are done.")
-                .font(.caption).foregroundStyle(Palette.inkMuted)
+            .disabled(!open || gone || URL(string: approval.url) == nil)
+            .opacity(gone ? 0.45 : 1)
+            if gone {
+                Text(tr("The request expired at {time}. Pick New request below for a fresh one.", ["time": clock(approval.expires ?? approval.expired ?? 0)]))
+                    .font(.caption.weight(.medium)).foregroundStyle(Palette.warn)
+            } else {
+                Text((approval.expires.map { tr("Valid until {time}.", ["time": clock($0)]) + " " } ?? "") + (approval.check != nil ? tr("This card closes by itself once you approved.") : tr("Tap Approved below when you are done.")))
+                    .font(.caption).foregroundStyle(Palette.inkMuted)
+            }
         }
         .padding(12)
         .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .sheet(isPresented: $showing) {
-            if let url = URL(string: approval.url) { SafariView(url: url).ignoresSafeArea() }
-        }
-        .onChange(of: open) { _, now in if !now { showing = false } }
     }
 }
 
@@ -535,9 +563,9 @@ struct PastAnswerLine: View {
     var body: some View {
         let opts = event.options ?? []
         if let why = event.closed {
-            Text("No longer needed" + (why.isEmpty ? "" : " · " + why)).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(2)
+            Text(tr("No longer needed") + (why.isEmpty ? "" : " · " + why)).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(2)
         } else if event.approval?.done != nil {
-            (Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold)) + Text(" Approved with your passkey").font(.footnote.weight(.semibold)))
+            (Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold)) + Text(" " + tr("Approved with your passkey")).font(.footnote.weight(.semibold)))
                 .foregroundStyle(Palette.ink)
         } else if let a = answer, !a.picked.isEmpty {
             let labels = a.picked.compactMap { opts[safe: $0]?.label }.joined(separator: " · ")
@@ -545,7 +573,7 @@ struct PastAnswerLine: View {
                 + Text(a.note.isEmpty ? "" : "  " + a.note).font(.footnote).foregroundStyle(Palette.inkMuted))
                 .foregroundStyle(Palette.ink).lineLimit(3)
         } else if answer != nil {
-            Text("Answered in your message below").font(.footnote).foregroundStyle(Palette.inkMuted)
+            Text(tr("You replied below")).font(.footnote).foregroundStyle(Palette.inkMuted)
         }
     }
 }
@@ -607,15 +635,17 @@ struct PastAnswer: Hashable {
 /// Above the reply box while the open card is scrolled out of sight: what waits; a tap scrolls to the card's top.
 struct DockLine: View {
     let text: String
+    /// "chevron.down": the line back to the card further down; "chevron.up": the folded open card, which opens here.
+    var icon: String = "chevron.down"
     let open: () -> Void
 
     var body: some View {
         Button(action: open) {
             HStack(spacing: 8) {
-                Circle().fill(Palette.ink).frame(width: 7, height: 7)
+                Dot(tone: .accent)
                 Text(text).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                Image(systemName: icon).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
             }
             .padding(.horizontal, 14).frame(height: 44)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
@@ -635,6 +665,27 @@ struct ExplainButton: View {
                 .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .accessibilityLabel("Explain this")
+        .accessibilityLabel(tr("Explain this"))
+    }
+}
+
+/// The open card folds to one line once the person sends something while it stays open (an Explain, a question): their
+/// message and the agent's answer show right above it. The rules of web/dock.ts `sentAfterCard` and `cardFolded`, the
+/// cases of web/cardfold.cases.json (CardFoldTests).
+enum CardFold {
+    /// The person's messages after the open card (not the agent's, Taskdesk's, or a voice message in which nothing was
+    /// said; the phone's events leave out rewound ones).
+    static func sentAfter(_ events: [ChatEvent], card: String) -> Int {
+        guard let at = events.firstIndex(where: { $0.id == card }) else { return 0 }
+        return events[(at + 1)...].filter { e in
+            e.kind == "user" && (e.by == "person" || e.by == "coordinator") && e.voice?.state != "empty"
+        }.count
+    }
+
+    /// `fold`: a card folded at once by a tap on this phone; `opened`: the card the person opened again and how many
+    /// messages were after it then.
+    static func folded(card: String, sent: Int, fold: String?, opened: (id: String, n: Int)?) -> Bool {
+        if let o = opened, o.id == card, o.n == sent, fold != card { return false }
+        return sent > 0 || fold == card
     }
 }

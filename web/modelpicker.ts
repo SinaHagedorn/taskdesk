@@ -1,0 +1,132 @@
+// The model picker's rules (web/ModelPicker.tsx), pure and tested: which rows a rail tab or a search shows, the
+// first tab, and the picks per model this device keeps (T3 Code's sticky options).
+import type { Model, ProviderStatus } from './api.ts';
+import type { Traits } from './modeloptions.ts';
+
+export const FAV = '★';
+export type Fav = { provider: string; model: string };
+export const favKey = (f: Fav) => `${f.provider}\u0000${f.model}`;
+
+export type PickRow = { kind: 'model'; provider: string; id: string; label: string; typed?: boolean } | { kind: 'more'; provider: string; open: boolean };
+
+/** Rows of a provider tab before "Show more" (T3 folds legacy models; we fold the long tail of big lists). */
+export const SHOWN = 8;
+const AUTO_ROW: PickRow = { kind: 'model', provider: 'auto', id: 'auto', label: 'Automatic' }; // i18n-ignore: translated where shown
+
+/** Providers of the same kind (two OpenRouter keys, several custom endpoints) share a logo; each gets a small number. */
+export function kindTags(ps: { id: string; kind: string; agent?: string }[]): Map<string, string> {
+  const out = new Map<string, string>();
+  // ACP agents of different agents have logos of their own: only the same agent twice gets a number.
+  const key = (x: { kind: string; agent?: string }) => (x.kind === 'acp' ? `acp:${x.agent ?? ''}` : x.kind);
+  for (const p of ps) {
+    const same = ps.filter((x) => key(x) === key(p));
+    if (same.length > 1) out.set(p.id, String(same.indexOf(p) + 1));
+  }
+  return out;
+}
+
+/** The tab the picker opens on: the current provider when it is not ready (its setup notice shows), else Favorites when
+ *  there are any (or Automatic is the current pick), else the current provider. */
+export function initialTab(o: { providers: Pick<ProviderStatus, 'id' | 'ready'>[]; favs: Fav[]; current: Fav; only?: string; auto?: boolean }): string {
+  if (o.only) return o.only;
+  const cur = o.providers.find((p) => p.id === o.current.provider);
+  if (cur && cur.ready === false) return cur.id;
+  if (o.favs.length || (o.auto && o.current.provider === 'auto')) return FAV;
+  return cur?.id ?? o.providers[0]?.id ?? FAV;
+}
+
+/** How well a model matches a search: lower is better, null = no match. Every word must match a field; exact >
+ *  prefix > word start > anywhere; favourites a little higher (T3 Code's modelSearch, simplified). */
+export function score(words: string[], fields: string[], fav: boolean): number | null {
+  let total = 0;
+  const all = fields.join(' ').toLowerCase();
+  for (const w of words) {
+    let best: number | null = null;
+    fields.forEach((f, i) => {
+      const s = f.toLowerCase();
+      const at = s.indexOf(w);
+      if (at < 0) return;
+      const v = (s === w ? 0 : at === 0 ? 10 : /[\s\-_./:]/.test(s[at - 1] ?? '') ? 20 : 30) + i * 2;
+      if (best === null || v < best) best = v;
+    });
+    if (best === null && !all.includes(w)) return null;
+    total += best ?? 40;
+  }
+  if (fields[0]?.toLowerCase() === words.join(' ')) total -= 1000;
+  return total - (fav ? 24 : 0);
+}
+
+export function rowsFor(o: {
+  models: Model[];
+  providers: Pick<ProviderStatus, 'id' | 'name' | 'kind'>[];
+  favs: Fav[];
+  tab: string;
+  q: string;
+  open: Set<string>;
+  auto: boolean;
+  current: Fav;
+}): PickRow[] {
+  const ids = new Set(o.providers.map((p) => p.id));
+  const order = new Map(o.providers.map((p, i) => [p.id, i]));
+  const isFav = (m: { provider: string; id: string }) => o.favs.some((f) => f.provider === m.provider && f.model === m.id);
+  const models = o.models.filter((m) => ids.has(m.provider));
+  const row = (m: Model): PickRow => ({ kind: 'model', provider: m.provider, id: m.id, label: m.label || m.id });
+  const needle = o.q.trim().toLowerCase();
+  if (needle) {
+    const words = needle.split(/\s+/);
+    const name = (id: string) => o.providers.find((p) => p.id === id)?.name ?? id;
+    const hits = models
+      .map((m, i) => ({ m, i, s: score(words, [m.label, m.id, name(m.provider), o.providers.find((p) => p.id === m.provider)?.kind ?? ''], isFav(m)) }))
+      .filter((h): h is { m: Model; i: number; s: number } => h.s !== null)
+      .sort((a, b) => a.s - b.s || a.i - b.i)
+      .slice(0, 60)
+      .map((h) => row(h.m));
+    const auto = o.auto && 'automatic auto'.includes(needle) ? [AUTO_ROW] : [];
+    // A typed id the lists do not have: use it on the provider in view (or the current model's), never Claude.
+    const target = o.tab !== FAV && o.tab !== 'claude' ? o.tab : o.current.provider !== 'claude' && ids.has(o.current.provider) ? o.current.provider : undefined;
+    const raw = o.q.trim();
+    const typed: PickRow[] =
+      target && /^[\w.:/@-]+$/.test(raw) && !models.some((m) => m.provider === target && m.id === raw) && o.providers.find((p) => p.id === target)?.kind !== 'claude'
+        ? [{ kind: 'model', provider: target, id: raw, label: `Use “${raw}”`, typed: true }] // i18n-ignore: an id
+        : [];
+    return [...auto, ...hits, ...typed];
+  }
+  if (o.tab === FAV) {
+    const favRows = o.favs
+      .filter((f) => ids.has(f.provider))
+      .map((f, i) => ({ f, i, m: models.find((m) => m.provider === f.provider && m.id === f.model) }))
+      .sort((a, b) => (order.get(a.f.provider) ?? 0) - (order.get(b.f.provider) ?? 0) || (a.m ? models.indexOf(a.m) : 1e6 + a.i) - (b.m ? models.indexOf(b.m) : 1e6 + b.i))
+      .map(({ f, m }): PickRow => (m ? row(m) : { kind: 'model', provider: f.provider, id: f.model, label: f.model }));
+    return [...(o.auto ? [AUTO_ROW] : []), ...favRows];
+  }
+  const mine = models.filter((m) => m.provider === o.tab);
+  const sorted = [...mine.filter(isFav), ...mine.filter((m) => !isFav(m))];
+  if (sorted.length <= SHOWN + 1) return sorted.map(row);
+  // The current model stays visible when folded.
+  const open = o.open.has(o.tab) || sorted.findIndex((m) => m.provider === o.current.provider && m.id === o.current.model) >= SHOWN;
+  return [...(open ? sorted : sorted.slice(0, SHOWN)).map(row), { kind: 'more', provider: o.tab, open }];
+}
+
+// ---- The last picks per model on this device (they go with the next pick of that model) ----
+
+const STICKY_KEY = 'model-traits';
+function readSticky(): Record<string, Traits> {
+  try {
+    const v = JSON.parse(localStorage.getItem(STICKY_KEY) ?? '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+export function stickyTraits(p: Fav): Traits {
+  return readSticky()[favKey(p)] ?? {};
+}
+export function saveSticky(p: Fav, t: Traits) {
+  try {
+    const all = readSticky();
+    all[favKey(p)] = t;
+    localStorage.setItem(STICKY_KEY, JSON.stringify(all));
+  } catch {
+    // storage blocked
+  }
+}

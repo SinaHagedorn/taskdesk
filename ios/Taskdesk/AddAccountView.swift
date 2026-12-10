@@ -56,7 +56,7 @@ struct AddAccountsView: View {
         }
     }
 
-    /// All rows in name order, as equals (web/vendors.ts: no provider comes first by itself).
+    /// All rows in name order, as equals (an add list; the sections of Usage put Claude first, web/vendors.ts).
     private var rows: [AddRow] {
         let all: [AddRow] = [.claude] + keyed.map { .key($0) } + missingKinds.map { .missing(kind: $0.kind, name: $0.name) }
         return all.enumerated().sorted { a, b in
@@ -76,11 +76,11 @@ struct AddAccountsView: View {
                         Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Palette.danger)
                     }
                     if !adds {
-                        Text("Here accounts and keys are added on the computer (⇧A in the desktop app). Update Taskdesk there to add them from the phone too.")
+                        Text(tr("Here accounts and keys are added on the computer (⇧A in the desktop app). Update Taskdesk there to add them from the phone too."))
                             .font(.footnote).foregroundStyle(Palette.inkMuted)
                     } else {
                         // Every kind as an equal, in name order (Claude, OpenRouter, the keys added): no special top place.
-                        Heading("Accounts and keys")
+                        Heading(tr("Accounts and keys"))
                         if providers == nil {
                             ProgressView().frame(maxWidth: .infinity).padding(.top, 12)
                         }
@@ -88,12 +88,12 @@ struct AddAccountsView: View {
                             switch row {
                             case .claude:
                                 AddClaudeCard { email in
-                                    note = shared ? "\(email) added. Everyone's tasks can use it." : "\(email) added. New tasks use it now."
+                                    note = shared ? tr("{email} added. Everyone's tasks can use it.", ["email": email]) : tr("{email} added. New tasks use it now.", ["email": email])
                                     onChange()
                                 }
                             case .key(let p):
                                 KeyCard(provider: p, shared: shared) { st in
-                                    if st.ready { note = "\(st.name): key saved."; error = nil } else { error = "\(st.name): \(st.status)" }
+                                    if st.ready { note = tr("{name}: key saved.", ["name": st.name]); error = nil } else { error = "\(st.name): \(st.status)" }
                                     replace(st)
                                     onChange()
                                 }
@@ -101,7 +101,7 @@ struct AddAccountsView: View {
                                 Button { addKind(kind) } label: {
                                     HStack {
                                         Image(systemName: "plus.circle").foregroundStyle(Palette.inkMuted)
-                                        Text(addingKind == kind ? "Adding \(name)…" : "Add \(name)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                        Text(addingKind == kind ? tr("Adding {name}…", ["name": name]) : tr("Add {name}", ["name": name])).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                                         Spacer()
                                     }
                                     .padding(14).raisedCard()
@@ -110,7 +110,9 @@ struct AddAccountsView: View {
                             }
                         }
                         if !signsIn.isEmpty {
-                            Text("\(signsIn.map(\.name).joined(separator: ", ")) \(signsIn.count == 1 ? "signs" : "sign") in with an account of \(signsIn.count == 1 ? "its" : "their") own in a terminal: do that in the desktop app or the browser.")
+                            Text(signsIn.count == 1
+                                 ? tr("{names} signs in with an account of its own in a terminal: do that in the desktop app or the browser.", ["names": signsIn.map(\.name).joined(separator: ", ")])
+                                 : tr("{names} sign in with an account of their own in a terminal: do that in the desktop app or the browser.", ["names": signsIn.map(\.name).joined(separator: ", ")]))
                                 .font(.caption).foregroundStyle(Palette.inkFaint).padding(.top, 4)
                         }
                     }
@@ -119,9 +121,9 @@ struct AddAccountsView: View {
             }
             .background(Palette.bg)
             .task { await load() }
-            .navigationTitle("Add account")
+            .navigationTitle(tr("Add account"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { dismiss() } } }
         }
     }
 
@@ -177,38 +179,38 @@ private struct AddClaudeCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add a Claude account").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+            Text(tr("Add a Claude account")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
             if flow == nil || flow?.state == "cancelled" {
-                TextField("Email of the Claude account", text: $email)
+                TextField(tr("Email of the Claude account"), text: $email)
                     .textContentType(.emailAddress).keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .submitLabel(.next).onSubmit(start)
                     .padding(10).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
-                Button(action: start) { Pill(text: busy ? "Starting…" : "Next", primary: true) }
+                Button(action: start) { Pill(text: busy ? tr("Starting…") : tr("Next##step"), primary: true) }
                     .buttonStyle(PressStyle()).disabled(busy || !isEmail)
             } else if let f = flow {
                 switch f.state {
                 case "starting", "url" where f.url == nil:
-                    Busy("Getting the sign-in link from Claude…")
+                    Busy(tr("Getting the sign-in link from Claude…"))
                 case "url":
-                    Step(n: 1, text: "Open Claude's sign-in page and allow access with the account you want to add.")
-                    Button { if let s = f.url, let u = URL(string: s) { openURL(u) } } label: { Pill(text: "Open sign-in page", primary: true) }
+                    Step(n: 1, text: tr("Open Claude's sign-in page and allow access with the account you want to add."))
+                    Button { if let s = f.url, let u = URL(string: s) { openURL(u) } } label: { Pill(text: tr("Open sign-in page"), primary: true) }
                         .buttonStyle(PressStyle())
-                    Step(n: 2, text: "Paste the code it shows:")
-                    TextField("Code from the sign-in page", text: $code)
+                    Step(n: 2, text: tr("Paste the code it shows:"))
+                    TextField(tr("Code from the sign-in page"), text: $code)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .submitLabel(.done).onSubmit(sendCode)
                         .padding(10).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
                     HStack(spacing: 10) {
-                        Button(action: sendCode) { Pill(text: busy ? "Checking…" : "Finish", primary: true) }
+                        Button(action: sendCode) { Pill(text: busy ? tr("Checking…") : tr("Finish"), primary: true) }
                             .buttonStyle(PressStyle()).disabled(busy || code.trimmingCharacters(in: .whitespaces).isEmpty)
-                        Button(action: cancel) { Pill(text: "Cancel", primary: false) }.buttonStyle(PressStyle())
+                        Button(action: cancel) { Pill(text: tr("Cancel"), primary: false) }.buttonStyle(PressStyle())
                     }
                 case "code-sent":
-                    Busy("Checking the code…")
+                    Busy(tr("Checking the code…"))
                 case "failed":
-                    Text(f.message?.isEmpty == false ? f.message! : "The sign-in did not finish.").font(.footnote).foregroundStyle(Palette.danger)
-                    Button { flow = nil; code = "" } label: { Pill(text: "Try again", primary: false) }.buttonStyle(PressStyle())
+                    Text(f.message?.isEmpty == false ? f.message! : tr("The sign-in did not finish.")).font(.footnote).foregroundStyle(Palette.danger)
+                    Button { flow = nil; code = "" } label: { Pill(text: tr("Try again"), primary: false) }.buttonStyle(PressStyle())
                 default:
                     EmptyView()
                 }
@@ -290,25 +292,25 @@ private struct KeyCard: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(provider.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                    Text(provider.ready ? "Key set" : provider.status).font(.caption).foregroundStyle(provider.ready ? Palette.inkFaint : Palette.danger)
+                    Text(provider.ready ? tr("Key set") : provider.status).font(.caption).foregroundStyle(provider.ready ? Palette.inkFaint : Palette.danger)
                 }
                 Spacer()
                 if !open {
-                    Button { open = true } label: { Pill(text: provider.ready ? "Replace key" : "Add key", primary: !provider.ready) }
+                    Button { open = true } label: { Pill(text: provider.ready ? tr("Replace key") : tr("Add key"), primary: !provider.ready) }
                         .buttonStyle(PressStyle())
                 }
             }
             if open {
-                SecureField("Paste the \(provider.name) key", text: $value)
+                SecureField(tr("Paste the {name} key", ["name": provider.name]), text: $value)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .submitLabel(.done).onSubmit(save)
                     .padding(10).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
                 HStack(spacing: 10) {
-                    Button(action: save) { Pill(text: busy ? "Checking…" : "Save", primary: true) }
+                    Button(action: save) { Pill(text: busy ? tr("Checking…") : tr("Save"), primary: true) }
                         .buttonStyle(PressStyle()).disabled(busy || value.trimmingCharacters(in: .whitespaces).isEmpty)
-                    Button { open = false; value = "" } label: { Pill(text: "Cancel", primary: false) }.buttonStyle(PressStyle())
+                    Button { open = false; value = "" } label: { Pill(text: tr("Cancel"), primary: false) }.buttonStyle(PressStyle())
                 }
-                Text(shared ? "Your own key, kept on the server for your tasks only and never shown again." : "Kept on the computer for your tasks and never shown again.").font(.caption).foregroundStyle(Palette.inkFaint)
+                Text(shared ? tr("Your own key, kept on the server for your tasks only and never shown again.") : tr("Kept on the computer for your tasks and never shown again.")).font(.caption).foregroundStyle(Palette.inkFaint)
             }
             if let error { Text(error).font(.footnote).foregroundStyle(Palette.danger) }
         }

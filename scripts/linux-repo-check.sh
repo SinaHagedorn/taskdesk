@@ -118,7 +118,11 @@ if [ "$MODE" = local ]; then
     echo 'deb [signed-by=/usr/share/keyrings/check.asc] $base/download/ desktop/' > /parts/check.list
     apt-get $APT update -qq 2>&1 | tee /tmp/update.log
     ! grep -E '^(W|E):' /tmp/update.log
-    DEBIAN_FRONTEND=noninteractive apt-get $APT install -y -qq taskdesk >/dev/null" || fail "apt install from the repository"
+    # Ubuntu's mirrors are sometimes mid-sync (a dependency 404s): try again with a fresh index, three times.
+    for i in 1 2 3; do
+      DEBIAN_FRONTEND=noninteractive apt-get $APT install -y -qq taskdesk >/dev/null && break
+      [ \$i = 3 ] && exit 1; sleep 20; apt-get $APT update -qq >/dev/null
+    done" || fail "apt install from the repository"
   deb_ok td-apt "$VA"
   ok "apt installs $VA from the signed repository"
 
@@ -138,7 +142,7 @@ if [ "$MODE" = local ]; then
 
   # B comes out: the package managers update.
   publish "$VB"
-  in_ td-apt "apt-get $APT update -qq && DEBIAN_FRONTEND=noninteractive apt-get $APT upgrade -y -qq >/dev/null" || fail "apt upgrade"
+  in_ td-apt "for i in 1 2 3; do apt-get $APT update -qq && DEBIAN_FRONTEND=noninteractive apt-get $APT upgrade -y -qq >/dev/null && break; [ \$i = 3 ] && exit 1; sleep 20; done" || fail "apt upgrade"
   deb_ok td-apt "$VB"
   ok "apt upgrade: $VA → $VB"
   in_ td-dnf "dnf upgrade -y -q --disablerepo=taskdesk --refresh taskdesk >/dev/null" || fail "dnf upgrade"

@@ -31,7 +31,8 @@ const tools = (taskId: string) => {
   const all = taskdeskTools(taskId, () => outcome as never);
   return { outcome, tool: (name: string) => all.find((t) => t.name === name)! };
 };
-const card = (taskId: string, id: string) => store.getEvents(taskId).find((e) => e.id === id) as Ask & { closed?: string };
+// Also hidden cards (a card replaced in its own turn leaves the chat: asks.ts replacedUnseen).
+const card = (taskId: string, id: string) => store.askEvents(taskId).find((e) => e.id === id) as Ask & { closed?: string; hidden?: string };
 
 test('matchAsks: exact question, or the start of one (also cut with …)', () => {
   const open = [{ question: 'Run on your Mac: End-to-end test of Run on Mac' }, { question: 'Your Mac is waiting for your OK. Press **⇧D**' }];
@@ -77,11 +78,23 @@ test('ask_user: a new card replaces the earlier open card (only one card is open
   const r = await tool('ask_user').handler({ question: 'Which region and which owner?' });
   assert.match(r.content[0].text, /replaced your earlier open card:\n- Which region\?/);
   assert.equal(card(t.id, a.id).closed, 'Replaced by a newer card.');
+  assert.equal(card(t.id, a.id).hidden, 'replaced', 'replaced in its own turn: it leaves the chat');
   const open = openAsks(t.id);
   assert.deepEqual(open.map((x) => x.question), ['Which region and which owner?']);
   const again = await tool('ask_user').handler({ question: 'Only the owner?' });
   assert.match(again.content[0].text, /replaced your earlier open card/);
   assert.equal(openAsks(t.id).length, 1);
+});
+
+test('ask_user: a card the person wrote after stays in the chat, folded, when a newer card replaces it', async () => {
+  const t = newTask();
+  const a = ask(t.id, 'Which region?');
+  store.addEvent(t.id, { kind: 'user', text: 'What do you mean by region?', by: 'person', mode: 'wait' });
+  const { tool } = tools(t.id);
+  await tool('ask_user').handler({ question: 'Which data region: EU or US?' });
+  assert.equal(card(t.id, a.id).closed, 'Replaced by a newer card.');
+  assert.equal(card(t.id, a.id).hidden, undefined);
+  assert.ok(store.getEvents(t.id).some((e) => e.id === a.id));
 });
 
 test('ask_user keeps a card whose command waits for the computer; its queued job is not dropped', async () => {
@@ -120,4 +133,19 @@ test('report_done: open to-dos take a group by name and a due date; an unknown g
   r = await tool('report_done').handler({ summary: 'Done.', open_todos: ['Sign', { text: 'Pay', group: 'examplecorp', due: '2026-12-24' }] });
   assert.match(r.content[0].text, /Reported/);
   assert.deepEqual(store.getTask(t.id)!.openTodos, [{ i: 0, text: 'Sign' }, { i: 1, text: 'Pay', due: '2026-12-24', group: g.id }]);
+});
+
+test('ask_user: the same question again while its card is open keeps that card (no copy, no replace)', async () => {
+  const t = newTask();
+  const { tool } = tools(t.id);
+  const opts = [{ label: 'Research a question' }, { label: 'Draft a document' }];
+  await tool('ask_user').handler({ question: 'What would you like help with first?', options: opts });
+  const first = openAsks(t.id)[0];
+  const again = await tool('ask_user').handler({ question: 'What would you like help with first? ', options: opts });
+  assert.match(again.content[0].text, /already shown/);
+  assert.deepEqual(openAsks(t.id).map((x) => x.id), [first.id]);
+  assert.equal(store.getEvents(t.id).filter((e) => e.kind === 'ask').length, 1);
+  // Other options make it a new card that replaces the first.
+  await tool('ask_user').handler({ question: 'What would you like help with first?', options: [{ label: 'Work on code' }] });
+  assert.equal(card(t.id, first.id).closed, 'Replaced by a newer card.');
 });

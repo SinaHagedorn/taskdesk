@@ -9,6 +9,8 @@
 // Multiplayer (people.json, see people.ts): every request of a person must come over the unix socket with the
 // Tailscale login (identity.ts); anything else gets 403. Only /mcp stays on 127.0.0.1, with a token per task (authz.ts).
 // What a person may do to a task is in authz.ts.
+// First: on a Mac without Apple's Command Line Tools, no module may reach /usr/bin/git (its install dialog).
+import './cltshim.ts';
 import { startOpenModelRefresh } from './openmodels.ts';
 import { handleMacUpgrade } from './macchannel.ts';
 import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridge.ts';
@@ -32,6 +34,7 @@ import { startWhatsApp } from './whatsapp.ts';
 import { notifyChat, startChannels } from './channels.ts';
 import { startAwake } from './awake.ts';
 import { startSystem } from './system.ts';
+import { startLoadHistory } from './loadhistory.ts';
 import { startCleanup } from './cleanup.ts';
 import { isServer } from './mode.ts';
 import { handleLiveView, planBrowsers, startBrowsers, stopBrowsers } from './browser.ts';
@@ -43,11 +46,13 @@ import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleT
 import { PREVIEW_PREFIX, servePreview } from './preview.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, json, markSocketConn, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
+import { MAIL_IMG, serveMailImage } from './mailimg.ts';
 import * as tasks from './routes/tasks.ts';
 import * as accounts from './routes/accounts.ts';
 import * as connectors from './routes/connectors.ts';
 import * as logins from './routes/logins.ts';
 import { setLoginsIo, startLogins } from './logins.ts';
+import { startComputerKeys } from './computerkey.ts';
 import * as places from './routes/places.ts';
 import * as browser from './routes/browser.ts';
 import * as system from './routes/system.ts';
@@ -94,6 +99,7 @@ import { requestRelogin } from './relogin.ts';
 import { onAccountRejected, setReloginStarter } from './accounts.ts';
 import { send as sendToTask } from './runner.ts';
 import { noteClient } from './setupitems.ts';
+import { dropWindow, noteWindow } from './desktopwindows.ts';
 import { endOpStrays } from './onepass.ts';
 import { stopConnectors } from './mcpproxy.ts';
 import { claimSocketPath, probeSocket, socketFileState, socketIdOf, statOrNull, type SocketId } from './unixsocket.ts';
@@ -230,6 +236,16 @@ const onRequest: http.RequestListener = (req, res) => {
     }
     return;
   }
+  if (url.pathname.startsWith(MAIL_IMG)) {
+    // A mail's remote image through Taskdesk (mailimg.ts): an <img> in the mail frame cannot send the x-taskdesk
+    // header, so the Host check and the signature made for this person are the key.
+    if (!allowedHost(req)) {
+      res.writeHead(403).end();
+      return;
+    }
+    void serveMailImage(ctx.person, req, res, url.pathname).catch(() => res.headersSent || res.writeHead(502).end());
+    return;
+  }
   if (url.pathname === '/media') {
     serveMedia(ctx, req, res, url);
     return;
@@ -335,14 +351,59 @@ const clients = new Map<import('ws').WebSocket, Ctx>();
 const ownerOf = (taskId: string) => getTask(taskId)?.owner;
 // Hook for live messages: a message with a `person` field goes to that person only; `ui` to the task's owner
 // (authz.ts visibleTo). Terminals and the browser live view have their own sockets, checked below.
+/** The slash-command list each task's live message last carried. A task changes many times a turn (its Now line,
+ *  busy, costs) and the list (about 34 KB) rarely, so a `task` message carries it only when it changed; the app keeps
+ *  the one it has (App.tsx). An empty list says it is gone. A window that connects later reads the whole task when it
+ *  opens it (GET /api/tasks/<id>). */
+const sentCommands = new Map<string, unknown>();
+function liveTask(msg: unknown): unknown {
+  const m = msg as { type?: string; id?: string; task?: { id: string; commands?: unknown[] } };
+  if (m.type === 'task-deleted' && m.id) sentCommands.delete(m.id);
+  if (m.type !== 'task' || !m.task) return msg;
+  const now = m.task.commands?.length ? m.task.commands : undefined;
+  if (sentCommands.get(m.task.id) === now && sentCommands.has(m.task.id)) {
+    const { commands: _, ...rest } = m.task;
+    return { ...m, task: rest };
+  }
+  sentCommands.set(m.task.id, now);
+  return now ? msg : { ...m, task: { ...m.task, commands: [] } };
+}
 onChange((msg) => {
   // The WhatsApp chat's task and events reach only its owner's app (it opens from Bots there).
   const m = msg as { taskId?: string; task?: { id?: string }; id?: string };
   const hidden = getTask(m.taskId ?? m.task?.id ?? m.id ?? '');
   const privateTo = isHiddenTask(hidden) ? (hidden?.owner ?? null) : undefined;
-  const data = JSON.stringify(msg);
-  for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) c.send(data);
+  if (!clients.size) return;
+  const data = JSON.stringify(liveTask(msg));
+  for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) sendLive(c, data);
 });
+
+/** Windows that take their live messages in batches (`/ws?batch=1`, web/App.tsx): while agents work the service sends
+ *  hundreds of messages a second (each streamed piece of text, each tool call and Now line), and one frame each was a
+ *  write per window and message and a render per message in the window. A batch is a JSON array of the messages of
+ *  BATCH_MS, in order. Windows of an older app get one message per frame as before. */
+const batches = new Map<import('ws').WebSocket, string[]>();
+const BATCH_MS = 40;
+let batchTimer: NodeJS.Timeout | null = null;
+function sendLive(c: import('ws').WebSocket, data: string) {
+  const queue = batches.get(c);
+  if (!queue) return void c.send(data);
+  queue.push(data);
+  if (queue.length >= 500) flushLive(c, queue);
+  batchTimer ??= setTimeout(flushBatches, BATCH_MS);
+}
+function flushLive(c: import('ws').WebSocket, queue: string[]) {
+  if (!queue.length) return;
+  const frame = queue.length === 1 ? queue[0] : `[${queue.join(',')}]`;
+  queue.length = 0;
+  try {
+    c.send(frame);
+  } catch {}
+}
+function flushBatches() {
+  batchTimer = null;
+  for (const [c, queue] of batches) flushLive(c, queue);
+}
 
 const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
   const url = requestUrl(req);
@@ -405,10 +466,14 @@ const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Dupl
     ws.on('error', () => {});
     if (url.pathname === '/ws') {
       clients.set(ws, ctx);
+      noteWindow(ws, ctx.person, req.headers['user-agent']);
+      if (url.searchParams.get('batch') === '1') batches.set(ws, []);
       alive.add(ws);
       ws.on('pong', () => alive.add(ws));
       ws.on('close', () => {
         clients.delete(ws);
+        dropWindow(ws);
+        batches.delete(ws);
         alive.delete(ws);
       });
     } else if (url.pathname.startsWith('/pty/')) {
@@ -514,11 +579,14 @@ server.listen(PORT, '127.0.0.1', () => {
   if (!DEMO) {
     setLoginsIo({ push: notifyPerson, chat: notifyChat });
     startLogins();
+    // The person's computer as a device of its own for their vaults: once linked, its vaults go to the phone too.
+    if (isServer()) startComputerKeys();
   }
   startAwake();
   // Mac mode: the channel to the Taskdesk server, when one is set (macagent.ts).
   if (!isServer() && !DEMO) startMacAgent();
   if (!DEMO) startSystem(); // the demo keeps its made-up numbers
+  if (!DEMO) startLoadHistory(); // one sample a minute for Settings › Load (loadhistory.ts)
   if (isServer() && !DEMO) void startBrowsers().catch((e) => {
     planBrowsers(false);
     console.error(`[browser] ${(e as Error).message}`);

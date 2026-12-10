@@ -14,9 +14,9 @@ enum MacGuardKey {
         case noSecureEnclave, cancelled, keychain(OSStatus)
         var errorDescription: String? {
             switch self {
-            case .noSecureEnclave: return "This phone has no Secure Enclave."
-            case .cancelled: return "Cancelled."
-            case let .keychain(s): return "Keychain error \(s)."
+            case .noSecureEnclave: return tr("This phone has no Secure Enclave.")
+            case .cancelled: return tr("Cancelled.")
+            case let .keychain(s): return tr("Keychain error {status}.", ["status": s])
             }
         }
     }
@@ -111,7 +111,7 @@ enum MacGuardKey {
         return windows.contains { $0.minutes == v } ? v : 120
     }
     static func windowText(_ minutes: Int) -> String {
-        minutes == 0 ? "this one step" : minutes < 60 ? "\(minutes) min" : minutes == 60 ? "1 hour" : "\(minutes / 60) hours"
+        minutes == 0 ? tr("this one step") : minutes < 60 ? "\(minutes) min" : minutes == 60 ? tr("1 hour") : tr("{n} hours", ["n": minutes / 60])
     }
 
     /// The grant text for a request: what the Mac checks (this Mac, the task or every task, the scopes, until then).
@@ -181,7 +181,7 @@ struct VaultMac: Codable {
 
 extension MacGrantItem {
     var scopeText: String {
-        scopes.map { s in s == "shell" ? "commands and files" : s == "session" ? "a whole task session" : s == "tools" ? "tools (Cua Driver)" : s }.joined(separator: ", ")
+        scopes.map { s in s == "shell" ? tr("commands and files") : s == "session" ? tr("a whole task session") : s == "tools" ? tr("tools (Cua Driver)") : s }.joined(separator: ", ")
     }
 }
 

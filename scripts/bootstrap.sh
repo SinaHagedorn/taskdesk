@@ -152,7 +152,9 @@ FINISH=scripts/server/tailnet.sh
 
 CHANNEL="$(td_update_channel /etc/taskdesk/update-channel "$EXISTING" "$DIR")"
 if [ -n "${TASKDESK_REF:-}" ]; then
-  TARGET="$(g rev-parse "origin/$TASKDESK_REF" 2>/dev/null || g rev-parse "$TASKDESK_REF^{commit}")"
+  # --verify: a plain rev-parse of a missing name prints the name itself, which then broke the checkout (a commit).
+  TARGET="$(g rev-parse -q --verify "origin/$TASKDESK_REF^{commit}" || g rev-parse -q --verify "$TASKDESK_REF^{commit}")" \
+    || die "TASKDESK_REF $TASKDESK_REF is no branch, tag or commit of $REPO"
   WHAT="$TASKDESK_REF"
   export DEPLOY_BRANCH=1
 else

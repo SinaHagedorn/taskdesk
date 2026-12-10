@@ -3,12 +3,15 @@ package dev.taskdesk.mobile
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Context
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 
 class TaskdeskApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // The app's language also for what runs without a screen (a push, its actions): notification texts, channels.
+        I18n.init(this)
         // Push only in a build with the Firebase values of a project (gradle.properties, taskdesk.fcm.*); without them
         // the app runs without push, like an iPhone build without the push entitlement.
         if (BuildConfig.FCM_APP_ID.isNotEmpty() && FirebaseApp.getApps(this).isEmpty()) {
@@ -35,14 +38,7 @@ class TaskdeskApp : Application() {
             }
             override fun onStop(owner: androidx.lifecycle.LifecycleOwner) = MeshNode.setForeground(false, null)
         })
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL_TASKS, "Tasks that need you", NotificationManager.IMPORTANCE_HIGH))
-        nm.createNotificationChannel(NotificationChannel(CHANNEL_OTHER, "Reminders and sign-ins", NotificationManager.IMPORTANCE_DEFAULT))
-        // Priority tasks (Priority.kt): their cards show as heads-up, so they get through while the phone is in use.
-        nm.createNotificationChannel(NotificationChannel(CHANNEL_PRIORITY, "Priority tasks", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "Cards of the tasks you marked as priority"
-            enableVibration(true)
-        })
+        createChannels(this)
     }
 
     companion object {
@@ -50,5 +46,17 @@ class TaskdeskApp : Application() {
         const val CHANNEL_OTHER = "other"
         const val CHANNEL_PRIORITY = "priority"
         val pushBuilt: Boolean get() = BuildConfig.FCM_APP_ID.isNotEmpty()
+
+        /** The notification channels, named in the app's language; again after a language change renames them (same ids). */
+        fun createChannels(ctx: Context) {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_TASKS, tr("Tasks that need you"), NotificationManager.IMPORTANCE_HIGH))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_OTHER, tr("Reminders and sign-ins"), NotificationManager.IMPORTANCE_DEFAULT))
+            // Priority tasks (Priority.kt): their cards show as heads-up, so they get through while the phone is in use.
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_PRIORITY, tr("Priority tasks"), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = tr("Cards of the tasks you marked as priority")
+                enableVibration(true)
+            })
+        }
     }
 }

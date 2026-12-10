@@ -4,19 +4,22 @@
 //   POST /api/bug-reports              send it (the person's own click only, never an agent)
 //   GET  /api/bug-reports/<id>         an offered report (from an offer card's "See it first"), as a preview
 //   POST /api/bug-reports/github       take it to GitHub instead (the preferred way): a new task opens the issue and the fix
-//   POST /api/bug-reports/offer        put an offer card into a task ({task, summary}); agents may (the card asks the person)
+//   POST /api/bug-reports/offer        put an offer card into a task ({task, summary}); agents may (the card asks the person).
+//                                      With {kind, title, text}: the agent's issue text on a card with Send (offerDraft)
 //   POST /api/settings/bug-offers      {on}: Taskdesk's offers on errors, each person's own
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
 import { can } from '../authz.ts';
-import { getEvents, getTask, patchEvent } from '../store.ts';
-import { activity, refOf } from '../activity.ts';
-import { getSettings, saveSettings } from '../settings.ts';
+import { getEvents, getTask, patchEvent, updateTask } from '../store.ts';
+import { closeAsk, openAsks } from '../runner.ts';
+import { waitsForComputer } from '../macchannel.ts';
+import { activity, byOf, refOf } from '../activity.ts';
+import { getSettings, saveSettings, userName } from '../settings.ts';
 import { githubReportOf, startGithubReport } from './tasks.ts';
 import { githubLogin } from '../github.ts';
 import { getPerson } from '../people.ts';
-import { buildReport, getStored, offerReport, overLimit, previewOf, reportRepo, reportUrl, reportsOf, sendReport, SCREENSHOT_MAX_BYTES, type BuildInput, type ClientInfo, type Parts } from '../bugreport.ts';
+import { buildReport, getStored, offerDraft, offerReport, overLimit, previewOf, reportRepo, reportUrl, reportsOf, sendReport, SCREENSHOT_MAX_BYTES, type BuildInput, type ClientInfo, type Parts } from '../bugreport.ts';
 
 const BODY = Math.ceil(SCREENSHOT_MAX_BYTES * 1.4) + 64 * 1024;
 
@@ -60,6 +63,17 @@ export function register(router: Router) {
       const taskId = raw === 'self' ? (ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via ?? '') : raw;
       const task = getTask(taskId);
       if (!task || !can(ctx, task, 'reply')) return json(res, 404, { error: 'No such task.' });
+      // An agent's issue text (bug or idea) for the person to approve: a card with the text and Send (offerDraft).
+      if (typeof body.text === 'string' && body.text.trim()) {
+        // Only the task's own agent (or the person): another task's agent would replace this task's open card.
+        if (byOf(ctx, task.id).foreign) return json(res, 403, { ok: false, error: 'Only the agent of this task puts its card up.' });
+        const r = offerDraft(task.id, body.kind === 'idea' ? 'idea' : 'bug', String(body.title ?? ''), body.text);
+        if (!r.ok) return json(res, 400, { ok: false, error: `Not shown: ${r.why}.` });
+        // One open card at a time: it replaces the agent's earlier open card (not one whose command waits for a computer).
+        for (const a of openAsks(task.id)) if (a.id !== r.card && !waitsForComputer(a)) closeAsk(task.id, a.id, 'Replaced by a newer card.');
+        updateTask(task.id, { status: 'input', pending: 'ask' });
+        return json(res, 200, { ok: true, report: r.id, text: `Shown to ${userName(task.owner ?? null) || 'the person'} on a card with the exact text and a Send button. End your turn now. Send is the approval: Taskdesk then starts a task that posts it and tells you; a message from them means they want a change (put the new text up the same way).` });
+      }
       const summary = String(body.summary ?? '').trim().slice(0, 500);
       if (!summary) return json(res, 400, { error: 'summary: one sentence about what went wrong' });
       const r = offerReport(task.id, 'orchestrator', summary);
@@ -67,7 +81,7 @@ export function register(router: Router) {
     }
     if (parts.length === 3 && parts[2] === 'github' && method === 'POST') {
       // The person's click only: an agent posts in public in their name.
-      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person takes a report to GitHub.' });
+      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person takes a report to GitHub. Put your issue text on a card for them instead: POST /api/bug-reports/offer with {"task": "self", "kind": "bug" or "idea", "title", "text"}; their Send there is the approval.' });
       const body = await readBody(req, BODY);
       const input = inputOf(ctx, body);
       if ('error' in input) return json(res, input.status, { error: input.error });

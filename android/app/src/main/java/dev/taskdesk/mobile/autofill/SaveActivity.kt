@@ -45,7 +45,9 @@ import androidx.credentials.CreatePasswordRequest
 import androidx.credentials.CreatePasswordResponse
 import androidx.credentials.exceptions.CreateCredentialCancellationException
 import androidx.credentials.provider.PendingIntentHandler
+import dev.taskdesk.mobile.I18n
 import dev.taskdesk.mobile.secure.Auth
+import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.secure.Cancelled
 import dev.taskdesk.mobile.ui.LocalPalette
 import dev.taskdesk.mobile.ui.TaskdeskTheme
@@ -97,6 +99,8 @@ class SaveActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Runs outside MainActivity (autofill, Credential Manager): the language is loaded by TaskdeskApp, this only covers a miss.
+        if (I18n.german.isEmpty()) I18n.init(this)
         window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
         Auth.attach(this)
         Passwords.load(this)
@@ -126,7 +130,7 @@ class SaveActivity : ComponentActivity() {
     private fun cancel() {
         if (mode == CREDENTIAL && Build.VERSION.SDK_INT >= 34) {
             val r = Intent()
-            PendingIntentHandler.setCreateCredentialException(r, CreateCredentialCancellationException("Cancelled."))
+            PendingIntentHandler.setCreateCredentialException(r, CreateCredentialCancellationException("Cancelled."))  // i18n-ignore: to the calling app
             setResult(RESULT_CANCELED, r)
         } else setResult(RESULT_CANCELED)
         finish()
@@ -142,22 +146,22 @@ class SaveActivity : ComponentActivity() {
 
     /** The approval, then the sealed save. A vault this phone opens is checked for the same login first. */
     private suspend fun save(v: PwVault, title: String, url: String?, username: String) {
-        val list = Passwords.list.value ?: throw IllegalStateException("The vaults are not loaded yet.")
-        val what = "Save ${title.ifBlank { username }.ifBlank { "this login" }}"
+        val list = Passwords.list.value ?: throw IllegalStateException(tr("The vaults are not loaded yet."))
+        val what = tr("Save {what}", "what" to title.ifBlank { username }.ifBlank { tr("this login") })
         var existing: PwItem? = null
         if (v.keep != null) {
-            val key = Passwords.unlock(listOf(v.slug), what, "to ${v.name}", holdMs = 0).getValue(v.slug)
+            val key = Passwords.unlock(listOf(v.slug), what, tr("to {vault}", "vault" to v.name), holdMs = 0).getValue(v.slug)
             val items = Passwords.items.value[v.slug]?.items.orEmpty()
             existing = PwSave.existing(items, pkg, domain, username) { it.fields["username"]?.let { s -> runCatching { PwKeys.openField(key, v.publicKey, it.id, "username", s) }.getOrNull() } }
             val same = existing?.fields?.get("password")?.let { s -> runCatching { PwKeys.openField(key, v.publicKey, existing!!.id, "password", s) }.getOrNull() }
-            if (same == password) return done("Already saved in ${v.name}")
-        } else Auth.confirm(what, "to ${v.name}")
+            if (same == password) return done(tr("Already saved in {vault}", "vault" to v.name))
+        } else Auth.confirm(what, tr("to {vault}", "vault" to v.name))
         val body = PwSave.body(list.person, v, title, url, username, password, existing)
         val waits = Passwords.sendSave(this, Passwords.api(this), body)
         done(when {
-            waits -> "Saved on this phone. It goes to ${v.name} when your Taskdesk answers."
-            existing != null -> "Password changed in ${v.name}"
-            else -> "Saved to ${v.name}"
+            waits -> tr("Saved on this phone. It goes to {vault} when your Taskdesk answers.", "vault" to v.name)
+            existing != null -> tr("Password changed in {vault}", "vault" to v.name)
+            else -> tr("Saved to {vault}", "vault" to v.name)
         })
     }
 
@@ -184,22 +188,22 @@ class SaveActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().background(p.bg).safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Save to Taskdesk", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
-                    Text("A login for $target", style = MaterialTheme.typography.bodyMedium, color = p.inkMuted)
+                    Text(tr("Save to Taskdesk"), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
+                    Text(tr("A login for {target}", "target" to target), style = MaterialTheme.typography.bodyMedium, color = p.inkMuted)
                 }
-                TextButton(onClick = ::cancel) { Text("Not now") }
+                TextButton(onClick = ::cancel) { Text(tr("Not now")) }
             }
             error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodyMedium) }
-            if (!Passwords.usable()) { Text("Open Taskdesk › Settings › Protected and set up website logins first.", color = p.inkMuted); return@Column }
-            if (vaults.isEmpty()) { Text("No Taskdesk vaults on this phone yet. Open Taskdesk › Settings › Protected once while your server is reachable.", color = p.inkMuted); return@Column }
-            OutlinedTextField(title, { title = it }, singleLine = true, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
+            if (!Passwords.usable()) { Text(tr("Open Taskdesk › Settings › Protected and set up website logins first."), color = p.inkMuted); return@Column }
+            if (vaults.isEmpty()) { Text(tr("No Taskdesk vaults on this phone yet. Open Taskdesk › Settings › Protected once while your server is reachable."), color = p.inkMuted); return@Column }
+            OutlinedTextField(title, { title = it }, singleLine = true, label = { Text(tr("Title")) }, modifier = Modifier.fillMaxWidth())
             // An app's address is fixed (it is how the fill finds the app again); a page's can be corrected.
-            OutlinedTextField(url, { url = it }, singleLine = true, enabled = !appUrl, label = { Text(if (appUrl) "App" else "Website") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(username, { username = it }, singleLine = true, label = { Text("Username") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(password, {}, readOnly = true, singleLine = true, label = { Text("Password") },
+            OutlinedTextField(url, { url = it }, singleLine = true, enabled = !appUrl, label = { Text(if (appUrl) tr("App") else tr("Website")) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(username, { username = it }, singleLine = true, label = { Text(tr("Username")) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(password, {}, readOnly = true, singleLine = true, label = { Text(tr("Password")) },
                 visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = { TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") } }, modifier = Modifier.fillMaxWidth())
-            Text("Vault", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                trailingIcon = { TextButton(onClick = { show = !show }) { Text(if (show) tr("Hide") else tr("Show")) } }, modifier = Modifier.fillMaxWidth())
+            Text(tr("Vault"), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
             vaults.forEach { v ->
                 Row(Modifier.fillMaxWidth().clickable { chosen = v.slug }, verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = v.slug == chosen, onClick = { chosen = v.slug })
@@ -209,7 +213,7 @@ class SaveActivity : ComponentActivity() {
                     }
                 }
             }
-            if (vault != null && vault.keep == null) Text("This vault does not open on this phone, so the login is added as a new one even if the vault has it already.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            if (vault != null && vault.keep == null) Text(tr("This vault does not open on this phone, so the login is added as a new one even if the vault has it already."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             if (busy) CircularProgressIndicator(Modifier.size(28.dp))
             else Button(enabled = vault != null, onClick = {
                 val v = vault ?: return@Button
@@ -217,9 +221,9 @@ class SaveActivity : ComponentActivity() {
                 scope.launch {
                     try { save(v, title, url.trim().ifEmpty { null }, username) }
                     catch (_: Cancelled) { busy = false }
-                    catch (e: Exception) { error = e.message ?: "Failed."; busy = false }
+                    catch (e: Exception) { error = e.message ?: tr("Failed."); busy = false }
                 }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
+            }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save")) }
         }
     }
 }

@@ -122,7 +122,7 @@ struct VoiceMicButton: View {
         }
         .buttonStyle(.plain)
         .onAppear { press.prepare(); Dictation.prewarm() }
-        .accessibilityLabel(recording ? (send != nil ? "Send voice message" : "Stop recording") : "Record a voice reply")
+        .accessibilityLabel(recording ? (send != nil ? tr("Send voice message") : tr("Stop recording")) : tr("Record a voice reply"))
     }
 }
 
@@ -239,7 +239,7 @@ struct VoiceRecordingBar: View {
                 Image(systemName: "trash").font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.danger)
                     .frame(width: 34, height: 34)
             }
-            .accessibilityLabel("Delete recording")
+            .accessibilityLabel(tr("Delete recording"))
             RecordClock(started: voice.started)
             LiveWaveform(live: voice.live)
             if let edit {
@@ -252,8 +252,8 @@ struct VoiceRecordingBar: View {
                         .background(Palette.surfaceHover, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Edit as text")
-                .accessibilityHint("Stops the recording and puts the text into the box, to edit before sending")
+                .accessibilityLabel(tr("Edit as text"))
+                .accessibilityHint(tr("Stops the recording and puts the text into the box, to edit before sending"))
             }
         }
         .frame(height: Composer.row)
@@ -272,7 +272,7 @@ private struct SlideToCancel: View {
         HStack(spacing: 4) {
             Image(systemName: "chevron.left").font(.system(size: 12, weight: .bold))
                 .offset(x: shimmer ? -3 : 1)
-            Text("Slide to cancel").font(.subheadline)
+            Text(tr("Slide to cancel")).font(.subheadline)
         }
         .foregroundStyle(Palette.inkFaint)
         .opacity(Double(1) - Double(live.cancelProgress) * 0.8) // spelled out: Xcode 16.4 finds the plain form ambiguous
@@ -378,10 +378,10 @@ struct VoiceBubble: View {
                 VoiceTranscribing()
             case "empty":
                 if !text.isEmpty { words(text) }
-                note("Nothing heard", icon: "speaker.slash")
+                note(tr("Nothing heard"), icon: "speaker.slash")
             case "failed":
                 if !text.isEmpty { words(text) }
-                note("Could not transcribe. The agent got the recording.", icon: "exclamationmark.triangle")
+                note(tr("Could not transcribe. The agent got the recording."), icon: "exclamationmark.triangle")
             default:
                 words(text.isEmpty ? voice.text ?? "" : text)
             }
@@ -415,7 +415,7 @@ struct VoiceBubble: View {
                         .contentShape(Circle().inset(by: -8))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(mine && player.playing ? "Pause the voice message" : "Play the voice message, \(Self.clock(voice.seconds))")
+                    .accessibilityLabel(mine && player.playing ? tr("Pause the voice message") : tr("Play the voice message, {time}", ["time": Self.clock(voice.seconds)]))
                 } else {
                     Image(systemName: "waveform")
                         .font(.system(size: 10, weight: .bold))
@@ -424,7 +424,7 @@ struct VoiceBubble: View {
                         .frame(width: 20, height: 20)
                         .background(Palette.info.opacity(0.14), in: Circle())
                 }
-                Text("Voice message").font(.caption.weight(.semibold)).foregroundStyle(Palette.info)
+                Text(tr("Voice message")).font(.caption.weight(.semibold)).foregroundStyle(Palette.info)
                 Spacer(minLength: 10)
                 if voice.seconds > 0 {
                     Text(Self.clock(mine && (player.playing || player.time > 0) ? player.time : voice.seconds, min: mine ? 0 : 1))
@@ -506,7 +506,7 @@ final class VoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         current = id
         error = nil
         if let data = cache[id] { play(data); return }
-        guard let api else { error = "Not connected."; return }
+        guard let api else { error = tr("Not connected."); return }
         loading = true
         Task {
             do {
@@ -518,7 +518,7 @@ final class VoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
             } catch {
                 guard current == id else { return }
                 loading = false
-                self.error = "Could not load the recording."
+                self.error = tr("Could not load the recording.")
             }
         }
     }
@@ -532,7 +532,7 @@ final class VoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
             time = 0
             start(p)
         } catch {
-            self.error = "Could not play the recording."
+            self.error = tr("Could not play the recording.")
         }
     }
 
@@ -582,7 +582,7 @@ private struct VoiceTranscribing: View {
     @State private var sweep: CGFloat = 0
 
     var body: some View {
-        let label = Text("Transcribing…").font(.callout)
+        let label = Text(tr("Transcribing…")).font(.callout)
         label.foregroundStyle(Palette.inkFaint)
             .overlay {
                 GeometryReader { g in
@@ -593,7 +593,7 @@ private struct VoiceTranscribing: View {
                 .mask(label)
             }
             .onAppear { withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { sweep = 1 } }
-            .accessibilityLabel("Transcribing")
+            .accessibilityLabel(tr("Transcribing"))
     }
 }
 
@@ -605,21 +605,21 @@ struct VoiceNotSent: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            Label("Not sent", systemImage: "exclamationmark.circle.fill").font(.caption.weight(.semibold)).foregroundStyle(Palette.danger)
+            Label(tr("Not sent"), systemImage: "exclamationmark.circle.fill").font(.caption.weight(.semibold)).foregroundStyle(Palette.danger)
             Text(message).font(.caption2).foregroundStyle(Palette.inkFaint).lineLimit(2).multilineTextAlignment(.trailing)
             HStack(spacing: 6) {
                 if let discard {
-                    Button("Delete", action: discard)
+                    Button(tr("Delete"), action: discard)
                         .font(.caption).foregroundStyle(Palette.inkMuted)
                         .padding(.horizontal, 8).padding(.vertical, 5)
-                        .accessibilityHint("Deletes the recording")
+                        .accessibilityHint(tr("Deletes the recording"))
                 }
                 if let retry {
-                    Button(action: retry) { Label("Retry", systemImage: "arrow.clockwise") }
+                    Button(action: retry) { Label(tr("Retry"), systemImage: "arrow.clockwise") }
                         .font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
                         .padding(.horizontal, 10).padding(.vertical, 5)
                         .background(Palette.surfaceStrong, in: Capsule())
-                        .accessibilityHint("Sends the voice message again")
+                        .accessibilityHint(tr("Sends the voice message again"))
                 }
             }
             .buttonStyle(.plain)

@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -88,8 +89,8 @@ fun NewTaskScreen(
         containerColor = p.bg,
         topBar = {
             TopAppBar(
-                title = { Text("New task", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                title = { Text(tr("New task"), fontWeight = FontWeight.SemiBold) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
@@ -100,11 +101,11 @@ fun NewTaskScreen(
                 val secs = o.seconds.toInt()
                 Row(Modifier.fillMaxWidth().background(p.surface, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                        Text("Voice task · ${secs / 60}:${"%02d".format(secs % 60)}", color = p.ink)
-                        Text("Not sent: ${o.failed}", style = MaterialTheme.typography.labelSmall, color = p.danger, maxLines = 2)
+                        Text(tr("Voice task · {time}", "time" to "${secs / 60}:${"%02d".format(secs % 60)}"), color = p.ink)
+                        Text(tr("Not sent: {error}", "error" to o.failed), style = MaterialTheme.typography.labelSmall, color = p.danger, maxLines = 2)
                     }
-                    androidx.compose.material3.TextButton(onClick = { dev.taskdesk.mobile.VoiceOutbox.retry(ctx, o.id) { err -> if (err == null) onOpenTask(o.taskId) } }, enabled = !offline) { Text("Send") }
-                    androidx.compose.material3.TextButton(onClick = { dev.taskdesk.mobile.VoiceOutbox.discard(o.id) }) { Text("Delete") }
+                    androidx.compose.material3.TextButton(onClick = { dev.taskdesk.mobile.VoiceOutbox.retry(ctx, o.id) { err -> if (err == null) onOpenTask(o.taskId) } }, enabled = !offline) { Text(tr("Send")) }
+                    androidx.compose.material3.TextButton(onClick = { dev.taskdesk.mobile.VoiceOutbox.discard(o.id) }) { Text(tr("Delete")) }
                 }
             }
             val r = rec.recorder
@@ -116,7 +117,7 @@ fun NewTaskScreen(
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
-                    label = { Text("What should the agent do?") },
+                    label = { Text(tr("What should the agent do?")) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -128,10 +129,10 @@ fun NewTaskScreen(
             if (incognitoOn) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("Incognito")
+                        Text(tr("Incognito"))
                         Text(
-                            if (incognito) "The agent runs in an empty box. It knows nothing of you, your files, memory or connectors, and nothing of the server."
-                            else "An agent that knows nothing of you.",
+                            if (incognito) tr("The agent runs in an empty box. It knows nothing of you, your files, memory or connectors, and nothing of the server.")
+                            else tr("An agent that knows nothing of you."),
                             style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
                         )
                     }
@@ -139,15 +140,15 @@ fun NewTaskScreen(
                 }
             }
             if (!(incognito && incognitoOn)) {
-                Picker("Folder", listOf(NewTask.AUTO to "Automatic") + sorted.map { it.path to it.name.ifBlank { it.path } }, cwd) { cwd = it }
-                if (cwd == NewTask.AUTO) Text("Taskdesk picks the folder from the task, or makes a new one.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-                if (places.isNotEmpty()) Picker("Runs on", places.map { it.id to it.name }, place ?: "") { place = it }
-                Picker("Model", modelChoices(models, providerNames), model) { model = it }
+                Picker(tr("Folder"), listOf(NewTask.AUTO to tr("Automatic")) + sorted.map { it.path to it.name.ifBlank { it.path } }, cwd) { cwd = it }
+                if (cwd == NewTask.AUTO) Text(tr("Taskdesk picks the folder from the task, or makes a new one."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                if (places.isNotEmpty()) Picker(tr("Runs on"), places.map { it.id to it.name }, place ?: "") { place = it }
+                Picker(tr("Model"), modelChoices(models, providerNames), model) { model = it }
             }
-            if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
+            if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
             if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall)
             Button(onClick = { onStart(NewTask(prompt, cwd, place, model, files, null, incognito && incognitoOn)) }, enabled = (prompt.isNotBlank() || files.isNotEmpty()) && cwd.isNotBlank() && !sending && !offline, modifier = Modifier.fillMaxWidth()) {
-                Text(if (sending) "Starting…" else "Start")
+                Text(if (sending) tr("Starting…") else tr("Start##verb"))
             }
         }
     }
@@ -163,7 +164,7 @@ data class NewTask(val prompt: String, val cwd: String, val place: String?, val 
 
 /** The model picker's rows: the default, Automatic, then every model as "Provider · Model". */
 fun modelChoices(models: List<Model>, names: Map<String, String> = emptyMap()): List<Pair<String, String>> =
-    listOf("" to "Default", "auto" to "Automatic") + models.map { (it.provider + "\u0000" + it.id) to "${names[it.provider] ?: it.provider} · ${it.label.ifBlank { it.id }}" }
+    listOf("" to tr("Default"), "auto" to tr("Automatic")) + models.map { (it.provider + "\u0000" + it.id) to "${names[it.provider] ?: it.provider} · ${it.label.ifBlank { it.id }}" }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

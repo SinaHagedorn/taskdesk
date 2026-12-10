@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DEFAULT_SENSITIVE, droppedSites, IDLE_WIPE_MS, loadSensitive, normPattern, planWipe, saveSensitive, sensitiveSiteOf, sensitiveSiteOfUrl, wipeLog, wipeOffline } from './sensitive.ts';
+import { CARD_HOLD_MS, cardHolds, DEFAULT_SENSITIVE, droppedSites, IDLE_WIPE_MS, loadSensitive, normPattern, planWipe, saveSensitive, sensitiveSiteOf, sensitiveSiteOfUrl, SIGNIN_HOLD_MS, SiteTrail, wipeLog, wipeOffline } from './sensitive.ts';
 import type { Cookie } from './sitefilter.ts';
 
 const S = DEFAULT_SENSITIVE;
@@ -133,4 +133,86 @@ test('droppedSites: the sites a new list leaves out, normalised', () => {
   assert.deepEqual(droppedSites(['stripe.com', 'cloudflare.com'], ['https://Stripe.com/', 'cloudflare.com', 'example.com']), []);
   assert.deepEqual(droppedSites(['stripe.com', 'cloudflare.com'], ['cloudflare.com']), ['stripe.com']);
   assert.deepEqual(droppedSites(['stripe.com'], []), ['stripe.com']);
+});
+
+// The real cause (a shared server, 10.12.2026): "Sign in with Google" on dashboard.stripe.com takes the tab to
+// accounts.google.com for a moment. Another task of the same person ended its turn then, the turn-end wipe saw no tab
+// on stripe.com and deleted Stripe's half-done sign-in (its state cookies), so the sign-in came back failed.
+test('a sign-in that leaves the site for its identity provider keeps the site (another task ends its turn meanwhile)', () => {
+  const trail = new SiteTrail();
+  const t0 = 1_000_000;
+  trail.visit('tab1', 'https://dashboard.stripe.com/login', S, t0);
+  trail.visit('tab1', 'https://accounts.google.com/v3/signin/identifier', S, t0 + 2_000);
+  const cookies = [ck('.stripe.com', '__stripe_mid'), ck('dashboard.stripe.com', 'login_state')];
+  const tabs = ['https://accounts.google.com/v3/signin/identifier'];
+  const plan = planWipe({ cookies, tabs, held: trail.held(t0 + 5_000), sites: S, reason: 'turn', now: t0 + 5_000, noTabSince: new Map() });
+  assert.deepEqual(plan.wipe, [], 'Stripe stays while its sign-in is at Google');
+  assert.deepEqual(plan.open, ['stripe.com']);
+  // Without the hold (the old rule) it was wiped.
+  assert.deepEqual(planWipe({ cookies, tabs, sites: S, reason: 'turn', now: t0 + 5_000, noTabSince: new Map() }).wipe.map((w) => w.site), ['stripe.com']);
+  // The hold ends: back on the site (then the open tab keeps it), the tab closed, or SIGNIN_HOLD_MS after it left.
+  assert.deepEqual(trail.held(t0 + 2_000 + SIGNIN_HOLD_MS), []);
+  trail.visit('tab1', 'https://dashboard.stripe.com/', S, t0 + 6_000);
+  assert.deepEqual(trail.held(t0 + 7_000), ['stripe.com']);
+  trail.close('tab1');
+  assert.deepEqual(trail.held(t0 + 7_000), []);
+});
+
+test('a tab that never was on the site holds nothing; a tab that moved from one sensitive site to another holds the new one', () => {
+  const trail = new SiteTrail();
+  trail.visit('a', 'https://accounts.google.com/', S, 1);
+  trail.visit('b', 'https://example.com/', S, 1);
+  assert.deepEqual(trail.held(2), []);
+  trail.visit('c', 'https://dash.cloudflare.com/', S, 1);
+  trail.visit('c', 'https://dashboard.stripe.com/', S, 2);
+  trail.visit('c', 'https://mail.google.com/', S, 3);
+  assert.deepEqual(trail.held(4), ['stripe.com']);
+});
+
+test('a card that asks the person to sign in to a sensitive site holds it until the card is answered', () => {
+  const cookies = [ck('.stripe.com', 'session')];
+  const now = 5_000_000;
+  const cards = [{ url: 'https://dashboard.stripe.com/login', at: now - 60_000, open: true }];
+  // The person has not opened the tab yet, or is on Google's page: no tab on stripe.com.
+  const plan = planWipe({ cookies, tabs: [], held: cardHolds(cards, S, now), sites: S, reason: 'turn', now, noTabSince: new Map() });
+  assert.deepEqual(plan.wipe, []);
+  // An old card (left open for hours) holds nothing.
+  assert.deepEqual(cardHolds([{ url: 'https://dashboard.stripe.com/login', at: now - CARD_HOLD_MS - 1, open: true }], S, now), []);
+  // A card for a site not on the list holds nothing.
+  assert.deepEqual(cardHolds([{ url: 'https://github.com/login', at: now, open: true }], S, now), []);
+});
+
+test('the timer: a held site is not wiped, but its 30 minutes without a tab keep running', () => {
+  const since = new Map<string, number>([['stripe.com', 0]]);
+  const plan = planWipe({ cookies: [ck('.stripe.com')], tabs: [], held: ['stripe.com'], sites: S, reason: 'timer', now: IDLE_WIPE_MS * 2, noTabSince: since });
+  assert.deepEqual(plan.wipe, []);
+  assert.equal(since.get('stripe.com'), 0, 'the hold does not restart the 30 minutes');
+  // Once the hold ends, the timer wipes at once (the 30 minutes are long up).
+  assert.deepEqual(planWipe({ cookies: [ck('.stripe.com')], tabs: [], sites: S, reason: 'timer', now: IDLE_WIPE_MS * 2 + 1, noTabSince: since }).wipe.map((w) => w.site), ['stripe.com']);
+  // A held site first seen now starts its 30 minutes now.
+  const fresh = new Map<string, number>();
+  planWipe({ cookies: [ck('.stripe.com')], tabs: [], held: ['stripe.com'], sites: S, reason: 'turn', now: 42, noTabSince: fresh });
+  assert.equal(fresh.get('stripe.com'), 42);
+});
+
+test("a new sign-in card does not renew the hold: 2 h from the first card for the site, of any task", () => {
+  const H = 60 * 60_000;
+  const url = 'https://dashboard.stripe.com/login';
+  // A fresh card every 90 minutes (any task: a side chat or a new task too): only the newest is open.
+  const renew = [
+    { url, at: 0, open: false },
+    { url: 'https://dashboard.stripe.com/login?again=1', at: 1.5 * H, open: false },
+    { url, at: 3 * H, open: true },
+  ];
+  assert.deepEqual(cardHolds(renew, S, 3 * H + 60_000), [], 'the run started 3 h ago: no hold');
+  assert.deepEqual(cardHolds([{ url, at: 0, open: false }, { url, at: 1.5 * H, open: true }], S, 1.5 * H + 60_000), ['stripe.com'], 'inside the first 2 h it holds');
+  // Back to back: a card just after the hold ended starts no new hold before the 2 h cool-down.
+  assert.deepEqual(cardHolds([{ url, at: 0, open: false }, { url, at: 2 * H + 1, open: true }], S, 2 * H + 60_000), []);
+  assert.deepEqual(cardHolds([{ url, at: 0, open: false }, { url, at: 3.9 * H, open: true }], S, 3.9 * H + 60_000), []);
+  // After the hold and the cool-down, a new card holds again.
+  assert.deepEqual(cardHolds([{ url, at: 0, open: false }, { url, at: 4 * H, open: true }], S, 4 * H + 60_000), ['stripe.com']);
+  // Another site's card is its own run.
+  assert.deepEqual(cardHolds([{ url: 'https://cloud.digitalocean.com/login', at: 0, open: false }, { url, at: 1.9 * H, open: true }], S, 2 * H), ['stripe.com']);
+  // Closed or answered cards alone hold nothing.
+  assert.deepEqual(cardHolds([{ url, at: 0, open: false }], S, 60_000), []);
 });

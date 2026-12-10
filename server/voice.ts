@@ -131,7 +131,7 @@ export function voiceResult(id: string): Promise<VoiceResult> {
         break;
       } catch (e) {
         r = { state: 'failed', text: '', error: (e as Error).message.slice(0, 200) };
-        await new Promise((ok) => setTimeout(ok, 1500 * (attempt + 1)));
+        if (attempt < 2) await new Promise((ok) => setTimeout(ok, 1500 * (attempt + 1)));
       }
     }
     fs.writeFileSync(metaPath(id), JSON.stringify({ ...(readSaved(id) ?? s), ...r }));
@@ -139,6 +139,27 @@ export function voiceResult(id: string): Promise<VoiceResult> {
   })();
   results.set(id, p);
   return p;
+}
+
+/** "Transcribe again" (the chat's failed voice bubble): forgets a failed or empty result so the next voiceResult
+ *  transcribes the saved recording once more. False when there is nothing to do: no recording, not finished yet
+ *  (a second click while it runs) or already transcribed. */
+export function retryVoice(id: string): boolean {
+  if (!isId(id) || !fs.existsSync(wavPath(id))) return false;
+  const s = readSaved(id);
+  if (!s || (s.state !== 'failed' && s.state !== 'empty')) return false;
+  const { state: _state, text: _text, error: _error, ...rest } = s;
+  fs.writeFileSync(metaPath(id), JSON.stringify(rest));
+  results.delete(id);
+  return true;
+}
+
+/** What the agent reads when "Transcribe again" worked. `told`: it already read this message (the note that the
+ *  transcription failed, or the typed part), so it gets the transcript as a follow-up. */
+export function retriedForAgent(typed: string, r: VoiceResult, id: string, told: boolean): string {
+  if (r.state !== 'done') return '';
+  if (!told) return voiceForAgent(typed, r, id);
+  return `[Taskdesk: the voice message whose transcription failed was transcribed again. It says:]\n\n${r.text.trim()}\n\n[Transcribed automatically; a word may be misheard.]`;
 }
 
 let runner = defaultRun;

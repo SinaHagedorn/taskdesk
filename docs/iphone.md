@@ -96,8 +96,10 @@ The web UI and the Mac app can notify you too (⌘K → "Notifications in this b
   them the app offers no protected accounts; everything else works.
 - **Website logins from 1Password** with Face ID approvals: docs/logins.md.
 - **SMS codes** an agent may fill: a Shortcuts automation on the iPhone, docs/logins.md "SMS codes".
-- **Share to Taskdesk:** the share sheet of any app (Safari, Photos, Files, Mail) has Taskdesk; it opens New task with
-  the shared text, links and files attached, like the Android app's share target. The share extension
+- **Share to Taskdesk:** the share sheet of any app (Safari, Photos, Files, Mail) has Taskdesk; it opens "Share to…",
+  like WhatsApp's chat picker: New task, or one of your tasks (with a search). New task opens with the shared text,
+  links and files attached; a task opens its chat with the files attached and the text in the reply box, so you write
+  your message there. The Android app's share target does the same (the list rule is `web/sharetargets.ts`). The share extension
   (`ios/TaskdeskShare`) hands them to the app through an App Group (`group.<bundle id>`, `ios/Taskdesk/ShareInbox.swift`),
   which the signed builds (TestFlight, `pnpm mobile:install` with push) register by themselves; a build without
   entitlements has no share target.

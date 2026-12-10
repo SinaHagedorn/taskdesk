@@ -32,6 +32,15 @@ test('saving a setting keeps the account order of the same file', () => {
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'people', 'ana', 'settings.json'), 'utf8')).onlyMine, true);
 });
 
+test('saving a setting tells that person\'s open windows to read them again', async () => {
+  const { onChange } = await import('./store.ts');
+  const seen: unknown[] = [];
+  const off = onChange((m) => seen.push(m));
+  settings.saveSettings({ onlyMine: false }, 'ana');
+  off();
+  assert.deepEqual(seen.filter((m) => (m as { type?: string }).type === 'settings'), [{ type: 'settings', person: 'ana' }]);
+});
+
 test('language defaults to en and saves per person', () => {
   assert.equal(settings.getSettings('ana').language, 'en');
   settings.saveSettings({ language: 'de' }, 'ana');

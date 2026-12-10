@@ -84,7 +84,7 @@ object VoiceOutbox {
      */
     fun restored(list: List<Item>, hasFile: (Item) -> Boolean): List<Item> =
         list.filterNot { it.sent }
-            .map { if (it.failed == null) it.copy(failed = "the app closed before it went out.") else it }
+            .map { if (it.failed == null) it.copy(failed = tr("the app closed before it went out.")) else it }
             .filter { hasFile(it) || it.voiceId != null }
 
     /** The items whose messages the chat from Taskdesk shows by now (a user event with the same voice id). Pure, tested. */
@@ -106,7 +106,7 @@ object VoiceOutbox {
         val d = dir ?: return
         val id = java.util.UUID.randomUUID().toString()
         val name = "voice-$id.wav"
-        runCatching { File(d, name).writeBytes(wav) }.onFailure { done("The recording could not be saved."); return }
+        runCatching { File(d, name).writeBytes(wav) }.onFailure { done(tr("The recording could not be saved.")); return }
         update { it + Item(id, taskId, name, typed, askId, seconds(wav), System.currentTimeMillis(), newTask = newTask) }
         scope.launch { run(ctx, id, done) }
     }
@@ -139,7 +139,7 @@ object VoiceOutbox {
 
     private suspend fun run(ctx: Context, id: String, done: (String?) -> Unit) {
         val pairing = Pairing.load(ctx)
-        if (pairing == null) { fail(id, "Not connected.", done); return }
+        if (pairing == null) { fail(id, tr("Not connected."), done); return }
         val first = items.value.firstOrNull { it.id == id } ?: return
         try {
             SendOrder.run(first.taskId) { deliver(Api(pairing), id) }
@@ -153,7 +153,7 @@ object VoiceOutbox {
             scope.launch { delay(30_000); update { l -> l.filterNot { x -> x.id == id && x.sent } } }
         } catch (e: Exception) {
             if (e !is ApiException) Log.w("taskdesk", "Voice message not sent", e)
-            fail(id, e.message ?: "Not sent.", done)
+            fail(id, e.message ?: tr("Not sent."), done)
         }
     }
 
@@ -162,7 +162,8 @@ object VoiceOutbox {
         var it = items.value.firstOrNull { it.id == id } ?: return
         if (it.voiceId == null) {
             val wav = withContext(Dispatchers.IO) { File(dir, it.file).readBytes() }
-            val up = retrying { api.voice(wav) }
+            // One key per recording: a try whose answer was lost saves it once (server/idempotency.ts).
+            val up = retrying { api.voice(wav, key = "voice:$id") }
             change(id) { i -> i.copy(voiceId = up.id) }
             it = it.copy(voiceId = up.id)
         }

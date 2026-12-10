@@ -1,4 +1,5 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
+import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { pinsAfter } from '../../web/pins.ts';
 import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
@@ -7,23 +8,23 @@ import { cardTodoFields, getTodo } from '../todos.ts';
 import { issueForTask, issueOfCard, startedByAgent } from '../issues.ts';
 import { todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
-import { answerOffer, buildReport, getStored, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
+import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
-import { expandHome, json, jsonCached, jsonGz, readBody, route } from './router.ts';
+import { expandHome, json, jsonCached, jsonCachedBy, jsonGz, readBody, route } from './router.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
-import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, label as modelLabel } from '../providers.ts';
+import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, label as modelLabel } from '../providers.ts';
 import { unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
-import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, tasksFor, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
+import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
 import { openTerminal, plainTail } from '../terminal.ts';
@@ -221,6 +222,8 @@ async function slashData(task: Task, name: SlashOutName): Promise<SlashData> {
 function actionOf(method: string, action: string | undefined, body: Record<string, unknown>): Action | null {
   // A slash command's result in the chat (/context, /status, …): it adds a row to the chat, like a message.
   if (action === 'slash') return 'reply';
+  // "Transcribe again" on a failed voice message: like a reply (the agent gets its text).
+  if (action === 'voice-retry' && method === 'POST') return 'reply';
   // The folder's files and changes (side pane): they live in the owner's home, so the owner's alone, like the terminal.
   if (action === 'files' || action === 'changes' || action === 'file') return 'terminal';
   if (method === 'GET') return action === 'events' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
@@ -257,6 +260,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return 'reply';
     case 'priority': // how the task reaches its person (pinned, pop-up, push): like a reminder
       return 'remind';
+    case 'traits': // the model's options (reasoning, speed, …): like a model change
     case 'context': // the task's context window: like a model change
     case 'compact': // compacting the session: a message into it
     case 'clear': // a new conversation (/clear): like a model change
@@ -463,6 +467,34 @@ function proposeBudget(task: Task, bot: { name: string; face: string; budget: nu
   return `The budget stays $${bot.budget}/month for now: ${ownerName(task)} got a card to approve $${usd}/month. Do not ask again; Taskdesk tells you the answer.`;
 }
 
+/**
+ * The person's pick on an agent's GitHub card (`offerDraft`): Send starts the task that posts exactly the approved text
+ * (with the person's note), Not now drops it. Only the task's owner decides, never an agent: Send posts in public in
+ * their name. The agent learns it from a note on its next turn (the pick itself reaches it as the card's answer).
+ */
+const posting = new Set<string>();
+
+export async function answerDraft(ctx: Ctx, task: Task, card: AskEv, post: boolean, note: string): Promise<{ status: number; body: unknown }> {
+  if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && (task.owner ?? null) !== ctx.person)) return { status: 403, body: { error: 'Only the owner of this task approves what goes to GitHub.' } };
+  const s = getStored(card.report!);
+  const notes = getTask(task.id)?.notes ?? [];
+  if (!post) {
+    if (s && s.status === 'offered') saveStored({ ...s, status: 'declined' });
+    updateTask(task.id, { notes: [...notes, `${ownerName(task)} chose Not now on your GitHub card: nothing was posted. Do not put it up again unless they ask.`] });
+    return { status: 200, body: { ok: true } };
+  }
+  if (!s?.draft) return { status: 410, body: { error: 'This text is gone (older than 7 days). Ask the agent to put it up again.' } };
+  // Taken in the same tick as the check: two Sends at once (web and phone, a double tap) start one task, not two.
+  if (s.status !== 'offered' || posting.has(s.id)) return { status: 409, body: { error: 'This text was already sent.' } };
+  posting.add(s.id);
+  // The note is the person's own text, but it goes into a public issue: masked like the draft.
+  const g = await startGithubReport(ctx, s.report, task, s.id, mask(note)).finally(() => posting.delete(s.id));
+  if ('error' in g) return { status: g.status, body: { error: g.error } };
+  activity(task.id, 'report', 'Taken to GitHub', { ref: refOf(g.task) });
+  updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? notes), `${ownerName(task)} approved your GitHub card with Send. Taskdesk started the task ${g.task} that posts exactly that text${note ? ' with their note' : ''} on GitHub; do not post it yourself.`] });
+  return { status: 200, body: { ok: true, newTaskId: g.task } };
+}
+
 async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string, reportNote = '', client?: unknown): Promise<{ status: number; body: unknown }> {
   const p = card.proposal!;
   const owner = task.owner ?? null;
@@ -500,6 +532,22 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     if (!serverSecurity().installed) return { status: 409, body: { error: 'The security hardening is not set up on this server yet.' } };
     requestSecurity(p.action);
     void send(task.id, `${userName()} approved: ${card.question} It runs now (\`${p.action}\`); wait for \`GET /api/server-security\` to say done and report it in one line.`, 'continue', 'system');
+    return { status: 200, body: { ok: true } };
+  }
+  if (p.kind === 'dictation') {
+    // Installing local speech to text as root: an admin's own click, never an agent.
+    if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
+    if (choice !== 'dictation-yes') {
+      patchEvent(task.id, card.id, { answered: true });
+      void send(task.id, `${userName()} said not now to: ${card.question} Do not ask again unless they bring it up.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
+    const { requestDictation, serverDictation } = await import('../serverdictation.ts');
+    // Without the root side nothing would run: the card stays open (409), so the admin can say yes after the update.
+    if (!serverDictation().installed) return { status: 409, body: { error: 'Installing speech to text from the app is not set up on this server yet. It comes with the next update.' } };
+    requestDictation();
+    patchEvent(task.id, card.id, { answered: true });
+    void send(task.id, `${userName()} approved: ${card.question} It runs now; wait for \`GET /api/server-dictation\` to say done (or failed) and report it in one line.`, 'continue', 'system');
     return { status: 200, body: { ok: true } };
   }
   if (p.kind === 'budget') {
@@ -654,6 +702,20 @@ function repeatOf(v: unknown): { cron: string; about?: string } | { error: strin
 /** The tasks a request may list: an agent's those it may read, a person's their own and their team's. */
 const listFor = (ctx: Ctx) => (ctx.actor.kind === 'agent' ? listTasks().filter((t) => can(ctx, t, 'read')) : tasksFor(ctx.person));
 
+/** Two sets of picks are the same (key order aside); missing = {}. */
+const sameTraits = (a: Traits | undefined, b: Traits | undefined) => {
+  const x = Object.entries(a ?? {});
+  return x.length === Object.keys(b ?? {}).length && x.every(([k, v]) => b?.[k] === v);
+};
+
+/** The options of the task's model (web/modeloptions.ts): Claude's table for the Claude provider, else what the
+ *  provider lists (Codex's `model/list`); [] when none. */
+async function taskOptions(task: Task): Promise<OptionDescriptor[]> {
+  const p = getProvider(task.provider);
+  if (p.kind === 'claude') return claudeOptions(task.model);
+  return (await providerModels(p, task.owner).catch(() => [])).find((m) => m.id === task.model)?.options ?? [];
+}
+
 export function register(router: Router) {
   // What the agent hears when a Mac command of a card finished (as for a terminal command).
   setMacNotify((taskId, text, mode, askId) => void send(taskId, text, mode, 'system', askId));
@@ -663,8 +725,10 @@ export function register(router: Router) {
       // The list (tasklist.ts): slim, gzipped, with an ETag; `?archived=none` without the archive, which the apps
       // load in pages (below).
       if (method === 'GET') {
-        const all = listFor(ctx);
-        return jsonCached(req, res, listOf(all, url).map(slimTask));
+        // An agent's list depends on what it may read: built each time. A person's is the same for all their windows
+        // until a task changes (store.ts tasksVersion).
+        if (ctx.actor.kind === 'agent') return jsonCached(req, res, listOf(listFor(ctx), url).map(slimTask));
+        return jsonCachedBy(req, res, `web|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(listFor(ctx), url).map(slimTask));
       }
       if (method === 'POST') {
         const body = await readBody(req);
@@ -692,6 +756,9 @@ export function register(router: Router) {
           if (was) return json(res, 200, was);
         }
         if (!prompt && !voice) return json(res, 400, { error: 'Write what the task is.' });
+        // The model's options picked on New task (web/modeloptions.ts), the same check as the `traits` action.
+        const traits = body.traits === undefined || body.traits === null ? undefined : parseTraits(body.traits);
+        if (traits === null) return json(res, 400, { error: 'traits: an object of at most 16 picks, each a string (at most 40 characters) or true/false' });
         // Repeat (New task screen, web/repeat.ts): the task starts now and Taskdesk adds a scheduled job for it in code
         // (addjob.ts, the same rules as the agent's `schedule` tool); no gate, so at most once an hour.
         const repeat = body.repeat === undefined || body.repeat === null ? null : repeatOf(body.repeat);
@@ -707,7 +774,7 @@ export function register(router: Router) {
           const asked = typeof body.id === 'string' ? body.id : undefined;
           const again = asked ? getTask(asked) : undefined;
           if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
-          const task = createTask({ id: asked, prompt, cwd: personHome(me), provider: 'claude', model, incognito: true, ...(autoIncognito ? { route: { pick: 'pending' } as const } : {}), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...origin(ctx) });
+          const task = createTask({ id: asked, prompt, cwd: personHome(me), provider: 'claude', model, traits, incognito: true, ...(autoIncognito ? { route: { pick: 'pending' } as const } : {}), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...origin(ctx) });
           addEvent(task.id, { kind: 'status', text: 'Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server.' });
           if (voice) claimVoice(voice.id, task.id);
           void sendAs(ctx, task.id, prompt, 'continue', undefined, undefined, voice ?? undefined);
@@ -741,7 +808,7 @@ export function register(router: Router) {
         if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
         // The WhatsApp chat (whatsapp.ts) starts its task here too: it is marked, so the agent knows where it writes.
         const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 60) : 'WhatsApp' } as const) : {};
-        const task = createTask({ id: asked, prompt, cwd, provider, model, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: fromTodo.todo.text.slice(0, 90) } : {}), ...channel, ...origin(ctx) });
+        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: fromTodo.todo.text.slice(0, 90) } : {}), ...channel, ...origin(ctx) });
         // A task that runs in a git folder turns Developer on for its person (web/features.ts); off the request's path.
         if (!body.channel) void gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd).then((g) => g.branch && noteGitFolder(task.owner ?? null), () => {});
         if (fromTodo) {
@@ -846,6 +913,13 @@ export function register(router: Router) {
       // A Bot's work list (worklist.ts): its one-off items in the order they show, and its routines.
       if (method === 'GET' && action === 'work') return json(res, 200, { work: sortWork(task.work ?? []), routines: (task.workflow?.jobs ?? []).map((j) => ({ id: j.id, title: j.title ?? null, about: j.about ?? null, cron: j.cron, nextRunAt: j.paused ? null : j.nextRunAt, lastRunAt: j.lastRunAt ?? null, last: j.last ?? null, paused: !!j.paused })) });
       if (method === 'POST') {
+        // A voice message whose transcription failed: transcribe the saved recording again (runner.ts). The person, or
+        // this task's own agent; never another task's agent.
+        if (action === 'voice-retry') {
+          if (byOf(ctx, task.id).foreign) return json(res, 403, { error: 'Only the person or this task\'s agent transcribes its voice messages again.' });
+          const err = retryVoiceMessage(task.id, String(body.event ?? ''));
+          return err ? json(res, 409, { error: err }) : json(res, 200, { ok: true });
+        }
         if (action === 'reply') {
           const picked = String(body.text ?? '').trim();
           const mode = body.mode === 'wait' ? 'wait' : 'continue';
@@ -870,6 +944,16 @@ export function register(router: Router) {
           // A merge or split card (streams.ts): Taskdesk answers it, not the agent. Only its buttons answer it; other
           // text (the iPhone sends the newest open card's id with a typed message) goes to the agent as a message.
           const found = typeof body.askId === 'string' ? getEvents(task.id).find((e): e is AskEv => e.id === body.askId && e.kind === 'ask') : undefined;
+          // An agent's issue text for GitHub (bugreport.ts offerDraft): the person's Send is the approval and Taskdesk
+          // starts the task that posts it; then the pick goes to the agent like any answer to its card.
+          let draftAnswer: unknown;
+          if (found?.report && !found.proposal && /^report-(send|no)$/.test(picked.split('\n\n')[0])) {
+            // A second click (another device, a double tap) or a card already closed: nothing goes to the agent.
+            if (found.answered) return json(res, 409, { error: found.closed ? 'This card is closed.' : 'This card was already answered.' });
+            const r = await answerDraft(ctx, task, found, picked.split('\n\n')[0] === 'report-send', [picked.split('\n\n').slice(1).join('\n\n'), note].filter(Boolean).join('\n\n'));
+            if (r.status >= 400) return json(res, r.status, r.body);
+            draftAnswer = r.body;
+          }
           const card = found?.proposal ? found : undefined;
           if (card && card.options.some((o) => (o.reply ?? o.label) === picked)) {
             if (card.answered) return json(res, 409, { error: 'This card was already answered.' });
@@ -894,7 +978,7 @@ export function register(router: Router) {
             return json(res, 200, { ok: true });
           }
           void sendAs(ctx, task.id, text, mode, typeof body.askId === 'string' && !found?.proposal ? body.askId : undefined);
-          return json(res, 200, { ok: true });
+          return json(res, 200, draftAnswer ?? { ok: true });
         }
         if (action === 'explain') {
           // "Explain" under an option or a next step: the agent explains it in the chat; nothing is picked and
@@ -1063,6 +1147,20 @@ export function register(router: Router) {
           const seen = { ...(task.seen ?? {}), [ctx.person ?? '']: body.unread === true ? -1 : Date.now() };
           updateTask(task.id, { seen });
           return json(res, 200, { ok: true, seen });
+        }
+        if (action === 'traits') {
+          // The whole set of the model's options (web/modeloptions.ts); {} = back to the model's defaults (or the
+          // routing mode's). Applies from the next turn.
+          const traits = parseTraits(body.traits);
+          if (!traits) return json(res, 400, { error: 'traits: an object of at most 16 picks, each a string (at most 40 characters) or true/false' });
+          const want: Traits | undefined = Object.keys(traits).length ? traits : undefined;
+          if (sameTraits(want, task.traits)) return json(res, 200, { ok: true, traits: want ?? null });
+          updateTask(task.id, { traits: want });
+          const options = await taskOptions(task);
+          const detail = triggerDetail(options, want) || 'Default';
+          const when = isRunning(task.id) ? ' from the next message' : '';
+          activity(task.id, 'provider', `Reasoning: ${detail}${when}`, { by: byOf(ctx, task.id) });
+          return json(res, 200, { ok: true, traits: want ?? null });
         }
         if (action === 'context') {
           // `full`: the model's whole 1M window for this task; `default` (or anything else): back to 400k.
@@ -1518,7 +1616,7 @@ export function register(router: Router) {
  * in the Taskdesk repo by its contribution guide and, when it can, a pull request with the fix. The report is the
  * masked one, without the screenshot (an issue cannot take it from here). `storedId`: an offered report, now marked.
  */
-export async function startGithubReport(ctx: Ctx, report: Report, from?: Task | null, storedId?: string): Promise<{ task: string } | { error: string; status: number }> {
+export async function startGithubReport(ctx: Ctx, report: Report, from?: Task | null, storedId?: string, note = ''): Promise<{ task: string } | { error: string; status: number }> {
   const owner = from?.owner ?? ctx.person ?? undefined;
   const me = owner ? getPerson(owner) : undefined;
   const home = me ? personHome(me) : os.homedir();
@@ -1527,12 +1625,14 @@ export async function startGithubReport(ctx: Ctx, report: Report, from?: Task | 
   if (model === null) return { error: `Pick a model for ${getProvider(want).name} first.`, status: 400 };
   const { screenshot: _shot, ...rest } = previewOf(report) as Report;
   const json = JSON.stringify(rest, null, 2);
-  const prompt = githubReportPrompt({ n: userName(owner ?? null) || 'The person', repo: reportRepo(), kind: report.kind, note: report.text ?? '', report: json.length > 20_000 ? `${json.slice(0, 20_000)}\n…` : json, fromTask: from?.id });
-  const title = `${report.kind === 'idea' ? 'Idea' : 'Bug'} on GitHub: ${(report.text || report.summary || 'Taskdesk error').split('\n')[0].slice(0, 60)}`;
+  const stored = storedId ? getStored(storedId) : null;
+  // An approved draft (offerDraft): the agent posts exactly that text; `note` is the person's addition at Send.
+  const draft = stored?.draft;
+  const prompt = githubReportPrompt({ n: userName(owner ?? null) || 'The person', repo: reportRepo(), kind: report.kind, note: draft ? note : (report.text ?? ''), report: json.length > 20_000 ? `${json.slice(0, 20_000)}\n…` : json, fromTask: from?.id, ...(draft ? { approved: draft } : {}) });
+  const title = `${report.kind === 'idea' ? 'Idea' : 'Bug'} on GitHub: ${(draft?.title || report.text || report.summary || 'Taskdesk error').split('\n')[0].slice(0, 60)}`;
   const next = createTask({ prompt, cwd: projectsRoot(home), provider: want, model, title, ...(from ? { parentTaskId: from.id } : {}), ...origin(ctx, owner) });
   void sendAs(ctx, next.id, prompt, 'continue');
   if (from) activity(next.id, 'report', 'Started from', { ref: refOf(from.id) });
-  const stored = storedId ? getStored(storedId) : null;
   saveStored(stored ? { ...stored, report: { ...stored.report, text: report.text }, status: 'github', githubTask: next.id } : { id: report.report_id, person: owner ?? null, task: from?.id, status: 'github', at: Date.now(), tries: 0, report, githubTask: next.id });
   return { task: next.id };
 }

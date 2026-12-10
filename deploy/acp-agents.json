@@ -1,0 +1,77 @@
+{
+  "comment": "Pinned ACP agents for scripts/install-acp-agent.sh (server only, Linux). Copied from the public ACP registry (https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json); each version was out for at least 3 days on `checked` (supply chain rule, CLAUDE.md). binary: one archive per Linux target with its sha256 (the registry's, GitHub's asset digest, or our own when the registry has none). npm: exact versions, installed with npm i --prefix --ignore-scripts --before=<checked>; `integrity` is the registry's own for the top package. An entry without a pin for a target is not installable there (install-acp-agent.sh refuses). server/acpagents.test.ts checks this file against the agent table and the run-as wrapper.",
+  "checked": "2026-12-10",
+  "agents": {
+    "kiro": {
+      "version": "3.8.2",
+      "published": "2026-12-04",
+      "binary": {
+        "linux-x86_64": { "archive": "https://prod.download.cli.kiro.dev/stable/3.8.2/kirocli-x86_64-linux.tar.gz", "sha256": "70f35929ff171198e99e498ef405c50f3a589b393c832623a4fe7a90b9963aa1" },
+        "linux-aarch64": { "archive": "https://prod.download.cli.kiro.dev/stable/3.8.2/kirocli-aarch64-linux.tar.gz", "sha256": "9c7845697cb20c2024dcba38e73f330336a6d9aaad44b955da0495f7aff0c7b7" }
+      },
+      "cmd": "kirocli/bin/kiro-cli"
+    },
+    "opencode": {
+      "version": "2.4.5",
+      "published": "2026-12-04",
+      "binary": {
+        "linux-x86_64": { "archive": "https://github.com/anomalyco/opencode/releases/download/v2.4.5/opencode-linux-x64.tar.gz", "sha256": "51a439e5522d4dd05c2ac8e97cf3cfddeffdc3d4116f644acb901741d940fdff" },
+        "linux-aarch64": { "archive": "https://github.com/anomalyco/opencode/releases/download/v2.4.5/opencode-linux-arm64.tar.gz", "sha256": "d9728b00903624972871c9c19d5c66a1851f8499d532c93666acf5a465454a5e" }
+      },
+      "cmd": "opencode"
+    },
+    "cursor": {
+      "version": "2026.12.04",
+      "published": "2026-12-04",
+      "binary": {
+        "linux-x86_64": { "archive": "https://downloads.cursor.com/lab/2026.12.04-3564be9/linux/x64/agent-cli-package.tar.gz", "sha256": "49a6a2d2c1aa87ad1156d1e639bdefc679c698e90191f7ef591803824063bc68" },
+        "linux-aarch64": { "archive": "https://downloads.cursor.com/lab/2026.12.04-3564be9/linux/arm64/agent-cli-package.tar.gz", "sha256": "53792978c23e6fdd50f7153908a3e0a4afa41d861026c16fd745959eaaf5ee44" }
+      },
+      "cmd": "dist-package/cursor-agent"
+    },
+    "goose": {
+      "version": "1.62.0",
+      "published": "2026-12-04",
+      "binary": {
+        "linux-x86_64": { "archive": "https://github.com/block/goose/releases/download/v1.62.0/goose-x86_64-unknown-linux-gnu.tar.bz2", "sha256": "f161f421c5ccf604b344d750dbeab85fa1b651a2fe6ea6e697f0b7a0762acdb2" },
+        "linux-aarch64": { "archive": "https://github.com/block/goose/releases/download/v1.62.0/goose-aarch64-unknown-linux-gnu.tar.bz2", "sha256": "f80b036eab623a0af7f51a56b73b0b3579844317cbec6fd1593b72794789d2f2" }
+      },
+      "cmd": "goose"
+    },
+    "muse-code": {
+      "version": "1.4.28",
+      "published": null,
+      "binary": {},
+      "cmd": "muse",
+      "note": "The registry gives no release date and keeps only the newest build: not pinned until a build is known to be 3 days old."
+    },
+    "gemini": {
+      "version": "0.72.0",
+      "published": "2026-12-02",
+      "npm": [{ "package": "@google/gemini-cli", "version": "0.72.0", "integrity": "sha512-xPmxRGr5Aur4/Kru8qdLNYxpXgc68UcHeQiu4Kt96HqH+5SMU32ND66tZCtgTkYeCC2uKrGP6MzIepOk/yl5ww==" }],
+      "cmd": "node_modules/.bin/gemini"
+    },
+    "github-copilot-cli": {
+      "version": "1.0.121",
+      "published": "2026-12-04",
+      "npm": [{ "package": "@github/copilot", "version": "1.0.121", "integrity": "sha512-nvgRx4Er7wKzT8nxNiRkyJJ2yTMkVn3XYDpxaGC8YcU5FfoiehmywtcNlI9/Nf8ozxKgI5ajamC0pGc+HD5aPw==" }],
+      "cmd": "node_modules/.bin/copilot"
+    },
+    "pi-acp": {
+      "version": "0.0.35",
+      "published": "2026-11-21",
+      "npm": [
+        { "package": "pi-acp", "version": "0.0.35", "integrity": "sha512-JZAhYG9PRJ5HTyfQnkKHDTtzqnuPFMPWoANttrkByN+6l/j8wLSqzE/vUCkGWOdpLzLkFIE1VEyox91zyQinTQ==" },
+        { "package": "@earendil-works/pi-coding-agent", "version": "1.8.0", "integrity": "sha512-0ZsEDc+/Gl/ag6TNpPGecIWfC0DGsaVJonAT/8erGfBbSBwd8y/MQHZ+27uKT6SdWRsNjORQgcOz+dBILLep5g==" }
+      ],
+      "cmd": "node_modules/.bin/pi-acp",
+      "pathBins": ["pi"]
+    },
+    "qwen-code": {
+      "version": "0.29.5",
+      "published": "2026-12-06",
+      "npm": [{ "package": "@qwen-code/qwen-code", "version": "0.29.5", "integrity": "sha512-NBJyw3RpgjubZzd/isc4L5H17ZjA4Exsu2akCkluc+QUAq3Qzp3ZgUZupLlPSwHyYZe60Uwl3RqnVARR+nf6Iw==" }],
+      "cmd": "node_modules/.bin/qwen"
+    }
+  }
+}

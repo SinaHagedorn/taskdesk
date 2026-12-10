@@ -3,34 +3,54 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type VoiceMeta } from "./api.ts";
 import { I } from "./icons.tsx";
-import { clock, Recorder, type Recording } from "./voice.ts";
+import { Button } from "./ui/parts.tsx";
+import { askSpeechAgain, clock, Recorder, type Recording } from "./voice.ts";
 import { getLang, translate, useT } from "./i18n.ts";
 
 let speech: Promise<boolean> | null = null;
 /** The last answer, so a box that opens again shows the mic at once (no pop-in). */
 let speechOk = false;
+/** When the service was last asked (askSpeechAgain). */
+let speechAt = 0;
 /** Sent when the person turns voice input on or off. */
 export const VOICE_SETTING = "taskdesk:voice-setting";
-/** Whether voice messages can work here: a microphone in this browser and speech to text on the service. */
+/** Whether voice messages can work here: a microphone in this browser and speech to text on the service.
+ *  Asked once per page load, and again when it may have changed: the voice switch, a reconnect to the service (an
+ *  install restarts it) and the window coming back (focus, visible again; askSpeechAgain), so the mic shows up after
+ *  dictation was set up without a reload. */
 function useVoiceAvailable(): boolean {
   const [ok, setOk] = useState(() => speechOk && Recorder.supported());
   useEffect(() => {
     if (!Recorder.supported()) return;
     let live = true;
     const check = () => {
-      speech ??= api.speech().then((s) => (speechOk = !!s.installed), () => (speechOk = false));
+      if (!speech) {
+        speechAt = Date.now();
+        speech = api.speech().then((s) => (speechOk = !!s.installed), () => speechOk);
+      }
       void speech.then((v) => live && setOk(v));
     };
-    // The person's voice input switch (Settings › Behavior) changed: ask again.
-    const changed = () => {
-      speech = null;
+    const again = () => {
+      // Several boxes hear the same event: one request for all of them.
+      if (Date.now() - speechAt > 1000) speech = null;
       check();
     };
+    // The window came back: ask again unless it was asked a moment ago (several boxes share one answer).
+    const back = () => {
+      if (document.visibilityState === "hidden" || !askSpeechAgain(speechAt, Date.now(), speechOk)) return;
+      again();
+    };
     check();
-    window.addEventListener(VOICE_SETTING, changed);
+    window.addEventListener(VOICE_SETTING, again);
+    window.addEventListener("taskdesk:connected", again);
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
     return () => {
       live = false;
-      window.removeEventListener(VOICE_SETTING, changed);
+      window.removeEventListener(VOICE_SETTING, again);
+      window.removeEventListener("taskdesk:connected", again);
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
     };
   }, []);
   return ok;
@@ -100,6 +120,11 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
 
 /** ⌃⌥R in a box: start a voice message, again: send it. */
 export const isVoiceKey = (e: { ctrlKey: boolean; altKey: boolean; metaKey: boolean; code: string }) => e.ctrlKey && e.altKey && !e.metaKey && e.code === "KeyR";
+
+/** ⌃⌥T in a task: transcribe its newest failed voice message again (Chat.tsx). */
+export const isVoiceRetryKey = (e: { ctrlKey: boolean; altKey: boolean; metaKey: boolean; code: string }) => e.ctrlKey && e.altKey && !e.metaKey && e.code === "KeyT";
+/** ⌘K "Transcribe the voice message again". */
+export const VOICE_RETRY = "taskdesk:voice-retry";
 
 /** The mic in the box's bar: starts a voice message. */
 export function VoiceMic({ voice }: { voice: Voice }) {
@@ -209,9 +234,21 @@ function StillWave({ id, seconds, done = 0 }: { id: string; seconds: number; don
   );
 }
 
-/** The head of a voice message in the chat: mic, waveform, length, and where the text is. */
-export function VoiceHead({ voice }: { voice: VoiceMeta }) {
+/** The head of a voice message in the chat: mic, waveform, length, and where the text is. `onRetry`: "Transcribe
+ *  again" on a message whose transcription failed or heard nothing (the service transcribes the saved recording). */
+export function VoiceHead({ voice, onRetry }: { voice: VoiceMeta; onRetry?: () => Promise<unknown> }) {
   const tr = useT();
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
+  const retry = () => {
+    if (!onRetry || retrying) return;
+    setRetrying(true);
+    setRetryError(null);
+    onRetry()
+      .catch((e) => setRetryError((e as Error).message))
+      .finally(() => setRetrying(false));
+  };
+  const canRetry = !!onRetry && (voice.state === "failed" || voice.state === "empty") && voice.id !== "local";
   const state =
     voice.state === "pending" ? (
       <span className="voice-state pending">
@@ -249,6 +286,19 @@ export function VoiceHead({ voice }: { voice: VoiceMeta }) {
       <StillWave id={voice.id} seconds={voice.seconds} done={player.at / Math.max(0.1, voice.seconds)} />
       <span className="voice-len">{clock(player.on || player.at ? player.at : voice.seconds)}</span>
       {state}
+      {canRetry && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="voice-retry"
+          icon={<I.refresh />}
+          disabled={retrying}
+          onClick={retry}
+          tip={retryError ?? tr("Transcribe the recording again; the agent gets the text · ⌃⌥T")}
+        >
+          {tr("Transcribe again")}
+        </Button>
+      )}
     </div>
   );
 }

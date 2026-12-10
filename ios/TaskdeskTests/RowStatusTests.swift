@@ -21,6 +21,7 @@ final class RowStatusTests: XCTestCase {
             var approval: String?
             var placeWait: Place?
             var limitLogin: Bool?
+            var limitNoModel: Bool?
             var remindAt: Double?
         }
         struct Place: Decodable {}
@@ -33,7 +34,7 @@ final class RowStatusTests: XCTestCase {
         for c in cases {
             let t = RowStatus.Input(
                 busy: c.task.busy, status: c.task.status, pending: c.task.pending, approval: c.task.approval != nil,
-                placeWait: c.task.placeWait != nil, limitLogin: c.task.limitLogin == true, remindAt: c.task.remindAt != nil,
+                placeWait: c.task.placeWait != nil, limitLogin: c.task.limitLogin == true, limitNoModel: c.task.limitNoModel == true, remindAt: c.task.remindAt != nil,
                 view: c.view, needsYou: c.needsYou, hasRun: c.hasRun)
             XCTAssertEqual(RowStatus.kind(t).rawValue, c.kind, "\(c.name): kind")
             XCTAssertEqual(RowStatus.word(t).rawValue, c.word, "\(c.name): word")

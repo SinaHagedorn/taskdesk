@@ -3,6 +3,7 @@ package dev.taskdesk.mobile.api
 import dev.taskdesk.mobile.ErrorLog
 import dev.taskdesk.mobile.MeshNode
 import dev.taskdesk.mobile.Pairing
+import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
@@ -44,6 +45,10 @@ class Api(private val pairing: Pairing) {
         private val pairClient = client.newBuilder().readTimeout(340, TimeUnit.SECONDS).build()
         /** A preview's files: redirects stay with the WebView, bigger files take longer. */
         private val previewClient = client.newBuilder().followRedirects(false).followSslRedirects(false).readTimeout(30, TimeUnit.SECONDS).build()
+        /** The Taskdesk network's proxy says why it answered 502 (meshclient ErrorHeader): "unreachable" or "broken". */
+        const val NET_ERROR_HEADER = "X-Taskdesk-Net-Error"
+        /** The phone listener dedups sends with an Idempotency-Key (server/idempotency.ts). */
+        const val IDEMPOTENT_HEADER = "X-Taskdesk-Idempotent"
     }
 
     /**
@@ -84,59 +89,115 @@ class Api(private val pairing: Pairing) {
         return this
     }
 
-    private suspend fun send(path: String, method: String = "GET", body: Map<String, Any?>? = null): String =
-        sendRaw(path, method, body?.let { encode(it).toString().toRequestBody(JSON_TYPE) })
+    private suspend fun send(path: String, method: String = "GET", body: Map<String, Any?>? = null, key: String? = null): String {
+        val text = body?.let { encode(it).toString() }
+        // A reply sent again after its answer was lost carries the same key (SendKeys); other sends a new one.
+        val k = key ?: if (ConnectionRules.isRead(method)) null else SendKeys.key(method, path, text)
+        return sendRaw(path, method, text?.toRequestBody(JSON_TYPE), key = k, keyedAlways = key != null, keyBody = text)
+    }
 
-    /** `ifNoneMatch`: the ETag of the copy the app has; a 304 then answers "" and `seen` gets "304". `seen`: the
-     *  answer's ETag goes in as "etag". */
-    private suspend fun sendRaw(path: String, method: String, body: okhttp3.RequestBody?, slow: Boolean = false, client: OkHttpClient? = null, ifNoneMatch: String? = null, seen: MutableMap<String, String>? = null): String = withContext(Dispatchers.IO) {
+    /** The calm words after a request waited its whole budget (docs/mesh.md "Requests and the connection"); the
+     *  technical detail is in the error log, not in front of the person. */
+    private fun awayMessage(): String =
+        if (pairing.mesh != null) tr("Taskdesk is not reachable right now. Check your phone's connection.") else tr("Taskdesk is not reachable right now. Is Tailscale on?")
+
+    /**
+     * One request through the connection, by the rule both phone apps share (ConnectionRules, web/connection.cases.json):
+     * it waits for the node (one shared start), and when it gets no answer it goes out again within its budget (a read
+     * 20 s, a send 30 s) where that is safe: a read, a send that never left the phone, or a send with an Idempotency-Key
+     * the server dedups (server/idempotency.ts). Only then does the app say Taskdesk is not reachable (ApiException 0).
+     * `key`: the send's Idempotency-Key (a new one when null); `keyedAlways`: the caller's own key (a new task's id),
+     * which the server honours also without saying so. `ifNoneMatch`: the ETag of the copy the app has; a 304 then
+     * answers "" and `seen` gets "304". `seen`: the answer's ETag goes in as "etag".
+     */
+    private suspend fun sendRaw(path: String, method: String, body: okhttp3.RequestBody?, slow: Boolean = false, client: OkHttpClient? = null, ifNoneMatch: String? = null, seen: MutableMap<String, String>? = null, key: String? = null, keyedAlways: Boolean = false, keyBody: String? = null): String = withContext(Dispatchers.IO) {
         if (pairing.isDemo) {
             val text = body?.takeIf { it.contentType()?.subtype == "json" }?.let { b -> okio.Buffer().also { b.writeTo(it) }.readUtf8() }
             return@withContext dev.taskdesk.mobile.Demo.handle(path, method, text)
         }
         val http = client ?: if (slow) slowClient else Api.client
         val mesh = pairing.mesh
+        val read = ConnectionRules.isRead(method)
+        val sendKey = if (read) null else key ?: SendKeys.fresh()
+        val where = "$method ${path.substringBefore('?')}"
+        val first = System.currentTimeMillis()
+        var attempt = 0
+        // A send keeps the node up while it is on its way, also when the app goes to the background (MeshNode.ended).
+        if (mesh != null) MeshNode.began()
         try {
-            val once = suspend {
-                val b = Request.Builder().url(base() + path).authorized().method(method, body)
-                if (ifNoneMatch != null) b.header("If-None-Match", ifNoneMatch)
-                http.newCall(b.build()).execute()
-            }
-            // The Taskdesk network: no answer through the node (502: its proxy did not reach the server; or no answer
-            // at all) may be a node that hangs on a network the phone has left. Right after a network change it is
-            // finding its new path: a read waits a moment and goes out once more over the same node. Otherwise it
-            // starts again (MeshNode.restart) and a read goes out once more over the new one. A change never goes out
-            // twice (it may have reached the server).
-            val again = suspend {
-                if (MeshNode.settling()) kotlinx.coroutines.delay(1_500) else MeshNode.restart(mesh!!, "a request got no answer")
-            }
-            val first = try { once() } catch (e: IOException) {
-                if (mesh == null) throw e
-                ErrorLog.add("$method ${path.substringBefore('?')}: no answer over the Taskdesk network (${e.javaClass.simpleName})")
-                if (method != "GET") { if (!MeshNode.settling()) MeshNode.restart(mesh, "a request got no answer"); throw e }
-                again()
-                once()
-            }
-            val res = if (first.code == 502 && mesh != null) {
-                ErrorLog.add("$method ${path.substringBefore('?')}: HTTP 502 from the Taskdesk network")
-                if (method == "GET") { first.close(); again(); once() } else { if (!MeshNode.settling()) MeshNode.restart(mesh, "a request got no answer"); first }
-            } else first
-            res.use { r ->
-                r.header("ETag")?.let { seen?.put("etag", it) }
-                if (r.code == 304 && ifNoneMatch != null) { seen?.put("status", "304"); return@withContext "" }
-                val text = r.body?.string().orEmpty()
-                if (!r.isSuccessful) {
-                    val msg = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
-                    ErrorLog.add("$method ${path.substringBefore('?')}: HTTP ${r.code}${msg?.let { " $it" } ?: ""}")
-                    throw ApiException(r.code, if (r.code == 401) "The connection token is wrong. Connect again." else msg ?: "Error ${r.code}")
+            while (true) {
+                attempt++
+                val failure: ConnectionRules.Failure = try {
+                    // Waits for the node's shared start, at most the time this request has left.
+                    val left = ConnectionRules.budget(method) - (System.currentTimeMillis() - first)
+                    val base = mesh?.let { "http://" + MeshNode.ensure(it, null, within = maxOf(left, 5_000L)).listen } ?: pairing.baseUrl
+                    val b = Request.Builder().url(base + path).authorized().method(method, body)
+                    if (ifNoneMatch != null) b.header("If-None-Match", ifNoneMatch)
+                    if (sendKey != null) b.header("Idempotency-Key", sendKey)
+                    val res = http.newCall(b.build()).execute()
+                    if (res.code == 502 && mesh != null) {
+                        val h = res.header(NET_ERROR_HEADER)
+                        res.close()
+                        ErrorLog.add("$where: HTTP 502 from the Taskdesk network (${h ?: "no detail"})")
+                        MeshNode.noAnswer()
+                        ConnectionRules.failureOfProxyAnswer(h)
+                    } else {
+                        if (mesh != null) MeshNode.answered()
+                        if (res.header(IDEMPOTENT_HEADER) == "1") SendKeys.serverDedups = true
+                        if (sendKey != null) SendKeys.answered(method, path, keyBody)
+                        return@withContext res.use { r -> answer(r, where, ifNoneMatch, seen) }
+                    }
+                } catch (e: MeshNode.StartException) {
+                    ErrorLog.add("$where: the Taskdesk network did not start (${e.message})")
+                    if (e.left) throw ApiException(0, e.message ?: awayMessage())
+                    ConnectionRules.Failure.START
+                } catch (e: IOException) {
+                    // Not the message: it can name the host.
+                    ErrorLog.add("$where: no answer (${e.javaClass.simpleName})")
+                    ConnectionRules.failureOf(e).also { f ->
+                        if (mesh != null && (f == ConnectionRules.Failure.NO_ANSWER || f == ConnectionRules.Failure.UNREACHABLE)) MeshNode.noAnswer()
+                    }
                 }
-                text
+                val keyed = sendKey != null && (keyedAlways || SendKeys.serverDedups)
+                val elapsed = System.currentTimeMillis() - first
+                val plan = ConnectionRules.plan(method, keyed, failure, attempt, elapsed, mesh != null && MeshNode.settling())
+                if (mesh != null) when (plan.restart) {
+                    ConnectionRules.Restart.NOW -> MeshNode.restart(mesh, "its proxy took no connection", force = true)
+                    ConnectionRules.Restart.IF_DUE -> MeshNode.restart(mesh, "a request got no answer")
+                    ConnectionRules.Restart.NO -> {}
+                }
+                // A read in the background (the node is going away) is not worth waiting for: the next open reads again.
+                if (!plan.retry || (read && mesh != null && !MeshNode.foreground)) {
+                    ErrorLog.add("$where: gave up after $attempt tries in ${elapsed / 1000} s (${failure.id})")
+                    throw ApiException(0, awayMessage())
+                }
+                kotlinx.coroutines.delay(plan.wait)
             }
-        } catch (e: IOException) {
-            // Not the message: it can name the host.
-            ErrorLog.add("$method ${path.substringBefore('?')}: no answer (${e.javaClass.simpleName})")
-            throw ApiException(0, if (pairing.mesh != null) "Cannot reach your Taskdesk over the Taskdesk network. (${e.message})" else "Cannot reach your Taskdesk. Is Tailscale on? (${e.message})")
+            @Suppress("UNREACHABLE_CODE") error("unreachable")
+        } finally {
+            if (mesh != null) MeshNode.ended()
         }
+    }
+
+    /** The server's answer: the text, "" for an unchanged list (304), or ApiException with the server's error. */
+    private fun answer(r: okhttp3.Response, where: String, ifNoneMatch: String?, seen: MutableMap<String, String>?): String {
+        r.header("ETag")?.let { seen?.put("etag", it) }
+        if (r.code == 304 && ifNoneMatch != null) { seen?.put("status", "304"); return "" }
+        val text = r.body?.string().orEmpty()
+        if (!r.isSuccessful) {
+            val msg = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
+            ErrorLog.add("$where: HTTP ${r.code}${msg?.let { " $it" } ?: ""}")
+            throw ApiException(r.code, if (r.code == 401) tr("The connection token is wrong. Connect again.") else msg ?: tr("Error {code}", "code" to r.code))
+        }
+        return text
+    }
+
+    /** Whether a new task the app sent has started after all (its answer was lost): the server knows its id. null:
+     *  that cannot be told now either. */
+    suspend fun taskExists(id: String): Boolean? = try {
+        send("/api/tasks/${enc(id)}"); true
+    } catch (e: ApiException) {
+        if (e.code == 404) false else null
     }
 
     /** The list without the archive (server/tasklist.ts: slim, gzipped by OkHttp). `etag`: the list the app has;
@@ -168,6 +229,8 @@ class Api(private val pairing: Pairing) {
     // Settings › Server: the version (both modes) and, on a server, its updates (routes/update.ts).
     suspend fun version(): VersionInfo = json.decodeFromString(VersionInfo.serializer(), send("/api/version"))
     suspend fun serverUpdate(): ServerUpdate = json.decodeFromString(ServerUpdate.serializer(), send("/api/server-update"))
+    /** One track: does this app's build (versionCode) belong on the server's channel (server/track.ts)? */
+    suspend fun track(build: Long): TrackReport = json.decodeFromString(TrackReport.serializer(), send("/api/track?platform=android&build=$build"))
     /** Update now (`now`), or an admin's channel or automatic updates. */
     suspend fun askServerUpdate(body: Map<String, Any?>): ServerUpdate = json.decodeFromString(ServerUpdate.serializer(), send("/api/server-update", "POST", body))
 
@@ -235,6 +298,8 @@ class Api(private val pairing: Pairing) {
 
     suspend fun setWorkingChip(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/working-chip", "POST", mapOf("on" to on))).on
     suspend fun setVoice(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/voice", "POST", mapOf("on" to on))).on
+    /** The UI language, the person's own setting on the server (settings.ts), the same one the web uses. */
+    suspend fun setLanguage(code: String) { send("/api/settings/language", "POST", mapOf("language" to code)) }
 
     /** Bug reports to the Taskdesk team (docs/bug-reports.md). */
     suspend fun bugReports(): BugReportsPage = json.decodeFromString(BugReportsPage.serializer(), send("/api/bug-reports"))
@@ -253,14 +318,16 @@ class Api(private val pairing: Pairing) {
     suspend fun upload(bytes: ByteArray, name: String): Upload =
         json.decodeFromString(Upload.serializer(), sendRaw("/api/upload?name=" + java.net.URLEncoder.encode(name, "UTF-8"), "POST", bytes.toRequestBody(OCTET), slow = true))
 
-    /** A voice message (16 kHz mono WAV), transcribed by Taskdesk after it was sent; its id goes with a reply or a new task. */
-    suspend fun voice(wav: ByteArray): VoiceUpload =
-        json.decodeFromString(VoiceUpload.serializer(), sendRaw("/api/voice?lang=auto", "POST", wav.toRequestBody(WAV), slow = true))
+    /** A voice message (16 kHz mono WAV), transcribed by Taskdesk after it was sent; its id goes with a reply or a new task.
+     *  `key`: the recording's own Idempotency-Key (VoiceOutbox keeps one per recording), so a recording sent again is
+     *  saved once. */
+    suspend fun voice(wav: ByteArray, key: String? = null): VoiceUpload =
+        json.decodeFromString(VoiceUpload.serializer(), sendRaw("/api/voice?lang=auto", "POST", wav.toRequestBody(WAV), slow = true, key = key, keyedAlways = key != null))
 
     /** Speech to text for the reply box (dictation). Empty when nothing was said. */
     suspend fun dictate(wav: ByteArray): String {
         val text = try { sendRaw("/api/dictate?lang=auto", "POST", wav.toRequestBody(WAV), slow = true) } catch (e: ApiException) {
-            throw if (e.message == "dictation-not-installed") ApiException(e.code, "Dictation is not set up on your Taskdesk.") else e
+            throw if (e.message == "dictation-not-installed") ApiException(e.code, tr("Dictation is not set up on your Taskdesk.")) else e
         }
         return runCatching { json.parseToJsonElement(text).jsonObject["text"]?.jsonPrimitive?.content }.getOrNull().orEmpty().trim()
     }
@@ -273,7 +340,8 @@ class Api(private val pairing: Pairing) {
 
     /** `model`: a model of `provider`, or "auto" (Automatic); null: the person's default. `voice`: a recording as the task.
      *  `id`: picked by the app, so the task shows before Taskdesk answers (the same id again is the same request).
-     *  `incognito`: the agent runs in a box of its own (no folder, place or model). */
+     *  `incognito`: the agent runs in a box of its own (no folder, place or model). `id` is also the send's
+     *  Idempotency-Key, so a try whose answer was lost never starts a second task (#984). */
     suspend fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, voice: String? = null, id: String? = null, incognito: Boolean = false): TaskItem =
         json.decodeFromString(TaskItem.serializer(), send("/api/tasks", "POST", buildMap {
             put("prompt", prompt); put("cwd", if (incognito) "" else cwd)
@@ -283,7 +351,10 @@ class Api(private val pairing: Pairing) {
             if (provider != null) put("provider", provider)
             if (model != null) put("model", model)
             if (voice != null) put("voice", voice)
-        }))
+        }, key = id?.let(::newTaskKey)))
+
+    /** A new task's Idempotency-Key: from its id, the same on every try (the iPhone's API.newTaskKey). */
+    fun newTaskKey(id: String) = "new-task:$id"
 
     /** The server browser: is there one with a profile of mine (GET /api/browser; the Browser tab shows only then). */
     suspend fun hasBrowser(): Boolean {
@@ -296,7 +367,7 @@ class Api(private val pairing: Pairing) {
     /** A one-time ticket for my server browser's live view (its WebSocket path); `url` opens in a new tab there. */
     suspend fun browserTicket(url: String?): String {
         val o = json.parseToJsonElement(sendRaw("/api/browser/ticket", "POST", encode(buildMap { put("profile", "default"); if (url != null) put("url", url) }).toString().toRequestBody(JSON_TYPE), slow = true)).jsonObject
-        return o["path"]?.jsonPrimitive?.content ?: throw ApiException(0, "No live view ticket")
+        return o["path"]?.jsonPrimitive?.content ?: throw ApiException(0, tr("No live view ticket"))
     }
 
     /** The live view's WebSocket for a ticket path, with the pairing token (the listener checks it like every call). */

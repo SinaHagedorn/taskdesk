@@ -250,7 +250,7 @@ private struct CopyLineView: View {
                     .background(Palette.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(copied ? "Copied" : "Copy")
+            .accessibilityLabel(copied ? tr("Copied") : tr("Copy"))
         }
         .padding(.leading, 12).padding(.trailing, 5).padding(.vertical, 4)
         .frame(minHeight: 38)
@@ -291,7 +291,7 @@ private struct CodeBlock: View {
                     .background(Palette.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(copied ? "Copied" : "Copy code")
+            .accessibilityLabel(copied ? tr("Copied") : tr("Copy code"))
             .padding(6)
         }
     }

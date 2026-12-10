@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { api } from './api.ts';
 import { here } from './mode.ts';
-import { CloseButton, Surface } from './surface.tsx';
+import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { Notice } from "./ui.tsx";
 import { useT, useTN } from './i18n.ts';
 
@@ -43,6 +43,7 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopImmediatePropagation();

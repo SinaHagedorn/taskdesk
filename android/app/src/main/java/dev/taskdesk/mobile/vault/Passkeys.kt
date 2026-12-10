@@ -1,6 +1,7 @@
 package dev.taskdesk.mobile.vault
 
 import dev.taskdesk.mobile.secure.Crypto
+import dev.taskdesk.mobile.tr
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -108,7 +109,7 @@ object WebAuthn {
 
     fun privateKey(p: PwPasskey): ECPrivateKey {
         val raw = unb64u(p.key)
-        require(raw.size == 32) { "This passkey's key is damaged." }
+        require(raw.size == 32) { tr("This passkey's key is damaged.") }
         return KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(1, raw), Crypto.p256)) as ECPrivateKey
     }
 
@@ -155,8 +156,8 @@ object WebAuthn {
 
     /** A sign-in for `rpId` (checked against the caller before): authenticator data and the DER signature. */
     fun assert(p: PwPasskey, rpId: String, clientDataHash: ByteArray, allowed: List<String> = emptyList()): Pair<ByteArray, ByteArray> {
-        require(p.rpId == rpId.lowercase()) { "This passkey belongs to ${p.rpId}, not to this site." }
-        require(allowed.isEmpty() || allowed.any { runCatching { unb64u(it).contentEquals(p.credentialIdBytes) }.getOrDefault(false) }) { "The site asked for another passkey." }
+        require(p.rpId == rpId.lowercase()) { tr("This passkey belongs to {site}, not to this site.", "site" to p.rpId) }
+        require(allowed.isEmpty() || allowed.any { runCatching { unb64u(it).contentEquals(p.credentialIdBytes) }.getOrDefault(false) }) { tr("The site asked for another passkey.") }
         val ad = authenticatorData(p.rpId, SIGN_FLAGS)
         val sig = Signature.getInstance("SHA256withECDSA").apply { initSign(privateKey(p)); update(ad); update(clientDataHash) }.sign()
         return ad to sig
@@ -174,11 +175,11 @@ object WebAuthn {
         val o = Json.parseToJsonElement(requestJson).jsonObject
         val rp = o["rp"]?.jsonObject
         val user = o["user"]?.jsonObject
-        val rpId = (o.str("rpId") ?: rp?.str("id") ?: fallbackRp ?: error("The site named no relying party.")).lowercase()
+        val rpId = (o.str("rpId") ?: rp?.str("id") ?: fallbackRp ?: error(tr("The site named no relying party."))).lowercase()
         fun ids(k: String) = (o[k] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.str("id") }.orEmpty()
         return PasskeyRequest(
             rpId = rpId,
-            challenge = o.str("challenge") ?: error("No challenge."),
+            challenge = o.str("challenge") ?: error(tr("No challenge.")),
             allowed = ids("allowCredentials"),
             userId = user?.str("id").orEmpty(),
             userName = user?.str("name").orEmpty(),
@@ -259,7 +260,7 @@ object PwPasskeySave {
     fun open(key: PwKeys.VaultKey, publicKey: String, item: PwItem): PwPasskey {
         val s = item.fields["passkey"] ?: error("${item.title} has no passkey.")
         val p = WebAuthn.passkeyJson.decodeFromString(PwPasskey.serializer(), PwKeys.openField(key, publicKey, item.id, "passkey", s))
-        require(p.v == 1 && p.alg == -7) { "This passkey is of a kind Taskdesk cannot use." }
+        require(p.v == 1 && p.alg == -7) { tr("This passkey is of a kind Taskdesk cannot use.") }
         return p
     }
 }

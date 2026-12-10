@@ -43,10 +43,10 @@ enum PwCrypto {
         case badToken, otherVault, noKey, notOnPhone(String)
         var errorDescription: String? {
             switch self {
-            case .badToken: return "This vault's key is damaged."
-            case .otherVault: return "This key belongs to another vault."
-            case .noKey: return "Set up website logins on this phone first (Settings › Protected)."
-            case let .notOnPhone(name): return "“\(name)” was made before this phone's key: it opens only on the phone it was made with."
+            case .badToken: return tr("This vault's key is damaged.")
+            case .otherVault: return tr("This key belongs to another vault.")
+            case .noKey: return tr("Set up website logins on this phone first (Settings › Protected).")
+            case let .notOnPhone(name): return tr("“{name}” was made before this phone's key: it opens only on the phone it was made with.", ["name": name])
             }
         }
     }
@@ -109,7 +109,7 @@ enum PwCrypto {
 
     /// A strong password (pwstore.ts generatePassword): letters, digits and symbols, each kind at least once.
     static func generate(length: Int = 24) -> String {
-        let sets = [Array("abcdefghijkmnopqrstuvwxyz"), Array("ABCDEFGHJKLMNPQRSTUVWXYZ"), Array("23456789"), Array("-_.!@#%+=")]
+        let sets = [Array("abcdefghijkmnopqrstuvwxyz"), Array("ABCDEFGHJKLMNPQRSTUVWXYZ"), Array("23456789"), Array("-_.!@#%+=")] // i18n-ignore
         while true {
             let all = sets.flatMap { $0 }
             let s = (0 ..< length).map { _ in all[Int.random(in: 0 ..< all.count)] }
@@ -353,11 +353,11 @@ enum PwTotp {
     }
 
     static func base32(_ s: String) throws -> Data {
-        let abc = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567")
+        let abc = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") // i18n-ignore
         var out = Data()
         var buf = 0, bits = 0
         for c in s.uppercased() where c != " " && c != "=" && c != "-" {
-            guard let v = abc.firstIndex(of: c) else { throw Failure.bad("Not a one-time-code secret.") }
+            guard let v = abc.firstIndex(of: c) else { throw Failure.bad(tr("Not a one-time-code secret.")) }
             buf = (buf << 5 | v) & 0xFFFF
             bits += 5
             if bits >= 8 { out.append(UInt8((buf >> (bits - 8)) & 0xFF)); bits -= 8 }
@@ -369,10 +369,10 @@ enum PwTotp {
         let s = stored.trimmingCharacters(in: .whitespacesAndNewlines)
         guard s.lowercased().hasPrefix("otpauth://") else {
             let k = try base32(s)
-            guard k.count >= 10 else { throw Failure.bad("This one-time-code secret is too short.") }
+            guard k.count >= 10 else { throw Failure.bad(tr("This one-time-code secret is too short.")) }
             return Spec(secret: k)
         }
-        guard let link = PwOtpLink(s) else { throw Failure.bad("Only time-based one-time codes (TOTP) are supported.") }
+        guard let link = PwOtpLink(s) else { throw Failure.bad(tr("Only time-based one-time codes (TOTP) are supported.")) }
         return link.spec
     }
 

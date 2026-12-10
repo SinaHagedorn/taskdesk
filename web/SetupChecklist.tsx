@@ -2,7 +2,7 @@
 // session (SetupRail, in the details panel's column). The sidebar entry, ⇧S and ⌘K open that session. Each item opens
 // to its manual path (the Settings section that does it, and short steps), I did it, Later and No; the setup agent
 // in the session ticks items with the API, so the list updates live (WebSocket + a short poll).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type SetupAction, type SetupChecklist as Checklist, type SetupItemView } from "./api.ts";
 import { StarTick } from "./StarPrompt.tsx";
 import { I } from "./icons.tsx";
@@ -28,6 +28,15 @@ export function useSetupChecklist(pollMs: number): [Checklist | null, (c: Checkl
       window.removeEventListener(SETUP_ITEMS_EVENT, load);
     };
   }, [load, pollMs]);
+  // Notifications allowed here: tell the server once, so the setup agent (which reads GET /api/setup-items, not this
+  // browser) no longer names it as open, e.g. on its done card's "Set up the rest later".
+  const notifyOpen = !!data?.items.some((i) => i.id === "notify" && (i.state === "todo" || i.state === "skipped"));
+  const toldNotify = useRef(false);
+  useEffect(() => {
+    if (!notifyOpen || toldNotify.current || permission() !== "granted") return;
+    toldNotify.current = true;
+    api.setupItem("notify", "done").then(setData).catch(() => {});
+  }, [notifyOpen]);
   const items = data ? forDevice(withBrowser(data.items, permission()), clientOs()) : [];
   return [data ? { ...data, items } : null, setData, load];
 }

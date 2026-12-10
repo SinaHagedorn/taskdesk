@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
  * picture sits on the phone. The connection itself is `LiveBrowser`, the screen `ui/LiveBrowserScreen.kt`.
  */
 @Serializable data class LiveTab(val id: String = "", val url: String = "", val title: String = "") {
-    val label: String get() = title.ifBlank { url.ifBlank { "New tab" } }
+    val label: String get() = title.ifBlank { url.ifBlank { tr("New tab") } }
 }
 
 @Serializable data class LiveFileChooser(val multiple: Boolean = false, val accept: String = "")
@@ -47,7 +47,7 @@ data class LiveContext(val handled: Boolean, val link: String?, val linkText: St
         link != null -> linkText?.ifBlank { null } ?: link
         image != null -> image.substringAfterLast('/').substringBefore('?').ifBlank { image }
         text != null -> "“" + (if (text.length > 80) text.take(80) + "…" else text) + "”"
-        else -> "Text field"
+        else -> tr("Text field")
     }
 }
 

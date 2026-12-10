@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
 import dev.taskdesk.mobile.autofill.TaskdeskCredentials
-import dev.taskdesk.mobile.secure.Auth
+import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.vault.Passwords
 import dev.taskdesk.mobile.vault.PwEdit
 import dev.taskdesk.mobile.vault.PwItem
@@ -67,9 +67,9 @@ import kotlinx.coroutines.delay
 
 /** What a vault holds, in one line. */
 internal fun counts(v: PwVault): String = listOfNotNull(
-    "${v.logins} login${if (v.logins == 1) "" else "s"}",
-    v.cards.takeIf { it > 0 }?.let { "$it card${if (it == 1) "" else "s"}" },
-    v.notes.takeIf { it > 0 }?.let { "$it note${if (it == 1) "" else "s"}" },
+    if (v.logins == 1) tr("1 login") else tr("{n} logins", "n" to v.logins),
+    v.cards.takeIf { it > 0 }?.let { if (it == 1) tr("1 card") else tr("{n} cards", "n" to it) },
+    v.notes.takeIf { it > 0 }?.let { if (it == 1) tr("1 note") else tr("{n} notes", "n" to it) },
 ).joinToString(" · ")
 
 /**
@@ -78,15 +78,15 @@ internal fun counts(v: PwVault): String = listOfNotNull(
  */
 internal fun LazyListScope.passwordsSection(list: PwList?, onOpen: (String) -> Unit) {
     if (list == null || !list.available) return
-    item { Head("Passwords") }
-    if (list.vaults.isEmpty()) item { Foot("No Taskdesk vaults yet. Make one in Settings › Passwords in the app on your computer.") }
+    item { Head(tr("Passwords")) }
+    if (list.vaults.isEmpty()) item { Foot(tr("No Taskdesk vaults yet. Make one in Settings › Passwords in the app on your computer.")) }
     list.vaults.forEach { v ->
         item(key = "pw-" + v.slug) {
             val p = LocalPalette.current
             Row(Modifier.fillMaxWidth().clickable { onOpen(v.slug) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(v.name)
-                    Text("${PwLevel.label(v.level)} · ${counts(v)}${if (v.keep == null) " · not on this phone" else ""}", style = MaterialTheme.typography.bodySmall, color = if (v.keep == null) p.danger else p.inkFaint)
+                    Text("${PwLevel.label(v.level)} · ${counts(v)}" + (if (v.keep == null) " · " + tr("not on this phone") else ""), style = MaterialTheme.typography.bodySmall, color = if (v.keep == null) p.danger else p.inkFaint)
                 }
                 Text("›", color = p.inkFaint)
             }
@@ -116,18 +116,18 @@ private fun FillServiceRow() {
     var cred by remember { mutableStateOf(credentialsOn(ctx)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { auto = autofillOn(ctx); cred = credentialsOn(ctx) }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Fill in other apps", fontWeight = FontWeight.SemiBold)
+        Text(tr("Fill in other apps"), fontWeight = FontWeight.SemiBold)
         Text(
             when {
-                !Passwords.usable() -> "Set up website logins above first: the vaults open with this phone's own key."
-                auto || cred -> "On${if (cred && !auto) " (passwords and passkeys)" else ""}. Apps and browsers suggest your Taskdesk logins; each fill asks for your ${Auth.NAME}."
-                else -> "Apps and browsers can fill from your Taskdesk vaults. Each fill asks for your ${Auth.NAME}."
+                !Passwords.usable() -> tr("Set up website logins above first: the vaults open with this phone's own key.")
+                auto || cred -> if (cred && !auto) tr("On (passwords and passkeys). Apps and browsers suggest your Taskdesk logins; each fill asks for your fingerprint or face.") else tr("On. Apps and browsers suggest your Taskdesk logins; each fill asks for your fingerprint or face.")
+                else -> tr("Apps and browsers can fill from your Taskdesk vaults. Each fill asks for your fingerprint or face.")
             },
             style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
         )
         if (Passwords.usable()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (Build.VERSION.SDK_INT >= 34) OutlinedButton(onClick = { openFillSettings(ctx, true) }) { Text(if (cred) "Passwords and passkeys" else "Use for passwords") }
-            if (!auto) OutlinedButton(onClick = { openFillSettings(ctx, false) }) { Text("Use for autofill") }
+            if (Build.VERSION.SDK_INT >= 34) OutlinedButton(onClick = { openFillSettings(ctx, true) }) { Text(if (cred) tr("Passwords and passkeys") else tr("Use for passwords")) }
+            if (!auto) OutlinedButton(onClick = { openFillSettings(ctx, false) }) { Text(tr("Use for autofill")) }
         }
     }
 }
@@ -151,7 +151,7 @@ fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
     // Leaving the app closes the vault too.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { Passwords.lock(); shown = null; editing = null }
     val v = list?.vaults?.firstOrNull { it.slug == slug }
-    if (v == null) { Page("Passwords", onBack) { item { Foot("This vault is gone.") } }; return }
+    if (v == null) { Page(tr("Passwords"), onBack) { item { Foot(tr("This vault is gone.")) } }; return }
     val unlocked = slug in open && Passwords.key(slug) != null
     val items = all[slug]?.items.orEmpty()
     val q = query.trim().lowercase()
@@ -162,25 +162,25 @@ fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
             Panel {
                 Text(PwLevel.label(v.level), fontWeight = FontWeight.SemiBold)
                 Text(PwLevel.about(v.level), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
-                Text(counts(v) + (v.from?.let { f -> " · copied from a connected vault${if (f.sync) ", kept in sync" else ""}" } ?: ""), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                Text(counts(v) + (v.from?.let { f -> " · " + (if (f.sync) tr("copied from a connected vault, kept in sync") else tr("copied from a connected vault")) } ?: ""), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (v.keep == null) Text(Passwords.notHere(v.name), color = p.danger, style = MaterialTheme.typography.bodySmall)
                     else if (!unlocked) Button(onClick = { vm.openPasswords(v) }, enabled = busy == null) {
-                        if (busy == "pw:" + slug) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Open")
+                        if (busy == "pw:" + slug) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(tr("Open"))
                     } else {
-                        Button(onClick = { editing = NEW }, enabled = busy == null) { Text("New login") }
-                        OutlinedButton(onClick = { Passwords.lock() }) { Text("Close") }
+                        Button(onClick = { editing = NEW }, enabled = busy == null) { Text(tr("New login")) }
+                        OutlinedButton(onClick = { Passwords.lock() }) { Text(tr("Close")) }
                     }
                     OutlinedButton(onClick = { level = v.level }, enabled = busy == null) {
-                        if (busy == "pwlevel:" + slug) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Level")
+                        if (busy == "pwlevel:" + slug) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(tr("Level"))
                     }
                 }
             }
         }
         item {
-            OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Search") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+            OutlinedTextField(query, { query = it }, singleLine = true, label = { Text(tr("Search")) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
         }
-        if (hits.isEmpty()) item { Foot(if (items.isEmpty()) "Nothing in this vault yet." else "No match.") }
+        if (hits.isEmpty()) item { Foot(if (items.isEmpty()) tr("Nothing in this vault yet.") else tr("No match.")) }
         hits.forEach { i ->
             item(key = "pwi-" + i.id) {
                 Row(Modifier.fillMaxWidth().clickable { shown = i }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -193,7 +193,7 @@ fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
                 }
             }
         }
-        item { Foot("Open shows the logins on this phone after your ${Auth.NAME}; the vault closes when you leave this page or after 5 minutes. While it is open you can add, change and delete logins here; every change is sealed on this phone, and Taskdesk keeps earlier versions.") }
+        item { Foot(tr("Open shows the logins on this phone after your fingerprint or face; the vault closes when you leave this page or after 5 minutes. While it is open you can add, change and delete logins here; every change is sealed on this phone, and Taskdesk keeps earlier versions.")) }
     }
     shown?.let { i ->
         ItemDialog(
@@ -206,20 +206,20 @@ fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
     deleting?.let { i ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text("Delete ${i.title.ifEmpty { "this item" }}?") },
-            text = { Text("It goes to the vault's archive; you can bring it back in Settings › Passwords.") },
-            confirmButton = { TextButton(onClick = { deleting = null; vm.deletePassword(v, i) }) { Text("Delete", color = p.danger) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+            title = { Text(tr("Delete {name}?", "name" to i.title.ifEmpty { tr("this item") })) },
+            text = { Text(tr("It goes to the vault's archive; you can bring it back in Settings › Passwords.")) },
+            confirmButton = { TextButton(onClick = { deleting = null; vm.deletePassword(v, i) }) { Text(tr("Delete"), color = p.danger) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(tr("Cancel")) } },
         )
     }
     level?.let { cur -> LevelDialog(v, cur, onDismiss = { level = null }) { to -> level = null; if (to != v.level) vm.setPasswordLevel(v, to) } }
 }
 
 private fun subtitle(i: PwItem): String = when (i.kind) {
-    "card" -> listOfNotNull(i.last4?.let { "•••• $it" }, i.exp).joinToString(" · ").ifEmpty { "Card" }
-    "note" -> "Note" + (i.folder?.let { " · $it" } ?: "")
+    "card" -> listOfNotNull(i.last4?.let { "•••• $it" }, i.exp).joinToString(" · ").ifEmpty { tr("Card") }
+    "note" -> tr("Note") + (i.folder?.let { " · $it" } ?: "")
     "passkey" -> listOfNotNull("Passkey", i.user?.takeIf { it.isNotEmpty() }, i.hosts.firstOrNull()).joinToString(" · ")
-    else -> listOfNotNull(i.hosts.firstOrNull(), i.folder).joinToString(" · ").ifEmpty { "Login" }
+    else -> listOfNotNull(i.hosts.firstOrNull(), i.folder).joinToString(" · ").ifEmpty { tr("Login") }
 }
 
 /** Copies a secret: marked sensitive (Android 13+ hides it in the clipboard preview), cleared after a minute. */
@@ -256,35 +256,35 @@ private fun ItemEditor(vm: VaultModel, v: PwVault, item: PwItem?, busy: Boolean,
     AlertDialog(
         onDismissRequest = onDone,
         modifier = Modifier.widthIn(max = 560.dp),
-        title = { Text(if (item == null) "New login" else item.title.ifEmpty { "Login" }) },
+        title = { Text(if (item == null) tr("New login") else item.title.ifEmpty { tr("Login") }) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(url, { url = it }, label = { Text("Website") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(title, { title = it }, label = { Text(tr("Title")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(url, { url = it }, label = { Text(tr("Website")) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(username, { username = it }, label = { Text(tr("Username")) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
-                    password, { password = it }, label = { Text("Password") }, singleLine = true,
+                    password, { password = it }, label = { Text(tr("Password")) }, singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = if (show) FontFamily.Monospace else null),
                     visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") }
-                    TextButton(onClick = { copy(ctx, "Password", password) }, enabled = password.isNotEmpty()) { Text("Copy") }
+                    TextButton(onClick = { show = !show }) { Text(if (show) tr("Hide") else tr("Show")) }
+                    TextButton(onClick = { copy(ctx, tr("Password"), password) }, enabled = password.isNotEmpty()) { Text(tr("Copy")) }
                 }
-                TextButton(onClick = { password = PwEdit.generate(); show = true }) { Text("Generate a strong password") }
-                OutlinedTextField(otp, { otp = it }, label = { Text("One-time code secret") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, minLines = 3, modifier = Modifier.fillMaxWidth())
-                item?.versions?.takeIf { it > 0 }?.let { n -> Text("$n earlier version${if (n == 1) "" else "s"} kept in Taskdesk.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+                TextButton(onClick = { password = PwEdit.generate(); show = true }) { Text(tr("Generate a strong password")) }
+                OutlinedTextField(otp, { otp = it }, label = { Text(tr("One-time code secret")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(notes, { notes = it }, label = { Text(tr("Notes")) }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                item?.versions?.takeIf { it > 0 }?.let { n -> Text(if (n == 1) tr("1 earlier version kept in Taskdesk.") else tr("{n} earlier versions kept in Taskdesk.", "n" to n), style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
             }
         },
         confirmButton = {
             TextButton(enabled = canSave, onClick = {
                 vm.savePassword(v, item, title, url, mapOf("username" to username, "password" to password, "otp" to otp.trim(), "notes" to notes)) { ok -> if (ok) onDone() }
-            }) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Save") }
+            }) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(tr("Save")) }
         },
-        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDone) { Text(tr("Cancel")) } },
     )
 }
 
@@ -300,37 +300,37 @@ private fun ItemDialog(vm: VaultModel, v: PwVault, i: PwItem, unlocked: Boolean,
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (i.hosts.isNotEmpty()) Text(i.hosts.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-                i.folder?.let { Text("Folder: $it", style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+                i.folder?.let { Text(tr("Folder: {name}", "name" to it), style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
                 if (secrets == null) {
                     // Shut: what is saved shows as dots, so nothing looks empty.
-                    i.user?.takeIf { it.isNotEmpty() }?.let { Saved("Username", it) } ?: run { if ("username" in i.has) Saved("Username", "••••••••") }
-                    if ("password" in i.has) Saved("Password", "••••••••••")
-                    if ("otp" in i.has) Saved("One-time code", "••• •••", mono = true)
-                    if ("card" in i.has) Saved("Card number", "•••• ${i.last4.orEmpty()}", mono = true)
-                    if ("notes" in i.has) Saved("Notes", "••••••")
-                    Text(if (v.keep == null) Passwords.notHere(v.name) else "Saved and sealed. Open the vault to see them.", style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
-                    if (v.keep != null) Button(onClick = { vm.openPasswords(v) }) { Text("Open") }
+                    i.user?.takeIf { it.isNotEmpty() }?.let { Saved(tr("Username"), it) } ?: run { if ("username" in i.has) Saved(tr("Username"), "••••••••") }
+                    if ("password" in i.has) Saved(tr("Password"), "••••••••••")
+                    if ("otp" in i.has) Saved(tr("One-time code"), "••• •••", mono = true)
+                    if ("card" in i.has) Saved(tr("Card number"), "•••• ${i.last4.orEmpty()}", mono = true)
+                    if ("notes" in i.has) Saved(tr("Notes"), "••••••")
+                    Text(if (v.keep == null) Passwords.notHere(v.name) else tr("Saved and sealed. Open the vault to see them."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                    if (v.keep != null) Button(onClick = { vm.openPasswords(v) }) { Text(tr("Open")) }
                 } else {
-                    secrets.username?.let { Field("Username", it, ctx) }
-                    secrets.password?.let { pw -> Field("Password", if (reveal) pw else "•".repeat(pw.length.coerceIn(8, 16)), ctx, copyValue = pw, mono = reveal, extra = { TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Hide" else "Show") } }) }
+                    secrets.username?.let { Field(tr("Username"), it, ctx) }
+                    secrets.password?.let { pw -> Field(tr("Password"), if (reveal) pw else "•".repeat(pw.length.coerceIn(8, 16)), ctx, copyValue = pw, mono = reveal, extra = { TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) tr("Hide") else tr("Show")) } }) }
                     secrets.otp?.let { OtpField(it, ctx) }
                     secrets.card?.let { c ->
-                        Field("Card number", if (reveal) c.number.chunked(4).joinToString(" ") else "•••• ${c.number.takeLast(4)}", ctx, copyValue = c.number, mono = true, extra = { TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Hide" else "Show") } })
-                        c.name?.let { Field("Name on card", it, ctx) }
-                        if (c.expMonth != null && c.expYear != null) Field("Expires", "${c.expMonth}/${c.expYear}", ctx)
-                        c.cvc?.let { Field("Security code", if (reveal) it else "•••", ctx, copyValue = it, mono = true) }
-                        c.zip?.let { Field("ZIP", it, ctx) }
+                        Field(tr("Card number"), if (reveal) c.number.chunked(4).joinToString(" ") else "•••• ${c.number.takeLast(4)}", ctx, copyValue = c.number, mono = true, extra = { TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) tr("Hide") else tr("Show")) } })
+                        c.name?.let { Field(tr("Name on card"), it, ctx) }
+                        if (c.expMonth != null && c.expYear != null) Field(tr("Expires"), "${c.expMonth}/${c.expYear}", ctx)
+                        c.cvc?.let { Field(tr("Security code"), if (reveal) it else "•••", ctx, copyValue = it, mono = true) }
+                        c.zip?.let { Field(tr("ZIP"), it, ctx) }
                     }
-                    secrets.notes?.let { Field("Notes", it, ctx) }
-                    if (secrets == PwSecrets()) Text("This item has no secret fields.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                    secrets.notes?.let { Field(tr("Notes"), it, ctx) }
+                    if (secrets == PwSecrets()) Text(tr("This item has no secret fields."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDone) { Text("Done") } },
+        confirmButton = { TextButton(onClick = onDone) { Text(tr("Done")) } },
         dismissButton = {
             Row {
-                TextButton(onClick = onDelete) { Text("Delete", color = p.danger) }
-                if (onEdit != null) TextButton(onClick = onEdit) { Text("Edit") }
+                TextButton(onClick = onDelete) { Text(tr("Delete"), color = p.danger) }
+                if (onEdit != null) TextButton(onClick = onEdit) { Text(tr("Edit")) }
             }
         },
     )
@@ -344,7 +344,7 @@ private fun Field(label: String, value: String, ctx: Context, copyValue: String 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(value, fontFamily = if (mono) FontFamily.Monospace else null, modifier = Modifier.weight(1f))
             extra?.invoke()
-            TextButton(onClick = { copy(ctx, label, copyValue) }) { Text("Copy") }
+            TextButton(onClick = { copy(ctx, label, copyValue) }) { Text(tr("Copy")) }
         }
     }
 }
@@ -375,8 +375,8 @@ private fun OtpField(secret: String, ctx: Context) {
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(secret) { while (true) { delay(1000); now = System.currentTimeMillis() } }
     val code = runCatching { Totp.code(secret, now) }.getOrNull()
-    if (code == null) Field("One-time code", "Not a valid secret", ctx, copyValue = secret)
-    else Field("One-time code · ${Totp.secondsLeft(secret, now)} s", code.chunked(3).joinToString(" "), ctx, copyValue = code, mono = true)
+    if (code == null) Field(tr("One-time code"), tr("Not a valid secret"), ctx, copyValue = secret)
+    else Field(tr("One-time code · {n} s", "n" to Totp.secondsLeft(secret, now)), code.chunked(3).joinToString(" "), ctx, copyValue = code, mono = true)
 }
 
 @Composable
@@ -385,7 +385,7 @@ private fun LevelDialog(v: PwVault, current: String, onDismiss: () -> Unit, onPi
     val p = LocalPalette.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Level of ${v.name}") },
+        title = { Text(tr("Level of {name}", "name" to v.name)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 PwLevel.all.forEach { l ->
@@ -398,10 +398,10 @@ private fun LevelDialog(v: PwVault, current: String, onDismiss: () -> Unit, onPi
                     }
                 }
                 Spacer(Modifier.size(4.dp))
-                if (PwLevel.rank(pick) < PwLevel.rank(current)) Text("Less protection: this phone opens the vault's key with your ${Auth.NAME} and hands it to your Taskdesk for this change.", style = MaterialTheme.typography.bodySmall, color = p.danger)
+                if (PwLevel.rank(pick) < PwLevel.rank(current)) Text(tr("Less protection: this phone opens the vault's key with your fingerprint or face and hands it to your Taskdesk for this change."), style = MaterialTheme.typography.bodySmall, color = p.danger)
             }
         },
-        confirmButton = { TextButton(onClick = { onPick(pick) }, enabled = pick != current) { Text("Change") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onPick(pick) }, enabled = pick != current) { Text(tr("Change")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }

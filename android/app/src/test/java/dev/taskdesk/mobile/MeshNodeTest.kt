@@ -1,10 +1,16 @@
 package dev.taskdesk.mobile
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -20,8 +26,14 @@ class MeshNodeTest {
         val starts = mutableListOf<Triple<String, String, String>>() // control, key, target
         var stops = 0
         var port = 40000
+        /** A start that takes this long (ms), like tsnet's Up. */
+        @Volatile var slow = 0L
+        /** A start that fails with this text. */
+        @Volatile var failWith: String? = null
         override fun start(control: String, key: String, stateDir: String, hostname: String, target: String): String {
-            starts += Triple(control, key, target)
+            synchronized(starts) { starts += Triple(control, key, target) }
+            if (slow > 0) Thread.sleep(slow)
+            failWith?.let { throw Exception(it) }
             if (key.isNotEmpty()) File(stateDir, "tailscaled.state").writeText("{}")
             port++
             return """{"listen":"127.0.0.1:$port","secret":"${"s".repeat(32)}","ip":"100.64.0.9"}"""
@@ -153,6 +165,19 @@ class MeshNodeTest {
         watch.cancel()
     }
 
+    /** A change while no node runs (the app was in the background) is still told to Go, and the next start names
+     *  the current network first, so the new node binds to it; it does not count as a change of a running node. */
+    @Test
+    fun networkChangeWithoutANodeIsToldBeforeTheNextStart() = runBlocking {
+        MeshNode.networkChanged("100|wlan0|192.168.1.20", true, "wlan0", "192.168.1.1", now = 1_000_000)
+        MeshNode.networkChanged("101|rmnet_data0|10.20.30.40", true, "rmnet_data0", "10.20.30.1", now = 1_000_000)
+        var waited = 0
+        while (synchronized(fake.told) { fake.told.isEmpty() } && waited < 2000) { kotlinx.coroutines.delay(20); waited += 20 }
+        assertFalse(MeshNode.settling(now = 1_000_000))
+        MeshNode.ensure(a, "k")
+        assertEquals(listOf("rmnet_data0" to "10.20.30.1", "rmnet_data0" to "10.20.30.1"), synchronized(fake.told) { fake.told.toList() })
+    }
+
     /** Right after a network change a request without an answer does not start the node again: it is finding its
      *  new path. A forced start, or one after SETTLE_MS, still goes. */
     @Test
@@ -163,5 +188,97 @@ class MeshNodeTest {
         assertTrue(MeshNode.settling(1_000_000 + 1))
         assertFalse(MeshNode.restart(a, "test", now = 1_000_000 + MeshNode.SETTLE_MS - 1))
         assertTrue(MeshNode.restart(a, "test", now = 1_000_000 + MeshNode.SETTLE_MS))
+    }
+
+    /** A node that still gets no answer STUCK_MS after its first failure starts again, also while the phone keeps
+     *  reporting network changes (each would otherwise hold it for SETTLE_MS more); an answer ends that. */
+    @Test
+    fun stuckNodeStartsAgainWhileTheNetworkKeepsChanging() = runBlocking {
+        MeshNode.ensure(a, "k")
+        MeshNode.networkChanged("100|wlan0|192.168.1.20", true, "wlan0", now = 1_000_000)
+        MeshNode.networkChanged("101|rmnet_data0|10.20.30.40", true, "rmnet_data0", now = 1_000_000)
+        MeshNode.noAnswer(now = 1_000_000)
+        assertTrue(MeshNode.settling(1_000_000 + 1))
+        MeshNode.answered()
+        MeshNode.noAnswer(now = 1_000_000)
+        MeshNode.networkChanged("100|wlan0|192.168.1.20", true, "wlan0", now = 1_000_000 + MeshNode.STUCK_MS)
+        assertFalse("stuck: no more waiting for a quiet network", MeshNode.settling(1_000_000 + MeshNode.STUCK_MS + 1))
+        assertTrue(MeshNode.restart(a, "test", now = 1_000_000 + MeshNode.STUCK_MS + 1))
+    }
+
+    /** Every request that waits for the node waits for one start (docs/mesh.md "Requests and the connection"). */
+    @Test
+    fun requestsWaitForOneSharedStart() = runBlocking {
+        MeshNode.ensure(a, "k")
+        MeshNode.stop()
+        fake.starts.clear()
+        fake.slow = 300
+        val all = (1..5).map { async(Dispatchers.IO) { MeshNode.ensure(a, null) } }.awaitAll()
+        assertEquals(1, fake.starts.size)
+        assertTrue(all.all { it == all[0] })
+        assertEquals(MeshNode.State.READY, MeshNode.state())
+    }
+
+    /** A start that fails fails every request waiting for it once: they do not each run it again in turn. */
+    @Test
+    fun aFailedStartIsNotRunAgainByEachWaiter() = runBlocking {
+        MeshNode.ensure(a, "k")
+        MeshNode.stop()
+        fake.starts.clear()
+        fake.slow = 200
+        fake.failWith = "tsnet.Up: context deadline exceeded"
+        val got = (1..3).map { async(Dispatchers.IO) { runCatching { MeshNode.ensure(a, null) } } }.awaitAll()
+        assertEquals(1, fake.starts.size)
+        assertTrue(got.all { (it.exceptionOrNull() as? MeshNode.StartException)?.left == false })
+        fake.failWith = null
+        fake.slow = 0
+        MeshNode.ensure(a, null)
+        assertEquals("the next request starts it again", 2, fake.starts.size)
+    }
+
+    /** A request waits for the start at most `within`; the start goes on, and the next request joins it. */
+    @Test
+    fun theWaitForAStartIsBounded() = runBlocking {
+        MeshNode.ensure(a, "k")
+        MeshNode.stop()
+        fake.starts.clear()
+        fake.slow = 600
+        try {
+            MeshNode.ensure(a, null, within = 100)
+            fail("waited for the whole start")
+        } catch (e: MeshNode.StartException) {
+            assertFalse(e.left)
+        }
+        assertEquals(MeshNode.State.STARTING, MeshNode.state())
+        MeshNode.ensure(a, null)
+        assertEquals(1, fake.starts.size)
+    }
+
+    /** The app goes to the background while a send is on its way: the node ends only once that send is done. */
+    @Test
+    fun backgroundStopWaitsForRequestsOnTheirWay() = runBlocking {
+        MeshNode.ensure(a, "k")
+        MeshNode.began()
+        MeshNode.setForeground(false, null)
+        delay(150)
+        assertNotNull("a send is on its way", MeshNode.secretFor(a))
+        MeshNode.ended()
+        withTimeout(2_000) { while (MeshNode.secretFor(a) != null) delay(10) }
+        assertEquals(1, fake.stops)
+    }
+
+    /** A send that begins while the background stop waits for another keeps the node until it ends too. */
+    @Test
+    fun aSendThatBeginsLaterKeepsTheNodeToo() = runBlocking {
+        MeshNode.ensure(a, "k")
+        MeshNode.began()
+        MeshNode.setForeground(false, null)
+        MeshNode.began()
+        MeshNode.ended()
+        delay(150)
+        assertNotNull("the second send is still on its way", MeshNode.secretFor(a))
+        MeshNode.ended()
+        withTimeout(2_000) { while (MeshNode.secretFor(a) != null) delay(10) }
+        assertEquals(1, fake.stops)
     }
 }

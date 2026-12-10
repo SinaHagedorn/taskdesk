@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import fs from "node:fs";
-import { failureState, kindLabel, nightlyLine, REPORT_CHOICES, updateLine, type CareFailure } from "./care.ts";
+import { failureState, kindLabel, nightlyLine, REPORT_CHOICES, trackWarning, updateLine, type CareFailure } from "./care.ts";
 
 const base: CareFailure = { id: "f_1", at: 1, last: 1, count: 1, kind: "run-failed", task: "t", title: "Mail", text: "Failed: x" };
 
@@ -44,3 +44,11 @@ for (const c of cases.kind) test(`kindLabel (cases): ${c.in}`, () => assert.equa
 for (const c of cases.update) test(`updateLine (cases): ${c.name}`, () => assert.deepEqual(updateLine(c.in), c.out));
 for (const c of cases.nightly) test(`nightlyLine (cases): ${c.name}`, () => assert.equal(nightlyLine(c.in, c.now), c.out));
 test("the report choices (cases)", () => assert.deepEqual(REPORT_CHOICES.map((c) => ({ id: c.id, label: c.label })), cases.reports));
+
+test("trackWarning: only when the desktop app is on another channel than the server", () => {
+  assert.equal(trackWarning("beta", "beta"), null);
+  assert.equal(trackWarning("trunk", "edge"), null);
+  assert.equal(trackWarning(undefined, "beta"), null);
+  assert.equal(trackWarning("beta", null), null);
+  assert.match(trackWarning("beta", "stable")!, /desktop app is on Stable, the server on Beta/);
+});

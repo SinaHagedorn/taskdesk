@@ -8,7 +8,7 @@ import { amAdmin } from './team.ts';
 import { here, hubLabel, isServerMode, theHub } from './mode.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
-import { Notice } from "./ui.tsx";
+import { Notice, Badge } from "./ui.tsx";
 import { serverText, t, useT } from './i18n.ts';
 
 const gb = (mb?: number) => (mb == null ? '?' : (mb / 1024).toFixed(1));
@@ -243,9 +243,9 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
                 <div className="mrow-main">
                   {p.id === AUTO ? <span className="svc auto" /> : <span className={`svc ${p.status.ok ? '' : 'bad'}`} />}
                   <span className="mrow-name">{serverText(p.name)}</span>
-                  {p.id === current && <span className="badge now">{task ? tr('This task') : tr('New tasks')}</span>}
-                  {task && p.default && p.id !== current && <span className="badge">{tr("New tasks")}</span>}
-                  {!p.status.ok && <span className="badge bad">{tr("Not reachable")}</span>}
+                  {p.id === current && <Badge tone="now">{task ? tr('This task') : tr('New tasks')}</Badge>}
+                  {task && p.default && p.id !== current && <Badge>{tr("New tasks")}</Badge>}
+                  {!p.status.ok && <Badge tone="bad">{tr("Not reachable")}</Badge>}
                   <span className="mrow-fill" />
                   <span className="mrow-usage">{p.id === AUTO ? tr('Picks per task') : p.status.ok ? `${tr('{n} GB free', { n: gb(p.status.memAvailableMb) })} · ${p.tasks === 1 ? tr('1 task') : tr('{n} tasks', { n: p.tasks })}` : ''}</span>
                   <span onClick={(e) => e.stopPropagation()}>

@@ -41,18 +41,8 @@ export function orderSubscriptions<T extends { id: string; name: string }>(subs:
   return [...subs].sort((a, b) => rank(a) - rank(b) || key(a.name).localeCompare(key(b.name)));
 }
 
-/** Room left of a plan in percent (100 minus its fullest window that has not reset yet); null when unknown. */
-export function roomOf(windows: { pct: number; resetsAt?: number | null }[] | null | undefined, now = Date.now()): number | null {
-  const live = (windows ?? []).filter((w) => typeof w.pct === 'number' && !(w.resetsAt && w.resetsAt <= now));
-  if (!live.length) return windows?.length ? 100 : null;
-  return Math.max(0, 100 - Math.max(...live.map((w) => w.pct)));
-}
-
-/** Most room first; unknown room after the known ones; ties keep the given order. */
-export function byRoom(ids: string[], room: (id: string) => number | null): string[] {
-  const r = (id: string) => room(id) ?? -1;
-  return ids.map((id, i) => ({ id, i })).sort((a, b) => r(b.id) - r(a.id) || a.i - b.i).map((x) => x.id);
-}
+// Room left and the "most room left" order: one rule for the server and the Models page's live order (web/suborder.ts).
+export { byRoom, roomOf } from '../web/suborder.ts';
 
 export type Candidate = { id: string; ready: boolean };
 

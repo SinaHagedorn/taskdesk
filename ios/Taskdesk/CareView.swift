@@ -23,7 +23,7 @@ struct CareView: View {
             BugReportsSection()
             if let care { failures(care) }
         }
-        .navigationTitle("Care")
+        .navigationTitle(tr("Care"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
@@ -37,32 +37,48 @@ struct CareView: View {
             } else {
                 updates(up)
             }
-            Toggle("Repair failures at once", isOn: Binding(get: { c.settings.repair }, set: { on in
-                change(["repair": on], on ? "Failures get repaired at once." : "No repairs at once; the nightly care run still looks at them.")
+            Toggle(tr("Repair failures at once"), isOn: Binding(get: { c.settings.repair }, set: { on in
+                change(["repair": on], on ? tr("Failures get repaired at once.") : tr("No repairs at once; the nightly care run still looks at them."))
             }))
             .tint(Palette.live)
             .disabled(busy || store.offline)
-            Toggle("Nightly care", isOn: Binding(get: { c.nightly.on }, set: { on in
-                change(["nightly": on], on ? "Nightly care is on." : "Nightly care is off.")
+            Toggle(tr("Nightly care"), isOn: Binding(get: { c.nightly.on }, set: { on in
+                change(["nightly": on], on ? tr("Nightly care is on.") : tr("Nightly care is off."))
             }))
             .tint(Palette.live)
             .disabled(busy || store.offline || !c.nightly.available)
-            Picker("Report problems in Taskdesk", selection: Binding(get: { c.settings.reports }, set: { r in
-                change(["reports": r], r == "off" ? "No reports leave by themselves." : r == "issue" ? "Problems in Taskdesk go upstream as issues." : "Problems in Taskdesk go upstream as issues with a fix.")
+            Picker(tr("Report problems in Taskdesk"), selection: Binding(get: { c.settings.reports }, set: { r in
+                change(["reports": r], r == "off" ? tr("No reports leave by themselves.") : r == "issue" ? tr("Problems in Taskdesk go upstream as issues.") : tr("Problems in Taskdesk go upstream as issues with a fix."))
             })) {
                 ForEach(CareRules.reports, id: \.id) { r in Text(r.label).tag(r.id) }
             }
             .disabled(busy || store.offline)
             nightly(c.nightly)
-        } header: { Text("Keeps itself healthy") } footer: {
-            Text("A scheduled job that fails gets repaired in its task right away (once a day per job); it asks you only when only you can fix it. Nightly care runs at 03:30: updates, the day's failures, upstream reports and the retro. "
-                + "Problems whose cause is in Taskdesk itself go to \(c.repo) on GitHub\(c.github.map { " as \($0)" } ?? "")\(c.sending ? ", else privately to the Taskdesk team" : ""), masked. "
-                + (CareRules.reports.first { $0.id == c.settings.reports }?.tip ?? ""))
+        } header: { Text(tr("Keeps itself healthy")) } footer: {
+            Text(footer(c))
+        }
+    }
+
+    /// The section's footer: what care does, where problems go, and the picked report setting's tip.
+    private func footer(_ c: CareStatus) -> String {
+        let intro: String = tr("A scheduled job that fails gets repaired in its task right away (once a day per job); it asks you only when only you can fix it. Nightly care runs at 03:30: updates, the day's failures, upstream reports and the retro.")
+        let tip: String = CareRules.reports.first { $0.id == c.settings.reports }?.tip ?? ""
+        return [intro, upstream(c), tip].joined(separator: " ")
+    }
+
+    /// Where problems in Taskdesk itself go, one sentence.
+    private func upstream(_ c: CareStatus) -> String {
+        let v: [String: Any] = ["repo": c.repo, "github": c.github ?? ""]
+        switch (c.github != nil, c.sending) {
+        case (true, true): return tr("Problems whose cause is in Taskdesk itself go to {repo} on GitHub as {github}, else privately to the Taskdesk team, masked.", v)
+        case (true, false): return tr("Problems whose cause is in Taskdesk itself go to {repo} on GitHub as {github}, masked.", v)
+        case (false, true): return tr("Problems whose cause is in Taskdesk itself go to {repo} on GitHub, else privately to the Taskdesk team, masked.", v)
+        case (false, false): return tr("Problems whose cause is in Taskdesk itself go to {repo} on GitHub, masked.", v)
         }
     }
 
     private func updates(_ up: CareRules.Line) -> some View {
-        LabeledContent("Updates") {
+        LabeledContent(tr("Updates")) {
             Text(up.text).foregroundStyle(up.warn ? Color.orange : .secondary).multilineTextAlignment(.trailing)
         }
     }
@@ -70,7 +86,7 @@ struct CareView: View {
     @ViewBuilder private func nightly(_ n: CareStatus.Nightly) -> some View {
         let line = CareRules.nightlyLine(n)
         let row = VStack(alignment: .leading, spacing: 2) {
-            Text("Last nightly run")
+            Text(tr("Last nightly run"))
             Text(line).font(.footnote).foregroundStyle(.secondary)
         }
         if let id = n.taskId {
@@ -89,14 +105,14 @@ struct CareView: View {
 
     @ViewBuilder private func failures(_ c: CareStatus) -> some View {
         Section {
-            if c.failures.isEmpty { Text("None").foregroundStyle(.secondary) }
+            if c.failures.isEmpty { Text(tr("None")).foregroundStyle(.secondary) }
             ForEach(c.failures.prefix(20)) { f in
                 let st = CareRules.failureState(f)
                 Button { open(f.task) } label: {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("\(CareRules.kindLabel(f.kind)) · \(f.title)\(f.count > 1 ? " · \(f.count)×" : "")").lineLimit(2)
-                            Text(f.note.map { "Found: \($0)" } ?? f.text).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
+                            Text(f.note.map { tr("Found: {note}", ["note": $0]) } ?? f.text).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
                             Text(Date(timeIntervalSince1970: f.last / 1000), format: .dateTime.day().month().hour().minute()).font(.caption).foregroundStyle(.tertiary)
                         }
                         Spacer()
@@ -105,16 +121,16 @@ struct CareView: View {
                 }
                 .foregroundStyle(Palette.ink)
                 .contextMenu {
-                    Button { open(f.task) } label: { Label("Open the task", systemImage: "arrow.up.right") }
+                    Button { open(f.task) } label: { Label(tr("Open the task"), systemImage: "arrow.up.right") }
                     if let s = f.report?.url, let u = URL(string: s) {
-                        Link(destination: u) { Label("Open the report", systemImage: "ladybug") }
+                        Link(destination: u) { Label(tr("Open the report"), systemImage: "ladybug") }
                     }
                 }
             }
         } header: {
-            Text("Failures, last 7 days" + (c.summary.total > 0 ? " · \(c.summary.open) open, \(c.summary.fixed) fixed" : ""))
+            Text(c.summary.total > 0 ? tr("Failures, last 7 days · {open} open, {fixed} fixed", ["open": c.summary.open, "fixed": c.summary.fixed]) : tr("Failures, last 7 days"))
         } footer: {
-            Text("Failed scheduled runs, gates that failed or were too slow, jobs Taskdesk paused, stuck Bots and errors. Tap one to open its task.")
+            Text(tr("Failed scheduled runs, gates that failed or were too slow, jobs Taskdesk paused, stuck Bots and errors. Tap one to open its task."))
         }
     }
 

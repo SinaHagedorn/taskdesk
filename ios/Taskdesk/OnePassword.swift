@@ -22,8 +22,8 @@ final class OnePassword: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWit
         case missing, gone, js(String)
         var errorDescription: String? {
             switch self {
-            case .missing: return "This build has no 1Password SDK. Update Taskdesk (TestFlight)."
-            case .gone: return "The 1Password reader's web view process was ended by iOS."
+            case .missing: return tr("This build has no 1Password SDK. Update Taskdesk (TestFlight).")
+            case .gone: return tr("The 1Password reader's web view process was ended by iOS.")
             case .js(let m): return m
             }
         }
@@ -41,7 +41,7 @@ final class OnePassword: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWit
     /// One item with its secrets: ["kind": "login"|"card", "meta": [...], "secrets": [...]] (vaultops.cjs read).
     func read(token: String, vault: String, id: String) async throws -> [String: Any] {
         let r = try await call("read", ["token": token, "vault": vault, "id": id])
-        guard let o = r as? [String: Any] else { throw Failure.js("1Password: no such login or card.") }
+        guard let o = r as? [String: Any] else { throw Failure.js(tr("1Password: no such login or card.")) }
         return o
     }
 
@@ -50,13 +50,13 @@ final class OnePassword: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWit
     func change(vaults: [String: [String: String]], change: [String: Any], secrets: [String: String], before: [String: Any]?) async throws -> [String: Any] {
         var args: [String: Any] = ["vaults": vaults, "change": change, "secrets": secrets]
         if let before { args["before"] = before }
-        return (try await call("change", args) as? [String: Any]) ?? ["ok": false, "error": "1Password did not answer."]
+        return (try await call("change", args) as? [String: Any]) ?? ["ok": false, "error": tr("1Password did not answer.")]
     }
 
     /// The vault's list for the server, no secrets (vaultops.cjs listing): ["index": [...], "cards": [...], "known":
     /// [...], "failed": String]. `known`: what this phone kept from the last time, so only new or changed items are read.
     func listing(token: String, vault: String, known: [String: Any]) async throws -> [String: Any] {
-        guard let o = try await call("listing", ["token": token, "vault": vault, "known": known]) as? [String: Any] else { throw Failure.js("1Password sent no list.") }
+        guard let o = try await call("listing", ["token": token, "vault": vault, "known": known]) as? [String: Any] else { throw Failure.js(tr("1Password sent no list.")) }
         return o
     }
 

@@ -12,8 +12,9 @@
 //   node scripts/build-desktop.mjs [--out dist-desktop] [--version X.Y.Z] [--smoke] [--zip] [--installer] --mac
 //   node scripts/build-desktop.mjs --fingerprint
 //
-// Run it on the platform it builds for (pnpm installs that platform's Electron). --version sets the app's version
-// (default: package.json's). --zip packs the folder (Taskdesk-<platform>-<arch>.zip, with the tar of Windows 10+, zip
+// Run it on the platform it builds for (pnpm installs that platform's Electron). --version sets the app's technical
+// version, the one the updaters compare (default: package.json's); --build N the build number the app shows next to
+// the Taskdesk version: "0.3.3 (build 195)" (electron/appversion.cjs; docs/RELEASING.md, "Version names"). --zip packs the folder (Taskdesk-<platform>-<arch>.zip, with the tar of Windows 10+, zip
 // on Linux, ditto on macOS). --smoke starts the built app once (TASKDESK_SMOKE=1: it draws its first page and quits)
 // and fails when it did not; an app with the service starts it (a fresh home, a free port) and waits for its page.
 // --installer (Windows) makes the Squirrel installer in <out>/installer: TaskdeskSetup.exe, and the RELEASES file and
@@ -76,6 +77,11 @@ if (args.includes('--fingerprint')) {
     'scripts/desktop-mac.mjs',
     'scripts/desktop-service.mjs',
     'electron/entitlements.mac.plist',
+    // The disk image: its window's art and how mac-sign.mjs lays it out.
+    'assets/dmg/background.png',
+    'assets/dmg/background@2x.png',
+    'scripts/mac-sign.mjs',
+    'scripts/dmg-requirements.txt',
     ...fs.readdirSync(path.join(root, 'native')).filter((f) => f.endsWith('.swift')).sort().map((f) => `native/${f}`),
     // What the .deb/.rpm carry of our package repository.
     ...fs.readdirSync(path.join(root, 'deploy', 'linux')).sort().map((f) => `deploy/linux/${f}`),
@@ -120,6 +126,13 @@ if (!/^\d+\.\d+\.\d+$/.test(version)) {
   process.exit(1);
 }
 const electronVersion = JSON.parse(fs.readFileSync(path.join(electronDir, 'package.json'), 'utf8')).version;
+// What the app shows a person (About, Settings): package.json's version, the same on every platform, and the build.
+const build = opt('--build') ?? null;
+if (build !== null && !/^\d+$/.test(build)) {
+  console.error(`--build must be a number (got ${build}).`);
+  process.exit(1);
+}
+const shown = { version: pkg.version, ...(build !== null ? { build: Number(build) } : {}) };
 
 /** Our app into `app` (Electron's resources/app): every file of electron/ except tests (as in install.sh), the icons, and a package.json that names it. */
 function copyApp(app) {
@@ -133,7 +146,8 @@ function copyApp(app) {
   fs.writeFileSync(
     path.join(app, 'package.json'),
     // desktopName: the Linux desktop entry the window belongs to (electron/linux.cjs).
-    `${JSON.stringify({ name: 'taskdesk', productName: 'Taskdesk', version, description: 'Taskdesk', author: 'Taskdesk', license: pkg.license, main: 'electron/main.cjs', desktopName: 'taskdesk.desktop' }, null, 2)}\n`,
+    // taskdesk: the version and build a person sees (electron/appversion.cjs); `version` stays the updaters' number.
+    `${JSON.stringify({ name: 'taskdesk', productName: 'Taskdesk', version, description: 'Taskdesk', author: 'Taskdesk', license: pkg.license, main: 'electron/main.cjs', desktopName: 'taskdesk.desktop', taskdesk: shown }, null, 2)}\n`,
   );
 }
 
@@ -156,7 +170,18 @@ async function smokeEnv(withService) {
     });
   const home = fs.mkdtempSync(path.join((await import('node:os')).tmpdir(), 'td-smoke-home-'));
   Object.assign(env, { HOME: home, TASKDESK_URL: `http://127.0.0.1:${await free()}`, TASKDESK_MOBILE_PORT: String(await free()), TASKDESK_SMOKE_SERVICE: '1' });
-  return { env, done: () => fs.rmSync(home, { recursive: true, force: true }) };
+  // The service child may still write its last files while the app quits: retry, and never let the clean-up of a
+  // temp folder fail the smoke test itself (its result is what counts).
+  return {
+    env,
+    done: () => {
+      try {
+        fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch (err) {
+        console.log(`Left the smoke test's temp home ${home} (${err.code || err.message}).`);
+      }
+    },
+  };
 }
 
 /** Starts the built app (or the AppImage) once in smoke mode; ends the build when its page did not draw. */
@@ -267,7 +292,7 @@ if (platform === 'win32') {
     },
   });
 }
-console.log(`Built ${path.relative(root, out)} ${version} (Electron ${electronVersion})`);
+console.log(`Built ${path.relative(root, out)} ${version}, shown as ${shown.version}${build !== null ? ` (build ${build})` : ''} (Electron ${electronVersion})`);
 
 // 2c. Windows: sign the app's own files (before the zip and the installer take them).
 let signer = null;

@@ -6,7 +6,7 @@
 import { useState, type RefObject } from "react";
 import { CATALOG, CATALOG_GROUPS, HOW_TEXT, connectedAs, logoOf, type CatalogEntry, type CatalogGroup } from "./connectorCatalog.ts";
 import { I } from "./icons.tsx";
-import { Select } from "./ui.tsx";
+import { Badge, Select } from "./ui.tsx";
 import { useT } from "./i18n.ts";
 
 /** A key the page asks for right after Connect (a connector that waits for its API key). */
@@ -116,9 +116,9 @@ export function ConnectorCatalog({
           <b>{e.title}</b>
           <span>{tr(e.about)}</span>
         </span>
-        <span className="badge cc-how" data-tip={tr(HOW_TEXT[e.how])}>
+        <Badge className="cc-how" tip={tr(HOW_TEXT[e.how])}>
           {tr(SHORT_HOW[e.how])}
-        </span>
+        </Badge>
         {button(e)}
       </div>
       {keyRow(e)}

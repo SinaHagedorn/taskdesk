@@ -18,6 +18,50 @@ export const I = {
       <path d="M3 6h18M6 12h12M10 18h4" />
     </Svg>
   ),
+  // A drag handle (the subscription order in the Models page's provider list): two columns of three dots.
+  grip: () => (
+    <svg width={12} height={12} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="9" cy="6" r="1.8" />
+      <circle cx="15" cy="6" r="1.8" />
+      <circle cx="9" cy="12" r="1.8" />
+      <circle cx="15" cy="12" r="1.8" />
+      <circle cx="9" cy="18" r="1.8" />
+      <circle cx="15" cy="18" r="1.8" />
+    </svg>
+  ),
+  // The To-dos page's Display options (web/Issues.tsx, like Linear's): its button, the layout's List and Board, the
+  // ordering's direction and the Title ordering.
+  sliders: () => (
+    <Svg size={15}>
+      <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+      <circle cx="16" cy="7" r="2" />
+      <circle cx="10" cy="17" r="2" />
+    </Svg>
+  ),
+  listView: () => (
+    <Svg>
+      <path d="M8 6h12M8 12h12M8 18h12" />
+      <path d="M4 6h.01M4 12h.01M4 18h.01" />
+    </Svg>
+  ),
+  boardView: () => (
+    <Svg>
+      <rect x="3" y="4" width="5" height="16" rx="1.5" />
+      <rect x="10" y="4" width="5" height="11" rx="1.5" />
+      <rect x="17" y="4" width="4" height="7" rx="1.5" />
+    </Svg>
+  ),
+  sortDir: () => (
+    <Svg size={14}>
+      <path d="M4 6h9M4 12h6M4 18h3" />
+      <path d="M17 5v14M14 16l3 3 3-3" />
+    </Svg>
+  ),
+  textT: () => (
+    <Svg size={14}>
+      <path d="M5 6V5h14v1M12 5v14M9 19h6" />
+    </Svg>
+  ),
   // The ⋯ of row and header menus: drawn, so it sits in the middle of its button (a text glyph sits on the baseline).
   more: () => (
     <svg width={16} height={16} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -31,6 +75,12 @@ export const I = {
     <Svg size={size}>
       <path d="M12 17v5" />
       <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+    </Svg>
+  ),
+  // Favourite models (ModelPicker.tsx): a heart, so it never looks like Gemini's spark next to it.
+  heart: () => (
+    <Svg size={16}>
+      <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
     </Svg>
   ),
   // The GitHub star prompt (StarPrompt.tsx).
@@ -206,6 +256,13 @@ export const I = {
       <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
     </Svg>
   ),
+  // A mail's Gmail labels (MailLabels.tsx).
+  tag: () => (
+    <Svg>
+      <path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z" />
+      <circle cx="7.5" cy="7.5" r="1.2" />
+    </Svg>
+  ),
   plus: () => (
     <Svg>
       <path d="M12 5v14M5 12h14" />
@@ -280,6 +337,13 @@ export const I = {
     <Svg size={14}>
       <path d="m5 12 5 5 9-10" />
     </Svg>
+  ),
+  /** A filled circle with a check cut out (done, like Claude Code's CheckCircleFilled). */
+  checkCircle: () => (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="7" fill="currentColor" />
+      <path d="m5 8.2 2 2 4-4.4" fill="none" stroke="var(--surface)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   ),
   arrowUp: () => (
     <Svg>
@@ -368,6 +432,25 @@ export const I = {
     <Svg size={13}>
       <path d="M9 14 4 9l5-5" />
       <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5V20" />
+    </Svg>
+  ),
+  replyAll: () => (
+    <Svg size={15}>
+      <path d="M8 14 3 9l5-5" />
+      <path d="M12 14 7 9l5-5" />
+      <path d="M7 9h8.5a5.5 5.5 0 0 1 5.5 5.5V20" />
+    </Svg>
+  ),
+  mailForward: () => (
+    <Svg size={15}>
+      <path d="m15 14 5-5-5-5" />
+      <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5V20" />
+    </Svg>
+  ),
+  mailUnread: () => (
+    <Svg size={15}>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m3 7 9 6 9-6" />
     </Svg>
   ),
   fork: () => (

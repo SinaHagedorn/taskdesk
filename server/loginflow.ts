@@ -35,8 +35,10 @@ import {
 } from './sitelogins.ts';
 
 export type FlowDeps = {
-  tab: (person: string | null, taskId: string, hint?: string) => Promise<TaskTab | null>;
-  fill: (profile: string, targetId: string, req: FillRequest) => Promise<FillResult>;
+  /** The task's tab: `where` "server" (the server browser), "computer" (the person's own Chrome, browser_mac), or
+   *  neither (the one used last). May throw with a reason the agent reads. */
+  tab: (person: string | null, taskId: string, hint?: string, where?: 'server' | 'computer') => Promise<TaskTab | null>;
+  fill: (profile: string, targetId: string, req: FillRequest, tab?: TaskTab) => Promise<FillResult>;
   /** Types a card into the tab's payment form (cardfill.ts); only for card_fill. */
   fillCard?: (profile: string, targetId: string, req: CardRequest) => Promise<CardResult>;
   run?: OpRunner;
@@ -178,10 +180,12 @@ async function doFill(ctx: FlowCtx, tab: TaskTab, c: Candidate, s: ItemSecrets, 
     return { text: `"${c.meta.title}" has no one-time-password field in the password manager, so Taskdesk cannot make a code. Ask ${ctx.name} for the code with ask_user.`, isError: true };
   }
   const tabHost = allowed.host;
-  const req: FillRequest = kind === 'otp' ? { hosts: c.meta.hosts, tabHost, otp: code, submit } : { hosts: c.meta.hosts, tabHost, username: s.username, password: s.password, otp: code, submit };
+  // The form may send to the tab's own site (its registrable domain) or the item's hosts, nowhere else (loginfill.ts).
+  const sites = [siteOf(tabHost)];
+  const req: FillRequest = kind === 'otp' ? { hosts: c.meta.hosts, tabHost, sites, otp: code, submit } : { hosts: c.meta.hosts, tabHost, sites, username: s.username, password: s.password, otp: code, submit };
   let r: FillResult;
   try {
-    r = await deps.fill(tab.profile, tab.targetId, req);
+    r = await deps.fill(tab.profile, tab.targetId, req, tab);
   } catch (e) {
     log('error', (e as Error).message);
     return { text: `The fill failed: ${(e as Error).message}`, isError: true };
@@ -194,16 +198,30 @@ async function doFill(ctx: FlowCtx, tab: TaskTab, c: Candidate, s: ItemSecrets, 
   }
   log('ok');
   deps.onFill?.(ctx.taskId, `Filled ${r.filled.join(' + ')} of “${c.meta.title}” on ${host} (${c.vaultName}, ${tierWord(c.tier)})`);
+  if (r.notSent) return { text: `Filled ${r.filled.join(' and ')} of "${c.meta.title}" on ${host}, but did not send the form: it sends to ${r.notSent}, which is not ${host}'s site over https. Check the page; do not send it unless it is really the site's own sign-in.` };
   const more = r.filled.includes('otp') ? '' : r.filled.includes('password') ? ' If the site asks for a one-time code next, call login_otp.' : ' The site asks for the password on a next page: call login_fill again there.';
   return { text: `Filled ${r.filled.join(' and ')} of "${c.meta.title}" on ${host}${r.submitted ? ' and sent the form' : ''}. Check the page now.${more}` };
 }
 
 /** `login_fill` (kind login) and `login_otp` (kind otp). */
-export async function loginFill(ctx: FlowCtx, args: { reason?: string; url?: string; item_id?: string; submit?: boolean; search?: boolean; vault?: string }, kind: 'login' | 'otp', deps: FlowDeps): Promise<FlowOut> {
+/** The text when the task has no tab to fill (`where` as asked). */
+function noTabText(url: string | undefined, where: 'server' | 'computer' | undefined, what: string): string {
+  const addr = url ? ` whose address contains "${url}"` : '';
+  if (where === 'computer') return `This task has no tab${addr} in your browser_mac connection (Chrome on the computer). Open the site's ${what} there first (browser_mac navigate_page, or share the person's tab), then call again.`;
+  if (where === 'server') return `This task has no open tab in the server browser${addr}. Open the site's ${what} there first (navigate_page), then call again.`;
+  return `This task has no open tab${addr} in the server browser or in browser_mac. Open the site's ${what} in one of them first (navigate_page), then call again.`;
+}
+
+export async function loginFill(ctx: FlowCtx, args: { reason?: string; url?: string; item_id?: string; submit?: boolean; search?: boolean; vault?: string; browser?: 'server' | 'computer' }, kind: 'login' | 'otp', deps: FlowDeps): Promise<FlowOut> {
   const run = deps.run ?? runOp;
   if (!vaultsOf(ctx.person).length) return { text: `${ctx.name} has no password-manager vaults set up for website logins. Ask ${ctx.name} to sign in (ask_user with browser).`, isError: true };
-  const tab = await deps.tab(ctx.person || null, ctx.taskId, args.url);
-  if (!tab) return { text: `This task has no open tab in the server browser${args.url ? ` whose address contains "${args.url}"` : ''}. Open the site's sign-in page there first (navigate_page), then call again.`, isError: true };
+  let tab: TaskTab | null;
+  try {
+    tab = await deps.tab(ctx.person || null, ctx.taskId, args.url, args.browser);
+  } catch (e) {
+    return { text: (e as Error).message, isError: true };
+  }
+  if (!tab) return { text: noTabText(args.url, args.browser, 'sign-in page'), isError: true };
   let host: string;
   try {
     host = new URL(tab.url).hostname.toLowerCase();
@@ -282,7 +300,9 @@ async function ask(ctx: FlowCtx, reason: string | undefined, what: { site: strin
     const vaults = vaultsOf(ctx.person);
     if (!s) return { text: 'The approval ended already.', isError: true };
     // The tab again: the agent may have moved on while the phone decided.
-    const now = (await deps.tab(ctx.person || null, ctx.taskId, tab.url.split('#')[0])) ?? (await deps.tab(ctx.person || null, ctx.taskId)) ?? tab;
+    // In the same browser (server or computer) as the tab the approval was asked for.
+    const again = (hint?: string) => deps.tab(ctx.person || null, ctx.taskId, hint, tab.where).catch(() => null);
+    const now = (await again(tab.url.split('#')[0])) ?? (await again()) ?? tab;
     return doFill(ctx, now, { tier: 'request', vault: hit.vault, vaultName: vaults.find((v) => v.slug === hit.vault)?.name ?? hit.vault, meta: hit.meta, score: 2, grant: g.id }, s, kind, submit, deps);
   }
   if (after?.state === 'denied') return { text: `${ctx.name} denied the login for ${what.host}. Accept it; do not try another way to sign in there.` };
@@ -318,8 +338,10 @@ export function cardList(ctx: FlowCtx): FlowOut {
 /** `card_fill`: types a card into the payment form of the task's tab, after an approval for exactly this payment. */
 export async function cardFill(ctx: FlowCtx, args: { reason?: string; item_id?: string; url?: string; amount?: string; submit?: boolean }, deps: FlowDeps): Promise<FlowOut> {
   if (!deps.fillCard) return { text: 'Card fills are not available here.', isError: true };
-  const tab = await deps.tab(ctx.person || null, ctx.taskId, args.url);
-  if (!tab) return { text: `This task has no open tab in the server browser${args.url ? ` whose address contains "${args.url}"` : ''}. Open the payment page there first, then call again.`, isError: true };
+  // Cards fill only in the server browser: their fields sit in payment iframes of another site (Stripe, Adyen, …),
+  // which the extension on the computer does not reach as targets of their own (docs/logins.md "Credit cards").
+  const tab = await deps.tab(ctx.person || null, ctx.taskId, args.url, 'server').catch(() => null);
+  if (!tab) return { text: `${noTabText(args.url, 'server', 'payment page')} Cards fill only in the server browser, not in browser_mac.`, isError: true };
   let host: string;
   try {
     const u = new URL(tab.url);
@@ -357,7 +379,7 @@ export async function cardFill(ctx: FlowCtx, args: { reason?: string; item_id?: 
     waiting.delete(g.id);
   }
   if (after?.state === 'active') {
-    const now = (await deps.tab(ctx.person || null, ctx.taskId, tab.url.split('#')[0])) ?? (await deps.tab(ctx.person || null, ctx.taskId)) ?? tab;
+    const now = (await deps.tab(ctx.person || null, ctx.taskId, tab.url.split('#')[0], 'server')) ?? (await deps.tab(ctx.person || null, ctx.taskId, undefined, 'server')) ?? tab;
     return doCard(ctx, now, after, site, submit, deps);
   }
   if (after?.state === 'denied') return { text: `${ctx.name} denied this payment. Accept it; do not try another way to pay.` };

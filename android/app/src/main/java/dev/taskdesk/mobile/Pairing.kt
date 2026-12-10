@@ -23,7 +23,7 @@ data class Pairing(val host: String, val port: Int, val token: String, val mesh:
     val isDemo: Boolean get() = host == Demo.HOST
     /** The phone listener's address on the tailnet. On the Taskdesk network the requests go to the local proxy instead
      *  (`MeshNode.base`); this is then only the server's name, for Settings. */
-    val baseUrl: String get() = if (mesh != null) "Taskdesk network · $host" else "http://${if (host.contains(':')) "[$host]" else host}:$port"
+    val baseUrl: String get() = if (mesh != null) tr("Taskdesk network · {host}", "host" to host) else "http://${if (host.contains(':')) "[$host]" else host}:$port"
 
     companion object {
         const val DEFAULT_PORT = 5272

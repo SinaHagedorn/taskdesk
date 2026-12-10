@@ -32,6 +32,7 @@ class RowStatusTest {
                 approval = has("approval"),
                 placeWait = has("placeWait"),
                 limitLogin = t["limitLogin"]?.jsonPrimitive?.booleanOrNull == true,
+                limitNoModel = t["limitNoModel"]?.jsonPrimitive?.booleanOrNull == true,
                 remindAt = has("remindAt"),
                 view = View.valueOf(o["view"]!!.jsonPrimitive.content.uppercase()),
                 needsYou = o["needsYou"]!!.jsonPrimitive.boolean,

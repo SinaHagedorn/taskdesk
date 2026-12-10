@@ -1,0 +1,61 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { FAV, SHOWN, initialTab, kindTags, rowsFor, score } from './modelpicker.ts';
+
+const providers = [
+  { id: 'claude', name: 'Claude', kind: 'claude' as const, ready: true },
+  { id: 'codex', name: 'OpenAI Codex', kind: 'codex' as const, ready: true },
+  { id: 'or', name: 'OpenRouter', kind: 'openrouter' as const, ready: false },
+];
+const m = (provider: string, id: string, label = id) => ({ provider, id, label });
+const models = [m('claude', 'opus', 'Opus 5.5'), m('claude', 'sonnet', 'Sonnet 5.5'), m('codex', 'gpt-5.5', 'GPT-5.5'), ...Array.from({ length: 12 }, (_, i) => m('or', `vendor/model-${i}`))];
+const base = { models, providers, favs: [], q: '', open: new Set<string>(), auto: false, current: { provider: 'claude', model: 'opus' } };
+const ids = (rows: ReturnType<typeof rowsFor>) => rows.map((r) => (r.kind === 'model' ? `${r.provider}/${r.id}` : `more:${r.open}`));
+
+test('first tab: a provider that is not ready, else Favorites when there are any or Automatic is current, else the current provider', () => {
+  assert.equal(initialTab({ providers, favs: [], current: { provider: 'or', model: 'x' } }), 'or');
+  assert.equal(initialTab({ providers, favs: [{ provider: 'codex', model: 'gpt-5.5' }], current: { provider: 'claude', model: 'opus' } }), FAV);
+  assert.equal(initialTab({ providers, favs: [], current: { provider: 'auto', model: 'auto' }, auto: true }), FAV);
+  assert.equal(initialTab({ providers, favs: [], current: { provider: 'claude', model: 'opus' }, auto: true }), 'claude');
+  assert.equal(initialTab({ providers, favs: [], current: { provider: 'claude', model: 'opus' }, only: 'codex' }), 'codex');
+});
+
+test('a provider tab: favourites first, the long tail behind Show more, the current model never folded away', () => {
+  assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', favs: [{ provider: 'claude', model: 'sonnet' }] })), ['claude/sonnet', 'claude/opus']);
+  const folded = rowsFor({ ...base, tab: 'or' });
+  assert.equal(folded.length, SHOWN + 1);
+  assert.equal(ids(folded).at(-1), 'more:false');
+  assert.equal(rowsFor({ ...base, tab: 'or', open: new Set(['or']) }).length, 13);
+  assert.equal(ids(rowsFor({ ...base, tab: 'or', current: { provider: 'or', model: 'vendor/model-11' } })).at(-1), 'more:true');
+});
+
+test('Favorites: Automatic first when offered, then the favourites in provider order; an unlisted favourite keeps its id', () => {
+  const favs = [{ provider: 'codex', model: 'gpt-5.5' }, { provider: 'claude', model: 'sonnet' }, { provider: 'or', model: 'gone/model' }];
+  assert.deepEqual(ids(rowsFor({ ...base, tab: FAV, favs, auto: true })), ['auto/auto', 'claude/sonnet', 'codex/gpt-5.5', 'or/gone/model']);
+});
+
+test('search: across every provider, best match first, a typed id on a provider other than Claude', () => {
+  assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', q: 'sonnet' })), ['claude/sonnet']);
+  assert.equal(ids(rowsFor({ ...base, tab: 'claude', q: 'gpt' }))[0], 'codex/gpt-5.5');
+  assert.deepEqual(ids(rowsFor({ ...base, tab: 'codex', q: 'my-own-model' })), ['codex/my-own-model']);
+  assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', q: 'my-own-model' })), []);
+  assert.deepEqual(ids(rowsFor({ ...base, tab: 'claude', q: 'auto', auto: true })).slice(0, 1), ['auto/auto']);
+});
+
+test('score: exact before prefix before word start before anywhere; every word must match; favourites rank higher', () => {
+  const s = (q: string, f: string[], fav = false) => score(q.split(' '), f, fav);
+  assert.ok(s('opus', ['opus'])! < s('opus', ['opus 5.5'])!);
+  assert.ok(s('opus', ['opus 5.5'])! < s('5', ['opus 5.5'])!);
+  assert.ok(s('5', ['opus 5.5'])! < s('pus', ['opus 5.5'])!);
+  assert.equal(s('opus haiku', ['opus 5.5']), null);
+  assert.ok(s('opus', ['opus 5.5'], true)! < s('opus', ['opus 5.5'])!);
+});
+
+test('kindTags: only providers that share a kind get a number', () => {
+  const t = kindTags([{ id: 'claude', kind: 'claude' }, { id: 'or1', kind: 'openrouter' }, { id: 'or2', kind: 'openrouter' }]);
+  assert.equal(t.get('claude'), undefined);
+  assert.deepEqual([t.get('or1'), t.get('or2')], ['1', '2']);
+  // ACP agents: only the same agent twice.
+  const a = kindTags([{ id: 'kiro', kind: 'acp', agent: 'kiro' }, { id: 'cursor', kind: 'acp', agent: 'cursor' }, { id: 'kiro-2', kind: 'acp', agent: 'kiro' }]);
+  assert.deepEqual([a.get('kiro'), a.get('cursor'), a.get('kiro-2')], ['1', undefined, '2']);
+});

@@ -275,7 +275,7 @@ object Demo {
                 url == "/api/mesh" -> encode(mapOf("on" to true, "devices" to listOf(mapOf("id" to "1", "name" to "work-laptop", "ip" to "100.64.0.2", "online" to true), mapOf("id" to "2", "name" to "phone", "ip" to "100.64.0.3", "online" to false, "lastSeen" to "2026-12-01T09:00:00Z"))))
                 p.size == 4 && p[1] == "tasks" && p[3] == "events" -> { if (p[2] == "t12") askToPay(s, now); encode(s.events[p[2]] ?: emptyList<Any>()) }
                 url == "/api/vault" -> encode(mapOf("logins" to mapOf("person" to "demo", "grants" to s.grants)))
-                else -> throw dev.taskdesk.mobile.api.ApiException(404, "Not in the demo")
+                else -> throw dev.taskdesk.mobile.api.ApiException(404, tr("Not in the demo"))
             }
         }
         val b = parse(body)
@@ -283,7 +283,7 @@ object Demo {
             url == "/api/push" || url == "/api/push/remove" -> return OK
             // An approval decided in the demo: nothing is paid, the task says so.
             p.getOrNull(1) == "vault" && p.getOrNull(2) == "logins" && p.size == 5 -> {
-                val g = s.grants.firstOrNull { it["id"] == p[3] } ?: throw dev.taskdesk.mobile.api.ApiException(404, "Gone")
+                val g = s.grants.firstOrNull { it["id"] == p[3] } ?: throw dev.taskdesk.mobile.api.ApiException(404, tr("Gone"))
                 val ok = p[4] == "approve"
                 g["state"] = if (ok) "active" else "denied"
                 s.events["t12"]?.add(mutableMapOf("id" to "r${++s.n}", "at" to 6, "kind" to "assistant", "text" to
@@ -293,10 +293,11 @@ object Demo {
             }
             url == "/api/settings/working-chip" -> { s.me["workingChip"] = b["on"] == true; return encode(mapOf("on" to s.me["workingChip"])) }
             url == "/api/settings/voice" -> return encode(mapOf("on" to false))
+            url == "/api/settings/language" -> { s.me["language"] = if (b["language"] == "de") "de" else "en"; return encode(mapOf("language" to s.me["language"])) }
             // Accounts and connectors: the switch and a key change work here; a sign-in page needs a real Taskdesk.
             url == "/api/accounts/switch" -> { s.active = if (b["account"] == "a2") "a2" else "a1"; return OK }
             url.startsWith("/api/accounts/") && url.endsWith("/relogin") -> return OK
-            url == "/api/logins/login" -> throw dev.taskdesk.mobile.api.ApiException(400, "Signing in again needs a real Taskdesk, not the demo.")
+            url == "/api/logins/login" -> throw dev.taskdesk.mobile.api.ApiException(400, tr("Signing in again needs a real Taskdesk, not the demo."))
             url == "/api/logins/secret" -> {
                 if (b["name"] == "STRIPE_API_KEY") s.stripeKeyOk = true
                 return logins(s, now).dropLast(1) + ",\"result\":{\"ok\":true}}"
@@ -317,7 +318,7 @@ object Demo {
                 return encode(mapOf("id" to id, "status" to "kept", "error" to null))
             }
             url.startsWith("/api/upload") -> return encode(mapOf("path" to "/home/alice/.taskdesk/uploads/" + (path.substringAfter("name=", "file")), "name" to "file", "size" to 0))
-            url.startsWith("/api/voice") || url.startsWith("/api/dictate") -> throw dev.taskdesk.mobile.api.ApiException(400, "Voice is off in the demo.")
+            url.startsWith("/api/voice") || url.startsWith("/api/dictate") -> throw dev.taskdesk.mobile.api.ApiException(400, tr("Voice is off in the demo."))
             p.getOrNull(1) == "todos" && p.getOrNull(2) == "groups" -> {
                 if (method == "DELETE") { s.groups.removeAll { it["id"] == p.getOrNull(3) }; s.todos.filter { it["group"] == p.getOrNull(3) }.forEach { it["group"] = null }; return OK }
                 val g: Obj = mutableMapOf("id" to "g${++s.n}", "name" to (b["name"] as? String).orEmpty(), "color" to "#9f7aea")
@@ -344,7 +345,7 @@ object Demo {
                 return encode(i)
             }
             p.getOrNull(1) == "issues" && p.size == 3 -> {
-                val i = s.issues.firstOrNull { it["id"] == p[2] || it["key"] == p[2] } ?: throw dev.taskdesk.mobile.api.ApiException(404, "No such issue.")
+                val i = s.issues.firstOrNull { it["id"] == p[2] || it["key"] == p[2] } ?: throw dev.taskdesk.mobile.api.ApiException(404, tr("No such issue."))
                 for ((k, v) in b) when (k) {
                     "title" -> i["text"] = v
                     "status" -> { i["status"] = v; i["done"] = v == "done"; if (v == "done" || v == "canceled") i["doneAt"] = now }
@@ -369,7 +370,7 @@ object Demo {
                 return encode(t)
             }
         }
-        val t = s.tasks.firstOrNull { it["id"] == p.getOrNull(2) } ?: throw dev.taskdesk.mobile.api.ApiException(404, "No such task")
+        val t = s.tasks.firstOrNull { it["id"] == p.getOrNull(2) } ?: throw dev.taskdesk.mobile.api.ApiException(404, tr("No such task"))
         val id = t["id"] as String
         val list = s.events.getOrPut(id) { mutableListOf() }
         fun work() { t.putAll(mapOf("busy" to true, "status" to "working", "pending" to null, "asking" to false, "remindAt" to null, "now" to mutableMapOf("text" to "Working on it"))); s.workUntil[id] = now + WORK_MS }

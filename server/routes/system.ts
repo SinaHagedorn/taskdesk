@@ -12,7 +12,8 @@ import { modelFor } from './accounts.ts';
 import { claudeBin } from '../runner.ts';
 import { recentFolders, subfolders } from '../folderpick.ts';
 import { getProvider, listProviders } from '../providers.ts';
-import { binInstalled, modelsReady } from '../modelready.ts';
+import { modelsReady } from '../modelready.ts';
+import { claudeInstalled } from '../claudebin.ts';
 import { activeAccount, chromeProfiles, cliLogin, connections, hasKit } from '../accounts.ts';
 import { broadcast, createTask, getEvents, getTask, listTasks } from '../store.ts';
 import { readRoutes, routeOutcomes } from '../routelog.ts';
@@ -23,6 +24,7 @@ import { botsShown, getSettings, userName } from '../settings.ts';
 import { systemFixPrompt } from '../prompts.ts';
 import { awakeStatus, sudoersReady } from '../awake.ts';
 import { systemStatus, type SystemStatus } from '../system.ts';
+import { loadHistory } from '../loadhistory.ts';
 import { MODE, caps, hubName, isServer } from '../mode.ts';
 import { linkedServer, privateMode } from '../private.ts';
 import { uiCaps } from '../caps.ts';
@@ -152,7 +154,7 @@ export function setupBase(ctx: Ctx) {
       profiles: caps.chromeLocal ? [{ name: 'Work', email: 'alex@example.com', extension: true }] : [],
       folders: 12, connections: DEMO_CONNECTIONS, kit: false, walkthrough: true, root: ROOT, mode: MODE, hub: hubName(), private: privateMode(), incognito: false, whatsapp: false, caps: capsFor(ctx),
     };
-  const claude = binInstalled(claudeBin());
+  const claude = claudeInstalled();
   const profiles = chromeProfiles();
   return {
     name: ctxPerson(ctx)?.name ?? userName(),
@@ -315,8 +317,8 @@ export function register(router: Router) {
       const p = ctxPerson(ctx);
       // addsAccounts: the app (also the phone) adds Claude accounts and provider keys through the API here (a single
       // computer, or a shared server); a single-user server takes them in its env file.
-      if (!p) return json(res, 200, { person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, caps: capsFor(ctx) });
-      return json(res, 200, { person: p.id, name: p.name, admin: p.admin, multiplayer: true, addsAccounts: true, people: publicPeople(), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, caps: capsFor(ctx) });
+      if (!p) return json(res, 200, { person: null, name: userName(), multiplayer: false, addsAccounts: !isServer() || isMultiplayer(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, caps: capsFor(ctx) });
+      return json(res, 200, { person: p.id, name: p.name, admin: p.admin, multiplayer: true, addsAccounts: true, people: publicPeople(), incognito: incognitoAvailable(), workingChip: getSettings().workingChip, voice: getSettings().voice, language: getSettings().language, caps: capsFor(ctx) });
     }
     // Multiplayer: who is on this Taskdesk (names and colors for owners and authors); single-user: nobody.
     if (parts[1] === 'people' && parts.length === 2 && method === 'GET') {
@@ -350,6 +352,11 @@ export function register(router: Router) {
       return json(res, 200, { exists: true, instructions, ...(await gitInfoAs(me, dir)) });
     }
     if (parts[1] === 'awake' && method === 'GET') return json(res, 200, awakeStatus());
+    // Settings › Load: the last 1 to 30 days of one-minute samples as chart buckets, stats and the upgrade verdict.
+    if (parts[1] === 'system' && parts[2] === 'history' && method === 'GET') {
+      const days = Math.min(30, Math.max(1, Math.round(Number(url.searchParams.get('days')) || 7)));
+      return json(res, 200, loadHistory(days));
+    }
     if (parts[1] === 'system' && method === 'GET' && parts.length === 2) return json(res, 200, DEMO ? DEMO_SYSTEM : await systemStatus());
     if (parts[1] === 'system' && parts[2] === 'fix' && method === 'POST') {
       // "Let an agent fix it": one task on this Mac, in the home folder. A click while that task is not archived opens it again.

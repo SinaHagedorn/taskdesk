@@ -6,7 +6,9 @@ import fs from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
 import { claudeConfigured } from './accounts.ts';
 import { agyBin } from './antigravity.ts';
-import { KINDS, codexBin, engineOf, listProviders, providerStatus, readKeyFor, type Provider } from './providers.ts';
+import { agentSpec } from './acpagents.ts';
+import { acpBin } from './acpprobe.ts';
+import { needsKey, codexBin, engineOf, listProviders, providerStatus, readKeyFor, type Provider } from './providers.ts';
 import { getSettings } from './settings.ts';
 import { isServer } from './mode.ts';
 import { isMultiplayer } from './people.ts';
@@ -64,7 +66,11 @@ export function looksReady(p: Provider, person: string | null): boolean {
   if (p.kind === 'claude') return claudeConfigured(person);
   if (p.kind === 'codex') return !!codexBin();
   if (p.kind === 'antigravity') return !!agyBin();
-  return !!KINDS[p.kind].keyOptional || !!readKeyFor(p.key, person);
+  if (p.kind === 'acp') {
+    const spec = agentSpec(p.agent);
+    return !!spec && !!acpBin(spec);
+  }
+  return !needsKey(p) || !!readKeyFor(p.key, person);
 }
 
 /** Has this provider an API key for the person (pay per use)? Single-user Codex also bills OPENAI_API_KEY from the

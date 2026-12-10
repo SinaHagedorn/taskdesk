@@ -1,4 +1,4 @@
-// L: the task's important links in one list; 1–9 opens one in Chrome (a new tab on a server).
+// L: the task's important links in one list; 1–9 opens one in the default browser (the server browser on a server).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatEvent, Link } from './api.ts';
 import { I } from './icons.tsx';

@@ -3,6 +3,7 @@
 // desktop app gets it as text to paste on its start page (no QR: it is on a computer, not a camera). The phone apps
 // have the same page (Settings › Places: ios DevicesView.swift, android DevicesScreen.kt).
 // C adds a computer, P a phone; the code is valid for 30 minutes and is never shown again.
+import { keyAway } from "./surface.tsx";
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { api, type MeshDevice } from "./api.ts";
@@ -42,6 +43,7 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e)) return;
       if (e.key === "c") (e.preventDefault(), void add("desktop"));
       if (e.key === "p") (e.preventDefault(), void add("phone"));

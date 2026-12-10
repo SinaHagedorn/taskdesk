@@ -138,3 +138,11 @@ test('notifyBrowsers: only the matching browsers', async () => {
   }
   assert.deepEqual(hit, [`${FCM}-a`]);
 });
+
+test('vapidFrom: a private key with leading zero bytes (Node gives it as 31 bytes) still works', () => {
+  const full = Buffer.alloc(32, 7); full[0] = 0;
+  const a = vapidFrom(b64url(full));
+  const b = vapidFrom(b64url(full.subarray(1)));
+  assert.equal(a.publicKey, b.publicKey);
+  assert.throws(() => vapidFrom(b64url(Buffer.alloc(33, 1))), /32 bytes/);
+});

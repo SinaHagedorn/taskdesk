@@ -45,3 +45,33 @@ test('falls back to npx: no version, other version, not installed, --package', (
   assert.equal(npxBin(['-y', 'x@1.0.0', '--package', 'q'], root), null)
   assert.equal(npxBin(['-y', 'x@1.0.0'], path.join(root, 'missing')), null)
 })
+
+test('npm 10 cache: the package in dependencies with a caret, no _npx field', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'npx-'))
+  const dir = path.join(root, 'f6')
+  fs.mkdirSync(path.join(dir, 'node_modules', 'chrome-devtools-mcp'), { recursive: true })
+  fs.mkdirSync(path.join(dir, 'node_modules', '.bin'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { 'chrome-devtools-mcp': '^1.13.0' } }))
+  fs.writeFileSync(path.join(dir, 'node_modules', 'chrome-devtools-mcp', 'package.json'), JSON.stringify({ name: 'chrome-devtools-mcp', version: '1.13.0', bin: { 'chrome-devtools-mcp': 'build/index.js' } }))
+  fs.writeFileSync(path.join(dir, 'node_modules', '.bin', 'chrome-devtools-mcp'), '')
+  assert.deepEqual(npxBin(['-y', 'chrome-devtools-mcp@1.13.0', '--x'], root), { command: path.join(dir, 'node_modules', '.bin', 'chrome-devtools-mcp'), args: ['--x'] })
+  assert.equal(npxBin(['-y', 'chrome-devtools-mcp@1.12.0'], root), null, 'another pinned version is not this install')
+})
+
+test('taskdesk run hands over to the exec helper only where it can', async () => {
+  const { execHelper } = await import('../lib/connectors.mjs')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exec-'))
+  const bin = path.join(dir, 'taskdesk-exec')
+  fs.writeFileSync(bin, '#!/bin/sh\n', { mode: 0o755 })
+  const plain = path.join(dir, 'plain')
+  fs.writeFileSync(plain, '', { mode: 0o644 })
+  const on = { platform: 'linux', can: true }
+  assert.equal(execHelper({}, { ...on, paths: [bin] }), bin)
+  assert.equal(execHelper({}, { ...on, paths: [path.join(dir, 'missing'), bin] }), bin, 'the first one installed')
+  assert.equal(execHelper({}, { ...on, paths: [plain] }), null, 'not executable')
+  assert.equal(execHelper({}, { ...on, paths: ['taskdesk-exec'] }), null, 'only an absolute path')
+  assert.equal(execHelper({}, { ...on, paths: [dir] }), null, 'a folder')
+  assert.equal(execHelper({}, { platform: 'darwin', can: true, paths: [bin] }), null, 'Linux only')
+  assert.equal(execHelper({}, { platform: 'linux', can: false, paths: [bin] }), null, 'Node without process.execve')
+  assert.equal(execHelper({ TASKDESK_RUN_EXEC: '0' }, { ...on, paths: [bin] }), null)
+})

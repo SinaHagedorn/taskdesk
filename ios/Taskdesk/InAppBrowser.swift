@@ -58,13 +58,13 @@ struct LinkMenu: View {
     var body: some View {
         if LinkOpening.isWeb(url) {
             if inApp {
-                Button { LinkOpening.open(url, inApp: false) } label: { Label("Open in browser", systemImage: "globe") }
-                Button { LinkOpening.open(url, inApp: true) } label: { Label("Open in the app", systemImage: "rectangle.on.rectangle") }
+                Button { LinkOpening.open(url, inApp: false) } label: { Label(tr("Open in browser"), systemImage: "globe") }
+                Button { LinkOpening.open(url, inApp: true) } label: { Label(tr("Open in the app"), systemImage: "rectangle.on.rectangle") }
             } else {
-                Button { LinkOpening.open(url, inApp: true) } label: { Label("Open in the app", systemImage: "rectangle.on.rectangle") }
-                Button { LinkOpening.open(url, inApp: false) } label: { Label("Open in browser", systemImage: "globe") }
+                Button { LinkOpening.open(url, inApp: true) } label: { Label(tr("Open in the app"), systemImage: "rectangle.on.rectangle") }
+                Button { LinkOpening.open(url, inApp: false) } label: { Label(tr("Open in browser"), systemImage: "globe") }
             }
         }
-        Button { UIPasteboard.general.url = url } label: { Label("Copy link", systemImage: "doc.on.doc") }
+        Button { UIPasteboard.general.url = url } label: { Label(tr("Copy link"), systemImage: "doc.on.doc") }
     }
 }

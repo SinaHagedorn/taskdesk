@@ -2,11 +2,11 @@
 // The pane is an Electron <webview> with its own persistent claude.ai session. The person signs in there once,
 // or copies the claude.ai sign-in of a Chrome profile into it (desktop app, through window.taskdeskApp;
 // only the Mac's Chrome profiles can be read: Chrome on Windows binds its cookies to Chrome itself).
-// claude.ai blocks iframes (CSP frame-ancestors), so outside the desktop app "View" opens Chrome.
+// claude.ai blocks iframes (CSP frame-ancestors), so outside the desktop app "View" opens a new browser tab.
 import { createElement, useEffect, useRef, useState } from "react";
 import type { Link } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Select } from "./ui.tsx";
+import { Button, IconButton, Select } from "./ui.tsx";
 import { linkTarget } from "./mode.ts";
 import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
 import { FrameHost, framePlace, frameShot, frameSrc, isFilePreview } from "./framehost.ts";
@@ -71,9 +71,9 @@ function ChromeSignIn({ onDone }: { onDone: (profile: string) => void }) {
     <span className="preview-signin">
       <span>{tr("Use the sign-in of Chrome profile")}</span>
       <Select value={dir} onChange={setDir} disabled={busy} ariaLabel={tr("Chrome profile")} options={profiles.map((p) => ({ value: p.dir, label: p.lastUsed ? tr("{name} (last used)", { name: p.name }) : p.name }))} />
-      <button type="button" className="btn sm primary" onClick={go} disabled={busy || !dir}>
+      <Button variant="primary" size="sm" onClick={go} disabled={busy || !dir}>
         {busy ? tr("Copying…") : tr("Use Chrome sign-in")}
-      </button>
+      </Button>
       {busy && <span className="preview-hint">{tr("If macOS asks for Keychain access, click “Allow”, not “Always Allow”.")}</span>}
       {error && <span className="preview-error">{error}</span>}
     </span>
@@ -115,7 +115,7 @@ export function artifactsIn(links: Link[], ...texts: (string | undefined)[]): Li
 
 export type Preview = Link;
 
-/** Opens the preview pane (App listens). Outside the Mac app the artifact opens in Chrome. */
+/** Opens the preview pane (App listens). Outside the desktop app the artifact opens in a new browser tab. */
 export function viewArtifact(l: Link) {
   if (!inElectron && !inFrame(l.url)) {
     openLink(l.url);
@@ -124,8 +124,8 @@ export function viewArtifact(l: Link) {
   window.dispatchEvent(new CustomEvent("taskdesk:artifact", { detail: l }));
 }
 
-/** "Open in Chrome" or "Open in the server browser" (mode.ts `linkTarget`), one key each. */
-const openIn = (tr: (key: string) => string) => (linkTarget() === "Chrome" ? tr("Open in Chrome") : tr("Open in the server browser"));
+/** "Open in your browser" or "Open in the server browser" (mode.ts `linkTarget`), one key each. */
+const openIn = (tr: (key: string) => string) => (linkTarget() === "your browser" ? tr("Open in your browser") : tr("Open in the server browser"));
 
 export function ArtifactCards({ items }: { items: Link[] }) {
   const tr = useT();
@@ -149,14 +149,13 @@ export function ArtifactCards({ items }: { items: Link[] }) {
             {/* i18n-ignore */}
             <span className="artifact-sub">claude.ai · {shortId(a.url)}</span>
           </button>
-          <button
-            type="button"
-            className="btn primary sm"
+          <Button
+            variant="primary" size="sm"
             onClick={() => viewArtifact(a)}
-            data-tip={inElectron ? tr("Show next to the chat") : openIn(tr)}
+            tip={inElectron ? tr("Show next to the chat") : openIn(tr)}
           >
             {tr("View")}
-          </button>
+          </Button>
           <a
             className="icon-btn"
             href={a.url}
@@ -216,7 +215,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   const tr = useT();
   const tn = useTN();
   const ref = useRef<WebviewEl | null>(null);
-  const [title, setTitle] = useState(preview.label || t("Claude artifact"));
+  const [title, setTitle] = useState(preview.label || t(isArtifact(preview.url) ? "Claude artifact" : "Preview"));
   const shown = canPreview(preview.url);
   // A task's files: an <iframe> that talks with the page's own script (framehost.ts), not a webview.
   const framed = inFrame(preview.url);
@@ -408,7 +407,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
     const same = lastUrl.current === preview.url;
     lastUrl.current = preview.url;
     if (same && framed && talks) return;
-    setTitle(preview.label || "Claude artifact");
+    setTitle(preview.label || t(isArtifact(preview.url) ? "Claude artifact" : "Preview"));
     if (!same) setLoading(canPreview(preview.url));
   }, [preview.url, preview.label]);
 
@@ -558,23 +557,21 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
           {title}
         </span>
         {loading && <span className="spin sm" />}
-        <button type="button" className="icon-btn" disabled={!nav.back} onClick={() => go("back")} data-tip={tr("Back · ⌘[ or ⌘←")} aria-label={tr("Back")}>
+        <IconButton disabled={!nav.back} onClick={() => go("back")} tip={tr("Back · ⌘[ or ⌘←")} label={tr("Back")}>
           <I.back />
-        </button>
-        <button type="button" className="icon-btn" disabled={!nav.forward} onClick={() => go("forward")} data-tip={tr("Forward · ⌘] or ⌘→")} aria-label={tr("Forward")}>
+        </IconButton>
+        <IconButton disabled={!nav.forward} onClick={() => go("forward")} tip={tr("Forward · ⌘] or ⌘→")} label={tr("Forward")}>
           <I.forward />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
+        </IconButton>
+        <IconButton
+          
           disabled={!nav.away}
           onClick={() => go("start")}
-          data-tip={tr("Back to the page the agent opened · ⌘↑")}
-          aria-label={tr("Back to the page the agent opened")}
+          tip={tr("Back to the page the agent opened · ⌘↑")} label={tr("Back to the page the agent opened")}
         >
           <I.home />
-        </button>
-        {desktop && !framed && (
+        </IconButton>
+        {desktop && !framed && isArtifact(preview.url) && (
           <button
             type="button"
             className={`icon-btn${account ? " on" : ""}`}
@@ -598,18 +595,16 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
             <I.pick />
           </button>
         )}
-        <button type="button" className="icon-btn" disabled={!ready} onClick={() => reload()} data-tip={tr("Reload")} aria-label={tr("Reload")}>
+        <IconButton disabled={!ready} onClick={() => reload()} tip={tr("Reload")} label={tr("Reload")}>
           <I.reload />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
+        </IconButton>
+        <IconButton
+          
           onClick={() => window.open(current(), "_blank")}
-          data-tip={tr("Open in Chrome")}
-          aria-label={tr("Open in Chrome")}
+          tip={tr("Open in your browser")} label={tr("Open in your browser")}
         >
           <I.external />
-        </button>
+        </IconButton>
         <button
           type="button"
           className={`icon-btn${full ? " on" : ""}`}
@@ -620,9 +615,9 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         >
           {full ? <I.shrink /> : <I.expand />}
         </button>
-        <button type="button" className="icon-btn" onClick={onClose} data-tip={tr("Close preview · V")} aria-label={tr("Close preview")}>
+        <IconButton onClick={onClose} tip={tr("Close preview · V")} label={tr("Close preview")}>
           <I.close />
-        </button>
+        </IconButton>
       </div>
       {picking && (
         <div className="preview-note pick-note">
@@ -634,9 +629,9 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
               esc: <kbd>esc</kbd>,
             })}
           </span>
-          <button type="button" className="btn sm" onClick={stopPick}>
+          <Button size="sm" onClick={stopPick}>
             {tr("Done")}
-          </button>
+          </Button>
         </div>
       )}
       {(signIn || account) && (
@@ -665,17 +660,17 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
           {/^https?:\/\/(localhost|127\.0\.0\.1)/.test(preview.url)
             ? `${tr("This page on your computer does not answer ({error}). Is its server still running?", { error: failed })} `
             : `${tr("This page did not load ({error}).", { error: failed })} `}
-          <button type="button" className="btn sm" onClick={() => reload()}>
+          <Button size="sm" onClick={() => reload()}>
             {tr("Reload")}
-          </button>
+          </Button>
         </div>
       )}
       {!shown && (
         <div className="preview-note">
           {tr("This page can't be shown here.")}{" "}
-          <button type="button" className="btn sm primary" onClick={() => window.open(preview.url, "_blank")}>
-            {tr("Open in Chrome")}
-          </button>
+          <Button variant="primary" size="sm" onClick={() => window.open(preview.url, "_blank")}>
+            {tr("Open in your browser")}
+          </Button>
         </div>
       )}
       {shown && framed && (

@@ -54,7 +54,7 @@ enum LoginsKey {
     /// Seals a token to a key (the Mac's logins key, or this phone's own), the ECIES of server/sealed.ts (`Sealing`),
     /// for one purpose: `release` for an on-request token, `keep` for a token this phone keeps for itself.
     static func seal(_ token: String, to recipient: String, _ purpose: SealPurpose, person: String, vault: String) throws -> SealedToken {
-        guard let rData = Data(base64Encoded: recipient) else { throw APIError.http(0, "Not a key.") }
+        guard let rData = Data(base64Encoded: recipient) else { throw APIError.http(0, tr("Not a key.")) }
         let rpk = try P256.KeyAgreement.PublicKey(x963Representation: rData)
         let s = try Sealing.seal(Data(token.utf8), to: rpk, purpose, person: person, vault: vault)
         return SealedToken(v: Sealing.version, epk: s.epk.base64EncodedString(), box: s.box.base64EncodedString(), kid: code(recipient))
@@ -74,14 +74,14 @@ enum LoginsKey {
         if let mine = existing().map(code), s.kid != mine { throw otherKey(vault) }
         let data: Data
         do { data = try openBox(s, purpose, person: person, vault: vault, context: context) } catch is CryptoKitError { throw otherKey(vault) }
-        guard let token = String(data: data, encoding: .utf8) else { throw APIError.http(0, "A sealed token is damaged.") }
+        guard let token = String(data: data, encoding: .utf8) else { throw APIError.http(0, tr("A sealed token is damaged.")) }
         return token
     }
 
     /// The vault's access was made for another iPhone's key. The paired Mac hands it to this iPhone by itself within a
     /// few minutes while it is online (companion mode, server/itemsonmac.ts items-share).
     static func otherKey(_ vault: String) -> Error {
-        APIError.http(0, "“\(vault)” is not handed to this phone yet: it still opens only on the phone it was set up with. Keep your computer on with Taskdesk running for a few minutes; it hands the vault over by itself. Then approve again. (A vault without a computer copy needs its setup again on this phone.)")
+        APIError.http(0, tr("“{vault}” is not handed to this phone yet: it still opens only on the phone it was set up with. Keep your computer on with Taskdesk running for a few minutes; it hands the vault over by itself. Then approve again. (A vault without a computer copy needs its setup again on this phone.)", ["vault": vault]))
     }
 
     /// Checks an item read from 1Password here against the signed item: the id, the title, and a login's own host
@@ -93,7 +93,7 @@ enum LoginsKey {
         let same: Bool
         if let l = item.last4 { same = card && isCard && meta["last4"] as? String == l } else { same = !isCard && item.itemHost.map { hosts.contains($0) } == true }
         guard meta["id"] as? String == item.id, !item.title.isEmpty, meta["title"] as? String == item.title, same, let secrets = got["secrets"] as? [String: Any] else {
-            throw APIError.http(0, "“\(item.title)” does not match the login in 1Password. Nothing was sent.")
+            throw APIError.http(0, tr("“{title}” does not match the login in 1Password. Nothing was sent.", ["title": item.title]))
         }
         return secrets
     }
@@ -157,7 +157,7 @@ enum ShownChange {
     static func lines(_ s: Shown) -> [String]? {
         guard let data = s.change?.data(using: .utf8), let c = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let op = c["op"] as? String, let vault = c["vault"] as? String else { return nil }
         let f = c["fields"] as? [String: Any] ?? [:]
-        let pw: String? = f["generate"] as? Bool == true ? "a new generated password" : (f["passwordSha256"] != nil || f["password"] != nil) ? "the password the agent gives" : nil
+        let pw: String? = f["generate"] as? Bool == true ? tr("a new generated password") : (f["passwordSha256"] != nil || f["password"] != nil) ? tr("the password the agent gives") : nil
         let otp = f["otpSha256"] != nil || f["otp"] != nil
         let dash = { (v: String) in v.isEmpty ? "–" : v }
         func row(_ label: String, _ now: String?, _ was: String? = nil) -> String? {
@@ -168,20 +168,20 @@ enum ShownChange {
         let title = f["title"] as? String, url = f["url"] as? String, user = f["username"] as? String
         let notes = f["notes"] != nil
         if op == "create" {
-            return ["New login in \(s.vaultName(vault))", row("Title", title), row("Website", url), row("Username", user), pw.map { "Password: \($0)" }, otp ? "One-time code: set" : nil, notes ? "Notes: set" : nil].compactMap { $0 }
+            return [tr("New login in {vault}", ["vault": s.vaultName(vault)]), row(tr("Title"), title), row(tr("Website"), url), row(tr("Username"), user), pw.map { tr("Password: {password}", ["password": $0]) }, otp ? tr("One-time code: set") : nil, notes ? tr("Notes: set") : nil].compactMap { $0 }
         }
         guard let item = c["item"] as? String else { return nil }
         let name = s.before.map { "“\($0.title)”" } ?? item
         if op == "delete" {
             let archive = c["archive"] as? Bool ?? true
-            return ["\(archive ? "Archive" : "Delete") \(name) in \(s.vaultName(vault))\(archive ? " (it can be restored from the archive)" : " (30 days in Recently Deleted)")"]
+            return [archive ? tr("Archive {name} in {vault} (it can be restored from the archive)", ["name": name, "vault": s.vaultName(vault)]) : tr("Delete {name} in {vault} (30 days in Recently Deleted)", ["name": name, "vault": s.vaultName(vault)])]
         }
         if op == "move" {
             guard let to = c["to"] as? String else { return nil }
-            return ["Move \(name) from \(s.vaultName(vault)) to \(s.vaultName(to))"]
+            return [tr("Move {name} from {vault} to {to}", ["name": name, "vault": s.vaultName(vault), "to": s.vaultName(to)])]
         }
         guard op == "edit" else { return nil }
-        return ["Change \(name) in \(s.vaultName(vault))", row("Title", title, s.before?.title), row("Website", url, s.before?.url), row("Username", user, s.before?.username), pw.map { "Password: \($0)" }, otp ? "One-time code: new" : nil, notes ? "Notes: new" : nil].compactMap { $0 }
+        return [tr("Change {name} in {vault}", ["name": name, "vault": s.vaultName(vault)]), row(tr("Title"), title, s.before?.title), row(tr("Website"), url, s.before?.url), row(tr("Username"), user, s.before?.username), pw.map { tr("Password: {password}", ["password": $0]) }, otp ? tr("One-time code: new") : nil, notes ? tr("Notes: new") : nil].compactMap { $0 }
     }
 }
 
@@ -242,6 +242,9 @@ struct WebLoginsPage: Codable {
     var macToAdd: LoginMacToAdd?
     /// This iPhone's own sealed copy of each on-request token, to seal to the paired Mac's logins key (MacView.swift).
     var macSeal: [String: SealedToken?]?
+    /// This iPhone's keep copy of each Taskdesk vault the linked computer has none of yet: sealed to the computer here,
+    /// so both devices show and open the same vaults (MacView.swift addMacLogins, server/pwstore.ts macKeepNeeds).
+    var macKeep: [String: SealedToken?]?
     var vaults: [LoginVaultInfo]
     var grants: [LoginGrantItem]
     var fills: [LoginFill]?
@@ -349,7 +352,7 @@ struct WebLoginsSections: View {
         }
         let open = page.grants.filter { $0.state == "pending" }
         if !open.isEmpty {
-            Section("Asks for a website login") { ForEach(open) { g in requestRow(g) } }
+            Section(tr("Asks for a website login")) { ForEach(open) { g in requestRow(g) } }
                 // A task's "Approve with Face ID" (ApprovalsCard): this request's Face ID starts at once.
                 .task(id: open.map(\.id).joined(separator: ",")) {
                     if let id = Push.shared.approveNow, let g = open.first(where: { $0.id == id }), busy == nil {
@@ -360,59 +363,59 @@ struct WebLoginsSections: View {
         }
         let active = page.grants.filter { $0.state == "active" }
         if !active.isEmpty {
-            Section("Website logins now") { ForEach(active) { g in activeRow(g) } }
+            Section(tr("Website logins now")) { ForEach(active) { g in activeRow(g) } }
         }
         Section {
             let mine = LoginsKey.existing()
             if let k = page.key {
                 if mine != k.publicKey {
-                    Text("The server's key is not this phone's. On-request vaults only open on the phone that made the key.").font(.caption).foregroundStyle(.red)
-                    Button("Use this phone (setup again on the computer)") { Task { await setUp(replace: true) } }.disabled(busy != nil)
+                    Text(tr("The server's key is not this phone's. On-request vaults only open on the phone that made the key.")).font(.caption).foregroundStyle(.red)
+                    Button(tr("Use this phone (setup again on the computer)")) { Task { await setUp(replace: true) } }.disabled(busy != nil)
                 }
             } else {
                 Button { Task { await setUp(replace: false) } } label: {
-                    if busy == "key" { ProgressView() } else { Label("Set up", systemImage: "key") }
+                    if busy == "key" { ProgressView() } else { Label(tr("Set up"), systemImage: "key") }
                 }
                 .disabled(busy != nil)
             }
             if page.key != nil, page.mac == nil, page.macToAdd != nil {
                 // The Mac is set up only on Settings → Your Mac (pairing adds its key; unpairing removes it).
-                Text("Open Settings → Your computer to let your computer approve too (\(Biometry.name) once).").font(.caption).foregroundStyle(.secondary)
+                Text(tr("Open Settings → Your computer to let your computer approve too ({biometry} once).", ["biometry": Biometry.name])).font(.caption).foregroundStyle(.secondary)
             }
             ForEach(page.vaults) { v in
                 HStack {
                     Image(systemName: v.tier == "free" ? "lock.open" : "faceid").foregroundStyle(v.tier == "free" ? Color.secondary : Color.green)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(v.name).font(.subheadline.weight(.medium))
-                        Text("\(v.tier == "free" ? "Fills at once" : "Needs your approval here")\(v.items.map { " · \($0) logins" } ?? (page.listTokens?[v.slug] != nil ? " · list not read yet" : ""))").font(.caption).foregroundStyle(.secondary)
+                        Text("\(v.tier == "free" ? tr("Fills at once") : tr("Needs your approval here"))\(v.items.map { " · " + tr("{n} logins", ["n": $0]) } ?? (page.listTokens?[v.slug] != nil ? " · " + tr("list not read yet") : ""))").font(.caption).foregroundStyle(.secondary) // i18n-ignore
                     }
                 }
                 // Without a Mac this iPhone sets the vaults up itself, and takes them away again.
                 .swipeActions {
-                    if page.paired != true { Button("Remove", role: .destructive) { removing = v } }
+                    if page.paired != true { Button(tr("Remove"), role: .destructive) { removing = v } }
                 }
             }
             if let lt = page.listTokens, !lt.isEmpty {
                 // The lists come from the Mac too; this reads them here (for a Mac that is offline, or none).
                 Button { Task { await syncLists() } } label: {
-                    if busy == "lists" { ProgressView() } else { Label("Read the lists from 1Password", systemImage: "arrow.clockwise") }
+                    if busy == "lists" { ProgressView() } else { Label(tr("Read the lists from 1Password"), systemImage: "arrow.clockwise") }
                 }
                 .disabled(busy != nil)
             }
             if page.paired != true, page.key != nil, LoginsKey.existing() == page.key?.publicKey {
-                Button { adding = true } label: { Label("Add a vault", systemImage: "plus") }.disabled(busy != nil)
+                Button { adding = true } label: { Label(tr("Add a vault"), systemImage: "plus") }.disabled(busy != nil)
             }
             if let fills = page.fills, !fills.isEmpty {
-                DisclosureGroup("Fills from free vaults") { fillRows(fills) }
+                DisclosureGroup(tr("Fills from free vaults")) { fillRows(fills) }
             }
         } header: {
-            Text("Website logins")
+            Text(tr("Website logins"))
                 .sheet(isPresented: $adding) { AddVaultSheet(page: page, done: { msg in adding = false; note = msg; Task { await reload() } }).environmentObject(store) }
-                .confirmationDialog("Remove \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
-                    Button("Remove", role: .destructive) { if let v = removing { Task { await remove(v) } } }
-                } message: { Text("Agents can no longer use its logins. The vault and its entries stay in your password manager.") }
+                .confirmationDialog(tr("Remove {name}?", ["name": removing?.name ?? ""]), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+                    Button(tr("Remove"), role: .destructive) { if let v = removing { Task { await remove(v) } } }
+                } message: { Text(tr("Agents can no longer use its logins. The vault and its entries stay in your password manager.")) }
         } footer: {
-            Text("Agents in the server browser get logins from your password manager (1Password, Bitwarden or KeePassXC) without seeing them. Protected vaults open only with your approval: here with \(Biometry.name)\(page.paired == true ? ", or on your computer (fingerprint or face)" : ""); one approval covers that task and site for \(page.minutes / 60) hours. \(page.paired == true ? "Your computer sets the vaults up and gives this phone its own access to them, so it works on its own while the computer is offline." : "Without a Mac, add the vaults here with a 1Password service-account token.")")
+            Text((page.paired == true ? tr("Agents in the server browser get logins from your password manager (1Password, Bitwarden or KeePassXC) without seeing them. Protected vaults open only with your approval: here with {biometry}, or on your computer (fingerprint or face); one approval covers that task and site for {n} hours.", ["biometry": Biometry.name, "n": page.minutes / 60]) : tr("Agents in the server browser get logins from your password manager (1Password, Bitwarden or KeePassXC) without seeing them. Protected vaults open only with your approval: here with {biometry}; one approval covers that task and site for {n} hours.", ["biometry": Biometry.name, "n": page.minutes / 60])) + " " + (page.paired == true ? tr("Your computer sets the vaults up and gives this phone its own access to them, so it works on its own while the computer is offline.") : tr("Without a Mac, add the vaults here with a 1Password service-account token.")))
         }
     }
 
@@ -422,7 +425,7 @@ struct WebLoginsSections: View {
         busy = "lists"
         defer { busy = nil }
         let ctx = LAContext()
-        do { try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Read your website login lists from 1Password") } catch { return }
+        do { try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("Read your website login lists from 1Password")) } catch { return }
         let r = await ApproveActions.syncLists(api: api, page: page, only: nil, ctx: ctx)
         note = (r.ok, r.lines.joined(separator: "\n"))
         await reload()
@@ -433,7 +436,7 @@ struct WebLoginsSections: View {
         do {
             _ = try await api.send("/api/vault/logins/remove", method: "POST", body: ["vault": v.slug], timeout: 20)
             KnownLists.drop(page.person, v.slug)
-            note = (true, "\(v.name) is removed.")
+            note = (true, tr("{name} is removed.", ["name": v.name]))
         } catch { note = (false, error.localizedDescription) }
         removing = nil
         await reload()
@@ -450,7 +453,7 @@ struct WebLoginsSections: View {
             if let s = shown {
                 // Everything from the signed text: what Face ID signs is what this shows.
                 let sites = (s.sites ?? []).joined(separator: ", ")
-                Text(s.kind == "logins-change" ? "Change in 1Password" : s.card != nil ? "Pay on \(sites)\(s.card!.amount.isEmpty ? "" : " · \(s.card!.amount)")" : sites).font(.subheadline.weight(.semibold))
+                Text(s.kind == "logins-change" ? tr("Change in 1Password") : s.card != nil ? tr("Pay on {sites}", ["sites": sites]) + (s.card!.amount.isEmpty ? "" : " · \(s.card!.amount)") : sites).font(.subheadline.weight(.semibold))
                 if s.kind == "logins-change" {
                     ForEach(Array((lines ?? []).enumerated()), id: \.offset) { n, l in
                         Text(l).font(n == 0 ? .callout : .caption).foregroundStyle(n == 0 ? .primary : .secondary)
@@ -461,29 +464,29 @@ struct WebLoginsSections: View {
                     }
                 }
                 Text(s.reason).font(.body)
-                Text(s.kind == "logins-change" ? "\(s.task) · your computer makes this change" : s.card != nil ? "\(s.task) · one payment\(s.card!.submit ? ", Taskdesk presses pay" : "")" : "\(s.task) · \((s.minutes ?? 120) / 60) h · only these logins").font(.caption).foregroundStyle(.secondary)
+                Text(s.kind == "logins-change" ? "\(s.task) · " + tr("your computer makes this change") : s.card != nil ? "\(s.task) · " + (s.card!.submit ? tr("one payment, Taskdesk presses pay") : tr("one payment")) : "\(s.task) · \((s.minutes ?? 120) / 60) h · " + tr("only these logins")).font(.caption).foregroundStyle(.secondary)
             } else if cannot {
-                Text("Change in 1Password").font(.subheadline.weight(.semibold))
-                Text("This change cannot be shown as it would be signed. Update Taskdesk on the server, then look again.").font(.caption).foregroundStyle(.red)
+                Text(tr("Change in 1Password")).font(.subheadline.weight(.semibold))
+                Text(tr("This change cannot be shown as it would be signed. Update Taskdesk on the server, then look again.")).font(.caption).foregroundStyle(.red)
             } else {
-                Text(g.kind == "card" ? "Pay on \(g.sites.joined(separator: ", "))\(g.amount.map { " · \($0)" } ?? "")" : g.sites.joined(separator: ", ")).font(.subheadline.weight(.semibold))
+                Text(g.kind == "card" ? tr("Pay on {sites}", ["sites": g.sites.joined(separator: ", ")]) + (g.amount.map { " · \($0)" } ?? "") : g.sites.joined(separator: ", ")).font(.subheadline.weight(.semibold))
                 ForEach(Array(g.items.enumerated()), id: \.offset) { _, i in
-                    Label("\(i.id == nil ? "Any login for \(i.host)" : i.title) · \(g.vaultNames?[i.vault] ?? i.vault)", systemImage: g.kind == "card" ? "creditcard" : "key").font(.caption)
+                    Label("\(i.id == nil ? tr("Any login for {host}", ["host": i.host]) : i.title) · \(g.vaultNames?[i.vault] ?? i.vault)", systemImage: g.kind == "card" ? "creditcard" : "key").font(.caption) // i18n-ignore
                 }
                 Text(g.reason).font(.body)
-                Text(g.kind == "card" ? "\(g.taskTitle) · one payment\(g.submit == true ? ", Taskdesk presses pay" : "")" : "\(g.taskTitle) · \(g.minutes / 60) h").font(.caption).foregroundStyle(.secondary)
+                Text(g.kind == "card" ? "\(g.taskTitle) · " + (g.submit == true ? tr("one payment, Taskdesk presses pay") : tr("one payment")) : "\(g.taskTitle) · \(g.minutes / 60) h").font(.caption).foregroundStyle(.secondary)
             }
             if !g.opens.isEmpty {
                 // An on-request vault hands its whole token over for the fetch: that is what Face ID opens here.
-                Text("Opens the vault token of \(g.opens.joined(separator: ", ")) for this fetch").font(.caption).foregroundStyle(.orange)
+                Text(tr("Opens the vault token of {vaults} for this fetch", ["vaults": g.opens.joined(separator: ", ")])).font(.caption).foregroundStyle(.orange)
             }
             HStack {
                 Button { Task { await approve(g) } } label: {
-                    if busy == g.id { ProgressView().frame(maxWidth: .infinity) } else { Label("Approve", systemImage: "faceid").frame(maxWidth: .infinity) }
+                    if busy == g.id { ProgressView().frame(maxWidth: .infinity) } else { Label(tr("Approve"), systemImage: "faceid").frame(maxWidth: .infinity) }
                 }
                 .buttonStyle(InkButtonStyle())
                 .disabled(cannot)
-                Button("Deny", role: .destructive) { Task { await act(g, "deny") } }.buttonStyle(.bordered)
+                Button(tr("Deny"), role: .destructive) { Task { await act(g, "deny") } }.buttonStyle(.bordered)
             }
             .disabled(busy != nil)
         }
@@ -498,8 +501,8 @@ struct WebLoginsSections: View {
                 if let until = g.until { Text(Date(timeIntervalSince1970: until / 1000), style: .timer).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
             }
             Text("\(g.taskTitle): \(g.reason)").font(.caption).foregroundStyle(.secondary)
-            if g.fills.isEmpty { Text("Not filled yet").font(.caption).foregroundStyle(.secondary) } else { fillRows(g.fills) }
-            Button("End now", role: .destructive) { Task { await act(g, "end") } }.buttonStyle(.bordered)
+            if g.fills.isEmpty { Text(tr("Not filled yet")).font(.caption).foregroundStyle(.secondary) } else { fillRows(g.fills) }
+            Button(tr("End now"), role: .destructive) { Task { await act(g, "end") } }.buttonStyle(.bordered)
         }
         .padding(.vertical, 4)
     }
@@ -508,7 +511,7 @@ struct WebLoginsSections: View {
         ForEach(Array(fills.suffix(20).reversed().enumerated()), id: \.offset) { _, f in
             HStack(alignment: .top) {
                 Text(Date(timeIntervalSince1970: f.at / 1000), style: .time).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                Text("\(f.kind == "otp" ? "Code" : "Login") \(f.item) · \(f.site)").font(.caption2).lineLimit(2)
+                Text("\(f.kind == "otp" ? tr("Code") : tr("Login")) \(f.item) · \(f.site)").font(.caption2).lineLimit(2) // i18n-ignore
                 Spacer()
                 Text(f.status).font(.caption2).foregroundStyle(f.status == "ok" ? Color.secondary : Color.red)
             }
@@ -524,9 +527,9 @@ struct WebLoginsSections: View {
             let pub = try (replace ? nil : LoginsKey.existing()) ?? LoginsKey.make()
             let text = LoginsKey.keyText(pub)
             _ = try MacGuardKey.publicKey()
-            let signature = try await MacGuardKey.sign(text, reason: "Set up website logins on this phone")
+            let signature = try await MacGuardKey.sign(text, reason: tr("Set up website logins on this phone"))
             _ = try await api.send("/api/vault/logins/key", method: "POST", body: ["publicKey": pub, "text": text, "signature": signature, "replace": replace], timeout: 20)
-            note = (true, page.paired == true ? "Key \(LoginsKey.code(pub)) is set. Your computer gives this phone its vaults by itself within a few minutes." : "Key \(LoginsKey.code(pub)) is set. Now add a vault.")
+            note = (true, page.paired == true ? tr("Key {code} is set. Your computer gives this phone its vaults by itself within a few minutes.", ["code": LoginsKey.code(pub)]) : tr("Key {code} is set. Now add a vault.", ["code": LoginsKey.code(pub)]))
         } catch MacGuardKey.Failure.cancelled {
             return
         } catch { note = (false, error.localizedDescription) }
@@ -582,42 +585,42 @@ struct AddVaultSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    SecureField("ops_…", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    SecureField("ops_…", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled() // i18n-ignore
                         .onChange(of: token) { _, _ in found = []; pick = ""; error = nil }
-                } header: { Text("Service-account token") } footer: {
-                    Text("Make one in 1Password (Developer › Service accounts) with access to the vault. It stays sealed to this phone's key; only this phone opens it, with \(Biometry.name).")
+                } header: { Text(tr("Service-account token")) } footer: {
+                    Text(tr("Make one in 1Password (Developer › Service accounts) with access to the vault. It stays sealed to this phone's key; only this phone opens it, with {biometry}.", ["biometry": Biometry.name]))
                 }
                 if !found.isEmpty {
-                    Section("Vault") { Text(pick) }
+                    Section(tr("Vault")) { Text(pick) }
                     Section {
-                        Picker("Use", selection: $free) {
-                            Text("Needs approval").tag(false)
-                            Text("Fills at once").tag(true)
+                        Picker(tr("Use"), selection: $free) {
+                            Text(tr("Needs approval")).tag(false)
+                            Text(tr("Fills at once")).tag(true)
                         }
                         .pickerStyle(.segmented)
                     } footer: {
-                        Text(free ? "Agents get these logins without asking." : "Each login needs your approval here with \(Biometry.name). The server never sees the token.")
+                        Text(free ? tr("Agents get these logins without asking.") : tr("Each login needs your approval here with {biometry}. The server never sees the token.", ["biometry": Biometry.name]))
                     }
                     if free {
                         Section {
-                            SecureField("ops_…", text: $readOnly).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        } header: { Text("Read-only token for the server") } footer: {
-                            Text("A second service account for this vault that can only read: the server keeps it to fill without asking. The token above stays on this phone for changes.")
+                            SecureField("ops_…", text: $readOnly).textInputAutocapitalization(.never).autocorrectionDisabled() // i18n-ignore
+                        } header: { Text(tr("Read-only token for the server")) } footer: {
+                            Text(tr("A second service account for this vault that can only read: the server keeps it to fill without asking. The token above stays on this phone for changes."))
                         }
                     }
                 }
                 if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) } }
             }
-            .navigationTitle("Add a vault")
+            .navigationTitle(tr("Add a vault"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { done(nil) } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { done(nil) } }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy { ProgressView() } else if found.isEmpty {
                         // Trimmed like check() and add() read it: a pasted token with a space in front stayed greyed out.
-                        Button("Check") { Task { await check() } }.disabled(!token.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("ops_"))
+                        Button(tr("Check")) { Task { await check() } }.disabled(!token.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("ops_"))
                     } else {
-                        Button("Add") { Task { await add() } }.disabled(pick.isEmpty || (free && !readOnly.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("ops_")))
+                        Button(tr("Add")) { Task { await add() } }.disabled(pick.isEmpty || (free && !readOnly.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("ops_")))
                     }
                 }
             }
@@ -630,8 +633,8 @@ struct AddVaultSheet: View {
         do {
             let vs = try await OnePassword.shared.vaults(token: token.trimmingCharacters(in: .whitespacesAndNewlines)).compactMap { $0["title"] as? String }
             // One service account per vault: a token that reaches several vaults is never taken.
-            guard vs.count == 1 else { throw APIError.http(0, vs.isEmpty ? "This token reads no vault." : "This token reads \(vs.count) vaults. Make a service account for one vault only.") }
-            if page.vaults.contains(where: { $0.slug == LoginsKey.slugOf(vs[0]) }) { throw APIError.http(0, "\(vs[0]) is set up already.") }
+            guard vs.count == 1 else { throw APIError.http(0, vs.isEmpty ? tr("This token reads no vault.") : tr("This token reads {n} vaults. Make a service account for one vault only.", ["n": vs.count])) }
+            if page.vaults.contains(where: { $0.slug == LoginsKey.slugOf(vs[0]) }) { throw APIError.http(0, tr("{name} is set up already.", ["name": vs[0]])) }
             found = vs
             pick = vs[0]
         } catch { self.error = error.localizedDescription }
@@ -639,7 +642,7 @@ struct AddVaultSheet: View {
 
     private func add() async {
         guard let api = store.api else { return }
-        guard let mine = LoginsKey.existing() else { error = "This phone has no key for website logins yet. Set it up on the Protected page first."; return }
+        guard let mine = LoginsKey.existing() else { error = tr("This phone has no key for website logins yet. Set it up on the Protected page first."); return }
         busy = true
         defer { busy = false }
         let t = token.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -652,11 +655,11 @@ struct AddVaultSheet: View {
             var body: [String: Any] = ["name": pick, "account": account, "tier": free ? "free" : "item", "sealed": sealed.dict]
             if free { body["token"] = readOnly.trimmingCharacters(in: .whitespacesAndNewlines) }
             _ = try await api.send("/api/vault/logins/vault", method: "POST", body: body, timeout: 60)
-            var text = "\(pick) is added."
+            var text = tr("{name} is added.", ["name": pick])
             if !free {
                 // Its list right away (this phone has the token in hand: no Face ID needed for that).
                 let r = try await sendList(api: api, person: page.person, slug: slug, name: pick, token: t)
-                text = "\(pick) is added: \(r.items) logins\(r.failed == nil ? "" : ", some not read yet").".replacingOccurrences(of: "..", with: ".")
+                text = (r.failed == nil ? tr("{name} is added: {n} logins.", ["name": pick, "n": r.items]) : tr("{name} is added: {n} logins, some not read yet.", ["name": pick, "n": r.items])).replacingOccurrences(of: "..", with: ".")
             }
             token = ""
             readOnly = ""

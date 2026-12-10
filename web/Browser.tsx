@@ -8,7 +8,8 @@ import { CloseButton, Surface } from './surface.tsx';
 import { tabForUrl } from './tabpick.ts';
 import { isTyping } from './typing.ts';
 import { recordCant } from './undo.ts';
-import { Notice, CloseX, Dot } from "./ui.tsx";
+import { Button, CloseX, Dot, IconButton, Notice } from "./ui.tsx";
+import { buttonClass } from "./ui/classes.ts";
 import { t, uiLocale, useT } from './i18n.ts';
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
@@ -754,15 +755,15 @@ export function ServerBrowser({
       aria-label={tr('Server browser')}
     >
       <div className="bp-bar">
-        <button type="button" className="icon-btn" onClick={() => send({ t: 'back' })} data-tip={tr('Back · ⌘[')} aria-label={tr('Back')}>
+        <IconButton onClick={() => send({ t: 'back' })} tip={tr('Back · ⌘[')} label={tr('Back')}>
           ←
-        </button>
-        <button type="button" className="icon-btn hide-narrow" onClick={() => send({ t: 'forward' })} data-tip={tr('Forward · ⌘]')} aria-label={tr('Forward')}>
+        </IconButton>
+        <IconButton className="hide-narrow" onClick={() => send({ t: 'forward' })} tip={tr('Forward · ⌘]')} label={tr('Forward')}>
           →
-        </button>
-        <button type="button" className="icon-btn" onClick={() => send({ t: 'reload' })} data-tip={tr('Reload')} aria-label={tr('Reload')}>
+        </IconButton>
+        <IconButton onClick={() => send({ t: 'reload' })} tip={tr('Reload')} label={tr('Reload')}>
           ↻
-        </button>
+        </IconButton>
         <input
           ref={addr}
           className="bp-address"
@@ -796,63 +797,59 @@ export function ServerBrowser({
         </datalist>
         {/* Only on touch screens: a computer has its own keyboard. */}
         {!docked && coarse && (
-          <button type="button" className="btn sm" onClick={() => kbd.current?.focus()} data-tip={tr('Open the keyboard (phone)')}>
+          <Button size="sm" onClick={() => kbd.current?.focus()} tip={tr('Open the keyboard (phone)')}>
             {tr('Keys')}
-          </button>
+          </Button>
         )}
         {myDownloads.length > 0 && (
-          <button
-            type="button"
-            className={`btn sm bp-dl-chip ${dlOpen ? 'primary' : ''}`}
+          <Button
+            variant={dlOpen ? 'primary' : 'outline'} size="sm" className="bp-dl-chip"
             onClick={toggleFiles}
-            data-tip={tr('Files the pages downloaded: save them here or send them to the agent · ⌘⇧J')}
+            tip={tr('Files the pages downloaded: save them here or send them to the agent · ⌘⇧J')}
           >
             <span aria-hidden="true">↓</span> {myDownloads[0].state === 'progress' ? `${pct(myDownloads[0])}` : tr('Files')}
             {dlNew > 0 && <span className="bp-count">{dlNew}</span>}
-          </button>
+          </Button>
         )}
         {mySteps.length > 0 && (
-          <button
-            type="button"
-            className={`btn sm ${stepsOpen ? 'primary' : ''}`}
+          <Button
+            variant={stepsOpen ? 'primary' : 'outline'} size="sm"
             onClick={toggleSteps}
-            data-tip={tr("The agent's last steps, with a picture of the page after each · ⌘⇧Y")}
+            tip={tr("The agent's last steps, with a picture of the page after each · ⌘⇧Y")}
           >
             {tr('Steps')} <span className="bp-count">{mySteps.length}</span>
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          className={`btn sm ${picking ? 'primary' : ''}`}
+        <Button
+          variant={picking ? 'primary' : 'outline'} size="sm"
           onClick={() => togglePick()}
-          data-tip={tr('Pick an element and tell the agent what to change · ⌘⇧C')}
+          tip={tr('Pick an element and tell the agent what to change · ⌘⇧C')}
         >
           {tr('Pick')}
-        </button>
-        <button
-          type="button"
-          className={`btn sm ${fit ? 'primary' : ''}`}
+        </Button>
+        <Button
+          variant={fit ? 'primary' : 'outline'} size="sm"
           onClick={() => {
             setFit(!fit);
             sendFit(!fit, true);
           }}
-          data-tip={tr(coarse ? (fit ? 'Request the desktop website' : 'Request the mobile website') : docked ? 'Lay the page out for this pane (agents see the same size while it is on)' : 'Lay the page out for this screen')}
+          tip={tr(coarse ? (fit ? 'Request the desktop website' : 'Request the mobile website') : docked ? 'Lay the page out for this pane (agents see the same size while it is on)' : 'Lay the page out for this screen')}
         >
           {tr(coarse ? (fit ? 'Desktop site' : 'Mobile site') : 'Fit')}
-        </button>
+        </Button>
         {onDock && (
-          <button type="button" className="icon-btn" onClick={() => onDock(!docked)} data-tip={tr(docked ? 'Full screen · ⇧V' : 'Dock right of the chat · ⇧V')} aria-label={tr(docked ? 'Full screen' : 'Dock')}>
+          <IconButton onClick={() => onDock(!docked)} tip={tr(docked ? 'Full screen · ⇧V' : 'Dock right of the chat · ⇧V')} label={tr(docked ? 'Full screen' : 'Dock')}>
             {docked ? <I.expand /> : <I.dock />}
-          </button>
+          </IconButton>
         )}
         {docked ? (
-          <button type="button" className="icon-btn" onClick={onClose} data-tip={tr('Close the browser · ⇧B')} aria-label={tr('Close')}>
+          <IconButton onClick={onClose} tip={tr('Close the browser · ⇧B')} label={tr('Close')}>
             <I.close />
-          </button>
+          </IconButton>
         ) : (
-          <button type="button" className="btn sm primary" onClick={onClose} data-tip={tr('Close the browser · esc')}>
+          <Button variant="primary" size="sm" onClick={onClose} tip={tr('Close the browser · esc')}>
             {tr('Done')}
-          </button>
+          </Button>
         )}
       </div>
       {/* Always there (also with one tab): its row coming and going would change the page's size. */}
@@ -904,7 +901,7 @@ export function ServerBrowser({
           {state?.fileChooser && (
             <div className="bp-banner">
               <span>{tr(state.fileChooser.multiple ? 'The page asks for files.' : 'The page asks for a file.')}</span>
-              <label className="btn sm">
+              <label className={buttonClass("outline", "sm")}>
                 {tr('Choose…')}
                 <input
                   type="file"
@@ -918,9 +915,9 @@ export function ServerBrowser({
                   }}
                 />
               </label>
-              <button type="button" className="btn sm" onClick={() => send({ t: 'files', ids: [] })}>
+              <Button size="sm" onClick={() => send({ t: 'files', ids: [] })}>
                 {tr('Cancel')}
-              </button>
+              </Button>
             </div>
           )}
           {(state?.agent || state?.paused) && !state?.manualPause && (
@@ -1037,12 +1034,12 @@ export function ServerBrowser({
                 </span>
                 {d.state === 'done' && (
                   <>
-                    <button type="button" className="btn sm" onClick={() => send({ t: 'getdownload', id: d.id })} data-tip={tr('Save the file on this device')}>
+                    <Button size="sm" onClick={() => send({ t: 'getdownload', id: d.id })} tip={tr('Save the file on this device')}>
                       {tr('Save')}
-                    </button>
-                    <button type="button" className="btn sm primary" disabled={!taskId || dlSent.has(d.id)} onClick={() => void sendDownload(d)} data-tip={tr(taskId ? 'Tell this task’s agent where the file is' : 'Open a task first')}>
+                    </Button>
+                    <Button variant="primary" size="sm" disabled={!taskId || dlSent.has(d.id)} onClick={() => void sendDownload(d)} tip={tr(taskId ? 'Tell this task’s agent where the file is' : 'Open a task first')}>
                       {tr(dlSent.has(d.id) ? 'Sent' : 'Send to agent')}
-                    </button>
+                    </Button>
                   </>
                 )}
               </div>
@@ -1060,20 +1057,19 @@ export function ServerBrowser({
                   <code>{stepView.url}</code>
                 </span>
                 {(state?.tabs ?? []).some((t) => t.id === stepView.target) && stepView.target !== state?.active && (
-                  <button
-                    type="button"
-                    className="btn sm"
+                  <Button
+                    size="sm"
                     onClick={() => {
                       showTab(stepView.target);
                       setStepView(null);
                     }}
                   >
                     {tr('Show this tab')}
-                  </button>
+                  </Button>
                 )}
-                <button type="button" className="btn sm primary" onClick={() => setStepView(null)} data-tip={tr('Back to the live page · esc')}>
+                <Button variant="primary" size="sm" onClick={() => setStepView(null)} tip={tr('Back to the live page · esc')}>
                   {tr('Live page')}
-                </button>
+                </Button>
               </figcaption>
             </figure>
           </div>
@@ -1106,9 +1102,9 @@ export function ServerBrowser({
                   }
                 }}
               />
-              <button type="button" className="btn sm primary" onClick={handBack} data-tip={tr("The agents go on; your note goes to the agent's task")}>
+              <Button variant="primary" size="sm" onClick={handBack} tip={tr("The agents go on; your note goes to the agent's task")}>
                 {tr('Hand back')}
-              </button>
+              </Button>
             </div>
           )}
           {pagePins.length > 0 && !picking && !picked && (
@@ -1127,9 +1123,9 @@ export function ServerBrowser({
                   </span>
                 ))}
               </span>
-              <button type="button" className="btn sm" onClick={() => send({ t: 'unpin', task: taskId, url: state?.url })} data-tip={tr('Remove all pins of this page')}>
+              <Button size="sm" onClick={() => send({ t: 'unpin', task: taskId, url: state?.url })} tip={tr('Remove all pins of this page')}>
                 {tr('All fixed')}
-              </button>
+              </Button>
             </div>
           )}
           {picking && <div className="bp-pickhint">{tr('Click an element (or ↵ for the outlined one) · esc cancels')}</div>}
@@ -1138,12 +1134,12 @@ export function ServerBrowser({
               <span>
                 {tr(notes.length === 1 ? '{n} note for the agent' : '{n} notes for the agent', { n: notes.length })}
               </span>
-              <button type="button" className="btn sm" onClick={() => setNotes([])}>
+              <Button size="sm" onClick={() => setNotes([])}>
                 {tr('Clear')}
-              </button>
-              <button type="button" className="btn sm primary" onClick={() => void sendNotes(notes)} disabled={!taskId} data-tip={tr(taskId ? 'Send them to this task’s agent · ⌘↵' : 'Open a task first')}>
+              </Button>
+              <Button variant="primary" size="sm" onClick={() => void sendNotes(notes)} disabled={!taskId} tip={tr(taskId ? 'Send them to this task’s agent · ⌘↵' : 'Open a task first')}>
                 {tr('Send to agent')}
-              </button>
+              </Button>
             </div>
           )}
         </div>
@@ -1285,16 +1281,16 @@ function PickBox({ picked, stage, canSend, onCancel, onAdd }: { picked: Picked; 
         }}
       />
       <div className="bp-pickrow">
-        <button type="button" className="btn sm" onClick={onCancel}>
+        <Button size="sm" onClick={onCancel}>
           {tr('Cancel')}
-        </button>
+        </Button>
         <span className="spacer" />
-        <button type="button" className="btn sm" onClick={() => onAdd(note, false)} data-tip={tr('Add it; pick more, then send them together · ↵')}>
+        <Button size="sm" onClick={() => onAdd(note, false)} tip={tr('Add it; pick more, then send them together · ↵')}>
           {tr('Add')}
-        </button>
-        <button type="button" className="btn sm primary" disabled={!canSend} onClick={() => onAdd(note, true)} data-tip={tr(canSend ? 'Send to this task’s agent now · ⌘↵' : 'Open a task first')}>
+        </Button>
+        <Button variant="primary" size="sm" disabled={!canSend} onClick={() => onAdd(note, true)} tip={tr(canSend ? 'Send to this task’s agent now · ⌘↵' : 'Open a task first')}>
           {tr('Send')}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -1371,9 +1367,9 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
           </label>
         </div>
         <div className="row">
-          <button type="button" className="btn sm" disabled={busy} onClick={() => void run(async () => (await api.macBrowserOpen(), await load()))}>
+          <Button size="sm" disabled={busy} onClick={() => void run(async () => (await api.macBrowserOpen(), await load()))}>
             {tr(st?.running ? 'Show the Taskdesk Chrome' : 'Open the Taskdesk Chrome')}
-          </button>
+          </Button>
           <span className="hint">{tr(st?.running ? 'Running' : 'Not running')}</span>
         </div>
         {st?.running && (
@@ -1396,9 +1392,8 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
               </div>
             )}
             <div className="row">
-              <button
-                type="button"
-                className="btn sm primary"
+              <Button
+                variant="primary" size="sm"
                 disabled={busy || !site || !!blocked || !st.server}
                 onClick={() =>
                   void run(async () => {
@@ -1408,7 +1403,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
                 }
               >
                 {tr('Send login to server')}{names?.length ? ` (${tr('{n} cookies', { n: names.length })})` : ''}
-              </button>
+              </Button>
             </div>
           </>
         )}
@@ -1422,9 +1417,8 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
           </label>
         </div>
         <div className="row">
-          <button
-            type="button"
-            className={`btn sm ${st?.share.on ? 'primary' : ''}`}
+          <Button
+            variant={st?.share.on ? 'primary' : 'outline'} size="sm"
             disabled={!ssh}
             onClick={() => {
               const on = !st?.share.on;
@@ -1433,7 +1427,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
             }}
           >
             {tr(st?.share.on ? 'Stop sharing' : 'Share with the server')}
-          </button>
+          </Button>
           <span className="hint">{st?.share.on && st.share.until ? tr('On until {time}', { time: new Date(st.share.until).toLocaleTimeString(uiLocale() ?? [], { hour: '2-digit', minute: '2-digit' }) }) : st?.share.error ?? tr('Off')}</span>
         </div>
         {error && <Notice tone="danger" inline>{error}</Notice>}

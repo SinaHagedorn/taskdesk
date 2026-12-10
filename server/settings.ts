@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { DATA_DIR } from './store.ts';
+import { DATA_DIR, broadcast } from './store.ts';
 import { cleanName, getPerson, isMultiplayer, renamePerson } from './people.ts';
 import { routeModeOf, type RouteMode } from './modelroute.ts';
 import { fallbackOf, type FallbackSettings } from './fallback.ts';
@@ -89,7 +89,25 @@ export function sidebarOf(v: unknown): Sidebar {
   return { sort, folders, taskFolders };
 }
 
-export type Settings = { name: string; onboardedAt: number | null; use: { provider: string; model: string } | null; mcp: McpSettings; keepAwake: boolean; awakeServer: boolean; awakeComputerUse: boolean; place: string | null; onlyMine: boolean; macAuto: boolean; sameTask: boolean; quietFyi: boolean; workingChip: boolean; bringToFront: boolean; routeMode: RouteMode; bots: boolean; githubStar: GithubStar; appsBoxClosed: boolean; voice: boolean; bugOffers: boolean; useMac: UseMac; memory: MemoryMode; careRepair: boolean; careReports: CareReports; language: Language; namesInAppLanguage: boolean; fullContext: boolean; sidebar: Sidebar; features: FeatureSettings; gitSeen: boolean; smartOrder: boolean; fallback: FallbackSettings };
+/** A model the person starred in the model picker (provider id + model id), in their order. */
+export type Favorite = { provider: string; model: string };
+/** Keeps well-formed favorites: at most 50, ids of at most 200 characters, no duplicates. */
+export function favoritesOf(v: unknown): Favorite[] {
+  const out: Favorite[] = [];
+  for (const f of Array.isArray(v) ? v : []) {
+    const o = f as { provider?: unknown; model?: unknown };
+    if (!o || typeof o.provider !== 'string' || typeof o.model !== 'string') continue;
+    const provider = o.provider.trim();
+    const model = o.model.trim();
+    if (!provider || provider.length > 200 || model.length > 200) continue;
+    if (out.some((x) => x.provider === provider && x.model === model)) continue;
+    out.push({ provider, model });
+    if (out.length === 50) break;
+  }
+  return out;
+}
+
+export type Settings = { name: string; onboardedAt: number | null; use: { provider: string; model: string } | null; mcp: McpSettings; keepAwake: boolean; awakeServer: boolean; awakeComputerUse: boolean; place: string | null; onlyMine: boolean; macAuto: boolean; sameTask: boolean; quietFyi: boolean; workingChip: boolean; bringToFront: boolean; routeMode: RouteMode; bots: boolean; githubStar: GithubStar; appsBoxClosed: boolean; voice: boolean; bugOffers: boolean; useMac: UseMac; memory: MemoryMode; careRepair: boolean; careReports: CareReports; language: Language; namesInAppLanguage: boolean; fullContext: boolean; sidebar: Sidebar; features: FeatureSettings; gitSeen: boolean; smartOrder: boolean; fallback: FallbackSettings; favorites: Favorite[] };
 
 const FILE = path.join(DATA_DIR, 'settings.json');
 
@@ -155,7 +173,7 @@ export function getSettings(person: string | null = currentPerson()): Settings {
     // first start
   }
   const name = (person && getPerson(person)?.name) || saved.name?.trim() || guessName();
-  const s: Settings = { name, onboardedAt: saved.onboardedAt ?? null, use: saved.use ?? null, mcp: cleanMcp(saved.mcp), keepAwake: saved.keepAwake !== false, awakeServer: saved.awakeServer !== false, awakeComputerUse: saved.awakeComputerUse !== false, place: typeof saved.place === 'string' && saved.place !== 'mac' ? saved.place : null, onlyMine: saved.onlyMine === true, macAuto: saved.macAuto === true, sameTask: saved.sameTask === true, quietFyi: saved.quietFyi !== false, workingChip: saved.workingChip === true, bringToFront: saved.bringToFront === true, routeMode: routeModeOf(saved.routeMode), bots: saved.bots !== false, githubStar: saved.githubStar === 'dismissed' || saved.githubStar === 'starred' ? saved.githubStar : null, appsBoxClosed: saved.appsBoxClosed === true, voice: saved.voice !== false, bugOffers: saved.bugOffers !== false, useMac: useMacOf(saved.useMac), memory: memoryModeOf(saved.memory), careRepair: saved.careRepair !== false, careReports: careReportsOf(saved.careReports), language: languageOf(saved.language), namesInAppLanguage: saved.namesInAppLanguage === true, fullContext: saved.fullContext === true, sidebar: sidebarOf(saved.sidebar), features: featuresOf(saved.features), gitSeen: saved.gitSeen === true, smartOrder: saved.smartOrder === true, fallback: fallbackOf(saved.fallback) };
+  const s: Settings = { name, onboardedAt: saved.onboardedAt ?? null, use: saved.use ?? null, mcp: cleanMcp(saved.mcp), keepAwake: saved.keepAwake !== false, awakeServer: saved.awakeServer !== false, awakeComputerUse: saved.awakeComputerUse !== false, place: typeof saved.place === 'string' && saved.place !== 'mac' ? saved.place : null, onlyMine: saved.onlyMine === true, macAuto: saved.macAuto === true, sameTask: saved.sameTask === true, quietFyi: saved.quietFyi !== false, workingChip: saved.workingChip === true, bringToFront: saved.bringToFront === true, routeMode: routeModeOf(saved.routeMode), bots: saved.bots !== false, githubStar: saved.githubStar === 'dismissed' || saved.githubStar === 'starred' ? saved.githubStar : null, appsBoxClosed: saved.appsBoxClosed === true, voice: saved.voice !== false, bugOffers: saved.bugOffers !== false, useMac: useMacOf(saved.useMac), memory: memoryModeOf(saved.memory), careRepair: saved.careRepair !== false, careReports: careReportsOf(saved.careReports), language: languageOf(saved.language), namesInAppLanguage: saved.namesInAppLanguage === true, fullContext: saved.fullContext === true, sidebar: sidebarOf(saved.sidebar), features: featuresOf(saved.features), gitSeen: saved.gitSeen === true, smartOrder: saved.smartOrder === true, fallback: fallbackOf(saved.fallback), favorites: favoritesOf(saved.favorites) };
   cache.set(key, s);
   return s;
 }
@@ -175,6 +193,8 @@ export function saveSettings(patch: Partial<Settings>, person: string | null = c
   fs.writeFileSync(`${file}.tmp`, JSON.stringify({ ...raw, ...next }, null, 2));
   fs.renameSync(`${file}.tmp`, file);
   cache.set(person ?? '', next);
+  // The person's open windows read their settings again at once (web/App.tsx, `settings`), also when an agent or another window changed one.
+  broadcast(person ? { type: 'settings', person } : { type: 'settings' });
   return next;
 }
 

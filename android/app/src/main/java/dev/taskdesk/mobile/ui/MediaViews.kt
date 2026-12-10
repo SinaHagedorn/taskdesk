@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import android.graphics.BitmapFactory
 import android.media.MediaPlayer
 import android.util.LruCache
@@ -163,7 +164,7 @@ private fun RefChip(path: String, n: Int, onClick: () -> Unit) {
         Box(Modifier.size(width = 16.dp, height = 12.dp).clip(RoundedCornerShape(2.dp)).background(p.line)) {
             img?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
         }
-        Text("image #$n", color = p.ink, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
+        Text(tr("image #{n}", "n" to n), color = p.ink, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
     }
 }
 
@@ -202,7 +203,7 @@ fun MediaViewer(paths: List<String>, start: Int, onClose: () -> Unit) {
                 if (Media.isVideo(path)) VideoPage(path) else ZoomImage(path)
             }
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close", tint = Color.White) }
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, tr("Close"), tint = Color.White) }
                 if (paths.size > 1) Text("${pager.currentPage + 1} / ${paths.size}", color = Color.White)
             }
         }
@@ -274,9 +275,9 @@ fun VoicePlay(id: String, seconds: Double?) {
         }
     }.padding(vertical = 2.dp)) {
         if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        else Icon(if (playing) Glyphs.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play", tint = p.ink, modifier = Modifier.size(20.dp))
+        else Icon(if (playing) Glyphs.Pause else Icons.Filled.PlayArrow, if (playing) tr("Pause") else tr("Play"), tint = p.ink, modifier = Modifier.size(20.dp))
         Text(
-            "Voice message" + (seconds?.let { " · " + "%d:%02d".format(it.toInt() / 60, it.toInt() % 60) } ?: ""),
+            seconds?.let { tr("Voice message · {time}", "time" to "%d:%02d".format(it.toInt() / 60, it.toInt() % 60)) } ?: tr("Voice message"),
             style = MaterialTheme.typography.labelMedium, color = p.inkMuted, modifier = Modifier.padding(start = 6.dp),
         )
     }

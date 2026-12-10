@@ -22,6 +22,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"tailscale.com/envknob"
@@ -39,6 +40,16 @@ func init() {
 // Header and cookie that carry the per-start secret.
 const SecretName = "X-Taskdesk-Net"
 
+// ErrorHeader is on the proxy's own 502 answers: "unreachable" when it could not reach the server at all (no path to
+// it yet: nothing of the request left the phone, so the app may send it again, a change too), "broken" when the
+// connection to the server broke after the request went out (the server may have done it). docs/mesh.md, "Requests and
+// the connection".
+const ErrorHeader = "X-Taskdesk-Net-Error"
+
+// DialTimeout bounds how long the proxy looks for a path to the server before it answers 502 "unreachable". Shorter
+// than the apps' own timeout per try (10 s and more), so they learn that nothing went out and can try again at once.
+const DialTimeout = 8 * time.Second
+
 // Config of one node.
 type Config struct {
 	ControlURL string // https://<server's public mesh host> (the Headscale it runs)
@@ -53,7 +64,7 @@ type Config struct {
 // Node is a running mesh node with its local proxy.
 type Node struct {
 	ts     *tsnet.Server
-	ln     net.Listener
+	closed atomic.Bool
 	http   *http.Server
 	Addr   string // "127.0.0.1:<port>"
 	Secret string // must come with every proxied request
@@ -102,10 +113,39 @@ func Start(ctx context.Context, cfg Config) (*Node, error) {
 		ts.Close()
 		return nil, err
 	}
-	n := &Node{ts: ts, ln: ln, Addr: ln.Addr().String(), Secret: newSecret()}
+	n := &Node{ts: ts, Addr: ln.Addr().String(), Secret: newSecret()}
 	n.http = &http.Server{Handler: n.handler(cfg.Target), ReadHeaderTimeout: 30 * time.Second}
-	go n.http.Serve(ln)
+	go serve(n.http, ln, n.closed.Load, logf)
 	return n, nil
+}
+
+// serve runs the local proxy and keeps it on the same address: a phone may take a sleeping app's sockets (iOS does),
+// and the listener then fails while the node itself still runs. It listens again on the same port, so the app's
+// address and secret stay good and its next request goes through, instead of the whole node starting again (seconds).
+// Ends when the node is closed (`done`).
+func serve(srv *http.Server, ln net.Listener, done func() bool, logf func(string, ...any)) {
+	addr := ln.Addr().String()
+	for {
+		err := srv.Serve(ln)
+		if done() || errors.Is(err, http.ErrServerClosed) {
+			return
+		}
+		logf("meshclient: the local proxy stopped (%v); listening again on %s", err, addr)
+		wait := 50 * time.Millisecond
+		for {
+			time.Sleep(wait)
+			if done() {
+				return
+			}
+			if l, lerr := net.Listen("tcp", addr); lerr == nil {
+				ln = l
+				break
+			}
+			if wait < time.Second {
+				wait *= 2
+			}
+		}
+	}
 }
 
 func loopbackHTTP(u *url.URL) bool {
@@ -123,6 +163,7 @@ func newSecret() string {
 
 // Close ends the proxy and the node.
 func (n *Node) Close() error {
+	n.closed.Store(true)
 	n.http.Close()
 	return n.ts.Close()
 }
@@ -134,10 +175,19 @@ func (n *Node) Close() error {
 // without this call it stays on a network that is gone until it is restarted. ifName is the new default interface
 // ("wlan0", "rmnet0", "en0", "pdp_ip0") and gateway its gateway (Android only), "" when not known.
 func (n *Node) NetworkChanged(ifName, gateway string) {
-	setDefaultRoute(ifName, gateway)
+	SetDefaultRoute(ifName, gateway)
 	if nm, ok := n.ts.Sys().NetMon.GetOK(); ok {
 		nm.InjectEvent()
 	}
+}
+
+// SetDefaultRoute records the device's default interface (and gateway, Android) without a running node. The record
+// is the process's, not the node's (tailscale's netmon keeps it), and a new node binds its sockets to that interface:
+// a phone that changed its network while its node was stopped (the app in the background) must tell it before the
+// next start, else that node binds to the interface that is gone and never reaches its coordination server
+// ("tsnet.Up: context deadline exceeded").
+func SetDefaultRoute(ifName, gateway string) {
+	setDefaultRoute(ifName, gateway)
 }
 
 // IP is the node's own mesh address (empty while it has none).
@@ -186,6 +236,8 @@ func (n *Node) handler(target string) http.Handler {
 			ResponseHeaderTimeout: 0,
 		},
 		FlushInterval: -1, // stream (server-sent events, long polls)
+		// The proxy's own answer when the server could not be reached: whether anything went out (ErrorHeader).
+		ErrorHandler: proxyError,
 		ModifyResponse: func(res *http.Response) error {
 			// Redirects to the server's own name stay on the proxy.
 			if loc := res.Header.Get("Location"); strings.HasPrefix(loc, origin) {
@@ -225,8 +277,36 @@ func (n *Node) handler(target string) http.Handler {
 	})
 }
 
-// dial reaches a mesh name through the node's own peer list (the Go resolver does not know MagicDNS names).
+// proxyError answers 502 with ErrorHeader: "unreachable" when the dial failed (nothing went out), else "broken".
+func proxyError(w http.ResponseWriter, r *http.Request, err error) {
+	kind := "broken"
+	var d dialError
+	if errors.As(err, &d) {
+		kind = "unreachable"
+	}
+	w.Header().Set(ErrorHeader, kind)
+	w.WriteHeader(http.StatusBadGateway)
+}
+
+// dialError: the proxy found no way to the server; nothing of the request went out.
+type dialError struct{ err error }
+
+func (d dialError) Error() string { return "meshclient: no connection to the server: " + d.err.Error() }
+func (d dialError) Unwrap() error { return d.err }
+
+// dial reaches a mesh name through the node's own peer list (the Go resolver does not know MagicDNS names), within
+// DialTimeout. Its errors are dialErrors (ErrorHeader "unreachable").
 func (n *Node) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, DialTimeout)
+	defer cancel()
+	c, err := n.dialMesh(ctx, network, addr)
+	if err != nil {
+		return nil, dialError{err}
+	}
+	return c, nil
+}
+
+func (n *Node) dialMesh(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err

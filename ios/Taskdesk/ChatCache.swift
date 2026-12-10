@@ -62,7 +62,7 @@ struct ChatSkeleton: View {
             lines([0.9, 0.6])
         }
         .shimmer()
-        .accessibilityLabel(Text("Loading the chat"))
+        .accessibilityLabel(Text(tr("Loading the chat")))
     }
 
     private func bubble(width: CGFloat, height: CGFloat) -> some View {

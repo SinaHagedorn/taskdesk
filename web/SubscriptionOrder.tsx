@@ -9,13 +9,15 @@ import {
   useImperativeHandle,
   useState,
 } from "react";
-import { api, type Fallback, type ProviderStatus } from "./api.ts";
+import { api, logoKey, type Fallback, type ProviderStatus } from "./api.ts";
 import { Logo } from "./Logo.tsx";
+import { I } from "./icons.tsx";
 import { RowMenu } from "./RowMenu.tsx";
 import { moveInOrder } from "./team.ts";
 import { record } from "./undo.ts";
 import { useT } from "./i18n.ts";
 import { Segmented } from "./ui.tsx";
+import { byRoom, roomOf } from "./suborder.ts";
 
 export const FALLBACK_INFO: Record<
   Fallback["by"],
@@ -51,20 +53,18 @@ export function readySubscriptions(
 
 export type OrderHandle = { toggle: () => void };
 
-export const SubscriptionOrder = forwardRef<
-  OrderHandle,
-  {
-    providers: ProviderStatus[];
-    claudeReady: boolean;
-    rev?: unknown;
-    /** ⇧A dialog: its own section label above the box, like its other sections. */ section?: boolean;
-    onSaved: (message: string) => void;
-    onError: (e: unknown) => void;
-  }
->(function SubscriptionOrder(
-  { providers, claudeReady, rev, section, onSaved, onError },
-  ref,
-) {
+type OrderArgs = {
+  providers: ProviderStatus[];
+  claudeReady: boolean;
+  rev?: unknown;
+  /** Room left on the Claude account new tasks use (%), for the live order of "Most room left". */ claudeRoom?: number | null;
+  onSaved: (message: string) => void;
+  onError: (e: unknown) => void;
+};
+
+/** The subscription order (`fallback`): its state, the ready subscriptions in the order shown (`shown`: the live order
+ *  for "Most room left") and the calls that change it. The Models page shows it in its provider list, ⇧A as a group. */
+export function useSubscriptionOrder({ providers, claudeReady, rev, claudeRoom, onSaved, onError }: OrderArgs) {
   const tr = useT();
   const [subs, setSubs] = useState<string[]>([]);
   const [fb, setFb] = useState<Fallback>({ by: "order", order: [] });
@@ -107,22 +107,45 @@ export const SubscriptionOrder = forwardRef<
       { ...fb, by },
       by === "order" ? tr("Next subscription: your order") : tr("Next subscription: most room left"),
     );
-  const move = (id: string, delta: number) => {
-    const ids = moveInOrder(ready, id, delta);
-    if (ids.join() !== ready.join())
-      save(
-        { ...fb, order: [...ids, ...subs.filter((x) => !ids.includes(x))] },
-        tr("Changed the order of your subscriptions"),
-      );
-  };
-  useImperativeHandle(ref, () => ({
-    toggle: () =>
-      ready.length > 1 && pick(fb.by === "order" ? "room" : "order"),
-  }));
+  /** Room left per subscription, for the live order of "Most room left" (the server's rule, suborder.ts). */
+  const roomFor = (id: string) => (id === "claude" ? (claudeRoom ?? null) : roomOf(providers.find((p) => p.id === id)?.usage));
+  const reorder = (ids: string[]) =>
+    ids.join() !== ready.join() &&
+    save({ ...fb, order: [...ids, ...subs.filter((x) => !ids.includes(x))] }, tr("Changed the order of your subscriptions"));
+  const move = (id: string, delta: number) => reorder(moveInOrder(ready, id, delta));
+  const toggle = () => ready.length > 1 && pick(fb.by === "order" ? "room" : "order");
+  const auto = fb.by === "room";
+  const shown = auto ? byRoom(ready, roomFor) : ready;
+  return { fb, auto, ready, shown, pick, reorder, move, toggle, roomFor };
+}
+
+/** "Your order" / "Most room left": which subscription Automatic takes next. */
+export function OrderChoice({ value, onChange }: { value: Fallback["by"]; onChange: (by: Fallback["by"]) => void }) {
+  const tr = useT();
+  return (
+    <Segmented
+      as="span"
+      label={tr("Which subscription goes next")}
+      value={value}
+      onChange={onChange}
+      options={(Object.keys(FALLBACK_INFO) as Fallback["by"][]).map((by) => ({ value: by, label: tr(FALLBACK_INFO[by].label), tip: tr(FALLBACK_INFO[by].tip) }))}
+    />
+  );
+}
+
+/** ⇧A (one computer): the subscriptions as a group of rows, each with Move up / Move down. */
+export const SubscriptionOrder = forwardRef<OrderHandle, OrderArgs & { /** Its own section label above the box, like the dialog's other sections. */ section?: boolean }>(function SubscriptionOrder(
+  { section, ...args },
+  ref,
+) {
+  const tr = useT();
+  const { fb, ready, pick, move, toggle } = useSubscriptionOrder(args);
+  const providers = args.providers;
+  useImperativeHandle(ref, () => ({ toggle }));
   if (ready.length < 2) return null;
   return (
     <>
-      {section && <div className="acct-section">{tr("Your subscriptions")}</div>}
+      {section && <div className="pcards-title">{tr("Your subscriptions")}</div>}
       <div className="mgroup">
         {!section && <div className="mgroup-head">{tr("Your subscriptions")}</div>}
         <div className="mrow">
@@ -145,7 +168,7 @@ export const SubscriptionOrder = forwardRef<
             <div key={id} className="mrow">
               <div className="mrow-main">
                 <span className="muted">{i + 1}</span>
-                <Logo kind={p?.kind ?? "claude"} size={16} />
+                <Logo kind={p ? logoKey(p) : "claude"} size={16} />
                 <span className="mrow-name">{name}</span>
                 <span className="mrow-fill" />
                 <RowMenu
@@ -178,3 +201,15 @@ export const SubscriptionOrder = forwardRef<
     </>
   );
 });
+
+/** A label of the AI models page's top box with its ⓘ: the explanation shows on hover and is read out by screen readers. */
+export function TopLabel({ label, info }: { label: string; info: string }) {
+  return (
+    <span className="mtop-label">
+      {label}
+      <span className="mtop-info" data-tip={info} aria-label={info} role="img">
+        <I.info />
+      </span>
+    </span>
+  );
+}

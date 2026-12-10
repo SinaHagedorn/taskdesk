@@ -49,9 +49,23 @@ function loadCache(): Record<string, Cached> {
   return cache;
 }
 let saveTimer: NodeJS.Timeout | null = null;
+/** Entries unused this long go when the file is written: a stale entry is fetched again at its next use anyway, and
+ *  without this the file only grew (one server: 48 MB, 185 of 191 entries past CACHE_TTL), rewritten whole each time. */
+const CACHE_KEEP = 2 * CACHE_TTL;
+export function pruneCache(c: Record<string, Cached>, now = Date.now()): number {
+  let gone = 0;
+  for (const [k, v] of Object.entries(c)) {
+    if (!(now - (v?.at ?? 0) < CACHE_KEEP)) {
+      delete c[k];
+      gone++;
+    }
+  }
+  return gone;
+}
 function saveCache() {
   saveTimer ??= setTimeout(() => {
     saveTimer = null;
+    if (cache) pruneCache(cache);
     // A full disk (ENOSPC) or a read-only folder: the cache is only a speed-up, so it must not end the process.
     try {
       fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -59,7 +73,7 @@ function saveCache() {
     } catch (e) {
       console.error(`mcp-cache: ${(e as Error).message}`);
     }
-  }, 500);
+  }, 5_000);
 }
 
 /** ${VAR} and ${VAR:-default} from this Mac's environment, as Claude Code expands them in MCP configs. */
@@ -290,7 +304,17 @@ async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd
   const cached = loadCache()[cacheKey];
   if (m.method === 'ping') return { result: {} };
   if (m.method === 'initialize') {
-    if (!fresh(cached) || !cached?.init) await upstream(key, cacheKey, name, cfg, cwd);
+    if (!fresh(cached) || !cached?.init) {
+      const c = await upstream(key, cacheKey, name, cfg, cwd);
+      // A connector already running (its upstream kept) does not run upstream's first-start code again: renew the
+      // entry here, also when pruneCache took it while the connector ran.
+      const entry = (loadCache()[cacheKey] ??= { at: Date.now(), lists: {} });
+      if (!fresh(entry) || !entry.init) {
+        entry.init = { capabilities: c.getServerCapabilities() ?? {}, serverInfo: c.getServerVersion() ?? { name, version: '0' }, instructions: c.getInstructions() };
+        entry.at = Date.now();
+        saveCache();
+      }
+    }
     let init = loadCache()[cacheKey]!.init!;
     // Cua Driver on the person's Mac: how to get through Open/Save panels in the background (macpointer.ts; macOS only).
     if (macOs(cfg)) init = { ...init, instructions: `${init.instructions ?? ''}\n\nTaskdesk: ${PANEL_NOTE}`.trim() };
@@ -302,8 +326,11 @@ async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd
   const result = await client.request({ method: m.method, params: m.params } as never, ResultSchema, { timeout: CALL_TIMEOUT, resetTimeoutOnProgress: true });
   if (isList) {
     const entry = (loadCache()[cacheKey] ??= { at: Date.now(), lists: {} });
-    entry.lists[m.method] = result;
-    saveCache();
+    // The same list again (the common case) changes nothing on disk: no rewrite of the whole file.
+    if (JSON.stringify(entry.lists[m.method]) !== JSON.stringify(result)) {
+      entry.lists[m.method] = result;
+      saveCache();
+    }
   }
   return { result };
 }

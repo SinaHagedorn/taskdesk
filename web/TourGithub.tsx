@@ -1,4 +1,4 @@
-// The tour's optional GitHub step (first start, after the model): the same device-code sign-in as the setup
+// The tour's optional GitHub step (first start on a server, after the model; the one GitHub sign-in of the tour): the same device-code sign-in as the setup
 // checklist's GitHub item (`POST /api/github/login`, a terminal in the card). Two levels, through Taskdesk's GitHub App
 // (`taskdesk github login`, kit/lib/github.mjs): the sign-in alone is enough for bug reports (the app is installed on
 // Taskdesk's own repository, so agents open issues there as the person); coding is the optional second level: the
@@ -117,7 +117,7 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
             <b>{tr('Coding · optional')}</b>
             <span>{tr('Agents work only in the repositories you pick. Change them any time on GitHub.')}</span>
           </span>
-          <Button className="tour-check-act" kbd="R" onClick={openRepos} title={tr('Pick the repositories agents may code in (R)')}>
+          <Button className="tour-check-act" kbd="R" onClick={openRepos} tip={tr('Pick the repositories agents may code in (R)')}>
             {tr('Pick repositories')}
           </Button>
         </li>
@@ -127,9 +127,9 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
     <div className="tm-step">
       {!term ? (
         <div className="tm-actions">
-          <button type="button" className="btn primary" onClick={() => signIn()} title={tr('Sign in to GitHub (G)')}>
-            {tr('Sign in to GitHub')} <kbd>G</kbd>
-          </button>
+          <Button variant="primary" kbd="G" onClick={() => signIn()} tip={tr('Sign in to GitHub (G)')}>
+            {tr('Sign in to GitHub')}
+          </Button>
         </div>
       ) : (
         <TourSignIn provider="github" spec={term} tab={tab} terminal={showTerminal} cancel={cancel} onConnected={look} onRetry={reset} />
@@ -137,7 +137,9 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
       {!term && <StarTick on={star} onChange={setStar} />}
       <details className="tm-alternatives">
         <summary>{tr('Other ways to sign in')}</summary>
-        <button type="button" className="btn sm" disabled={showTerminal} onClick={() => term ? setShowTerminal(true) : signIn(true)}>{tr('Use a terminal')}</button>
+        <Button size="sm" disabled={showTerminal} onClick={() => (term ? setShowTerminal(true) : signIn(true))}>
+          {tr('Use a terminal')}
+        </Button>
       </details>
       {note && <p className="tm-note">{note}</p>}
     </div>

@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -55,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import dev.taskdesk.mobile.BugReports
+import dev.taskdesk.mobile.I18n
+import dev.taskdesk.mobile.Lang
 import dev.taskdesk.mobile.LinkOpening
 import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.SettingsRules
@@ -88,35 +91,41 @@ internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, bugRepor
     val inApp by LinkOpening.inApp.collectAsState()
     val quick by LinkOpening.quickLink.collectAsState()
     val liveLang by dev.taskdesk.mobile.LiveText.language.collectAsState()
-    SettingsPage("Behavior", onBack) { pad ->
+    SettingsPage(tr("Behavior"), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            item { Head("After a decision") }
-            item { SwitchRow("Open the next task after a decision", null, autoNext, true, actions.autoNext) }
-            item { SetFoot("Off (default): after an answer, Archive or a reminder the chat stays open, and the note has a Next button. On: the next task that needs you opens by itself. This phone only.") }
+            // The app's language, the person's own setting (the web's Settings › Language): here at once, then on the server.
+            item { Head(tr("Language")) }
+            item { RadioRow("English", I18n.lang == Lang.EN) { setLanguage(ctx, "en") } } // i18n-ignore: language names stay as written
+            item { RadioRow("Deutsch", I18n.lang == Lang.DE) { setLanguage(ctx, "de") } } // i18n-ignore: language names stay as written
+            item { SetFoot(tr("The language of this app and of Taskdesk on the web. Your own setting, on all your devices.")) }
+            item { Head(tr("After a decision")) }
+            item { SwitchRow(tr("Open the next task after a decision"), null, autoNext, true, actions.autoNext) }
+            item { SetFoot(tr("Off (default): after an answer, Archive or a reminder the chat stays open, and the note has a Next button. On: the next task that needs you opens by itself. This phone only.")) }
             // Wide screen (WideFrame.kt): this device's own setting, kept by Wide.kt like the iPhone's chatFullscreen.
-            item { Head("Wide screen") }
+            item { Head(tr("Wide screen")) }
             item {
                 val full by dev.taskdesk.mobile.Wide.fullWidth(ctx).collectAsState()
-                SwitchRow("Chat full width by default", null, full, true) { dev.taskdesk.mobile.Wide.setFullWidth(ctx, it) }
+                SwitchRow(tr("Chat full width by default"), null, full, true) { dev.taskdesk.mobile.Wide.setFullWidth(ctx, it) }
             }
-            item { SetFoot("On a wide screen (a tablet, an opened foldable, your phone turned) a task opens with the chat over the full width and the list hidden. The button at the top left of the chat shows the list again. Off (default): list and chat side by side. This device only.") }
+            item { SetFoot(tr("On a wide screen (a tablet, an opened foldable, your phone turned) a task opens with the chat over the full width and the list hidden. The button at the top left of the chat shows the list again. Off (default): list and chat side by side. This device only.")) }
             if (me != null) {
-                item { Head("List") }
-                item { SwitchRow("Working as its own chip", null, me.workingChip, !offline, actions.workingChip) }
-                item { SetFoot("On: the list has the chips Needs you and Working. Off (default): one chip, Active, with Working below Needs you. Your own setting, on all your devices.") }
-                item { Head("Voice") }
-                item { SwitchRow("Voice input", null, me.voice != false, !offline, actions.voice) }
+                item { Head(tr("List")) }
+                item { SwitchRow(tr("Working as its own chip"), null, me.workingChip, !offline, actions.workingChip) }
+                item { SetFoot(tr("On: the list has the chips Needs you and Working. Off (default): one chip, Active, with Working below Needs you. Your own setting, on all your devices.")) }
+                item { Head(tr("Voice")) }
+                item { SwitchRow(tr("Voice input"), null, me.voice != false, !offline, actions.voice) }
                 if (me.voice != false) item { LanguageRow(liveLang) { dev.taskdesk.mobile.LiveText.set(ctx, it) } }
-                item { SetFoot("The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. the keyboard's own mic. Your own setting, on all your devices. Live text: while you speak, this phone shows a quick preview in this language; the final text from ${if (me.multiplayer == true) "the server" else "Taskdesk"} replaces it.") }
-                item { Head("Bug reports") }
-                item { SwitchRow("Offer bug reports on errors", null, bugReports?.offers != false, bugReports != null && !offline, actions.bugOffers) }
-                item { SetFoot("On (default): when a task ends in an error of Taskdesk itself, a card asks whether to send a report to the Taskdesk team. Nothing leaves without your tap. Your own setting, on all your devices.") }
+                item { SetFoot(if (me.multiplayer == true) tr("The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. the keyboard's own mic. Your own setting, on all your devices. Live text: while you speak, this phone shows a quick preview in this language; the final text from the server replaces it.")
+                    else tr("The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. the keyboard's own mic. Your own setting, on all your devices. Live text: while you speak, this phone shows a quick preview in this language; the final text from Taskdesk replaces it.")) }
+                item { Head(tr("Bug reports")) }
+                item { SwitchRow(tr("Offer bug reports on errors"), null, bugReports?.offers != false, bugReports != null && !offline, actions.bugOffers) }
+                item { SetFoot(tr("On (default): when a task ends in an error of Taskdesk itself, a card asks whether to send a report to the Taskdesk team. Nothing leaves without your tap. Your own setting, on all your devices.")) }
             }
-            item { Head("Links") }
-            item { RadioRow("In your browser", !inApp) { LinkOpening.setInApp(ctx, false) } }
-            item { RadioRow("In the app", inApp) { LinkOpening.setInApp(ctx, true) } }
-            item { SetFoot("Links on cards and in messages. In your browser (default): they open in your default browser, e.g. Chrome. In the app: they open above the chat, with an X at the top to close them again. Hold a link on a card to open it the other way once. This phone only.") }
-            item { Head("Quick link") }
+            item { Head(tr("Links")) }
+            item { RadioRow(tr("In your browser"), !inApp) { LinkOpening.setInApp(ctx, false) } }
+            item { RadioRow(tr("In the app"), inApp) { LinkOpening.setInApp(ctx, true) } }
+            item { SetFoot(tr("Links on cards and in messages. In your browser (default): they open in your default browser, e.g. Chrome. In the app: they open above the chat, with an X at the top to close them again. Hold a link on a card to open it the other way once. This phone only.")) }
+            item { Head(tr("Quick link")) }
             item {
                 var text by remember { mutableStateOf(quick) }
                 OutlinedTextField(
@@ -126,7 +135,7 @@ internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, bugRepor
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 )
             }
-            item { SetFoot("A page one tap away in the task list (the building icon), e.g. your intranet. It opens here in the app, not in the server browser. Empty: no button.") }
+            item { SetFoot(tr("A page one tap away in the task list (the building icon), e.g. your intranet. It opens here in the app, not in the server browser. Empty: no button.")) }
             item { Spacer8() }
         }
     }
@@ -148,8 +157,8 @@ internal fun UsagePage(me: Me?, accounts: List<AccountUsage>, providers: List<Pr
     LaunchedEffect(Unit) { actions.loadUsage() }
     val shown = SettingsRules.shownAccounts(accounts)
     val sections = SettingsRules.usageSections(shown, providers)
-    SettingsPage("Usage", onBack, actions = {
-        actions.addAccount?.let { a -> IconButton(onClick = a) { Icon(Icons.Filled.Add, "Add account") } }
+    SettingsPage(tr("Usage"), onBack, actions = {
+        actions.addAccount?.let { a -> IconButton(onClick = a) { Icon(Icons.Filled.Add, tr("Add account")) } }
     }) { pad ->
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { if (!offline) actions.refreshUsage() }, modifier = Modifier.padding(pad).fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -159,8 +168,8 @@ internal fun UsagePage(me: Me?, accounts: List<AccountUsage>, providers: List<Pr
                         UsageCardBox(Modifier.clickable(onClick = u)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("Cost", fontWeight = FontWeight.SemiBold, color = p.ink)
-                                    Text("List price, actually paid, subscriptions, per day, kind and task", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                                    Text(tr("Cost"), fontWeight = FontWeight.SemiBold, color = p.ink)
+                                    Text(tr("List price, actually paid, subscriptions, per day, kind and task"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                                 }
                                 Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint)
                             }
@@ -171,7 +180,7 @@ internal fun UsagePage(me: Me?, accounts: List<AccountUsage>, providers: List<Pr
                     item { Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = p.inkFaint) } }
                 } else {
                     if (sections.isEmpty()) item {
-                        Text(SettingsRules.NO_PROVIDER, color = p.inkFaint, modifier = Modifier.padding(top = 24.dp))
+                        Text(tr(SettingsRules.NO_PROVIDER), color = p.inkFaint, modifier = Modifier.padding(top = 24.dp))
                     }
                     // Claude is a section like the others: shown only with accounts, in the same order (ready first, then by name).
                     sections.forEach { section ->
@@ -184,8 +193,8 @@ internal fun UsagePage(me: Me?, accounts: List<AccountUsage>, providers: List<Pr
                                         UsageCardBox(Modifier.clickable(onClick = a)) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Column(Modifier.weight(1f)) {
-                                                    Text("Switch account", fontWeight = FontWeight.SemiBold, color = p.ink)
-                                                    Text("Put another account first for new tasks; tasks that wait on a usage limit go on with it", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                                                    Text(tr("Switch account"), fontWeight = FontWeight.SemiBold, color = p.ink)
+                                                    Text(tr("Put another account first for new tasks; tasks that wait on a usage limit go on with it"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                                                 }
                                                 Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint)
                                             }
@@ -193,7 +202,7 @@ internal fun UsagePage(me: Me?, accounts: List<AccountUsage>, providers: List<Pr
                                     }
                                 }
                                 item(key = "order-note") {
-                                    Text("Your tasks use the first account in your order that has room. Pull down to check every account now.",
+                                    Text(tr("Your tasks use the first account in your order that has room. Pull down to check every account now."),
                                         style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(horizontal = 4.dp))
                                 }
                             }
@@ -206,7 +215,7 @@ internal fun UsagePage(me: Me?, accounts: List<AccountUsage>, providers: List<Pr
                             UsageCardBox(Modifier.clickable(onClick = a)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Filled.Add, null, tint = p.inkMuted, modifier = Modifier.padding(end = 10.dp))
-                                    Text("Add an account or key", fontWeight = FontWeight.SemiBold, color = p.ink)
+                                    Text(tr("Add an account or key"), fontWeight = FontWeight.SemiBold, color = p.ink)
                                 }
                             }
                         }
@@ -260,19 +269,19 @@ internal fun AccountCard(a: AccountUsage, onUse: (() -> Unit)? = null, onRelogin
             Badge(text, bad, strong = !bad && a.active == true)
         }
         SettingsRules.accountProblem(a)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
-        if (state == "limited") a.limitedUntil?.let { Text("Usable again ${RemindTimes.text(it.toLong())}", style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
+        if (state == "limited") a.limitedUntil?.let { Text(tr("Usable again {when}", "when" to RemindTimes.text(it.toLong())), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (a.usage?.noFiveHour == true) {
-                Bar("Week", a.usage.sevenDay?.pct, a.usage.sevenDay?.resetsAt)
-                Text("Claude reports no 5-hour limit", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                Bar(tr("Week"), a.usage.sevenDay?.pct, a.usage.sevenDay?.resetsAt)
+                Text(tr("Claude reports no 5-hour limit"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             } else {
-                Bar("5 hours", a.usage?.fiveHour?.pct, a.usage?.fiveHour?.resetsAt)
-                Bar("Week", a.usage?.sevenDay?.pct, a.usage?.sevenDay?.resetsAt)
+                Bar(tr("5 hours"), a.usage?.fiveHour?.pct, a.usage?.fiveHour?.resetsAt)
+                Bar(tr("Week"), a.usage?.sevenDay?.pct, a.usage?.sevenDay?.resetsAt)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             val n = a.tasks?.size ?: 0
-            if (n > 0) Box(Modifier.padding(end = 6.dp).size(6.dp).background(p.live, CircleShape))
+            if (n > 0) Dot(DotTone.ok, PartSize.sm, modifier = Modifier.padding(end = 6.dp))
             Text(SettingsRules.tasksRunning(n), style = MaterialTheme.typography.bodySmall, color = if (n > 0) p.inkMuted else p.inkFaint, modifier = Modifier.weight(1f))
             Text(SettingsRules.checkedAgo(a.checkedAt ?: a.usage?.at), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         }
@@ -291,17 +300,17 @@ private fun ProviderCard(pr: ProviderUsage) {
                 Text(pr.name.ifBlank { pr.id }, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (pr.status.isNotBlank()) Text(pr.status, style = MaterialTheme.typography.bodySmall, color = if (pr.ready) p.inkFaint else p.danger)
             }
-            Badge(if (!pr.ready) "Not ready" else if (limit != null) "Limited" else "Ready", bad = !pr.ready || limit != null)
+            Badge(if (!pr.ready) tr("Not ready") else if (limit != null) tr("Limited") else tr("Ready"), bad = !pr.ready || limit != null)
         }
-        limit?.resetsAt?.let { Text("Usable again ${RemindTimes.text(it.toLong())}", style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
+        limit?.resetsAt?.let { Text(tr("Usable again {when}", "when" to RemindTimes.text(it.toLong())), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
         if (groups.size == 1) groups[0].windows.forEach { w -> Bar(w.label, w.pct, w.resetsAt) }
         else groups.forEachIndexed { i, g ->
             if (i > 0) androidx.compose.material3.HorizontalDivider(color = p.line)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(g.name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.ink, modifier = Modifier.weight(1f))
-                if (g.limited) Badge("Limited", true)
+                if (g.limited) Badge(tr("Limited"), true)
             }
-            if (g.limited) g.limitedUntil?.let { Text("Usable again ${RemindTimes.text(it.toLong())}", style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
+            if (g.limited) g.limitedUntil?.let { Text(tr("Usable again {when}", "when" to RemindTimes.text(it.toLong())), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
             g.windows.forEach { w -> Bar(w.label, w.pct, w.resetsAt) }
         }
     }
@@ -315,21 +324,19 @@ private fun Bar(label: String, pct: Double?, resetsAt: Double?) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = p.inkMuted, modifier = Modifier.weight(1f))
             if (pct != null) {
                 resetsAt?.takeIf { it > System.currentTimeMillis() }?.let {
-                    Text("resets ${RemindTimes.text(it.toLong())}", style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(end = 8.dp))
+                    Text(tr("resets {when}", "when" to RemindTimes.text(it.toLong())), style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(end = 8.dp))
                 }
                 Text("${Math.round(pct)}%", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = if (pct >= 90) p.danger else p.ink)
-            } else Text("not checked yet", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+            } else Text(tr("not checked yet"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
         }
-        Box(Modifier.fillMaxWidth().height(6.dp).background(p.surfaceStrong, RoundedCornerShape(3.dp))) {
-            if (pct != null) Box(Modifier.fillMaxWidth((pct / 100).toFloat().coerceIn(0.02f, 1f)).height(6.dp).background(if (pct >= 90) p.danger else p.ink, RoundedCornerShape(3.dp)))
-        }
+        Progress(pct, if ((pct ?: 0.0) >= 90) ProgressTone.bad else ProgressTone.neutral)
     }
 }
 
 /** Settings › Bug reports › Show all reported bugs (the iPhone's BugReportsList). */
 @Composable
 internal fun BugReportsListPage(reports: List<BugReportRow>, openTask: (String) -> Unit, onBack: () -> Unit) {
-    SettingsPage("Bug reports", onBack) { pad ->
+    SettingsPage(tr("Bug reports"), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             items(reports.sortedByDescending { it.at }, key = { "r-" + it.id }) { r ->
                 ReportRow(r, r.githubTask?.takeIf { r.status == "github" }?.let { t -> { openTask(t) } })
@@ -344,10 +351,10 @@ private fun ReportRow(r: BugReportRow, onOpen: (() -> Unit)?) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(r.text.ifBlank { r.summary.orEmpty() }.ifBlank { if (r.kind == "idea") "Idea" else "Bug" }, color = p.ink, maxLines = 2)
+            Text(r.text.ifBlank { r.summary.orEmpty() }.ifBlank { if (r.kind == "idea") tr("Idea") else tr("Bug") }, color = p.ink, maxLines = 2)
             Row {
-                Text((if (r.kind == "idea") "Idea" else "Bug") + " · " + RemindTimes.text(r.at.toLong()) + " · ", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
-                Text(BugReports.statusLabel(r.status), style = MaterialTheme.typography.labelSmall,
+                Text((if (r.kind == "idea") tr("Idea") else tr("Bug")) + " · " + RemindTimes.text(r.at.toLong()) + " · ", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+                Text(tr(BugReports.statusLabel(r.status)), style = MaterialTheme.typography.labelSmall,
                     color = if (r.status == "refused") p.danger else if (r.status == "sent" || r.status == "github") p.live else p.inkFaint)
             }
         }
@@ -363,5 +370,19 @@ internal fun QuickLinkButton() {
     val quick by LinkOpening.quickLink.collectAsState()
     val url = SettingsRules.quickLink(quick) ?: return
     IconButton(onClick = { LinkOpening.open(ctx, url, inApp = true) }) { Icon(Glyphs.Building, SettingsRules.hostOf(url)) }
+}
+
+
+/** Settings › Behavior › Language: Store.setLanguage of this activity (the same Store MainActivity holds). */
+private fun setLanguage(ctx: android.content.Context, code: String) {
+    var c: android.content.Context? = ctx
+    while (c is android.content.ContextWrapper) {
+        if (c is androidx.activity.ComponentActivity) {
+            androidx.lifecycle.ViewModelProvider(c)[dev.taskdesk.mobile.Store::class.java].setLanguage(ctx, code)
+            return
+        }
+        c = c.baseContext
+    }
+    I18n.set(ctx, code)
 }
 

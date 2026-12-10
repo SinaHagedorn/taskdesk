@@ -47,7 +47,9 @@ import androidx.credentials.PasswordCredential
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.provider.PendingIntentHandler
 import dev.taskdesk.mobile.R
+import dev.taskdesk.mobile.I18n
 import dev.taskdesk.mobile.secure.Auth
+import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.secure.Cancelled
 import dev.taskdesk.mobile.ui.LocalPalette
 import dev.taskdesk.mobile.ui.TaskdeskTheme
@@ -97,10 +99,10 @@ class FillActivity : ComponentActivity() {
 
         /** The name of the app being filled, for the list and the approval. */
         fun appLabel(ctx: Context, pkg: String?): String {
-            pkg ?: return "this app"
+            pkg ?: return tr("this app")
             val pm = ctx.packageManager
             return runCatching {
-                val info = if (Build.VERSION.SDK_INT >= 33) pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0)) else @Suppress("DEPRECATION") pm.getApplicationInfo(pkg, 0)
+                val info = if (Build.VERSION.SDK_INT >= 33) pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0)) else @Suppress("DEPRECATION") pm.getApplicationInfo(pkg, 0)  // i18n-ignore: annotation
                 pm.getApplicationLabel(info).toString()
             }.getOrNull() ?: pkg
         }
@@ -115,10 +117,12 @@ class FillActivity : ComponentActivity() {
     private val mode get() = intent.getStringExtra(MODE) ?: AUTOFILL
     private val pkg get() = intent.getStringExtra(PKG)
     private val domain get() = intent.getStringExtra(DOMAIN)
-    private val target get() = intent.getStringExtra(TARGET) ?: "this app"
+    private val target get() = intent.getStringExtra(TARGET) ?: tr("this app")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Runs outside MainActivity (autofill, Credential Manager): the language is loaded by TaskdeskApp, this only covers a miss.
+        if (I18n.german.isEmpty()) I18n.init(this)
         // Logins on screen: no screenshots, no recents preview (like the Protected pages).
         window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
         Auth.attach(this)
@@ -137,7 +141,7 @@ class FillActivity : ComponentActivity() {
     private fun cancel() {
         if (mode == CREDENTIAL && Build.VERSION.SDK_INT >= 34) {
             val r = Intent()
-            PendingIntentHandler.setGetCredentialException(r, GetCredentialCancellationException("Cancelled."))
+            PendingIntentHandler.setGetCredentialException(r, GetCredentialCancellationException("Cancelled."))  // i18n-ignore: to the calling app
             setResult(RESULT_CANCELED, r)
         } else setResult(RESULT_CANCELED)
         finish()
@@ -146,24 +150,24 @@ class FillActivity : ComponentActivity() {
     /** The approval, then the login's fields to the app (a fresh copy of the vault first when the server answers). */
     private suspend fun fill(slug: String, id: String) {
         Passwords.api(this)?.let { a -> withTimeoutOrNull(4_000) { runCatching { Passwords.refreshVault(this@FillActivity, a, slug) } } }
-        val item = Passwords.item(slug, id) ?: throw IllegalStateException("This login is gone from the vault.")
-        val key = Passwords.unlock(listOf(slug), "Fill ${item.title}", "into $target", holdMs = 0)[slug]
+        val item = Passwords.item(slug, id) ?: throw IllegalStateException(tr("This login is gone from the vault."))
+        val key = Passwords.unlock(listOf(slug), tr("Fill {title}", "title" to item.title), tr("into {target}", "target" to target), holdMs = 0)[slug]
         val s = Passwords.secrets(slug, item, key)
-        if (s.username.isNullOrEmpty() && s.password.isNullOrEmpty()) throw IllegalStateException("${item.title} has no username or password.")
+        if (s.username.isNullOrEmpty() && s.password.isNullOrEmpty()) throw IllegalStateException(tr("{title} has no username or password.", "title" to item.title))
         val result = Intent()
         if (mode == CREDENTIAL) {
-            check(Build.VERSION.SDK_INT >= 34) { "Needs Android 14." }
-            if (s.password.isNullOrEmpty()) throw IllegalStateException("${item.title} has no password.")
+            check(Build.VERSION.SDK_INT >= 34) { tr("Needs Android 14.") }
+            if (s.password.isNullOrEmpty()) throw IllegalStateException(tr("{title} has no password.", "title" to item.title))
             PendingIntentHandler.setGetCredentialResponse(result, GetCredentialResponse(PasswordCredential(s.username?.takeIf { it.isNotEmpty() } ?: item.title, s.password)))
         } else {
             @Suppress("DEPRECATION")
             val b = Dataset.Builder(row(this, item.title, s.username ?: item.hosts.firstOrNull().orEmpty()))
             var any = false
-            fun put(ids: List<AutofillId>?, v: String?) { if (v.isNullOrEmpty()) return; ids.orEmpty().forEach { @Suppress("DEPRECATION") b.setValue(it, AutofillValue.forText(v)); any = true } }
+            fun put(ids: List<AutofillId>?, v: String?) { if (v.isNullOrEmpty()) return; ids.orEmpty().forEach { @Suppress("DEPRECATION") b.setValue(it, AutofillValue.forText(v)); any = true } }  // i18n-ignore: annotation
             put(ids(USER), s.username)
             put(ids(PASS), s.password)
             put(ids(OTP), s.otp?.let { runCatching { Totp.code(it) }.getOrNull() })
-            if (!any) throw IllegalStateException("Nothing of ${item.title} fits these fields.")
+            if (!any) throw IllegalStateException(tr("Nothing of {title} fits these fields.", "title" to item.title))
             result.putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, b.build())
         }
         setResult(RESULT_OK, result)
@@ -171,7 +175,7 @@ class FillActivity : ComponentActivity() {
     }
 
     private fun ids(k: String): List<AutofillId>? =
-        if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(k, AutofillId::class.java) else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra(k)
+        if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(k, AutofillId::class.java) else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra(k)  // i18n-ignore: annotation
 
     @Composable
     private fun FillScreen(vault: String?, item: String?) {
@@ -187,7 +191,7 @@ class FillActivity : ComponentActivity() {
             scope.launch {
                 try { fill(slug, id) }
                 catch (_: Cancelled) { if (vault != null) cancel() else busy = false }
-                catch (e: Exception) { error = e.message ?: "Failed."; busy = false }
+                catch (e: Exception) { error = e.message ?: tr("Failed."); busy = false }
             }
         }
         LaunchedEffect(Unit) {
@@ -202,20 +206,20 @@ class FillActivity : ComponentActivity() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Taskdesk", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
-                    Text("Fill a login into $target", style = MaterialTheme.typography.bodyMedium, color = p.inkMuted)
+                    Text(tr("Fill a login into {target}", "target" to target), style = MaterialTheme.typography.bodyMedium, color = p.inkMuted)
                 }
-                TextButton(onClick = ::cancel) { Text("Cancel") }
+                TextButton(onClick = ::cancel) { Text(tr("Cancel")) }
             }
             error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodyMedium) }
             if (busy) { CircularProgressIndicator(Modifier.size(28.dp)); return@Column }
-            if (!Passwords.usable()) { Text("Open Taskdesk › Settings › Protected and set up website logins first.", color = p.inkMuted); return@Column }
-            OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Search") }, modifier = Modifier.fillMaxWidth())
-            if (all.isEmpty()) Text("No Taskdesk logins on this phone yet. Open Taskdesk › Settings › Protected once while your server is reachable.", color = p.inkMuted)
-            if (domain == null && pkg != null && pkg !in PwMatch.BROWSERS) Text("Pick only a login that belongs to $target: Taskdesk cannot check which site an app is for.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            if (!Passwords.usable()) { Text(tr("Open Taskdesk › Settings › Protected and set up website logins first."), color = p.inkMuted); return@Column }
+            OutlinedTextField(query, { query = it }, singleLine = true, label = { Text(tr("Search")) }, modifier = Modifier.fillMaxWidth())
+            if (all.isEmpty()) Text(tr("No Taskdesk logins on this phone yet. Open Taskdesk › Settings › Protected once while your server is reachable."), color = p.inkMuted)
+            if (domain == null && pkg != null && pkg !in PwMatch.BROWSERS) Text(tr("Pick only a login that belongs to {target}: Taskdesk cannot check which site an app is for.", "target" to target), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             LazyColumn(Modifier.fillMaxSize()) {
                 items(shown, key = { it.vault.slug + "/" + it.item.id }) { r ->
                     Column(Modifier.fillMaxWidth().clickable { go(r.vault.slug, r.item.id) }.padding(vertical = 10.dp)) {
-                        Text(r.item.title + if (r.score > 0) "  ·  fits" else "", fontWeight = if (r.score > 0) FontWeight.SemiBold else null)
+                        Text(r.item.title + if (r.score > 0) "  ·  " + tr("fits") else "", fontWeight = if (r.score > 0) FontWeight.SemiBold else null)
                         Text(listOfNotNull(r.item.user?.takeIf { it.isNotEmpty() }, r.item.hosts.firstOrNull(), r.vault.name).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                     }
                 }

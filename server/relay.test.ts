@@ -21,12 +21,17 @@ rl.on('line',(l)=>{process.stdout.write(JSON.stringify({echo:JSON.parse(l)})+'\\
 rl.on('close',()=>{process.stdout.write('{"bye":1}\\n',()=>process.exit(3));});`;
 
 const env = { ...process.env, RELAY_CONNECT_MS: '800' };
+// Which relay runs each half: the Node one, or a built Go one (native/go, RELAY_SERVE_BIN / RELAY_ATTACH_BIN), so the
+// same tests check both and their mix (a deploy can pair an old Node relay with a new Go attach, and the other way).
+const half = (bin: string | undefined) => (args: string[]): [string, string[]] => (bin ? [bin, args] : [process.execPath, [RELAY, ...args]]);
+const serveCmd = half(process.env.RELAY_SERVE_BIN);
+const attachCmd = half(process.env.RELAY_ATTACH_BIN);
 function serve(sock: string, extra: Record<string, string> = {}) {
-  const p = spawn(process.execPath, [RELAY, 'serve', sock, '--', process.execPath, '-e', FAKE], { stdio: 'ignore', env: { ...env, ...extra } });
+  const p = spawn(...serveCmd(['serve', sock, '--', process.execPath, '-e', FAKE]), { stdio: 'ignore', env: { ...env, ...extra } });
   return p;
 }
 function attach(sock: string, from: number, replay?: string[]) {
-  const proc = spawn(process.execPath, [RELAY, 'attach', sock, String(from)], { stdio: ['pipe', 'pipe', 'pipe'], env });
+  const proc = spawn(...attachCmd(['attach', sock, String(from)]), { stdio: ['pipe', 'pipe', 'pipe'], env });
   const errs: string[] = [];
   let stopped = 0;
   const child = new RelayChild(proc, { from, replay, onStderr: (d) => errs.push(d), stopUnit: () => stopped++ });
@@ -117,7 +122,9 @@ test('relay: detach and attach again from the offset; stderr, eof, exit code', a
 
 test('relay: an offset it no longer has, or no relay, is "gone" (exit 75)', async () => {
   const sock = path.join(dir, 'g.sock');
-  const relay = serve(sock, { RELAY_KEEP: '40' });
+  // A short linger: the Go relay sees the killed attach as gone and waits for a client (RELAY_LINGER_MS), as the spec
+  // says; the Node relay kept the dead socket as its client and ended at once.
+  const relay = serve(sock, { RELAY_KEEP: '40', RELAY_LINGER_MS: '300' });
   const a = attach(sock, 0);
   const gotA = lines(a.child);
   for (let i = 0; i < 5; i++) a.child.stdin.write(`{"n":${i}}\n`);
@@ -313,15 +320,15 @@ test('relay with plain lines: a Codex-like child reads its prompt to eof; a new 
   const sock = path.join(dir, 'c.sock');
   // Like codex exec --experimental-json: reads stdin to its end, then writes events and exits 0.
   const CODEX = `let b='';process.stdin.on('data',(d)=>b+=d);process.stdin.on('end',()=>{let i=0;const t=setInterval(()=>{process.stdout.write(JSON.stringify({type:'item',n:i,p:b.trim()})+'\\n');if(++i===4){clearInterval(t);process.stdout.write('{"type":"turn.completed"}\\n',()=>process.exit(0));}},80);});`;
-  const relay = spawn(process.execPath, [RELAY, 'serve', sock, '--', process.execPath, '-e', CODEX], { stdio: 'ignore', env });
-  const proc = spawn(process.execPath, [RELAY, 'attach', sock, '0'], { stdio: ['pipe', 'pipe', 'pipe'], env });
+  const relay = spawn(...serveCmd(['serve', sock, '--', process.execPath, '-e', CODEX]), { stdio: 'ignore', env });
+  const proc = spawn(...attachCmd(['attach', sock, '0']), { stdio: ['pipe', 'pipe', 'pipe'], env });
   const a = new RelayChild(proc, { from: 0, proto: 'lines', stopUnit: () => {} });
   const gotA = lines(a);
   a.stdin.end('the prompt\n');
   await until(() => gotA.length >= 1);
   a.hold();
   a.detach();
-  const proc2 = spawn(process.execPath, [RELAY, 'attach', sock, '0'], { stdio: ['pipe', 'pipe', 'pipe'], env });
+  const proc2 = spawn(...attachCmd(['attach', sock, '0']), { stdio: ['pipe', 'pipe', 'pipe'], env });
   const b = new RelayChild(proc2, { from: 0, proto: 'lines', stopUnit: () => {} });
   const gotB = lines(b);
   assert.equal(await exited(b), 0);

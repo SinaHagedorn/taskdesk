@@ -11,7 +11,7 @@ process.env.HOME = dir;
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 delete process.env.TASKDESK_SECRET_OPENROUTER_KEY;
 process.env.TASKDESK_SECRET_OPENAI_KEY = 'test-key';
-const { speechSeconds, hasSpeech, looksCut, transcribe, guessLanguage, needsCleanup } = await import('./dictate.ts');
+const { speechSeconds, hasSpeech, looksCut, transcribe, guessLanguage, needsCleanup, whisperThreads } = await import('./dictate.ts');
 
 /** A 16 kHz mono 16-bit WAV: `loud` seconds of a 220 Hz tone at about -10 dBFS, then `quiet` seconds of silence. */
 function wav(loud: number, quiet = 0): Buffer {
@@ -201,4 +201,13 @@ test('needsCleanup: only text with something to fix goes to the model', () => {
   assert.equal(needsCleanup('Erstens die Rechnung, zweitens der Termin.'), true);
   assert.equal(needsCleanup('We should ship the the fix today.'), true);
   assert.equal(needsCleanup('Also ich wollte fragen, ob das geht.'), true);
+});
+
+test('whisper-server gets no more threads than the machine has cores, and 8 at most', () => {
+  assert.equal(whisperThreads(4), 4);
+  assert.equal(whisperThreads(2), 2);
+  assert.equal(whisperThreads(8), 8);
+  assert.equal(whisperThreads(16), 8);
+  assert.equal(whisperThreads(0), 1);
+  assert.ok(whisperThreads() >= 1 && whisperThreads() <= 8);
 });

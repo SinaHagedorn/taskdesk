@@ -30,7 +30,7 @@ The second column says how it connects: `login` (a remote server), `local` (a pa
 When you add a remote server, taskdesk reads its public OAuth metadata and tells you which login it needs:
 
 - **browser login:** run `/mcp` in Claude Code, pick the server, Authenticate. The login is stored on this Mac, not in the claude.ai account.
-- **needs an OAuth app of your own:** the service doesn't let apps register themselves (Slack, HubSpot, GitHub, DocuSign). Use the recipe if there is one, or see [Own OAuth app](#own-oauth-app).
+- **needs an OAuth app of your own:** the service doesn't let apps register themselves (Slack, HubSpot, GitHub, DocuSign). Use the recipe if there is one, or see [Own OAuth app](#own-oauth-app) (or [Client metadata document](#client-metadata-document) when the service takes one).
   GitHub is one login for everything: `taskdesk github login` signs in through Taskdesk's GitHub App, limited to the repositories you pick, for git, `gh` and the connector alike. The login adds the connector `github` (GitHub's own MCP server, `Authorization: Bearer ${GITHUB_APP_TOKEN}`): `GITHUB_APP_TOKEN` is not a stored key but the app's current token, read from `github-app.json` at every call and renewed by Taskdesk every 30 minutes. One per person, across all your organizations: it removes any other connector to GitHub's MCP server and the keys only those used (a personal access token reaches every repository).
 - **key:** `add` asks for it with hidden input and stores it in the Keychain.
 
@@ -165,7 +165,7 @@ While the client is not verified by Google, the login shows a warning once: clic
 
 ### Own OAuth app
 
-Some vendors (Asana, Box, Zoom, MongoDB, PagerDuty, ElevenLabs, DocuSign) only accept OAuth apps registered with them. Create an app in their developer console with the redirect URL of your sign-in (on a Taskdesk server: `https://<server>/oauth/cb/<your person id>/<connector name>`; on your own computer: `http://localhost:8765/callback`), keep its client secret in the key store, then add the connector with the app's id:
+Some vendors (Asana, Box, Zoom, MongoDB, PagerDuty, DocuSign) only accept OAuth apps registered with them. Create an app in their developer console with the redirect URL of your sign-in (on a Taskdesk server: `https://<server>/oauth/cb/<your person id>/<connector name>`; on your own computer: `http://localhost:8765/callback`), keep its client secret in the key store, then add the connector with the app's id:
 
 ```bash
 taskdesk secret set ZOOM_OAUTH_CLIENT_SECRET
@@ -173,6 +173,29 @@ taskdesk add https://mcp.zoom.us/mcp/meeting/streamable --name zoom --client-id 
 ```
 
 The gateway then signs in with that app instead of registering one. In Taskdesk, Connect on such a service starts a task that does all of this for you.
+
+### Client metadata document
+
+Some services (ElevenLabs) let no app register and have no developer console, but take a client metadata document instead (CIMD: their OAuth metadata says `client_id_metadata_document_supported: true`). The client id is then the https address of a small JSON file that names your sign-in's redirect. The service fetches that file itself, so it must be public (GitHub Pages works; a tailnet name does not):
+
+```json
+{
+  "client_id": "https://you.github.io/taskdesk-oauth/elevenlabs.json",
+  "client_name": "Taskdesk",
+  "redirect_uris": ["https://<server>/oauth/cb/<your person id>/elevenlabs", "http://localhost:53682/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}
+```
+
+`client_id` is the file's own address; the redirects are the server's sign-in (it may be a tailnet name: only the browser goes there) and `taskdesk gateway login` on your own computer. Then add the connector with that address as its client id (no secret):
+
+```bash
+taskdesk add https://api.us.elevenlabs.io/v1/mcp --name elevenlabs --client-id https://you.github.io/taskdesk-oauth/elevenlabs.json
+```
+
+Without it, the sign-in stops with "the service takes a client metadata document (CIMD)" and names the redirect the file must list.
 
 ## Plugins that bring their own connector
 

@@ -79,13 +79,36 @@ CONTROL="https://$MESH_HOST"
 
 hs() { headscale -c "$HS_ETC/config.yaml" "$@"; }
 
+# note_join_key <key id> <headscale user>: keeps the id of a desktop join code made here in the service's data
+# (mesh-join-keys.json, the format of mesh-keys.json; 30 days, far past a code's 30 minutes). Never the key itself.
+note_join_key() {
+  local kid="$1" user="$2" data="${TASKDESK_DATA:-/srv/taskdesk/data}" file tmp now
+  printf '%s' "$kid" | grep -Eq '^[0-9]+$' || return 1
+  [ -d "$data" ] || return 1
+  file="$data/mesh-join-keys.json"
+  tmp="$file.tmp-$$"
+  now=$(($(date +%s) * 1000))
+  { { [ -s "$file" ] && jq -ce 'objects' "$file" 2>/dev/null; } || echo '{}'; } |
+    jq --arg id "$kid" --arg u "$user" --argjson now "$now" \
+      'with_entries(select(($now - (.value.at // 0)) < 2592000000)) + {($id): {user: $u, kind: "desktop", at: $now}}' >"$tmp" || { rm -f "$tmp"; return 1; }
+  chown --reference="$data" "$tmp" 2>/dev/null || true
+  chmod 0600 "$tmp"
+  mv -f "$tmp" "$file"
+}
+
 # --join: a one-time code for a person's first device (the app's Settings › Taskdesk network makes the next ones).
 if [ -n "$JOIN" ]; then
   printf '%s' "$JOIN" | grep -Eq '^[a-z0-9][a-z0-9-]{0,62}$' || die "not a person id: $JOIN"
   user="$JOIN@taskdesk.invalid"
   id="$(hs users list -o json | jq -r --arg u "$user" '.[]? | select(.name == $u) | .id')"
   [ -n "$id" ] || id="$(hs users create "$user" -o json | jq -r .id)"
-  key="$(hs preauthkeys create --user "$id" --expiration 30m -o json | jq -r .key)"
+  made="$(hs preauthkeys create --user "$id" --expiration 30m -o json)"
+  key="$(jq -r .key <<<"$made")"
+  # The key's id (never the key) goes where the service looks for codes the person made (server/mesh.ts
+  # joinedWithOwnCode): a computer that joins with this code is theirs, so its channel is paired at once and the app
+  # never shows "waits for your OK" for it. Only root makes these codes (the setup page's first code, taskdesk-claim,
+  # sudo taskdesk-join), so the note is as trustworthy as the service's own.
+  note_join_key "$(jq -r '.id // empty' <<<"$made")" "$user" || printf 'mesh.sh: could not note the join code (the computer will ask for an OK once)\n' >&2
   name="$(sed -n 's/^TASKDESK_MESH_NAME=//p' "$ENV_FILE" | tail -1)"
   code="taskdesk://join?control=$(jq -rn --arg v "$CONTROL" '$v|@uri')&target=$(jq -rn --arg v "${name:-$MESH_NAME}:80" '$v|@uri')&key=$key"
   if [ "$RAW" = 1 ]; then printf '%s\n' "$code"; exit 0; fi

@@ -9,12 +9,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type KitSearchHit, type LoginConnector, type LoginGroup, type LoginSecret, type LoginsPage } from './api.ts';
 import { ago } from './md.tsx';
 import { I } from './icons.tsx';
-import { CloseButton, Surface } from './surface.tsx';
+import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
 import { ConnectorCatalog, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
 import { CATALOG, byAgent, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
 import { isTyping } from './typing.ts';
-import { Notice, Dot } from "./ui.tsx";
+import { Notice, Dot, Badge } from "./ui.tsx";
 import { t, uiLocale, useT } from './i18n.ts';
 
 const STATE_TEXT: Record<LoginConnector['state'], string> = { ok: 'OK', error: 'Sign-in broken', expired: 'Sign-in expired', 'needs-login': 'Not signed in' };
@@ -86,7 +86,7 @@ export function popupFor(mark: string | null, name: string, now = Date.now()): b
 
 /**
  * A small window for a sign-in, opened right at the click (browsers block one opened after a wait); the address
- * follows once the server has it. Null in the desktop app (it opens other sites in Chrome) or when blocked: then the
+ * follows once the server has it. Null in the desktop app (it opens other sites in the default browser) or when blocked: then the
  * sign-in takes the whole page, as before.
  */
 function openSignInWindow(): Window | null {
@@ -365,6 +365,7 @@ export function Logins({
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Escape') {
         if (rowMenuOpen()) return;
@@ -462,7 +463,7 @@ export function Logins({
         <div className="mrow-main">
           <Dot tone={g.id === 'protected' ? 'ok' : bad ? 'bad' : 'ok'} />
           <span className="mrow-name">{c.name}</span>
-          {c.state !== 'ok' && <span className="badge bad">{tr(STATE_TEXT[c.state])}</span>}
+          {c.state !== 'ok' && <Badge tone="bad">{tr(STATE_TEXT[c.state])}</Badge>}
           <span className="mrow-usage logins-desc" title={c.error ?? sub}>
             {busy === `check:${c.name}` ? tr('Checking…') : sub}
           </span>
@@ -504,7 +505,7 @@ export function Logins({
               <div className="mrow" key={h.id}>
                 <div className="mrow-main">
                   <span className="mrow-name">{h.title || h.id}</span>
-                  {h.trust && <span className="badge">{h.trust}</span>}
+                  {h.trust && <Badge>{h.trust}</Badge>}
                   <span className="mrow-usage logins-desc" title={h.description}>
                     {h.description}
                   </span>
@@ -609,7 +610,7 @@ export function Logins({
                       <I.chevron />
                     </span>
                     <span className={`mrow-name${svc === OWN ? '' : ' mono'}`}>{serviceTitle(svc)}</span>
-                    {bad > 0 && <span className="badge bad">{tr('{n} failed', { n: bad })}</span>}
+                    {bad > 0 && <Badge tone="bad">{tr('{n} failed', { n: bad })}</Badge>}
                     <span className="mrow-fill" />
                     <span className="mrow-usage">{rows.length}</span>
                   </button>

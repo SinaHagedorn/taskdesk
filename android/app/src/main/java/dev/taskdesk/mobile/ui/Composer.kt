@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -78,18 +79,18 @@ fun AttachButton(files: List<Uri>, onFiles: (List<Uri>) -> Unit, enabled: Boolea
     // The app declares CAMERA (the pairing scanner), so Android lets the camera app start only once it is granted.
     val allowCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) takePhoto() }
     Box {
-        IconButton(onClick = { menu = true }, enabled = enabled) { Icon(Glyphs.Attach, "Attach") }
+        IconButton(onClick = { menu = true }, enabled = enabled) { Icon(Glyphs.Attach, tr("Attach")) }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("Photos and videos") }, onClick = {
+            DropdownMenuItem(text = { Text(tr("Photos and videos")) }, onClick = {
                 menu = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
             })
-            DropdownMenuItem(text = { Text("Camera") }, onClick = {
+            DropdownMenuItem(text = { Text(tr("Camera")) }, onClick = {
                 menu = false
                 if (cameraAllowed(ctx)) takePhoto() else allowCamera.launch(Manifest.permission.CAMERA)
             })
-            DropdownMenuItem(text = { Text("File") }, onClick = { menu = false; docs.launch(arrayOf("*/*")) })
+            DropdownMenuItem(text = { Text(tr("File")) }, onClick = { menu = false; docs.launch(arrayOf("*/*")) })
             // An image or file on the clipboard (copied in another app): the same as pasting it into the box.
-            if (menu && Paste.clipboardHasFile(ctx)) DropdownMenuItem(text = { Text("Paste") }, onClick = {
+            if (menu && Paste.clipboardHasFile(ctx)) DropdownMenuItem(text = { Text(tr("Paste")) }, onClick = {
                 menu = false
                 val got = Paste.fromClipboard(ctx)
                 if (got.isNotEmpty()) onFiles(files + got)
@@ -119,7 +120,7 @@ fun FileChips(files: List<Uri>, onFiles: (List<Uri>) -> Unit) {
         files.forEach { u ->
             Row(Modifier.background(p.surfaceStrong, RoundedCornerShape(8.dp)).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(displayName(ctx, u), style = MaterialTheme.typography.labelMedium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(140.dp))
-                IconButton(onClick = { onFiles(files - u) }, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.Close, "Remove", Modifier.size(16.dp)) }
+                IconButton(onClick = { onFiles(files - u) }, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.Close, tr("Remove"), Modifier.size(16.dp)) }
             }
         }
     }
@@ -135,7 +136,7 @@ fun MicButton(enabled: Boolean, recording: Boolean, onStart: () -> Unit) {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) onStart() }
     IconButton(enabled = enabled && !recording, onClick = {
         if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) onStart() else ask.launch(Manifest.permission.RECORD_AUDIO)
-    }) { Icon(Glyphs.Mic, "Record a voice message") }
+    }) { Icon(Glyphs.Mic, tr("Record a voice message")) }
 }
 
 /** The recording bar in the box's place. */
@@ -152,15 +153,15 @@ fun RecordingBar(recorder: Recorder, level: Float, onCancel: () -> Unit, onText:
     LaunchedEffect(Unit) { while (true) { delay(250); now = System.currentTimeMillis() } }
     val secs = ((now - started) / 1000).toInt()
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { recorder.cancel(); onCancel() }) { Icon(Icons.Filled.Close, "Cancel") }
+        IconButton(onClick = { recorder.cancel(); onCancel() }) { Icon(Icons.Filled.Close, tr("Cancel")) }
         Box(Modifier.size(10.dp).background(p.danger, CircleShape))
         Text("%d:%02d".format(secs / 60, secs % 60), color = p.ink, modifier = Modifier.padding(horizontal = 8.dp))
         // The loudness of the last moment.
         Box(Modifier.weight(1f).height(6.dp).background(p.surfaceStrong, RoundedCornerShape(3.dp))) {
             Box(Modifier.fillMaxWidth(level.coerceIn(0.03f, 1f)).height(6.dp).background(p.ink, RoundedCornerShape(3.dp)))
         }
-        TextButton(onClick = { recorder.stop()?.let(onText) ?: onCancel() }) { Text("Text") }
-        IconButton(onClick = { recorder.stop()?.let(onSend) ?: onCancel() }) { Icon(Icons.AutoMirrored.Filled.Send, "Send voice message") }
+        TextButton(onClick = { recorder.stop()?.let(onText) ?: onCancel() }) { Text(tr("Text")) }
+        IconButton(onClick = { recorder.stop()?.let(onSend) ?: onCancel() }) { Icon(Icons.AutoMirrored.Filled.Send, tr("Send voice message")) }
     }
 }
 
@@ -233,7 +234,7 @@ fun ReplyBox(
                         },
                 )
                 if (voice && text.isBlank() && files.isEmpty()) MicButton(canSend, false, rec::start)
-                else IconButton(enabled = canSend && (text.isNotBlank() || files.isNotEmpty()), onClick = onSend) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+                else IconButton(enabled = canSend && (text.isNotBlank() || files.isNotEmpty()), onClick = onSend) { Icon(Icons.AutoMirrored.Filled.Send, tr("Send")) }
             }
         }
     }

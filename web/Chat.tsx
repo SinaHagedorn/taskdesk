@@ -3,8 +3,8 @@ import { withFace } from "./botface.ts";
 import { BotFace, parseFace } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { deleteRef, dropRef, goneRefs, imageRef, insertRef, parseFileLine, refParts } from "./imagerefs.ts";
-import { useVoice, VoiceBar, VoiceHead, VoiceMic, isVoiceKey } from "./Voice.tsx";
-import type { Recording } from "./voice.ts";
+import { useVoice, VoiceBar, VoiceHead, VoiceMic, VOICE_RETRY, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
+import { retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
 import { workingText } from "./working.ts";
@@ -32,19 +32,20 @@ import { widgetVersions } from "./widget.ts";
 import { linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
-import { ModelLabel, providerCan, useModels } from "./Models.tsx";
+import { providerCan, useModels } from "./Models.tsx";
 import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, SiteLoginRequests } from "./Mac.tsx";
 import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { Avatar } from "./Team.tsx";
-import { askIsOpen, belowCardFrom, cardAnswers, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
+import { askIsOpen, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
 import { archiveKey } from "./view.ts";
-import { OpenCards } from "./Dock.tsx";
+import { DOCK_KEY, FoldedOpenCard, OpenCards } from "./Dock.tsx";
 import { closeAnswered } from "./approval.ts";
 import { ChatFind } from "./ChatFind.tsx";
 import { planOf, showPlan } from "./plan.ts";
 import { StepStrip } from "./Steps.tsx";
+import { ModelTrigger } from "./ModelPicker.tsx";
 import { OPEN_FIND } from "./find.ts";
 import { FolderRefPicker } from "./FolderRef.tsx";
 import { atTrigger, insertFolder } from "./folderrefs.ts";
@@ -420,7 +421,7 @@ function PickedList({ picks }: { picks: PickedShown[] }) {
 }
 
 /** The person's message: the text, then attached images and videos as previews, other files as names. */
-function UserMsg({ text, author, label, voice, children, onQuote, quoteSource }: { text: string; author?: string; label?: string; voice?: VoiceMeta; children?: ReactNode; onQuote?: (q: Quote) => void; quoteSource?: (q: Quote) => string | undefined }) {
+function UserMsg({ text, author, label, voice, onVoiceRetry, children, onQuote, quoteSource }: { text: string; author?: string; label?: string; voice?: VoiceMeta; onVoiceRetry?: () => Promise<unknown>; children?: ReactNode; onQuote?: (q: Quote) => void; quoteSource?: (q: Quote) => string | undefined }) {
   useT(); // re-render on a language change (the image chips' texts)
   const { body: withPicks, files, refs } = splitAttachments(text);
   // Elements picked in the preview (picker.ts): a short list under the text, never the block the agent reads.
@@ -458,7 +459,7 @@ function UserMsg({ text, author, label, voice, children, onQuote, quoteSource }:
       {label && (
         <div className="msg-author">{label}</div>
       )}
-      {voice && <VoiceHead voice={voice} />}
+      {voice && <VoiceHead voice={voice} onRetry={onVoiceRetry} />}
       {quote && <QuoteBlock quote={quote} source={quoteSource?.(quote)} onClick={onQuote ? () => onQuote(quote) : undefined} />}
       {body && (
         <div className="msg-body" onClick={openRef}>
@@ -611,7 +612,7 @@ export function LinkChips({ links: all }: { links: Link[] }) {
   // Artifacts get their own card above.
   const links = all.filter((l) => !isArtifact(l.url));
   if (!links.length) return null;
-  // Server mode: a click asks where to open the link (the server browser or Chrome on this device), unless the
+  // Server mode: a click asks where to open the link (the server browser or the browser on this device), unless the
   // person told it to remember. ⌥-click or a right click always asks.
   if (isServerMode()) return <ChoiceChips links={links} />;
   return (
@@ -809,7 +810,7 @@ function AnsweredWith({ ev, answer }: { ev: Ev<"ask">; answer?: CardAnswer }) {
       </div>
     );
   // A written answer stays a message of its own, right below the card.
-  return <div className="fold-answer muted">{tr("Answered in your message below")}</div>;
+  return <div className="fold-answer muted">{tr("You replied below")}</div>;
 }
 
 /** A question card that is no longer open (answered or closed): it stays in the chat, folded to the question and what
@@ -1703,6 +1704,29 @@ export function Chat(props: {
     window.addEventListener(QUOTE_MSG, on);
     return () => window.removeEventListener(QUOTE_MSG, on);
   }, []);
+  // ⌃⌥T and ⌘K "Transcribe the voice message again": the newest voice message whose transcription failed.
+  useEffect(() => {
+    const retry = () => {
+      const ev = retryableVoice(eventsRef.current ?? []);
+      if (!ev) return flashNote(tr("No voice message to transcribe again"));
+      api
+        .retryVoice(task.id, ev.id)
+        .then(() => scrollToEvent(ev.id))
+        .catch((e: Error) => flashNote(e.message));
+    };
+    const key = (e: KeyboardEvent) => {
+      if (!isVoiceRetryKey(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      retry();
+    };
+    window.addEventListener("keydown", key, true);
+    window.addEventListener(VOICE_RETRY, retry);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener(VOICE_RETRY, retry);
+    };
+  }, [task.id]);
   const composingRef = useRef(props.composing);
   composingRef.current = props.composing;
   // ⌘L (Ctrl+L) and ⌘K: reply quoting only the text selected in one message of this chat, not the message's start
@@ -1795,6 +1819,8 @@ export function Chat(props: {
     [events],
   );
   const steps = useMemo(() => planOf(events ?? []), [events]);
+  // The agent's steps as a tab on top of the reply box (open or folded; Steps.tsx).
+  const strip = task.busy && showPlan(steps) ? <StepStrip key={task.id} plan={steps} /> : null;
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -1852,7 +1878,8 @@ export function Chat(props: {
     }
   };
   // Instant: the message goes from the chat at once (App's onCancelQueued); a failed call brings it back.
-  // Send now answers at once: the message shows "Sending now…" until the agent reads it (the server marks it too).
+  // Send now answers at once: the button goes and the message shows as a normal one (no label, no wait for the call;
+  // the server marks it too). Only a real failure brings Send now back; "the agent has it already" is no failure.
   const [sendingNow, setSendingNow] = useState<Set<string>>(() => new Set());
   const sendNow = (eventId: string) => {
     setSendingNow((s) => new Set(s).add(eventId));
@@ -1874,6 +1901,13 @@ export function Chat(props: {
   // An image added puts "[image #n]" in at the cursor (or at the end), a removed one takes it out (imagerefs.ts).
   const pickNote = useRef("");
   const files = useAttachments({
+    // A drop (on the chat or the box) puts the cursor in the reply box, so the person can type at once.
+    onDrop: () => {
+      window.focus();
+      composerRef.current?.focus();
+      if (!composingRef.current) openComposerRef.current();
+      requestAnimationFrame(() => composerRef.current?.focus());
+    },
     onImage: (n) => {
       const ta = composerRef.current;
       const at = ta && document.activeElement === ta ? ta.selectionStart : null;
@@ -1964,7 +1998,21 @@ export function Chat(props: {
   };
 
   // After a send the cursor stays in the reply box (also after a click on Send), like a chat app.
-  const keepComposing = () => requestAnimationFrame(() => composerRef.current?.focus());
+  // The box can re-render, remount or be closed by a state change that lands after the send (a task leaving Needs you, the
+  // optimistic update, files uploading), so one focus call is not enough: try again over the next half second, and open
+  // the box again if something closed it. Stops at once when the person put the cursor somewhere else on purpose.
+  const composingNow = useRef(composing);
+  composingNow.current = composing;
+  const keepComposing = () => {
+    const want = (el: Element | null) => !el || el === document.body || el === composerRef.current || !!el.closest(".composer");
+    for (const ms of [0, 50, 150, 400]) {
+      setTimeout(() => {
+        if (!want(document.activeElement)) return;
+        if (!composingNow.current) onOpenComposer();
+        else composerRef.current?.focus();
+      }, ms);
+    }
+  };
 
   // A voice message: the mic (or ⌃⌥R) records, Send (↵ or ⌃⌥R) sends it at once with the typed text and files.
   const sendVoice = (rec: Recording | null) => {
@@ -2059,6 +2107,13 @@ export function Chat(props: {
     [events, live],
   );
 
+  // Between turns (status working, not busy): a message no turn has picked up yet (a new task, a reply while the
+  // placement decides) is a turn starting; after the agent's own text it is the orchestrator deciding.
+  const turnStarting = useMemo(() => {
+    const last = [...(events ?? [])].reverse().find((e) => !e.hidden && (e.kind === "user" || e.kind === "assistant" || e.kind === "ask" || e.kind === "done" || e.kind === "tool"));
+    return !last || last.kind === "user";
+  }, [events]);
+
   // The turn answers an "Explain" click: the open card stays below, the label says what runs.
   const explaining = useMemo(() => {
     const last = [...(events ?? [])].reverse().find((e): e is Ev<"user"> => e.kind === "user" && e.by !== "system");
@@ -2131,12 +2186,33 @@ export function Chat(props: {
   // ends there (also when the task waits for a card that is not on the screen: never a dead end; dock.ts).
   const replyArchiveId = live && canDo(task, "archive") ? replyArchiveOf(events ?? [], dock, task, openAsks.length) : null;
   const focused = dock.asks[0] ?? null;
-  // An Explain click and its answer show below the open card, not above it (dock.ts belowCardFrom).
-  const belowId = useMemo(() => belowCardFrom(events ?? [], dock), [events, dock]);
-  const belowAt = belowId ? items.findIndex((it) => it.type === "event" && it.ev.id === belowId) : -1;
-  const cut = belowAt < 0 ? shown.length : Math.max(0, belowAt - (items.length - shown.length));
-  const above = shown.slice(0, cut);
-  const below = shown.slice(cut);
+  // The open card folds to one line once the person sends something while it stays open (an Explain click, a question
+  // with Q): their message and the agent's answer show right above it (dock.ts sentAfterCard, docs/cards.md).
+  const openCard = openCardOf(dock);
+  const sentAfter = useMemo(() => (openCard ? sentAfterCard(events ?? [], openCard.id) : 0), [events, openCard]);
+  const [fold, setFold] = useState<CardFold>(NO_FOLD);
+  const folded = !!openCard && cardFolded(openCard.id, sentAfter, fold);
+  const unfold = useCallback(() => {
+    if (!openCard) return;
+    setFold({ fold: null, opened: { id: openCard.id, n: sentAfter } });
+    stick.current = true;
+  }, [openCard, sentAfter]);
+  // A number key on the folded line opens the card first (no pick of an option the person cannot see).
+  useEffect(() => {
+    if (!folded) return;
+    const h = () => unfold();
+    window.addEventListener(DOCK_KEY, h);
+    return () => window.removeEventListener(DOCK_KEY, h);
+  }, [folded, unfold]);
+  const onExplain = useCallback(
+    (cardId: string, index: number) => {
+      // Folds at once, before the service has the click: the chat shows it and then the answer.
+      setFold({ fold: cardId, opened: null });
+      stick.current = true;
+      props.onExplain(cardId, index);
+    },
+    [props.onExplain],
+  );
   const writeOpen = useRef<string | null>(null);
   const onWrite = useCallback(() => {
     // Once per card (it opens the reply box when it shows), and again on a click.
@@ -2202,7 +2278,7 @@ export function Chat(props: {
         )}
         {!task.busy && task.status === "working" && (
           <div className="working">
-            <span className="muted">{task.placeWait ? tr("Waiting for room…") : tr("Waiting for the orchestrator…")}</span>
+            <span className="muted">{task.placeWait ? tr("Waiting for room…") : turnStarting ? tr("Starting…") : tr("Waiting for the orchestrator…")}</span>
           </div>
         )}
     </>
@@ -2257,6 +2333,7 @@ export function Chat(props: {
           quoteSource={(q) => sourceOf(quotable, q)?.text}
           text={ev.explain ? explainText(ev.text) : ev.text}
           voice={ev.voice}
+          onVoiceRetry={ev.voice && !ev.local ? () => api.retryVoice(task.id, ev.id) : undefined}
           author={isMultiplayer() && ev.by === "person" ? authorOf(ev, task) : undefined}
           label={ev.by === "coordinator" ? (isMultiplayer() && ev.person && ev.person !== task.owner ? tr("from {name}’s Coordinator", { name: personName(ev.person) }) : tr("from Coordinator")) : undefined}
         >
@@ -2273,9 +2350,6 @@ export function Chat(props: {
           <div className="msg-actions show">
             <span className="msg-queued" data-tip={tr("Shown now; it reaches the server in the background")}>{tr("Sending")}</span>
           </div>
-        )}
-        {ev.queued && (ev.sendingNow || sendingNow.has(ev.id)) && (
-          <span className="queued-send busy" data-tip={tr("The agent's current step is being stopped; it reads this at once")}>{tr("Sending now…")}</span>
         )}
         {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
           <button type="button" className="queued-send" onClick={() => sendNow(ev.id)} data-tip={tr("Queued: the agent reads it at its next step. Send now stops its current step and sends this at once")}>
@@ -2366,6 +2440,36 @@ export function Chat(props: {
       return null;
   }
   };
+
+  // Later and Archive as header buttons: in the quick actions while the header has room, else as `head-compact`.
+  const laterArchive = (cls: string): ReactNode => (
+    <>
+      {task.status !== "archived" && (
+        <button
+          type="button"
+          className={cls}
+          onClick={props.onRemindCustom}
+          disabled={!canDo(task, "remind")}
+          data-tip={tipFor(task, "remind", tr("Later: hide until a time · H"))}
+          data-hint="later"
+          aria-label={tr("Later")}
+        >
+          <I.clock />
+        </button>
+      )}
+      <button
+        type="button"
+        className={cls}
+        onClick={props.onArchive}
+        disabled={!canDo(task, task.status === "archived" ? "unarchive" : "archive")}
+        data-hint={task.status === "archived" ? undefined : "archive"}
+        data-tip={tipFor(task, task.status === "archived" ? "unarchive" : "archive", task.status === "archived" ? tr("Unarchive · E") : `${tr(archiveKey(task))} · E`)}
+        aria-label={task.status === "archived" ? tr("Unarchive") : tr(archiveKey(task))}
+      >
+        <I.archive />
+      </button>
+    </>
+  );
 
   return (
     <div className="chat" {...files.dropProps}>
@@ -2506,6 +2610,9 @@ export function Chat(props: {
               <span className="chip-text">{props.closedPreview.label || tr("Preview")}</span>
             </button>
           )}
+          {/* Later and Archive stay one click away when the quick actions are hidden (a narrow header, a phone): an idle
+              task always offers Archive, whatever its last message was (docs/cards.md). */}
+          {laterArchive("icon-btn head-compact")}
           {/* Quick actions as buttons while the header has room (CSS container query); the menu has them too. */}
           <div className="head-quick">
             {props.next && (
@@ -2513,30 +2620,7 @@ export function Chat(props: {
                 {tr("Next##step")} <kbd>{props.next.keys}</kbd>
               </button>
             )}
-            {task.status !== "archived" && (
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={props.onRemindCustom}
-                disabled={!canDo(task, "remind")}
-                data-tip={tipFor(task, "remind", tr("Later: hide until a time · H"))}
-                data-hint="later"
-                aria-label={tr("Later")}
-              >
-                <I.clock />
-              </button>
-            )}
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={props.onArchive}
-              disabled={!canDo(task, task.status === "archived" ? "unarchive" : "archive")}
-              data-hint={task.status === "archived" ? undefined : "archive"}
-              data-tip={tipFor(task, task.status === "archived" ? "unarchive" : "archive", task.status === "archived" ? tr("Unarchive · E") : `${tr(archiveKey(task))} · E`)}
-              aria-label={task.status === "archived" ? tr("Unarchive") : tr(archiveKey(task))}
-            >
-              <I.archive />
-            </button>
+            {laterArchive("icon-btn")}
             {props.onServerBrowser && (
               <button type="button" className="icon-btn" onClick={props.onServerBrowser} data-tip={tr("Server browser · ⇧B")} aria-label={tr("Server browser")}>
                 <I.server />
@@ -2601,13 +2685,16 @@ export function Chat(props: {
               <div />
             </div>
           ) : (
-            above.map(withMark)
+            shown.map(withMark)
           )}
-          {below.length === 0 && liveRows}
+          {liveRows}
           {/* An approval this task waits for (1Password, a card, a protected account, an SMS code): Touch ID / iPhone. */}
           {task.id && <SiteLoginRequests taskId={task.id} />}
-          {/* What needs the person: the open card, the last thing in the stream. Only an Explain click and its
-              answer show below it. */}
+          {/* What needs the person: the open card, the last thing in the stream; folded to one line once the person
+              sent something while it stays open. */}
+          {folded && openCard ? (
+            <FoldedOpenCard card={openCard} onOpen={unfold} />
+          ) : (
             <OpenCards
               task={task}
               events={events ?? []}
@@ -2628,7 +2715,7 @@ export function Chat(props: {
                 void props.onReply(reply, "continue", askId);
               }}
               onCommand={props.onCommand}
-              onExplain={props.onExplain}
+              onExplain={onExplain}
               onRemind={props.onRemind}
               onArchive={props.onArchive}
               onNext={(i, note) => {
@@ -2649,12 +2736,13 @@ export function Chat(props: {
               onTodo={props.onTodo}
               onWrite={onWriteOnce}
             />
-          {below.map(withMark)}
-          {below.length > 0 && liveRows}
+          )}
           {task.pending === "limit" && task.status === "input" && (
             <div className="limit-banner">
               <span>
-                {task.limitLogin
+                {task.limitNoModel
+                  ? tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.")
+                  : task.limitLogin
                   ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
                   : creditOffers.length > 0
                     ? tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.")
@@ -2691,7 +2779,7 @@ export function Chat(props: {
                   disabled={switchingTo !== null}
                   onClick={props.onSwitchAccount}
                 >
-                  {task.limitLogin ? tr("Sign in again") : tr("Switch account")}{" "}
+                  {task.limitNoModel ? tr("Connect a model") : task.limitLogin ? tr("Sign in again") : tr("Switch account")}{" "}
                   <kbd>⇧A</kbd>
                 </button>
               </div>
@@ -2702,7 +2790,7 @@ export function Chat(props: {
       </div>
       <div className="chat-foot">
       <div className="chat-foot-main">
-        {task.busy && showPlan(steps) && <StepStrip key={task.id} plan={steps} />}
+        {composing && strip}
         {composing && (
           <div className="composer">
             {quote && (
@@ -2844,10 +2932,8 @@ export function Chat(props: {
                   <I.clip />
                 </button>
                 <VoiceMic voice={voice} />
-                {/* Model names are Developer detail (features.ts): hidden with it off, `dev-only` in styles.css. */}
-                <span className="dev-only">
-                  <ModelLabel task={task} button />
-                </span>{" "}
+                {/* The model and its reasoning, in the reply box (T3 Code's composer control). */}
+                <ModelTrigger task={task} align="start" />
                 {task.chrome && <span className="chip tiny">Chrome</span>}
               </span>
               <span className="composer-btns">
@@ -2898,10 +2984,14 @@ export function Chat(props: {
           // Closed, the reply box is one quiet field: a click or ↵ opens it, Q opens it as a question.
           // The other keys (E, H, J/K, ?) are in the header's tooltips and the ? help.
           <div className="reply-stub">
+            {/* The steps' tab sits on the field only, so it joins it as it joins the open reply box. */}
+            <div className="reply-stub-main">
+            {strip}
             <button type="button" className="reply-stub-field" data-hint="reply" onClick={onOpenComposer} data-tip={tr("Write · ↵")}>
               <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this task") : tr("Reply")}</span>
               <kbd>↵</kbd>
             </button>
+            </div>
             <button type="button" className="reply-stub-ask" data-hint="ask" onClick={openAsk} data-tip={tr("Ask about this task: the agent only answers, the task stays where it is · Q")}>
               {tr("Ask")} <kbd>Q</kbd>
             </button>

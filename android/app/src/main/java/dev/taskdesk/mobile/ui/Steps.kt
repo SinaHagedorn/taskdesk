@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,19 +61,19 @@ fun StepStrip(plan: List<PlanRules.Item>, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().background(p.surface, shape).border(1.dp, p.line, shape)) {
         Row(
             Modifier.fillMaxWidth()
-                .clickable(onClickLabel = if (open) "Hide the steps" else "Show all steps") {
+                .clickable(onClickLabel = if (open) tr("Hide the steps") else tr("Show all steps")) {
                     open = !open
                     prefs.edit().putBoolean(OPEN_KEY, open).apply()
                 }
                 .heightIn(min = 40.dp).padding(horizontal = 12.dp)
-                .semantics { contentDescription = "Step ${h.index + 1} of ${h.of}: ${current.text}. ${h.done} done" },
+                .semantics { contentDescription = tr("Step {n} of {total}: {step}. {done} done", "n" to h.index + 1, "total" to h.of, "step" to current.text, "done" to h.done) },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             StepMark(current.status)
-            Text("Step ${h.index + 1} of ${h.of}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.inkMuted)
+            Text(tr("Step {n} of {total}", "n" to h.index + 1, "total" to h.of), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.inkMuted)
             Text(current.text, style = MaterialTheme.typography.bodySmall, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text("${h.done} done", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+            Text(tr("{n} done", "n" to h.done), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
             Icon(if (open) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp, null, tint = p.inkFaint, modifier = Modifier.size(18.dp))
         }
         AnimatedVisibility(open) {
@@ -92,7 +93,7 @@ fun StepRows(plan: List<PlanRules.Item>, modifier: Modifier = Modifier) {
         plan.forEach { s ->
             Row(
                 Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-                    stateDescription = when (s.status) { PlanRules.Status.COMPLETED -> "Done"; PlanRules.Status.IN_PROGRESS -> "In progress"; else -> "Open" }
+                    stateDescription = when (s.status) { PlanRules.Status.COMPLETED -> tr("Done"); PlanRules.Status.IN_PROGRESS -> tr("In progress"); else -> tr("Open##state") }
                 },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

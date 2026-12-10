@@ -11,6 +11,10 @@ final class ServerInfoTests: XCTestCase {
         var behind: [BehindCase]
         var summary: [Summary]
         var connection: [Connection]
+        var appVersion: [AppVersion]
+        var serverVersion: [ServerVersion]
+        struct AppVersion: Decodable { struct In: Decodable { var version: String?; var build: String? }; var name: String; var `in`: In; var out: String? }
+        struct ServerVersion: Decodable { struct In: Decodable { var version: String?; var commit: String? }; var name: String; var `in`: In; var out: String? }
         struct Update: Decodable { var name: String; var `in`: Facts?; var out: ServerInfo.Label? }
         struct BehindCase: Decodable { var name: String; var `in`: Behind?; var out: String? }
         struct Summary: Decodable {
@@ -46,5 +50,11 @@ final class ServerInfoTests: XCTestCase {
 
     func testConnectionCases() throws {
         for c in try cases().connection { XCTAssertEqual(ServerInfo.connectionWord(mesh: c.in), c.out, c.name) }
+    }
+
+    func testVersionCases() throws {
+        let all = try cases()
+        for c in all.appVersion { XCTAssertEqual(ServerInfo.appVersion(c.in.version, build: c.in.build), c.out, c.name) }
+        for c in all.serverVersion { XCTAssertEqual(ServerInfo.serverVersion(c.in.version, commit: c.in.commit), c.out, c.name) }
     }
 }

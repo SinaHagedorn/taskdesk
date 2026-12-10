@@ -31,7 +31,7 @@ class LiveBrowser(private val api: Api, startUrl: String?, private val demo: Boo
     /** The page's size in CSS pixels for the current picture (touches are mapped onto it). */
     val page = MutableStateFlow(1280f to 800f)
     val state = MutableStateFlow<LiveState?>(null)
-    val status = MutableStateFlow("Connecting…")
+    val status = MutableStateFlow("Connecting…") // i18n-ignore (English state, compared; the screen translates it)
     val error = MutableStateFlow<String?>(null)
     /** The focused element after a tap (each report is new: `seq`). */
     val focus = MutableStateFlow<LiveFocus?>(null)

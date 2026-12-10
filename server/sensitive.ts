@@ -2,7 +2,8 @@
 // Google admin, mail, and what an admin adds, e.g. the product's own admin) never stay signed in. The agent signs in with `login_fill` (or the
 // person in the live view), works, and afterwards Taskdesk wipes the site's cookies and storage: at the end of a
 // turn, after 30 minutes without an open tab on the site, and once at startup. Never while a tab on the site is open
-// (the person may be signing in right now). Always on, for every profile (no switch).
+// (the person may be signing in right now), nor while a sign-in to it is in progress: a tab that left it for its
+// identity provider (SiteTrail) or the person's open sign-in card (cardHolds). Always on, for every profile (no switch).
 // The list lives in `<data>/browser/sensitive-sites.json`. Pure parts here (tested); the CDP and disk
 // parts are in browser.ts (`wipeSensitive`).
 
@@ -127,11 +128,13 @@ export type WipePlan = {
 /**
  * What to wipe in one profile now. `cookies`: all cookies of the profile; `tabs`: the URLs of its open tabs; `hosts`:
  * hosts with storage found on disk (no cookie needed); `noTabSince`: per site, since when it had no open tab (kept by
- * the caller across calls; this function updates it). The timer only wipes a site after IDLE_WIPE_MS without a tab;
+ * the caller across calls; this function updates it); `held`: sites a sign-in in progress holds (they count as open). The timer only wipes a site after IDLE_WIPE_MS without a tab;
  * start, turn and on wipe every site without a tab at once.
  */
-export function planWipe(a: { cookies: Cookie[]; tabs: string[]; hosts?: string[]; sites: string[]; reason: WipeReason; now: number; noTabSince: Map<string, number> }): WipePlan {
-  const openSites = new Set(a.tabs.map((u) => sensitiveSiteOfUrl(u, a.sites)).filter((s): s is string => !!s));
+export function planWipe(a: { cookies: Cookie[]; tabs: string[]; held?: string[]; hosts?: string[]; sites: string[]; reason: WipeReason; now: number; noTabSince: Map<string, number> }): WipePlan {
+  // A held site (a sign-in in progress: SiteTrail, cardHolds) counts as open.
+  const tabSites = new Set(a.tabs.map((u) => sensitiveSiteOfUrl(u, a.sites)).filter((s): s is string => !!s));
+  const openSites = new Set([...tabSites, ...(a.held ?? [])]);
   const bySite = new Map<string, { cookies: Cookie[]; hosts: Set<string> }>();
   const entry = (site: string) => {
     let e = bySite.get(site);
@@ -153,7 +156,9 @@ export function planWipe(a: { cookies: Cookie[]; tabs: string[]; hosts?: string[
   const plan: WipePlan = { wipe: [], open: [], waiting: [] };
   for (const site of a.sites) {
     if (openSites.has(site)) {
-      a.noTabSince.delete(site);
+      // A held site (no tab on it) keeps counting toward the timer's 30 minutes: the hold only delays a wipe.
+      if (tabSites.has(site)) a.noTabSince.delete(site);
+      else if (bySite.has(site) && !a.noTabSince.has(site)) a.noTabSince.set(site, a.now);
       if (bySite.has(site)) plan.open.push(site);
       continue;
     }
@@ -176,6 +181,73 @@ export function planWipe(a: { cookies: Cookie[]; tabs: string[]; hosts?: string[
     plan.wipe.push({ site, cookies: e.cookies, origins: [...hosts].filter((h) => !h.startsWith('www.www.')).map((h) => `https://${h}`) });
   }
   return plan;
+}
+
+/** How long a tab that left a sensitive site still holds it (while it stays open): a sign-in leaves the site for a
+ *  while ("Sign in with Google", a passkey or 2FA page of another host, a redirect chain) and comes back. */
+export const SIGNIN_HOLD_MS = 10 * 60_000;
+
+/**
+ * Per profile: the sensitive site each open tab was on last. The "never while a tab on the site is open" rule alone
+ * missed a sign-in in progress: on "Sign in with Google" the tab is on accounts.google.com for a moment, and when any
+ * task of the same person ended its turn then, the wipe took the site's half-done sign-in (its state cookies), so the
+ * sign-in failed. Fed from the tab events (browsertabs.ts `onUrl`/`onClosed`).
+ */
+export class SiteTrail {
+  private tabs = new Map<string, { site: string; left: number | null }>();
+  /** A tab is at `url` now. */
+  visit(tab: string, url: string, sites: string[], now = Date.now()) {
+    const site = sensitiveSiteOfUrl(url, sites);
+    if (site) this.tabs.set(tab, { site, left: null });
+    else {
+      const r = this.tabs.get(tab);
+      if (r && r.left === null) r.left = now;
+    }
+  }
+  close(tab: string) {
+    this.tabs.delete(tab);
+  }
+  /** The sites a tab is on, or left less than SIGNIN_HOLD_MS ago. */
+  held(now = Date.now()): string[] {
+    const out = new Set<string>();
+    for (const [tab, r] of this.tabs) {
+      if (r.left === null || now - r.left < SIGNIN_HOLD_MS) out.add(r.site);
+      else this.tabs.delete(tab);
+    }
+    return [...out];
+  }
+}
+
+/** How long an open card that asks the person to sign in (ask_user `browser`) holds its site at most. */
+export const CARD_HOLD_MS = 2 * 60 * 60_000;
+
+/** After a card hold ends, how long a site stays without one before a new sign-in card can hold it again. */
+export const CARD_COOLDOWN_MS = 2 * 60 * 60_000;
+
+/** A sign-in card for the person (ask_user `browser`): open (not answered or closed) or not. */
+export type SignInCard = { url: string; at: number; open: boolean };
+
+/**
+ * The sensitive sites the person's open sign-in cards point at (ask_user `browser`): the turn ended when the card went
+ * up, and the person signs in for the agent; their sign-in must still be there when the agent goes on. `cards` are all
+ * the person's recent sign-in cards, of every task. The hold lasts CARD_HOLD_MS from the first card for the site, and a
+ * new card (of any task: a side chat or a new task too) does not renew it: cards before the run's first card +
+ * CARD_HOLD_MS + CARD_COOLDOWN_MS belong to the same run. So a site is held at most 2 h in any 4 h.
+ */
+export function cardHolds(cards: SignInCard[], sites: string[], now = Date.now()): string[] {
+  const runs = new Map<string, { start: number; open: boolean }[]>();
+  for (const c of [...cards].sort((a, b) => a.at - b.at)) {
+    const site = sensitiveSiteOfUrl(c.url, sites);
+    if (!site) continue;
+    let list = runs.get(site);
+    if (!list) runs.set(site, (list = []));
+    const run = list.at(-1);
+    if (run && c.at < run.start + CARD_HOLD_MS + CARD_COOLDOWN_MS) run.open ||= c.open;
+    else list.push({ start: c.at, open: c.open });
+  }
+  const out: string[] = [];
+  for (const [site, list] of runs) if (list.some((r) => r.open && now - r.start < CARD_HOLD_MS)) out.push(site);
+  return out;
 }
 
 /** Hosts with IndexedDB folders in a profile. */

@@ -97,6 +97,10 @@ function serviceEnv({ bundle, home, port = DEFAULT_PORT, version, base = {}, pla
   return env;
 }
 
+// The app's bundle id: macOS' Login Items and its "can run in the background" notice then name the job Taskdesk, with
+// its icon, instead of the signer of the bundled node ("Node.js Foundation").
+const APP_ID = 'dev.taskdesk.app';
+
 const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** The launchd job of the app's service (the same label and log as install.sh's, ~/.taskdesk/service.log). */
@@ -111,6 +115,7 @@ function launchdPlist({ bundle, env, home }) {
 <plist version="1.0"><dict>
   <key>Label</key><string>${LABEL}</string>
   <key>ProgramArguments</key><array><string>${xml(bundle.node)}</string><string>${xml(bundle.index)}</string></array>
+  <key>AssociatedBundleIdentifiers</key><array><string>${APP_ID}</string></array>
   <key>WorkingDirectory</key><string>${xml(bundle.root)}</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -154,6 +159,20 @@ function mayRestart({ quitting, lastStart, now, gapMs = 10_000 }) {
 }
 
 /**
+ * Whether the app starts its own service when it starts: always while it shows that service (no server set,
+ * `selfService`); on the Mac also while it shows a server (`privateUrl`), in the background without a window, since
+ * the Mac's link to the server (server/macagent.ts, "Connect your computer") and the private side run in it. Before,
+ * only the Private window started it, so the Mac channel came up only after ⌥⌘P. Linux needs none with a server: its
+ * link to the server runs inside the app (computeragent.cjs) and it has no private side. The smoke test with a server
+ * makes no launchd job.
+ */
+function shouldStart({ bundle, selfService, platform = process.platform, privateUrl, smoke = false }) {
+  if (!bundle) return false;
+  if (selfService) return true;
+  return platform === 'darwin' && !!privateUrl && !smoke;
+}
+
+/**
  * Starts and keeps the app's service. `canReplace(url)` checks that the current launchd service can be restarted.
  * Returns { mode, retry(), stop() }: retry() (the start page's retry loop) starts a child again that ended; stop()
  * ends a child (launchd's job keeps running, like install.sh's).
@@ -163,7 +182,10 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
   const fsx = deps.fs || fs;
   const port = portOf(url);
   const helpers = {};
-  for (const [k, f] of [['guard', 'taskdesk-guard'], ['logins', 'taskdesk-logins']]) {
+  // The logins helper is a signed bundle (its keychain group binds the key to it, docs/logins.md); an older build had a
+  // plain binary.
+  for (const [k, f] of [['guard', 'taskdesk-guard'], ['logins', 'TaskdeskLogins.app/Contents/MacOS/taskdesk-logins'], ['logins', 'taskdesk-logins']]) {
+    if (helpers[k]) continue;
     const p = path.join(bundle.bin, f);
     if (platform === 'darwin' && fsx.existsSync(p)) helpers[k] = p;
   }
@@ -220,6 +242,21 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
         load(false);
       });
     };
+    // No plist yet: write the job only when nothing answers on the port. A service someone runs by hand there (a
+    // checkout, no launchd job) would make the app's job fail to bind and launchd restart it again and again.
+    const installFresh = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        if (await Promise.resolve(deps.fetchOk?.(url)).catch(() => false)) {
+          log(`launchd: a service already answers at ${url}: using it, no job written`);
+          return;
+        }
+        if (!stopped) install();
+      } finally {
+        checking = false;
+      }
+    };
     const retry = async () => {
       if (installed || stopped || checking || loading) return;
       let now = null;
@@ -228,7 +265,7 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
       } catch {}
       // Ours and current, only not loaded: nothing runs that could be replaced, so load it at once.
       if (now !== null && plistAction(now, wanted) === 'same') return ensureLoaded();
-      if (now === null) return install();
+      if (now === null) return installFresh();
       checking = true;
       try {
         if (await deps.canReplace?.(url) && !stopped) {
@@ -244,7 +281,7 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
         checking = false;
       }
     };
-    if (action === 'write' && !existing) install();
+    if (action === 'write' && !existing) void installFresh();
     else if (action === 'write') void retry();
     else if (action === 'same') ensureLoaded();
     else installed = true;
@@ -297,4 +334,4 @@ function start({ bundle, url, version, home, platform = process.platform, appPat
   };
 }
 
-module.exports = { LABEL, DEFAULT_PORT, bundleOf, portOf, serviceEnv, launchdPlist, plistAction, macWhere, mayRestart, ownsListener, start };
+module.exports = { LABEL, DEFAULT_PORT, bundleOf, portOf, serviceEnv, launchdPlist, plistAction, macWhere, mayRestart, ownsListener, shouldStart, start };

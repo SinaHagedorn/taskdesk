@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.api.AddAccountFlow
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.ProviderUsage
+import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -77,8 +78,8 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChange
         containerColor = p.bg,
         topBar = {
             TopAppBar(
-                title = { Text("Add account", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                title = { Text(tr("Add account"), fontWeight = FontWeight.SemiBold) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
@@ -88,13 +89,13 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChange
             error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
             if (!adds) {
                 Text(
-                    "Here accounts and keys are added on the computer (⇧A in the desktop app). Update Taskdesk there to add them from the phone too.",
+                    tr("Here accounts and keys are added on the computer (⇧A in the desktop app). Update Taskdesk there to add them from the phone too."),
                     style = MaterialTheme.typography.bodyMedium, color = p.inkMuted,
                 )
                 return@Column
             }
             // Every kind as an equal, in name order (Claude, OpenRouter, the keys added): no special top place.
-            Heading("Accounts and keys")
+            Heading(tr("Accounts and keys"))
             if (providers == null) CircularProgressIndicator(Modifier.size(20.dp).align(Alignment.CenterHorizontally), strokeWidth = 2.dp)
             // One row per thing to add: Claude, a provider's key, or a kind not set up yet; all sorted by name.
             val rows = (listOf(AddRow("Claude")) + keyed.map { AddRow(it.name, key = it) } + missing.map { (kind, name) -> AddRow(name, kind = kind) })
@@ -107,7 +108,7 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChange
                 val kind = row.kind
                 when {
                     pr != null -> KeyRow(api, pr, shared) { st ->
-                        if (st.ready) { note = "${st.name}: key saved."; error = null } else error = "${st.name}: ${st.status}"
+                        if (st.ready) { note = tr("{name}: key saved.", "name" to st.name); error = null } else error = "${st.name}: ${st.status}"
                         replace(st)
                         onChanged()
                     }
@@ -117,15 +118,16 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChange
                             runCatching { api.addProvider(kind) }.onSuccess { replace(it); error = null; onChanged() }.onFailure { error = it.message }
                             addingKind = null
                         }
-                    }, enabled = addingKind == null) { Text(if (addingKind == kind) "Adding ${row.name}…" else "Add ${row.name}") }
-                    else -> AddClaude(api) { email -> note = if (shared) "$email added. Everyone's tasks can use it." else "$email added. New tasks use it now."; error = null; onChanged() }
+                    }, enabled = addingKind == null) { Text(if (addingKind == kind) tr("Adding {name}…", "name" to row.name) else tr("Add {name}", "name" to row.name)) }
+                    else -> AddClaude(api) { email -> note = if (shared) tr("{email} added. Everyone's tasks can use it.", "email" to email) else tr("{email} added. New tasks use it now.", "email" to email); error = null; onChanged() }
                 }
               }
             }
             if (signsIn.isNotEmpty()) {
                 val one = signsIn.size == 1
                 Text(
-                    "${signsIn.joinToString(", ") { it.name }} ${if (one) "signs" else "sign"} in with an account of ${if (one) "its" else "their"} own in a terminal: do that in the desktop app or the browser.",
+                    if (one) tr("{names} signs in with an account of its own in a terminal: do that in the desktop app or the browser.", "names" to signsIn.joinToString(", ") { it.name })
+                    else tr("{names} sign in with an account of their own in a terminal: do that in the desktop app or the browser.", "names" to signsIn.joinToString(", ") { it.name }),
                     style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
                 )
             }
@@ -171,10 +173,10 @@ private fun AddClaude(api: Api, onDone: (String) -> Unit) {
     DisposableEffect(Unit) { onDispose { flow?.takeIf { it.running }?.let { r -> scope.launch { runCatching { api.addAccountCancel(r.id) } } } } }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Add a Claude account", color = p.ink, fontWeight = FontWeight.SemiBold)
+        Text(tr("Add a Claude account"), color = p.ink, fontWeight = FontWeight.SemiBold)
         when {
             f == null || f.state == "cancelled" -> {
-                OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Email of the Claude account") },
+                OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Email of the Claude account")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
                 Button(onClick = {
                     busy = true; error = null
@@ -182,14 +184,14 @@ private fun AddClaude(api: Api, onDone: (String) -> Unit) {
                         runCatching { api.addAccount(email.trim()) }.onSuccess { flow = it }.onFailure { error = it.message }
                         busy = false
                     }
-                }, enabled = !busy && EMAIL.matches(email.trim())) { Text(if (busy) "Starting…" else "Next") }
+                }, enabled = !busy && EMAIL.matches(email.trim())) { Text(if (busy) tr("Starting…") else tr("Next##step")) }
             }
-            f.state == "starting" || (f.state == "url" && f.url == null) -> Busy("Getting the sign-in link from Claude…")
+            f.state == "starting" || (f.state == "url" && f.url == null) -> Busy(tr("Getting the sign-in link from Claude…"))
             f.state == "url" -> {
-                Text("1. Open Claude's sign-in page and allow access with the account you want to add.", color = p.ink, style = MaterialTheme.typography.bodyMedium)
-                Button(onClick = { f.url?.let { runCatching { uri.openUri(it) } } }) { Text("Open sign-in page") }
-                Text("2. Paste the code it shows:", color = p.ink, style = MaterialTheme.typography.bodyMedium)
-                OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Code from the sign-in page") })
+                Text(tr("1. Open Claude's sign-in page and allow access with the account you want to add."), color = p.ink, style = MaterialTheme.typography.bodyMedium)
+                Button(onClick = { f.url?.let { runCatching { uri.openUri(it) } } }) { Text(tr("Open sign-in page")) }
+                Text(tr("2. Paste the code it shows:"), color = p.ink, style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Code from the sign-in page")) })
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(onClick = {
                         busy = true; error = null
@@ -197,14 +199,14 @@ private fun AddClaude(api: Api, onDone: (String) -> Unit) {
                             runCatching { api.addAccountCode(f.id, code.trim()) }.onSuccess { flow = it; code = "" }.onFailure { error = it.message }
                             busy = false
                         }
-                    }, enabled = !busy && code.isNotBlank()) { Text(if (busy) "Checking…" else "Finish") }
-                    OutlinedButton(onClick = { scope.launch { runCatching { api.addAccountCancel(f.id) } }; flow = null; code = "" }) { Text("Cancel") }
+                    }, enabled = !busy && code.isNotBlank()) { Text(if (busy) tr("Checking…") else tr("Finish")) }
+                    OutlinedButton(onClick = { scope.launch { runCatching { api.addAccountCancel(f.id) } }; flow = null; code = "" }) { Text(tr("Cancel")) }
                 }
             }
-            f.state == "code-sent" -> Busy("Checking the code…")
+            f.state == "code-sent" -> Busy(tr("Checking the code…"))
             f.state == "failed" -> {
-                Text(f.message?.takeIf { it.isNotBlank() } ?: "The sign-in did not finish.", color = p.danger, style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { flow = null; code = "" }) { Text("Try again") }
+                Text(f.message?.takeIf { it.isNotBlank() } ?: tr("The sign-in did not finish."), color = p.danger, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { flow = null; code = "" }) { Text(tr("Try again")) }
             }
         }
         error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall) }
@@ -232,12 +234,12 @@ private fun KeyRow(api: Api, pr: ProviderUsage, shared: Boolean, onSaved: (Provi
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(pr.name.ifBlank { pr.id }, color = p.ink, fontWeight = FontWeight.SemiBold)
-                Text(if (pr.ready) "Key set" else pr.status.ifBlank { "No key yet" }, style = MaterialTheme.typography.labelSmall, color = if (pr.ready) p.inkFaint else p.danger)
+                Text(if (pr.ready) tr("Key set") else pr.status.ifBlank { tr("No key yet") }, style = MaterialTheme.typography.labelSmall, color = if (pr.ready) p.inkFaint else p.danger)
             }
-            if (!open) OutlinedButton(onClick = { open = true }) { Text(if (pr.ready) "Replace key" else "Add key") }
+            if (!open) OutlinedButton(onClick = { open = true }) { Text(if (pr.ready) tr("Replace key") else tr("Add key")) }
         }
         if (open) {
-            OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Paste the ${pr.name} key") },
+            OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Paste the {name} key", "name" to pr.name)) },
                 visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = {
@@ -246,10 +248,10 @@ private fun KeyRow(api: Api, pr: ProviderUsage, shared: Boolean, onSaved: (Provi
                         runCatching { api.setProviderKey(pr.id, value.trim()) }.onSuccess { value = ""; open = false; onSaved(it) }.onFailure { error = it.message }
                         busy = false
                     }
-                }, enabled = !busy && value.isNotBlank()) { Text(if (busy) "Checking…" else "Save") }
-                OutlinedButton(onClick = { open = false; value = "" }) { Text("Cancel") }
+                }, enabled = !busy && value.isNotBlank()) { Text(if (busy) tr("Checking…") else tr("Save")) }
+                OutlinedButton(onClick = { open = false; value = "" }) { Text(tr("Cancel")) }
             }
-            Text(if (shared) "Your own key, kept on the server for your tasks only and never shown again." else "Kept on the computer for your tasks and never shown again.", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+            Text(if (shared) tr("Your own key, kept on the server for your tasks only and never shown again.") else tr("Kept on the computer for your tasks and never shown again."), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
         }
         error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall) }
     }

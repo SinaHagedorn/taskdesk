@@ -13,9 +13,9 @@ object WorkRules {
                 .thenBy { if (it.status == "done") -(it.doneAt ?: it.updatedAt) else it.createdAt },
         )
 
-    fun label(status: String): String = when (status) { "doing" -> "In progress"; "done" -> "Done"; else -> "Backlog" }
+    fun label(status: String): String = when (status) { "doing" -> tr("In progress"); "done" -> tr("Done"); else -> "Backlog" }
 
     /** The last run of a routine in words, when the run said nothing itself. */
     fun lastText(l: TaskItem.Workflow.Last): String =
-        l.text.ifBlank { when (l.end) { "quiet" -> "Nothing new"; "failed" -> "Failed"; else -> "Reported" } }
+        l.text.ifBlank { when (l.end) { "quiet" -> tr("Nothing new"); "failed" -> tr("Failed"); else -> tr("Reported") } }
 }

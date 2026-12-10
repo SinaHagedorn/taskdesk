@@ -1,7 +1,7 @@
 // The pure parts of the macOS app build (scripts/desktop-mac.mjs). The build itself needs a Mac (lipo, ditto, plutil).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { APP_ID, helperId, helperName, helperPlistEdits, infoPlistEdits, isMachO, mergePlan, outName, cpusOf, hostArch, ARCHS } from './desktop-mac.mjs';
+import { APP_ID, helperId, helperName, helperPlistEdits, infoPlistEdits, isMachO, mergePlan, outName, cpusOf, hostArch, ARCHS, LOGINS_BUNDLE, LOGINS_ID, loginsInfoPlist } from './desktop-mac.mjs';
 
 const buf = (n) => {
   const b = Buffer.alloc(4);
@@ -97,4 +97,13 @@ test('cpusOf: one arch builds only that arch, universal both (arm64 first: it is
 test('hostArch: this Mac\'s own CPU', () => {
   assert.equal(hostArch('arm64'), 'arm64');
   assert.equal(hostArch('x64'), 'x64');
+});
+
+test('the logins helper bundle: its own id, its executable, no Dock icon', () => {
+  assert.equal(LOGINS_BUNDLE, 'TaskdeskLogins.app');
+  const p = loginsInfoPlist('1.2.3');
+  assert.match(p, new RegExp(`<key>CFBundleIdentifier</key><string>${LOGINS_ID.replace(/\./g, '\\.')}</string>`));
+  assert.match(p, /<key>CFBundleExecutable<\/key><string>taskdesk-logins<\/string>/);
+  assert.match(p, /<key>LSUIElement<\/key><true\/>/);
+  assert.match(loginsInfoPlist('1.2.3<x>'), /<string>1\.2\.3x<\/string>/);
 });

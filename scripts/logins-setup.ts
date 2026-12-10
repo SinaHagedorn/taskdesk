@@ -265,7 +265,7 @@ for (const w of wants.filter((x) => x.tier === 'item')) {
   } else {
     // A vault of the same name in another tier goes first (its token on the server, or its sealed token).
     const had = (status.vaults as { slug: string; name: string; tier: string }[] | undefined)?.find((v) => v.slug === slugOf(w.vault) && v.tier !== 'item');
-    if (had) (await api('POST', '/api/site-logins/remove', { slug: had.slug }), console.log(`  removed the ${had.tier} vault of the same name on the server`));
+    if (had) (await api('POST', '/api/site-logins/remove', { slug: had.slug, keepOnComputer: true }), console.log(`  removed the ${had.tier} vault of the same name on the server`));
     const name = `${prefix} ${person || os.userInfo().username} ${w.vault}`.slice(0, 60);
     token = (await op(['service-account', 'create', name, '--vault', `${w.vault}:read_items,write_items`, '--raw', '--account', w.account, ...(expires ? ['--expires-in', expires] : [])])).trim();
     if (!token.startsWith('ops_')) fail('  op did not return a service-account token: nothing was kept.');

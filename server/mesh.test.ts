@@ -1,6 +1,7 @@
 // The Taskdesk network (mesh.ts): join codes, devices, and mesh logins as people.
 import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -171,4 +172,56 @@ test('a computer that joined with the person\'s own desktop code is known as the
     throw new Error('down');
   });
   assert.equal(await joinedWithOwnCode('alice', '2'), false);
+});
+
+// The first computer of a new server joins with a code root made (scripts/server/mesh.sh --join: the setup page's code,
+// taskdesk-claim, sudo taskdesk-join), not one of the app's. Its id is noted by mesh.sh's note_join_key into
+// mesh-join-keys.json; that join is the person's OK too, so the computer never shows "waits for your OK".
+const noteJoinKey = (() => {
+  const sh = fs.readFileSync(new URL('../scripts/server/mesh.sh', import.meta.url), 'utf8');
+  const m = /^note_join_key\(\) \{[\s\S]*?^\}$/m.exec(sh);
+  assert.ok(m, 'mesh.sh has note_join_key');
+  return m[0];
+})();
+const hasJq = (() => {
+  try {
+    execFileSync('jq', ['--version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+const runNote = (kid: string, user: string) =>
+  execFileSync('bash', ['-c', `set -euo pipefail\n${noteJoinKey}\nnote_join_key "$1" "$2"`, 'x', kid, user], { env: { ...process.env, TASKDESK_DATA: data }, stdio: ['ignore', 'pipe', 'pipe'] });
+
+test('a code root made for the person (mesh.sh --join) counts as their OK; the key itself is never kept', { skip: !hasJq && 'no jq' }, async () => {
+  const rootFile = path.join(data, 'mesh-join-keys.json');
+  fs.rmSync(path.join(data, 'mesh-keys.json'), { force: true });
+  fs.rmSync(rootFile, { force: true });
+  fakeHeadscale();
+  assert.equal(await joinedWithOwnCode('alice', '2'), false, 'nothing noted yet');
+  // mesh.sh notes key 42 (the one node 2 registered with) for alice.
+  runNote('42', 'alice@taskdesk.invalid');
+  const noted = JSON.parse(fs.readFileSync(rootFile, 'utf8'));
+  assert.deepEqual(Object.keys(noted), ['42']);
+  assert.equal(noted['42'].user, 'alice@taskdesk.invalid');
+  assert.equal(noted['42'].kind, 'desktop');
+  assert.equal((fs.statSync(rootFile).mode & 0o777).toString(8), '600');
+  assert.equal(await joinedWithOwnCode('alice', '2'), true, 'the first computer is paired by its setup code');
+  assert.equal(await joinedWithOwnCode('bob', '2'), false, 'never another person');
+  assert.equal(await joinedWithOwnCode('alice', '3'), false, 'never another node');
+  // A second note keeps the first; a non-numeric id is refused; a broken file starts over.
+  runNote('43', 'alice@taskdesk.invalid');
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(rootFile, 'utf8'))).sort(), ['42', '43']);
+  assert.throws(() => runNote('abc', 'alice@taskdesk.invalid'));
+  fs.writeFileSync(rootFile, 'not json');
+  runNote('44', 'alice@taskdesk.invalid');
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(rootFile, 'utf8'))), ['44']);
+  assert.equal(await joinedWithOwnCode('alice', '2'), false, 'key 42 is no longer noted');
+  // A note for another person's user, or an old one, never pairs.
+  fs.writeFileSync(rootFile, JSON.stringify({ 42: { user: 'bob@taskdesk.invalid', kind: 'desktop', at: Date.now() } }));
+  assert.equal(await joinedWithOwnCode('alice', '2'), false);
+  fs.writeFileSync(rootFile, JSON.stringify({ 42: { user: 'alice@taskdesk.invalid', kind: 'desktop', at: Date.now() - 31 * 24 * 3600_000 } }));
+  assert.equal(await joinedWithOwnCode('alice', '2'), false);
+  fs.rmSync(rootFile, { force: true });
 });

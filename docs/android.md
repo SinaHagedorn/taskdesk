@@ -59,8 +59,11 @@ as a link). The app then needs neither the Tailscale app nor a VPN.
   before; the join key is used for the first start only and never stored. Pairing counts only once the node is up
   and `/api/me` answers; a code that failed is not tried again by the scanner (codes work once, for 30 minutes).
 - `MeshNode.kt`: one state folder per server (hash of the control URL) in the no-backup files; the node starts when
-  the app comes to the front and stops in the background (`ProcessLifecycleOwner` in `TaskdeskApp`). A call from the
-  background (a notification's action, the push token) starts it and it stops again after 30 s without a call.
+  the app comes to the front and stops in the background (`ProcessLifecycleOwner` in `TaskdeskApp`), once the requests
+  on their way are done (`began`/`ended`). Every request that waits for it waits for one shared start (`ensure`). A
+  call from the background (a notification's action, the push token) starts it and it stops again after 30 s without
+  a call. Requests wait, go out again and carry an Idempotency-Key by the rule of docs/mesh.md "Requests and the
+  connection" (`api/ConnectionRules.kt`, `SendKeys`, `Api.sendRaw`).
   Disconnect (or connecting to another server) stops it and deletes its keys; the device stays listed under Settings ›
   Places › Taskdesk network until the person removes it there (on the web or in the phone apps).
 - `Api` sends every call, `/media` and the live view's WebSocket to the node's proxy `http://127.0.0.1:<port>` with
@@ -68,7 +71,8 @@ as a link). The app then needs neither the Tailscale app nor a VPN.
   listener on the server, which checks the token as always. The network security config names 127.0.0.1 for
   cleartext (the base config still allows the tailnet's IPs, which cannot be listed).
 - Tests: `PairingTest` (join codes), `MeshNodeTest` (a fake node: start once, no key on later starts, another server,
-  forget, only a loopback answer, host names).
+  forget, only a loopback answer, host names, one shared start, a bounded wait, the background stop after a send),
+  `ConnectionRulesTest` (every case of `web/connection.cases.json`, the send keys).
 
 ## Protected accounts (server setup)
 

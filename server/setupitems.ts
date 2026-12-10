@@ -7,6 +7,7 @@ import { CATALOG } from '../web/connectorCatalog.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
+import { type ManagerId, labelOf } from './pwmanagers.ts';
 
 export type ItemId = 'model' | 'security' | 'import' | 'github' | 'place' | 'desktop' | 'folders' | 'connectors' | 'chrome' | 'logins' | 'mail' | 'cua' | 'dictation' | 'mac' | 'iphone' | 'whatsapp' | 'awake' | 'notify';
 export type ItemState = 'done' | 'todo' | 'skipped' | 'declined' | 'na';
@@ -31,6 +32,11 @@ export type SetupItem = {
   /** Other words on a server (`itemsFor('server')`): the base item is for a local install (the desktop app's own service). */
   server?: Partial<Pick<SetupItem, 'title' | 'about' | 'recommended' | 'manual' | 'agent'>>;
 };
+
+/** Where the desktop app comes from, per computer (the README's download table; the release `desktop` keeps the newest
+ *  stable files under these fixed names). The one way in for people: git clone + install.sh is SETUP.md's developer path. */
+const REL = 'github.com/taskdeskdev/taskdesk/releases/download/desktop';
+export const DESKTOP_DOWNLOADS = `Mac: ${REL}/Taskdesk-arm64.dmg (Apple silicon) or ${REL}/Taskdesk-x64.dmg (Intel), open it and drag Taskdesk to Applications; Windows: ${REL}/TaskdeskSetup.exe; Linux: ${REL}/Taskdesk-x86_64.AppImage (arm64: ${REL}/Taskdesk-aarch64.AppImage), or the .deb / .rpm (github.com/taskdeskdev/taskdesk/releases/tag/desktop)`;
 
 /** The checklist, in its order: on a local install (the desktop app's own service) the model, GitHub, then the offer
  *  of a server of the person's own early, then the rest. A server has its own order (SERVER_FIRST). */
@@ -96,23 +102,23 @@ export const SETUP_ITEMS: SetupItem[] = [
     manual: {
       label: 'Show steps',
       steps: [
-        'Desktop app: File › Set Up a New Server… › Create my server: pick the provider (Hetzner CX33 about €8.49 a month, or a Hostinger KVM 2 you bought), paste its API token, click Create.',
-        'Or Make a setup token there (in a browser: taskdesk.dev/setup/) and paste the user data it shows into a new Ubuntu 24.04 machine (4 vCPU, 8 GB RAM); docs/deploy.md says where for each provider.',
+        'Rent a new Ubuntu 24.04 machine (4 vCPU, 8 GB RAM), e.g. Hetzner CX33 (about €8.49 a month) or Hostinger KVM 2 (about $9 a month on a 2-year plan, $15 after).',
+        'Desktop app: File › Set Up a New Server… › Make a setup token (in a browser: taskdesk.dev/setup/), and paste the user data it shows into the new machine; docs/deploy.md says where for each provider.',
         'The setup page shows the install step by step (10 to 15 minutes). At the end the desktop app asks to join the server: confirm it.',
         'A server you already have: over SSH run curl -fsSL https://taskdesk.dev/install.sh | sudo bash, then paste the join code it prints (File › Change Server…).',
       ],
     },
     agent: {
       how: [
-        'Taskdesk runs on this computer (the desktop app with its local service). Offer a server of the person\'s own: recommended, never required; this computer stays fully usable when they say no. Explain why in two or three short lines: agents keep working while this computer sleeps or is closed; passwords and payment cards with the person\'s approval, protected mail and calendar, SMS codes and the server browser need a server; the phone app reaches it from anywhere. Recommend Hetzner Cloud CX33 (4 vCPU, 8 GB, about €8.49 a month) or Hostinger KVM 2 (2 vCPU, 8 GB, about $9 a month on a 2-year plan, $15 after; bought at Hostinger first). Options: "Set up a server (Recommended)", "I already have a server", "Later", "No, keep this computer". Then walk the person through it, one step per card, and keep them in Taskdesk: give the exact link and the few clicks of their provider only, never a whole guide to read.',
-        '1. Create it from the desktop app (best): open "Create my server" (start page or File › Set Up a New Server… › Create my server; when `api_list` lists a call for it, make that call to open it). The person picks the provider (Hetzner, DigitalOcean, Vultr, Akamai, or a Hostinger VPS they bought), pastes an API token there (never in the chat), picks region and size with the price, and clicks Create. The app makes the machine, shows the install and joins after their yes. Signing up at the provider and paying is the person\'s own step: give the sign-up and token page links of their pick.',
-        '2. Without "Create my server" (an older app, another provider, the browser): the walkthrough of docs/deploy.md. The person opens File › Set Up a New Server… › Make a setup token (in a browser: taskdesk.dev/setup/); it shows the user data with the token inside, made on their device (never ask for it in the chat). One card with the provider\'s link and exact path to the user data field from the table in docs/deploy.md section 1; Ubuntu 24.04, 4 vCPU and 8 GB RAM (2 vCPU and 4 GB at least), a region near them. Hostinger and other VPS without a user data field: the one-line variant the page shows, pasted into the provider\'s browser terminal.',
+        'Taskdesk runs on this computer (the desktop app with its local service). The welcome tour\'s first screen already asked where agents run, and the person picked this computer (or started a new server there that has not joined yet: then ask, and go on at step 3): offer a server of their own once more here, briefly: recommended, never required; this computer stays fully usable when they say no. Explain why in two or three short lines: agents keep working while this computer sleeps or is closed; passwords and payment cards with the person\'s approval, protected mail and calendar, SMS codes and the server browser need a server; the phone app reaches it from anywhere. Recommend Hetzner Cloud CX33 (4 vCPU, 8 GB, about €8.49 a month) or Hostinger KVM 2 (2 vCPU, 8 GB, about $9 a month on a 2-year plan, $15 after; bought at Hostinger first). Options: "Set up a server (Recommended)", "I already have a server", "Later", "No, keep this computer". Then walk the person through it, one step per card, and keep them in Taskdesk: give the exact link and the few clicks of their provider only, never a whole guide to read.',
+        '1. The machine: the person signs up at the provider of their pick and rents it (their own step, with their payment): give the exact sign-up and create page links of that provider only.',
+        '2. The walkthrough of docs/deploy.md: the person opens File › Set Up a New Server… › Make a setup token (in a browser: taskdesk.dev/setup/); it shows the user data with the token inside, made on their device (never ask for it in the chat). One card with the provider\'s link and exact path to the user data field from the table in docs/deploy.md section 1; Ubuntu 24.04, 4 vCPU and 8 GB RAM (2 vCPU and 4 GB at least), a region near them. Hostinger and other VPS without a user data field: the one-line variant the page shows, pasted into the provider\'s browser terminal.',
         '3. The install takes 10 to 15 minutes: the setup page shows each step, checks 443/tcp and 3478/udp from this computer and says which ports to open in the provider\'s firewall (docs/deploy.md, the firewall table). Go on with the next checklist items meanwhile and come back to this one when the page shows the join code.',
         '4. Before the join, say plainly what moves over: the desktop app moves the setup to the server by itself at the join (server/joinhandover.ts): the name and settings, the welcome tour (done there, not asked again), the checklist, connectors with their keys, memory and CLAUDE.md, and this setup session itself, which goes on there with this chat. Claude and GitHub sign in once more on the server (their logins belong to this computer). Other tasks so far stay on this computer (the desktop app keeps them as private sessions, this computer only); new tasks run on the server.',
         '5. The join: the desktop app asks "Join <host>?" with the server\'s address; the person confirms. Tick this item right before (note: the provider and the server\'s address), then stop here without report_done: this session goes on on the server. If the app could not move it (an older server), the server\'s Import from your computer brings the rest over.',
         '"I already have a server": Ubuntu 24.04 with root SSH. With SSH access you were given, run `curl -fsSL https://taskdesk.dev/install.sh | sudo bash` there yourself; it prints a join code at the end (`sudo taskdesk-join` makes a new one): the person pastes it into File › Change Server…, then steps 4 and 5. Or keep agents here and add the machine as a place to run tasks on over SSH (`POST /api/places`).',
       ].join('\n     '),
-      you: 'Choose; for a server: an account at the cloud provider and its API token (or the user data), then confirm the join',
+      you: 'Choose; for a server: rent the machine at the cloud provider and paste the user data, then confirm the join',
       check: '`GET /api/setup-items`: place done (the desktop app has a server, or a place is online); on the server, its welcome tour opens',
     },
     server: {
@@ -131,18 +137,18 @@ export const SETUP_ITEMS: SetupItem[] = [
     id: 'desktop',
     title: 'Desktop app',
     optional: true,
-    about: 'The Taskdesk desktop app for Mac, Windows and Linux: its own window, keys and Chrome next to it. Recommended over the browser tab.',
+    about: 'The Taskdesk desktop app for Mac, Windows and Linux: its own window and keys. Recommended over the browser tab.',
     manual: {
       label: 'Show steps',
       steps: [
-        'Windows: download and run TaskdeskSetup.exe (github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe). Linux: the AppImage, .deb or .rpm (github.com/taskdeskdev/taskdesk/releases/tag/desktop). On the first start paste your server\'s join link (taskdesk://join?…; a new one: Settings › Places › Taskdesk network, C). It updates itself.',
-        'Mac: git clone https://github.com/taskdeskdev/taskdesk.git ~/Source/taskdesk, then in that folder ./scripts/install.sh. Open ~/Applications/Taskdesk.app; to use a server, paste its join link in the welcome tour (Join your server, J) or with File › Change Server…, or start the install with TASKDESK_JOIN=\'taskdesk://join?…\' ./scripts/install.sh.',
+        `Download the desktop app for your computer: ${DESKTOP_DOWNLOADS}. It updates itself.`,
+        'With a server: on the first start paste your server\'s join link (taskdesk://join?…; a new one: Settings › Places › Taskdesk network, C; on a Mac the welcome tour\'s first screen, Self-hosted › "I already have a Taskdesk server", or File › Change Server…).',
         'The item ticks itself the first time the app opens Taskdesk.',
       ],
     },
     agent: {
-      how: 'Windows or Linux (only with a server): give the person the installer link (Windows: github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe; Linux: the AppImage, .deb or .rpm of the release `desktop`); on the first start it takes a join link (taskdesk://join?…) the person makes in Settings › Places › Taskdesk network (C; only they can, never an agent). Only on a server in a tailnet (no Taskdesk network): this server\'s https address with Tailscale on. Mac: the app is ~/Applications/Taskdesk.app (install.sh makes it); if it is missing, run `./scripts/install.sh` in ~/.taskdesk/app, then `open ~/Applications/Taskdesk.app`. Server: while the Mac is paired, run the install on it with `run_on_mac` (clone to ~/Source/taskdesk if missing, then `./scripts/install.sh`); else give the person that command for their Mac\'s terminal. Then the person joins with a join link (C), pasted in the app (File › Change Server…) or with `TASKDESK_JOIN=\'<link>\' ./scripts/install.sh`. Never ask for root@, SSH logins or a hostname. Taskdesk records the first request from the app.',
-      you: 'Install the app (Windows, Linux: the installer; Mac: one command) and paste the join link',
+      how: `Give the person the download for their computer (${DESKTOP_DOWNLOADS}); ask which computer only when you cannot tell. The desktop app carries Taskdesk itself: never offer git clone, ./scripts/install.sh or another terminal command as the way to get it (a developer checkout is only SETUP.md's developer path). With a server, on the first start it takes a join link (taskdesk://join?…) the person makes in Settings › Places › Taskdesk network (C; only they can, never an agent); only on a server in a tailnet (no Taskdesk network): this server's https address with Tailscale on. Joining from the app also connects that computer to this server by itself (its own Taskdesk is the computer's end). Never ask for root@, SSH logins or a hostname. Taskdesk records the first request from the app.`,
+      you: 'Download and open the app, and paste the join link',
       check: '`GET /api/setup-items`: desktop is done (Taskdesk saw a request from the desktop app)',
     },
   },
@@ -254,11 +260,11 @@ export const SETUP_ITEMS: SetupItem[] = [
     id: 'cua',
     title: 'Computer use (Cua Driver)',
     optional: true,
-    about: 'Only if you want it: agents use apps on this computer in the background, without taking your mouse. Off in Settings › Features › Computer use. (On a Windows PC the desktop app installs it by itself.)',
+    about: 'Only if you want it: agents use apps on this computer in the background, without taking your mouse. Off in Settings › Features › Computer use. After your yes, the desktop app installs it and keeps it up to date.',
     only: 'mac',
-    manual: { label: 'Show steps', steps: ['Cua Driver comes with Taskdesk\'s install. If it is missing, run ./scripts/install.sh again.', 'In a terminal: cua-driver permissions grant. It walks you through Accessibility and Screen Recording for Cua Driver in System Settings › Privacy & Security.', 'Then: taskdesk add cua-driver.'] },
+    manual: { label: 'Show steps', steps: ['After your yes to computer use (the welcome tour, or Settings › Features › Computer use), the desktop app installs Cua Driver and its connector and keeps it up to date. On a Mac that needs an admin account (the first account of every Mac). If it is still missing, open the welcome tour again (⌘K › Welcome tour) and let it install what is missing.', 'In a terminal: cua-driver permissions grant. It walks you through Accessibility and Screen Recording for Cua Driver in System Settings › Privacy & Security.', 'Then: taskdesk add cua-driver.'] },
     agent: {
-      how: 'Ask first, in one card, whether agents should use apps on this computer at all (for apps without a website; most tasks need none). A no: turn computer use off (`POST /api/settings` with `{features: {computerUse: false}}`), decline this item and ask for no permission. A yes: before each macOS prompt, say in one sentence what it is for (Accessibility: Cua Driver presses buttons and types; Screen Recording: it sees the app). Cua Driver is installed by Taskdesk\'s install.sh (CuaDriver.app in /Applications). If `cua-driver` is missing, run install.sh again, or the official installer (`/bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)" -- --no-connect --no-test`). Add its connector (`taskdesk add cua-driver`). Read the two permissions with `cua-driver permissions status --json`; when one is off, run `cua-driver permissions grant` (opens a guide window).',
+      how: 'Ask first, in one card, whether agents should use apps on this computer at all (for apps without a website; most tasks need none). A no: turn computer use off (`POST /api/settings` with `{features: {computerUse: false}}`), decline this item and ask for no permission. A yes: before each macOS prompt, say in one sentence what it is for (Accessibility: Cua Driver presses buttons and types; Screen Recording: it sees the app). A yes also turns computer use on (`POST /api/settings` with `{features: {computerUse: true}}`): only then does the desktop app install Cua Driver (electron/cuadriver.cjs: Cua AI\'s signed release into /Applications/CuaDriver.app with ~/.local/bin/cua-driver, plus its connector, within about a minute; it keeps an installed one up to date without asking; a standard macOS account cannot write /Applications, then the app\'s log says so and nothing is installed). To install it now, start the welcome tour\'s install: `POST /api/install` with `{only: ["cua"]}`, then `GET /api/install` until it is ready (an item that failed shows its error); on the desktop app\'s own service that install is the app\'s (it must be open), never a second installer. Without its connector, add it (`taskdesk add cua-driver`). Read the two permissions with `cua-driver permissions status --json`; when one is off, run `cua-driver permissions grant` (opens a guide window).',
       you: 'Switch on Accessibility and Screen Recording for Cua Driver once in System Settings',
       check: '`GET /api/mac-permissions`: accessibility and screenRecording are true; `GET /api/setup-items`: cua done',
     },
@@ -269,9 +275,9 @@ export const SETUP_ITEMS: SetupItem[] = [
     about: 'Hold fn and speak: the text is typed where your cursor is, in any app. It runs on this computer.',
     only: 'mac',
     optional: true,
-    manual: { label: 'Show steps', steps: ['Dictation comes with Taskdesk\'s install (whisper.cpp and a clean-up model, about 3 GB). If it is missing, run ./scripts/install.sh again.', 'System Settings › Keyboard: "Press 🌐 key to" → Do Nothing.', 'Allow Accessibility, Input Monitoring and Microphone for Taskdesk (the welcome tour has a screen for it).'] },
+    manual: { label: 'Show steps', steps: ['Dictation needs whisper.cpp and llama.cpp (Homebrew: brew install whisper-cpp llama.cpp) and their models, about 3 GB in ~/.taskdesk/models. The setup session downloads them for you.', 'System Settings › Keyboard: "Press 🌐 key to" → Do Nothing.', 'Allow Accessibility, Input Monitoring and Microphone for Taskdesk (the welcome tour has a screen for it).'] },
     agent: {
-      how: 'Check `GET /api/dictate` (installed). When it is not, run `./scripts/install.sh` again in the Taskdesk checkout (it downloads the models; wait for it). Then tell the person to set System Settings › Keyboard › "Press 🌐 key to" to Do Nothing, hold fn once and speak. The permissions are the welcome tour\'s screen; point to it when one is off.',
+      how: 'Check `GET /api/dictate` (installed). When it is not: the desktop app does not bring it (its install step has Claude Code, the GitHub CLI and Cua Driver only). With Homebrew, run `brew install whisper-cpp llama.cpp` and download the three models into ~/.taskdesk/models with the same URLs as the Dictation block of scripts/install.sh (github.com/taskdeskdev/taskdesk) (ggml-large-v3-turbo-q5_0.bin and ggml-silero-v5.1.2.bin for whisper.cpp, Qwen3-4B-Instruct-2507-Q4_K_M.gguf for the clean-up; about 3 GB, wait for it). Without Homebrew, ask the person once whether they want it, and decline the item when not. Never send the person to a git clone or `./scripts/install.sh`: that is only for people who develop Taskdesk (a Taskdesk run from a checkout, where `./scripts/install.sh` again does all of it). Then tell the person to set System Settings › Keyboard › "Press 🌐 key to" to Do Nothing, hold fn once and speak. The permissions are the welcome tour\'s screen; point to it when one is off.',
       you: 'Set the 🌐 key to Do Nothing; hold fn and say a sentence',
       check: '`GET /api/dictate`: installed true; the person says the test sentence appeared',
     },
@@ -280,22 +286,20 @@ export const SETUP_ITEMS: SetupItem[] = [
     id: 'mac',
     title: 'Connect your computer',
     optional: true,
-    about: 'Agents on the server can run things on your computer (Mac, Windows or Linux), after your OK.',
+    about: 'Agents on the server can run things on your computer (Mac, Windows or Linux). The desktop app connects it by itself once it joined this server.',
     only: 'server',
     manual: {
       open: 'mac',
       label: 'Open Your computer',
       steps: [
-        'Make a join link for the computer: Settings › Places › Taskdesk network › C (here).',
-        'Windows: install the desktop app (TaskdeskSetup.exe from github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe) and paste the join link on its first page. The app connects by itself while it is open. (Only when this server uses your tailnet instead: Tailscale on and this server\'s address.)',
-        'Linux: install the desktop app (AppImage, .deb or .rpm from github.com/taskdeskdev/taskdesk/releases/tag/desktop) and join as on Windows.',
-        'Mac: git clone https://github.com/taskdeskdev/taskdesk.git ~/Source/taskdesk, then in that folder TASKDESK_JOIN=\'taskdesk://join?…\' ./scripts/install.sh (or ./scripts/install.sh, then paste the link with File › Change Server…).',
-        'Settings › Your computer (⇧D) here: trust it. On Windows and Linux the desktop app also asks once per task before an agent runs something there.',
+        `Install the desktop app on the computer: ${DESKTOP_DOWNLOADS}.`,
+        'Make a join link here (Settings › Places › Taskdesk network › C) and paste it on the app\'s first page (on a Mac the welcome tour\'s first screen, Self-hosted › "I already have a Taskdesk server", or File › Change Server…). Only when this server uses your tailnet instead: Tailscale on and this server\'s address.',
+        'That join is your OK: the app connects the computer as yours while it is open, Settings › Your computer (⇧D) shows it. On Windows and Linux the app also asks once per task before an agent runs something there.',
       ],
     },
     agent: {
-      how: 'Windows or Linux: the desktop app is the computer\'s end (it connects by itself while it is open): give the installer link (Windows: github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe; Linux: the AppImage, .deb or .rpm of the release `desktop`). It joins with a computer join link the person makes in Settings › Places › Taskdesk network (C; only they can, never an agent), or, only on a server in a tailnet, with this server\'s https address and Tailscale signed in. Mac: the same join link, with the install (`TASKDESK_JOIN=\'<link>\' ./scripts/install.sh` in a clone of the repository) or pasted with File › Change Server…. Never ask for root@, an SSH login or a hostname. Then wait for the computer in `GET /api/mac` and ask the person to trust it (⇧D); only they can (an agent cannot).',
-      you: 'Install the desktop app and paste a join link (Windows, Linux), or run one command (Mac); one click to trust it',
+      how: 'First read `GET /api/mac`, before any card about the computer. A computer paired there (`macs` not empty) means this item is done: tick it and say nothing more about it. One waiting there (`pending`) is the person\'s computer that joined another way: tell them in one line to press Allow on the notice in the sidebar (or in Your computer, ⇧D; only they can, never an agent) and offer no install. Only when neither: the person installs the desktop app on the computer (' + DESKTOP_DOWNLOADS + ') and joins this server with a join link they make in Settings › Places › Taskdesk network (C; only they can, never an agent), or, only on a server in a tailnet, with this server\'s https address and Tailscale signed in. The desktop app carries Taskdesk itself and connects the computer by itself once it joined, as the person\'s own (no extra OK): never offer git clone, ./scripts/install.sh or another terminal command to connect a computer (that is only SETUP.md\'s developer path). Never ask for root@, an SSH login or a hostname. Then wait for the computer in `GET /api/mac`.',
+      you: 'Install the desktop app and paste a join link; nothing else',
       check: '`GET /api/mac`: online; one harmless `run_on_mac` works (Mac: kit.doctor; Windows, Linux: a file.read of a file in the home folder)',
     },
   },
@@ -365,12 +369,32 @@ export const SERVER_FIRST: ItemId[] = ['model', 'github', 'security', 'logins', 
 
 export const itemsFor = (platform: Platform, list: SetupItem[] = SETUP_ITEMS) => {
   const here = list.filter((i) => !i.only || i.only === platform).map(({ server, ...i }): SetupItem => (server && platform === 'server' ? { ...i, ...server } : i));
-  return platform === 'server' ? orderServer(here) : here;
+  // A computer's list follows the setup session's order too (the model from the tour first), so the checklist beside
+  // the session ticks from the top down.
+  return orderBy(here, platform === 'server' ? SERVER_FIRST : ['model', ...COMPUTER_FIRST]);
 };
-const orderServer = (here: SetupItem[]) => {
-  const rank = (i: SetupItem) => (SERVER_FIRST.includes(i.id) ? SERVER_FIRST.indexOf(i.id) : SERVER_FIRST.length);
+const orderBy = (here: SetupItem[], first: ItemId[]) => {
+  const rank = (i: SetupItem) => (first.includes(i.id) ? first.indexOf(i.id) : first.length);
   return here.map((i, n) => ({ i, n })).sort((a, b) => rank(a.i) - rank(b.i) || a.n - b.n).map((x) => x.i);
 };
+/** Not asked in the setup session (they stay on the checklist and in its "Set up the rest later" step): a notification
+ *  asks the person's own click when it is first needed. */
+export const LATER_ONLY: ItemId[] = ['notify'];
+/** The setup session's order on a computer: the own server first (we recommend one, also after a start on this computer
+ *  only), then what most people use from day one. */
+export const COMPUTER_FIRST: ItemId[] = ['place', 'github', 'mail', 'chrome', 'iphone', 'whatsapp', 'dictation'];
+
+/**
+ * What the setup session asks, in its order, and what it leaves for later: GitHub only for software development (the
+ * welcome tour's "How you use Taskdesk"; `developer` false = everyday work only, undefined = not answered: still asked).
+ */
+export function sessionItems(todo: SetupItem[], o: { platform: Platform; developer?: boolean }): { ask: SetupItem[]; later: SetupItem[] } {
+  const later = todo.filter((i) => LATER_ONLY.includes(i.id) || (i.id === 'github' && o.developer === false));
+  const rest = todo.filter((i) => !later.includes(i));
+  if (o.platform === 'server') return { ask: rest, later };
+  const rank = (i: SetupItem) => (COMPUTER_FIRST.includes(i.id) ? COMPUTER_FIRST.indexOf(i.id) : COMPUTER_FIRST.length);
+  return { ask: rest.map((i, n) => ({ i, n })).sort((a, b) => rank(a.i) - rank(b.i) || a.n - b.n).map((x) => x.i), later };
+}
 export const isItemId = (id: string): id is ItemId => SETUP_ITEMS.some((i) => i.id === id);
 
 /** What a real check found. `na`: the prerequisite is missing here (with the reason). */
@@ -400,6 +424,36 @@ export function resolveOne(id: ItemId, det: Detected | undefined, stored: Stored
 }
 
 export const resolve = (items: SetupItem[], detected: Partial<Record<ItemId, Detected>>, stored: Stored): ItemStatus[] => items.map((i) => resolveOne(i.id, detected[i.id], stored));
+
+/** The phone app item. A phone reaches this server through the phone listener (Tailscale address) or, on a server on
+ *  the Taskdesk network (docs/mesh.md), through the server's own node, which forwards port 5272 to the listener: phones
+ *  join and pair there too. Only with neither is the item not applicable. */
+export function phoneState(p: { listener: boolean; mesh: boolean; phones: string[]; seen: boolean }): Detected {
+  if (!p.listener && !p.mesh) return { ok: false, na: 'The phone listener is not set up here' };
+  if (p.phones.length) return { ok: true, detail: p.phones.filter(Boolean).join(', ') || `${p.phones.length} phone${p.phones.length === 1 ? '' : 's'}` };
+  return p.seen ? { ok: true, detail: 'Phone paired' } : { ok: false };
+}
+
+/** The phone item on a server that phones reach only through the Taskdesk network (no Tailscale address, so no phone
+ *  listener and no QR code, which needs one): its manual path opens Settings › Places, where the Taskdesk network's
+ *  phone join code joins and pairs in one scan. Otherwise the items stay as they are. */
+export function phoneItemFor(items: SetupItem[], p: { listener: boolean; mesh: boolean }): SetupItem[] {
+  if (p.listener || !p.mesh) return items;
+  return items.map((i) =>
+    i.id !== 'iphone' ? i : { ...i, manual: { open: 'places', label: 'Show phone join code', steps: i.manual.steps.filter((s) => !s.startsWith('Settings › Phone app')) } },
+  );
+}
+
+/** The passwords item's done text: the password managers the person's website-login vaults really come from
+ *  (Taskdesk's own vaults, pwstore.ts, or 1Password, Bitwarden, KeePassXC), never "1Password" for all of them. */
+export function loginsState(vaults: { manager?: ManagerId }[]): Detected {
+  if (!vaults.length) return { ok: false };
+  // Fixed texts only: the web translates the detail as a whole (web/setupItems.ts, web/i18n/de/onboarding.ts).
+  const kinds = [...new Set(vaults.map((v) => v.manager ?? 'onepassword'))];
+  if (kinds.length > 1) return { ok: true, detail: 'Several password managers connected' };
+  if (kinds[0] === 'taskdesk') return { ok: true, detail: vaults.length > 1 ? 'Taskdesk vaults set up' : 'Taskdesk vault set up' };
+  return { ok: true, detail: `${labelOf(kinds[0])} connected` };
+}
 
 /** The items the setup agent still has to do: open, not skipped, not marked. */
 export const openItems = (items: SetupItem[], statuses: ItemStatus[]) => items.filter((i) => statuses.find((s) => s.id === i.id)?.state === 'todo');

@@ -14,6 +14,7 @@ import android.webkit.WebViewClient
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.encode
 import dev.taskdesk.mobile.api.json
+import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -72,11 +73,11 @@ object OnePassword {
     /** One change (vaultops.cjs change): {ok, item?, error?}. */
     suspend fun change(ctx: Context, vaults: Map<String, Map<String, String>>, change: JsonObject, secrets: Map<String, String>, before: Map<String, String>?): JsonObject =
         call(ctx, "change", buildMap { put("vaults", vaults); put("change", change); put("secrets", secrets); if (before != null) put("before", before) }) as? JsonObject
-            ?: JsonObject(mapOf("ok" to JsonPrimitive(false), "error" to JsonPrimitive("1Password did not answer.")))
+            ?: JsonObject(mapOf("ok" to JsonPrimitive(false), "error" to JsonPrimitive(tr("1Password did not answer."))))
 
     /** The vault's list for the server, no secrets: {index, cards, known, failed}. */
     suspend fun listing(ctx: Context, token: String, vault: String, known: JsonObject): JsonObject =
-        call(ctx, "listing", mapOf("token" to token, "vault" to vault, "known" to known)) as? JsonObject ?: throw IllegalStateException("1Password sent no list.")
+        call(ctx, "listing", mapOf("token" to token, "vault" to vault, "known" to known)) as? JsonObject ?: throw IllegalStateException(tr("1Password sent no list."))
 
     /** The vaults a token reads: [{id, title}]. */
     suspend fun vaults(ctx: Context, token: String): List<JsonObject> =
@@ -92,7 +93,7 @@ object OnePassword {
         }
     }
 
-    private class Gone : Exception("The 1Password reader was ended by Android.")
+    private class Gone : Exception(tr("The 1Password reader was ended by Android."))
 
     private suspend fun callOnce(ctx: Context, fn: String, args: Map<String, Any?>): JsonElement? {
         val id = UUID.randomUUID().toString()
@@ -128,7 +129,7 @@ object OnePassword {
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     private suspend fun start(ctx: Context) {
         loading?.let { return it.await() }
-        if (!bundled(ctx)) throw IllegalStateException("This build has no 1Password SDK. Update Taskdesk.")
+        if (!bundled(ctx)) throw IllegalStateException(tr("This build has no 1Password SDK. Update Taskdesk."))
         val d = CompletableDeferred<Unit>()
         loading = d
         val w = WebView(ctx)
@@ -155,7 +156,7 @@ object OnePassword {
                 if (u.scheme != "https" || u.host != HOST || request.method != "GET") return refused()
                 val path = u.path.orEmpty().trimStart('/')
                 // No connection of its own (fetch, WebSocket, beacon): the SDK's requests go only through the bridge.
-                if (path.isEmpty()) return WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Content-Security-Policy" to "default-src 'none'; script-src $BASE 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src $BASE"), ByteArrayInputStream("<!doctype html><html><body></body></html>".toByteArray()))
+                if (path.isEmpty()) return WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Content-Security-Policy" to "default-src 'none'; script-src $BASE 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src $BASE"), ByteArrayInputStream("<!doctype html><html><body></body></html>".toByteArray())) // i18n-ignore: an empty page
                 if (path.contains("..") || (path !in names && path != "core/core_bg.wasm")) return refused()
                 return runCatching {
                     WebResourceResponse(if (path.endsWith(".wasm")) "application/wasm" else "text/javascript", "utf-8", ctx.assets.open("$DIR/$path"))
@@ -178,7 +179,7 @@ object OnePassword {
 
     private var pendingLoad: CompletableDeferred<Unit>? = null
 
-    private fun refused() = WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+    private fun refused() = WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0))) // i18n-ignore: HTTP
 
     private fun q(s: String?): String = if (s == null) "null" else JsonPrimitive(s).toString()
 
@@ -187,7 +188,7 @@ object OnePassword {
         @JavascriptInterface
         fun fetch(id: String, request: String) {
             Thread {
-                val (text, err) = runCatching { send(request) }.fold({ it to null }, { null to (it.message ?: "Network error") })
+                val (text, err) = runCatching { send(request) }.fold({ it to null }, { null to (it.message ?: tr("Network error")) })
                 main.post { web?.evaluateJavascript("window.__tdNet(${q(id)}, ${q(text)}, ${q(err)})", null) }
             }.start()
         }

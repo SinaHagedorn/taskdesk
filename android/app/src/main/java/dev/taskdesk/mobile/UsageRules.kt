@@ -18,13 +18,13 @@ object UsageRules {
     fun kTok(x: Double): String = "${(x / 1000).roundToInt()}k"
     fun ago(t: Double, now: Double = System.currentTimeMillis().toDouble()): String {
         val h = (now - t) / 3_600_000
-        return if (h < 1) "less than an hour ago" else if (h < 48) "${h.roundToInt()} h ago" else "${(h / 24).roundToInt()} days ago"
+        return if (h < 1) tr("less than an hour ago") else if (h < 48) tr("{h} h ago", "h" to h.roundToInt()) else tr("{n} days ago", "n" to (h / 24).roundToInt())
     }
 
     fun paidNote(s: UsageSummary): String = when {
-        s.fees.any { s.plans[it.vendor ?: "claude"]?.error != null } -> "actually paid · plan prices unavailable"
-        s.fees.any { it.plan == null } -> "actually paid · some plans unknown"
-        else -> "actually paid"
+        s.fees.any { s.plans[it.vendor ?: "claude"]?.error != null } -> tr("actually paid · plan prices unavailable")
+        s.fees.any { it.plan == null } -> tr("actually paid · some plans unknown")
+        else -> tr("actually paid")
     }
 
     /** The Subscriptions group's note: price sources that can't be read, Claude plans nobody knows, else the total. */
@@ -33,12 +33,12 @@ object UsageRules {
         val broken = used.filter { s.plans[it]?.error != null }
         val unknown = s.fees.any { (it.vendor ?: "claude") == "claude" && it.plan == null && s.plans["claude"]?.error == null }
         val notes = broken.map { v ->
-            "Plan prices can't be read from ${s.plans[v]?.source ?: v} right now (${s.plans[v]?.error}). ${VENDOR_NAME[v] ?: v} subscriptions don't count until an update fixes it."
+            tr("Plan prices can't be read from {source} right now ({error}). {vendor} subscriptions don't count until an update fixes it.", "source" to (s.plans[v]?.source ?: v), "error" to s.plans[v]?.error, "vendor" to (VENDOR_NAME[v] ?: v))
         }.toMutableList()
-        if (unknown) notes += if (s.feesEditable) "Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it in Settings › Usage on the web."
-        else "Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it on the web."
-        if (broken.isEmpty() && !unknown) notes += "${money(s.fees.sumOf { it.monthly ?: 0.0 })} a month in total."
-        notes += "List prices: discounts and vouchers are not included."
+        if (unknown) notes += if (s.feesEditable) tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it in Settings › Usage on the web.")
+        else tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it on the web.")
+        if (broken.isEmpty() && !unknown) notes += tr("{amount} a month in total.", "amount" to money(s.fees.sumOf { it.monthly ?: 0.0 }))
+        notes += tr("List prices: discounts and vouchers are not included.")
         return notes.joinToString(" ")
     }
 
@@ -47,16 +47,16 @@ object UsageRules {
         val p = s.stats.parts ?: return emptyList()
         val t = s.total.cost
         return listOf(
-            Triple("cacheRead", "Reading the prompt cache", p.cacheRead),
-            Triple("cacheWrite", "Writing the prompt cache", p.cacheWrite),
-            Triple("output", "The answers", p.output),
-            Triple("input", "New input", p.input),
+            Triple("cacheRead", tr("Reading the prompt cache"), p.cacheRead),
+            Triple("cacheWrite", tr("Writing the prompt cache"), p.cacheWrite),
+            Triple("output", tr("The answers"), p.output),
+            Triple("input", tr("New input"), p.input),
         ).map { (id, label, cost) -> UsageSummary.Share(id, label, cost, if (t > 0) cost / t else 0.0, 0.0) }
     }
 
     /** The context sizes that had calls, as bars. */
     fun contextRows(s: UsageSummary): List<UsageSummary.Share> = s.stats.contexts.filter { it.calls > 0 }.map { c ->
-        UsageSummary.Share(c.label, "${c.label} · ${money(c.perCall)}/call", c.cost, if (s.total.cost > 0) c.cost / s.total.cost else 0.0, c.calls)
+        UsageSummary.Share(c.label, tr("{label} · {cost}/call", "label" to c.label, "cost" to money(c.perCall)), c.cost, if (s.total.cost > 0) c.cost / s.total.cost else 0.0, c.calls)
     }
 
     /** The web's person colors (web/team.ts `personColor`, without a color the person picked), as 0xRRGGBB. */

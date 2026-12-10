@@ -9,9 +9,19 @@ function chromeCandidates(env = process.env) {
   return [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean).map((dir) => path.win32.join(dir, rel));
 }
 
-/** Google Chrome on this computer, or null (then links open in the default browser). */
+/**
+ * Google Chrome's program on this computer, or null. Only the approval card's small app window uses it (approval.cjs
+ * has the why: passkeys of other sites, which Electron lacks); links and sign-ins always open in the person's default
+ * browser (`openInBrowser` in main.cjs). Null: the approval page opens in the default browser too.
+ */
 function findChrome(platform = process.platform, env = process.env, exists = require('node:fs').existsSync) {
   if (platform === 'win32') return chromeCandidates(env).find((p) => exists(p)) || null;
+  if (platform === 'darwin') {
+    // Chrome's own program (a second launch hands the window to the running Chrome), in /Applications or ~/Applications.
+    const rel = path.posix.join('Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome');
+    const dirs = ['/Applications', env.HOME && path.posix.join(env.HOME, 'Applications')].filter(Boolean);
+    return dirs.map((d) => path.posix.join(d, rel)).find((p) => exists(p)) || null;
+  }
   if (platform === 'linux') {
     const dirs = String(env.PATH || '').split(path.posix.delimiter).filter(Boolean);
     for (const name of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) {

@@ -295,7 +295,7 @@ function disk(line?: string): { diskFree?: number; diskTotal?: number } {
 export async function placeStatus(p: Place, fresh = false): Promise<PlaceStatus> {
   if (p.mac && macPlaces) return macPlaces.status(p, currentPerson());
   if (!isRemote(p)) {
-    return { ok: true, memTotalMb: Math.round(os.totalmem() / 2 ** 20), memAvailableMb: availableMb(), cpus: os.cpus().length, load: os.loadavg()[0], git: true, checkedAt: Date.now() };
+    return { ok: true, memTotalMb: Math.round(os.totalmem() / 2 ** 20), memAvailableMb: availableMb(), cpus: os.availableParallelism(), load: os.loadavg()[0], git: true, checkedAt: Date.now() };
   }
   const cached = statusCache.get(p.id);
   if (!fresh && cached && Date.now() - cached.checkedAt < 60_000) return cached;

@@ -1,0 +1,19 @@
+# Local speech to text asked for in the app (scripts/server/dictation.sh --from-request): builds whisper.cpp from a
+# pinned release, downloads its model (both checked by SHA-256) and sets TASKDESK_DICTATION=1 in /etc/taskdesk/env.
+# Started by taskdesk-dictation.path when an admin clicks "Install local dictation" (POST /api/server-dictation).
+# Installed by scripts/install-server.sh to /etc/systemd/system/ with the deploy checkout and the data folder filled in.
+# State for the app: /var/lib/taskdesk-dictation/status.json.
+
+[Unit]
+Description=Taskdesk local speech to text install
+Documentation=https://github.com/taskdeskdev/taskdesk/blob/master/SETUP.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=@CHECKOUT@/scripts/server/dictation.sh --from-request @DATA@
+Nice=10
+# The build of whisper.cpp takes a few minutes on a small server, the model download about 600 MB.
+TimeoutStartSec=3600

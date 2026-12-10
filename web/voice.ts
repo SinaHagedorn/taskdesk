@@ -119,3 +119,20 @@ export class Recorder {
 
 /** m:ss */
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+/** When the window comes back (focus, visible again): whether to ask the service again if speech to text is set up.
+ *  Not available yet: every 15 s at most, so the mic shows soon after dictation was installed or turned on (no reload).
+ *  Available: every 5 min at most (turned off on another device). */
+export function askSpeechAgain(lastAsked: number, now: number, available: boolean): boolean {
+  return now - lastAsked >= (available ? 5 * 60_000 : 15_000);
+}
+
+/** The voice message the chat's "Transcribe again" (⌃⌥T) means: the newest one whose transcription failed or heard
+ *  nothing. Events are oldest first. */
+export function retryableVoice<E extends { id: string; kind: string; voice?: { id: string; state: string } }>(events: readonly E[]): E | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const v = events[i].kind === 'user' ? events[i].voice : undefined;
+    if (v && v.id !== 'local' && (v.state === 'failed' || v.state === 'empty')) return events[i];
+  }
+  return undefined;
+}

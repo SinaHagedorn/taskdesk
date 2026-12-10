@@ -1,0 +1,105 @@
+// ⌘K in the Inbox (docs/inbox.md "Keys and ⌘K"): while the Inbox shows, the app's one palette (App.tsx) lists the
+// Inbox's commands for the selected conversation first, each with its key. The list or the open thread (InboxPage.tsx)
+// says what is selected (`setInboxSel`); a picked command goes to them as an INBOX_ACT event. A command the list cannot
+// do itself (Reply, Star, Label, Trash, …) opens the conversation and runs there (`queueAct` / `takeAct`).
+// The command list is pure and tested (inboxcommands.test.ts).
+import { t } from "./i18n.ts";
+import { channelName, type InboxSource, type InboxThread } from "./inbox-rules.ts";
+
+/** Runs one Inbox command in the list or the open thread: `detail` is the command's `act`. */
+export const INBOX_ACT = "taskdesk:inbox-act";
+/** Opens New mail (MailCompose.tsx). */
+export const INBOX_COMPOSE = "taskdesk:inbox-compose";
+
+export type InboxAct =
+  | "done"
+  | "snooze"
+  | "reply"
+  | "all"
+  | "forward"
+  | "star"
+  | "label"
+  | "trash"
+  | "read"
+  | "unread"
+  | "open"
+  | "compose"
+  | "search"
+  | "view:inbox"
+  | "view:done"
+  | "view:snoozed"
+  | "view:channels"
+  | "source:all"
+  | `source:${string}`;
+
+/** What the Inbox has selected now: the conversation (list cursor or open thread) and what it knows of it. */
+export type InboxSel = {
+  thread: InboxThread | null;
+  /** The thread pane is open (not the list). */
+  open: boolean;
+  /** Its Gmail labels are known (the open thread read them): star and labels work; null in the list. */
+  starred?: boolean | null;
+  sources: InboxSource[];
+};
+
+/** The channel the Inbox list is filtered to (its kept `inbox:source`), New mail's default sender. */
+export function keptInboxSource(): string | null {
+  try {
+    const v = JSON.parse(localStorage.getItem("inbox:source") ?? "null");
+    return typeof v === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+let sel: InboxSel | null = null;
+export const setInboxSel = (s: InboxSel | null) => void (sel = s);
+export const inboxSel = () => sel;
+
+/** A command picked in the list for a conversation the thread pane must run: it waits until that thread opens. */
+let pending: { id: string; act: InboxAct; at: number } | null = null;
+export const queueAct = (id: string, act: InboxAct) => void (pending = { id, act, at: Date.now() });
+export function takeAct(id: string, ready: (a: InboxAct) => boolean = () => true): InboxAct | null {
+  if (!pending || pending.id !== id || Date.now() - pending.at > 10_000) return null;
+  if (!ready(pending.act)) return null;
+  const a = pending.act;
+  pending = null;
+  return a;
+}
+/** Acts only the open thread can run (the list opens the conversation first). */
+export const THREAD_ACTS: ReadonlySet<InboxAct> = new Set(["reply", "all", "forward", "star", "label", "trash"]);
+
+export type InboxCommand = { act: InboxAct; label: string; keys?: string; hint?: string };
+
+/** The Inbox's commands for what is selected, in the person's language. */
+export function inboxCommands(s: InboxSel | null): InboxCommand[] {
+  if (!s) return [];
+  const th = s.thread;
+  const src = th ? s.sources.find((x) => x.id === th.source) : undefined;
+  const mail = src?.channel === "email" && !!src.connector;
+  const via = src ? channelName(src.channel) : "";
+  const out: InboxCommand[] = [];
+  if (th) {
+    const name = th.subject || th.people.join(", ");
+    const hint = name ? t("The selected conversation: {name}", { name: name.slice(0, 60) }) : undefined;
+    const c = (act: InboxAct, label: string, keys?: string) => out.push({ act, label, keys, hint });
+    c("done", th.state === "done" ? t("Back to the Inbox") : t("Done: archive"), "E");
+    c("snooze", t("Snooze: remind me later"), "H");
+    c("reply", mail ? t("Reply to the sender") : t("Reply"), "R");
+    if (mail) c("all", t("Reply all"), "↵");
+    if (mail) c("forward", t("Forward the mail"), "F");
+    if (mail) c("star", s.starred ? t("Unstar") : t("Star"), "S");
+    if (mail) c("label", t("Label"), "L");
+    if (mail) c("trash", t("Move to the trash"), "#");
+    c(th.unread ? "read" : "unread", th.unread ? t("Mark read") : t("Mark unread"), "U");
+    if (th.url) c("open", src?.channel === "email" ? t("Open in Gmail") : t("Open in {channel}", { channel: via }), "⇧O");
+  }
+  if (s.sources.some((x) => x.channel === "email" && !!x.connector)) out.push({ act: "compose", label: t("New mail"), keys: "C" });
+  if (!s.open) out.push({ act: "search", label: t("Search the Inbox"), keys: "/" });
+  out.push({ act: "view:inbox", label: t("Go to the Inbox") }, { act: "view:done", label: t("Go to the Archive") }, { act: "view:snoozed", label: t("Go to Later") }, { act: "view:channels", label: t("Go to Channels and style") });
+  if (s.sources.length > 1) {
+    out.push({ act: "source:all", label: t("Go to all channels") });
+    for (const x of s.sources) out.push({ act: `source:${x.id}`, label: t("Go to the channel {name}", { name: x.label || x.account }), hint: channelName(x.channel) });
+  }
+  return out;
+}

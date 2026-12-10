@@ -86,7 +86,7 @@ object Push {
 
     /** A test notification to this person's phones (after sending the token again). Returns what to show. */
     suspend fun test(ctx: Context): String {
-        val pairing = Pairing.load(ctx) ?: return "Not connected."
+        val pairing = Pairing.load(ctx) ?: return dev.taskdesk.mobile.tr("Not connected.")
         send(ctx, pairing)
         val r = runCatching { Api(pairing).pushTest() }.getOrNull()
         return NotifyKinds.testResult(r?.first, r?.second)

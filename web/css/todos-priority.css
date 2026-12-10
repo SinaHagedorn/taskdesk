@@ -1,0 +1,5 @@
+/* Your to-dos (web/Todos.tsx): the priority on a row and the By due date · By priority switch above the list. */
+.todo-prio { display: inline-flex; align-items: center; gap: 3px; }
+.todo-prio .is-prio { width: 12px; height: 12px; }
+.todo-prio.urgent { color: var(--danger); font-weight: 500; }
+.todos-by { align-self: flex-start; margin: 2px 0 4px; }

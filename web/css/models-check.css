@@ -1,0 +1,3 @@
+/* Models page, Add/Edit form: the "No key (keyless server)" checkbox row (web/ModelsPage.tsx, web/dialogs.tsx). */
+.models-edit label.models-check { flex-direction: row; align-items: center; gap: 8px; }
+.models-edit .models-check input { box-shadow: none; padding: 0; }

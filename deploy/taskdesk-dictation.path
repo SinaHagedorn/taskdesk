@@ -1,0 +1,12 @@
+# "Install local dictation" in the app (Settings › Behavior, admins): the service (unprivileged) leaves
+# @DATA@/dictation/request (server/serverdictation.ts) and this starts deploy/taskdesk-dictation.service at once, which
+# reads the word and removes the file. Installed by scripts/install-server.sh.
+[Unit]
+Description=Taskdesk local speech to text asked for in the app
+
+[Path]
+PathExists=@DATA@/dictation/request
+Unit=taskdesk-dictation.service
+
+[Install]
+WantedBy=multi-user.target

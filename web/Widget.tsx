@@ -10,6 +10,7 @@ import { ago } from "./md.tsx";
 import { commentsText, embedAspect, fileName, readWidgetMsg, widgetDoc, type Picked, type WidgetComment, type WidgetTheme, type WidgetVersion } from "./widget.ts";
 import { isTyping } from "./typing.ts";
 import { useT } from "./i18n.ts";
+import { Button, IconButton } from "./ui.tsx";
 
 function theme(): WidgetTheme {
   const cs = getComputedStyle(document.documentElement);
@@ -147,12 +148,12 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
         <button type="button" className={`icon-btn${picking ? " on" : ""}`} onClick={() => setPicking((p) => !p)} aria-pressed={picking} data-tip={picking ? tr("Commenting: click an element · C") : tr("Comment on an element · C")} aria-label={tr("Comment")}>
           <I.message />
         </button>
-        <button type="button" className="icon-btn" onClick={() => download(title, html)} data-tip={tr("Download")} aria-label={tr("Download")}>
+        <IconButton onClick={() => download(title, html)} tip={tr("Download")} label={tr("Download")}>
           <I.download />
-        </button>
-        <button type="button" className="icon-btn" onClick={onClose} data-tip={tr("Close · Esc")} aria-label={tr("Close")}>
+        </IconButton>
+        <IconButton onClick={onClose} tip={tr("Close · Esc")} label={tr("Close")}>
           <I.close />
-        </button>
+        </IconButton>
       </div>
       <div className="wdg-full-body">
         <Frame
@@ -183,8 +184,8 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
               }}
             />
             <div className="wdg-note-row">
-              <button type="button" className="icon-btn sm" onClick={() => drop(open.n)} data-tip={tr("Delete")} aria-label={tr("Delete")}><I.trash /></button>
-              <button type="button" className="btn sm primary" onClick={save}>{tr("Save ↵")}</button>
+              <IconButton size="sm" onClick={() => drop(open.n)} tip={tr("Delete")} label={tr("Delete")}><I.trash /></IconButton>
+              <Button variant="primary" size="sm" onClick={save}>{tr("Save ↵")}</Button>
             </div>
           </div>
         )}
@@ -195,11 +196,11 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
                 <li key={c.n}>
                   <span className="wdg-pin">{c.n}</span>
                   <span className="wdg-c-text"><b>{c.label}</b> {c.text}</span>
-                  <button type="button" className="icon-btn sm" onClick={() => drop(c.n)} aria-label={tr("Delete")}><I.close /></button>
+                  <IconButton size="sm" onClick={() => drop(c.n)} label={tr("Delete")}><I.close /></IconButton>
                 </li>
               ))}
             </ol>
-            <button type="button" className="btn primary" onClick={toReply}>{comments.length === 1 ? tr("Add comment to reply") : tr("Add {n} comments to reply", { n: comments.length })}</button>
+            <Button variant="primary" onClick={toReply}>{comments.length === 1 ? tr("Add comment to reply") : tr("Add {n} comments to reply", { n: comments.length })}</Button>
           </div>
         )}
       </div>
@@ -223,15 +224,15 @@ export function WidgetCard({ id, taskId, title, html, folded, aspect, at, versio
             <span className="wdg-title">{title}</span>
             {all.length > 1 && <span className="wdg-vtag">{n === all.length - 1 ? tr("Latest") : `v${n + 1}`}</span>}
           </button>
-          <button type="button" className="icon-btn sm" onClick={() => download(title, html)} data-tip={tr("Download")} aria-label={tr("Download")}>
+          <IconButton size="sm" onClick={() => download(title, html)} tip={tr("Download")} label={tr("Download")}>
             <I.download />
-          </button>
-          <button type="button" className="icon-btn sm" onClick={() => setFull(true)} data-tip={tr("Full screen, comment on it")} aria-label={tr("Full screen")}>
+          </IconButton>
+          <IconButton size="sm" onClick={() => setFull(true)} tip={tr("Full screen, comment on it")} label={tr("Full screen")}>
             <I.expand />
-          </button>
-          <button type="button" className={`icon-btn sm wdg-fold${open ? " open" : ""}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} data-tip={open ? tr("Fold") : tr("Show")} aria-label={open ? tr("Fold") : tr("Show")}>
+          </IconButton>
+          <IconButton size="sm" className={`wdg-fold${open ? " open" : ""}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} tip={open ? tr("Fold") : tr("Show")} label={open ? tr("Fold") : tr("Show")}>
             <I.chevron />
-          </button>
+          </IconButton>
         </div>
         {open && !full && (
           <div className="wdg-body" style={shape ? { aspectRatio: shape.replace(":", " / ") } : undefined}>

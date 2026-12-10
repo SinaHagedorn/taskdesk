@@ -20,17 +20,17 @@ object BotRules {
         else -> null
     }
 
-    /** The levels (web Bots.tsx, docs/bots.md): what a Bot may do without asking. */
-    val LEVELS = listOf("Watch and tell", "Propose", "Merge on green", "Deploy")
+    /** The levels (web Bots.tsx, docs/bots.md): what a Bot may do without asking; in the app's language (a getter). */
+    val LEVELS get() = listOf(tr("Watch and tell"), tr("Propose"), tr("Merge on green"), tr("Deploy"))
 
     /** "$12", "$12.50"; whole amounts and $100+ without cents. */
     fun money(d: Double): String = if (d >= 100 || d == Math.rint(d)) "$" + Math.round(d) else "$" + String.format(Locale.ROOT, "%.2f", d)
 
     /** "$12 / $150 a month", "$12 this month", "no budget". */
     fun spendText(spent: Double, budget: Double): String = when {
-        budget > 0 -> "${money(spent)} / ${money(budget)} a month"
-        spent > 0 -> "${money(spent)} this month"
-        else -> "no budget"
+        budget > 0 -> tr("{spent} / {budget} a month", "spent" to money(spent), "budget" to money(budget))
+        spent > 0 -> tr("{spent} this month", "spent" to money(spent))
+        else -> tr("no budget")
     }
 
     /** The budget field: empty = 0, a comma counts as a point; null = not a number. */
@@ -47,7 +47,7 @@ object BotRules {
     fun whenText(ms: Double, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
         val t = Instant.ofEpochMilli(ms.toLong()).atZone(zone)
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate() == t.toLocalDate()
-        return t.format(DateTimeFormatter.ofPattern(if (today) "HH:mm" else "EEE HH:mm", Locale.ENGLISH))
+        return t.format(DateTimeFormatter.ofPattern(if (today) "HH:mm" else "EEE HH:mm", if (I18n.lang == Lang.DE) Locale.GERMAN else Locale.ENGLISH))
     }
 
     /** A cron line in a few words ("Every day 07:00", "Every 30 min"); anything unusual shows as it is (CronText). */
@@ -57,19 +57,19 @@ object BotRules {
         val (m, h, dom, mon) = p
         val dow = p[4]
         if (dom != "*" || mon != "*") return cron
-        if (h == "*" && m.startsWith("*/")) m.removePrefix("*/").toIntOrNull()?.let { return "Every $it min" }
-        if (h == "*") m.toIntOrNull()?.let { return "Every hour at :%02d".format(Locale.ROOT, it) }
+        if (h == "*" && m.startsWith("*/")) m.removePrefix("*/").toIntOrNull()?.let { return tr("Every {n} min", "n" to it) }
+        if (h == "*") m.toIntOrNull()?.let { return tr("Every hour at :{mm}", "mm" to "%02d".format(Locale.ROOT, it)) }
         val mm = m.takeIf { s -> s.isNotEmpty() && s.all { it.isDigit() } }?.toIntOrNull() ?: return cron
-        if (h.startsWith("*/")) h.removePrefix("*/").toIntOrNull()?.let { return "Every $it h at :%02d".format(Locale.ROOT, mm) }
+        if (h.startsWith("*/")) h.removePrefix("*/").toIntOrNull()?.let { return tr("Every {n} h at :{mm}", "n" to it, "mm" to "%02d".format(Locale.ROOT, mm)) }
         val parts = h.split(',')
         val hours = parts.mapNotNull { it.toIntOrNull() }
         if (hours.isEmpty() || hours.size != parts.size) return cron
         val times = hours.joinToString(", ") { "%02d:%02d".format(Locale.ROOT, it, mm) }
         return when (dow) {
-            "*" -> "Every day $times"
-            "1-5" -> "Weekdays $times"
+            "*" -> tr("Every day {times}", "times" to times)
+            "1-5" -> tr("Weekdays {times}", "times" to times)
             else -> {
-                val names = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+                val names = listOf(tr("Sun"), tr("Mon"), tr("Tue"), tr("Wed"), tr("Thu"), tr("Fri"), tr("Sat"), tr("Sun"))
                 val d = dow.split(',')
                 val days = d.mapNotNull { it.toIntOrNull() }
                 if (days.isEmpty() || days.size != d.size || days.any { it !in 0..7 }) cron else days.joinToString(", ") { names[it] } + " $times"

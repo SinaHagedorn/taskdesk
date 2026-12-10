@@ -1,0 +1,61 @@
+/* The desktop app's first screens (web/TourWhere.tsx): where agents live, setting up the server, the provider picker,
+   the install live; the three short cards after a server's setup (web/Onboarding.tsx). */
+.tour-card.tw-wide { width: min(820px, 100%); }
+
+/* Self-hosted and Taskdesk Cloud side by side; one under the other on a narrow window. */
+.tw-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 6px 0 4px; }
+@media (max-width: 640px) { .tw-cards { grid-template-columns: 1fr; } }
+.tw-cards .tour-use { padding: 20px 20px 22px; gap: 8px; }
+.tour-use-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--radius-sm); background: var(--surface-strong); color: var(--ink); }
+.tour-use-icon svg { width: 18px; height: 18px; }
+.tour-use.on .tour-use-icon { background: color-mix(in srgb, var(--action) 14%, transparent); color: var(--action); }
+.tour-use.off { opacity: .62; }
+.tour-use.off:hover { opacity: .8; }
+.tour-use .tw-soon { margin-left: 8px; vertical-align: 2px; }
+.tour-use .tw-facts { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; color: var(--ink); }
+.tour-use .tw-facts span::before { content: "✓"; margin-right: 8px; color: var(--live); font-weight: 600; }
+.tour-use .tw-cta { display: block; width: fit-content; margin-top: 10px; padding: 5px 10px; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); color: var(--ink); font-weight: 500; }
+.btn.tw-local { color: var(--ink-faint); font-weight: 400; padding-left: 0; white-space: normal; text-align: left; height: auto; min-height: var(--control-h-sm); }
+.btn.tw-local:hover { color: var(--ink-muted); background: none; }
+
+/* The provider picker: the list on the left, the chosen provider's steps on the right. */
+.tw-prov { display: grid; grid-template-columns: minmax(220px, 280px) 1fr; gap: 20px; align-items: start; }
+@media (max-width: 720px) { .tw-prov { grid-template-columns: 1fr; } }
+.tw-prov-list { display: flex; flex-direction: column; gap: 6px; }
+.tw-prov-list .tour-use { padding: 9px 40px 9px 14px; gap: 1px; }
+.tw-prov-list .tour-use kbd { bottom: 50%; transform: translateY(50%); }
+.tw-prov-list > .btn { align-self: flex-start; }
+.tw-prov-steps { display: flex; flex-direction: column; gap: 12px; }
+.tw-steps { margin: 0; padding: 0 0 0 20px; display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-md); line-height: 1.5; color: var(--ink); }
+.tw-steps li::marker { color: var(--ink-faint); font-weight: 600; }
+.tw-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tw-flash { color: var(--live); }
+.tw-agent { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-card); font-size: var(--fs-sm); color: var(--ink-muted); }
+.tw-agent b { color: var(--ink); }
+
+/* The install live. */
+.tw-watch .tour-check.tw-pending { color: var(--ink-faint); }
+.tw-watch .tour-check.tw-pending .tour-check-text b { color: var(--ink-faint); font-weight: 500; }
+.tw-watch .tour-check.tw-done .tour-check-mark { background: color-mix(in srgb, var(--live) 16%, transparent); color: var(--live); }
+.tw-watch .tour-check.tw-failed .tour-check-mark { background: var(--danger-soft); color: var(--danger); }
+.tw-watch .tour-check.tw-pending .tour-check-mark { box-shadow: inset 0 0 0 1.5px var(--line); }
+.tw-box { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-card); font-size: var(--fs-sm); color: var(--ink-muted); }
+.tw-box b { color: var(--ink); }
+.tw-box.bad { box-shadow: 0 0 0 1.5px var(--danger); }
+.tw-box .ti-log { align-self: stretch; }
+.tw-ports { display: flex; gap: 14px; }
+.tw-port::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--line); }
+.tw-port.ok::before { background: var(--live); }
+.tw-port.fail::before { background: var(--danger); }
+.tw-port.checking::before { background: var(--action); }
+.tw-quiet { color: var(--ink); }
+
+/* "Only on this computer?" */
+.tw-warn h2 { margin: 0; font-size: var(--fs-lg); }
+.tw-warn-list { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sm); color: var(--ink); line-height: 1.45; }
+
+/* The three short cards. */
+.tw-intro { display: flex; flex-direction: column; gap: 12px; animation: tour-step 220ms ease-out; }
+.tw-intro-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-md); background: var(--surface-strong); color: var(--ink); }
+.tw-intro-icon svg { width: 22px; height: 22px; }
+@media (prefers-reduced-motion: reduce) { .tw-intro { animation: none; } }

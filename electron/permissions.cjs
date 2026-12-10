@@ -1,5 +1,5 @@
 // The macOS permissions Taskdesk.app itself uses, for the first-start screen "Allow Taskdesk on this Mac".
-//   Accessibility     paste dictated text into other apps, put Chrome next to Taskdesk
+//   Accessibility     paste dictated text into other apps
 //   Input Monitoring  see the fn key (dictation)
 //   Microphone        dictation
 // (Notifications are the page's own: Notification.permission. Cua Driver's two permissions belong to CuaDriver.app;

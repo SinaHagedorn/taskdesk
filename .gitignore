@@ -9,3 +9,7 @@ ios/OnePasswordSDK
 ios/TaskdeskNet.xcframework
 scripts/update-channel.default
 dist-desktop
+
+# Claude Code: only the feature notes are shared
+/.claude/*
+!/.claude/rules/

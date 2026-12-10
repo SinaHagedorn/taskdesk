@@ -12,6 +12,7 @@ const SECTIONS: { id: SettingsId; label: string }[] = [
   { id: "accounts", label: "Models" },
   { id: "places", label: "Places" },
   { id: "usage", label: "Usage" },
+  { id: "load", label: "Load" },
   { id: "logins", label: "Connectors" },
   { id: "folders", label: "Per folder" },
   { id: "passwords", label: "Passwords" },
@@ -106,4 +107,9 @@ test("a hit's place names each part once", () => {
   assert.equal(hitWhere({ isSection: false, sectionLabel: "Passwords", group: "More", label: "Cards" }), "Passwords › More");
   assert.equal(hitWhere({ isSection: false, sectionLabel: "General", group: "Updates", label: "Updates" }), "General");
   assert.equal(hitWhere({ isSection: true, sectionLabel: "Care", label: "Care" }), "Section");
+});
+
+test("load and upgrade words find Settings › Load", () => {
+  assert.equal(first("load")?.section, "load");
+  assert.equal(first("upgrade server")?.section, "load");
 });

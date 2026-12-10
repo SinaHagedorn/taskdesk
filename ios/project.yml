@@ -8,7 +8,10 @@ settings:
     DEVELOPMENT_TEAM: ${TASKDESK_TEAM}
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.3.0"
+    # The version name (CFBundleShortVersionString): package.json's version, on every platform the same (docs/RELEASING.md,
+    # "Version names"). Kept equal to package.json (release-lib.test.mjs; promote.mjs raises both); testflight.yml sets it
+    # from package.json too. The build number (CURRENT_PROJECT_VERSION) is the counter.
+    MARKETING_VERSION: "0.4.0"
     CURRENT_PROJECT_VERSION: "1"
     # Defaults for a plain `xcodegen generate` without the TASKDESK_* variables: xcodegen leaves an unset ${VAR} as is and
     # Xcode resolves it from these. Without a bundle id the app's Info.plist has no CFBundleIdentifier and Xcode's
@@ -80,7 +83,8 @@ targets:
         TDPushKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PUSH_GROUP)  # PushSeal.swift: the sealing key, shared with TaskdeskNotify
         TDPasswordsKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PW_GROUP)  # PasswordShared.swift, shared with TaskdeskAutoFill
         TDShareGroup: $(TASKDESK_SHARE_GROUP)  # ShareInbox.swift: the App Group shared with TaskdeskShare
-        UIBackgroundModes: [remote-notification]  # silent pushes: a task no longer waits, its notification goes (push.ts retractTask)
+        UIBackgroundModes: [remote-notification, fetch]  # silent pushes (push.ts retractTask) and notifications wake the app to load the list; fetch: BackgroundRefresh
+        BGTaskSchedulerPermittedIdentifiers: [dev.taskdesk.refresh]  # BackgroundRefresh.id (TaskdeskApp.swift)
         ITSAppUsesNonExemptEncryption: false  # only HTTPS/TLS: TestFlight then asks no export-compliance question per build
   TaskdeskNotify:
     # Notification service extension: opens notifications that came sealed through the Taskdesk push relay
@@ -90,6 +94,9 @@ targets:
     sources:
       - TaskdeskNotify
       - Taskdesk/PushSeal.swift
+      - Taskdesk/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
+      - path: Taskdesk/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ${TASKDESK_BUNDLE_ID}.notify
@@ -114,6 +121,9 @@ targets:
       - Taskdesk/Sealing.swift
       - Taskdesk/PasswordShared.swift
       - Taskdesk/Passkeys.swift
+      - Taskdesk/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
+      - path: Taskdesk/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ${TASKDESK_BUNDLE_ID}.autofill
@@ -147,6 +157,9 @@ targets:
     sources:
       - TaskdeskShare
       - Taskdesk/ShareInbox.swift
+      - Taskdesk/I18n.swift  # tr(): the app's language, read from the App Group (L10n.groupDefaults)
+      - path: Taskdesk/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ${TASKDESK_BUNDLE_ID}.share
@@ -188,6 +201,8 @@ targets:
       - TaskdeskTests
       - path: ../web/view.cases.json  # the same cases as web/view.test.ts
         buildPhase: resources
+      - path: ../web/connection.cases.json  # the request rule, the same cases as Android's ConnectionRulesTest
+        buildPhase: resources
       - path: ../web/rowstatus.cases.json  # a task row's status line, the same cases as web/rowstatus.test.ts
         buildPhase: resources
       - path: ../web/pins.cases.json  # pinned tasks, the same cases as web/pins.test.ts
@@ -202,6 +217,12 @@ targets:
       - path: ../web/serverinfo.cases.json  # the Server page's words, the same cases as web/serverinfo.test.ts
         buildPhase: resources
       - path: ../web/care.cases.json  # Settings › Care's words, the same cases as web/care.test.ts
+        buildPhase: resources
+      - path: ../web/sharetargets.cases.json  # "Share to…": the tasks it lists, the same cases as web/sharetargets.test.ts
+        buildPhase: resources
+      - path: ../web/ui/parts.cases.json  # Notice, Chip, Dot and Progress, the same spec as web/ui/parts.test.ts
+        buildPhase: resources
+      - path: ../web/cardfold.cases.json  # the open card's fold, the same cases as web/dock.test.ts
         buildPhase: resources
       - path: ../server/shown.cases.json  # signed approval texts and their lines (server/itemlogins.test.ts)
         buildPhase: resources

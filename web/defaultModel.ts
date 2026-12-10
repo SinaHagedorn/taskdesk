@@ -16,7 +16,7 @@ export type SavedDefault = {
   providerKind?: ProviderKind;
 };
 
-const KINDS: ReadonlySet<string> = new Set<ProviderKind>(['claude', 'openrouter', 'codex', 'antigravity', 'ollama', 'lmstudio', 'anthropic']);
+const KINDS: ReadonlySet<string> = new Set<ProviderKind>(['claude', 'openrouter', 'codex', 'antigravity', 'acp', 'ollama', 'lmstudio', 'anthropic']);
 
 export function parseSavedDefault(raw: string | null): SavedDefault | null {
   if (!raw) return null;

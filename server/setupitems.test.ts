@@ -1,9 +1,43 @@
 // The setup checklist's rules: which items show where, how a state is decided, and what the setup agent gets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, openItems, resolve, resolveOne, type Stored } from './setupitems.ts';
+import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, loginsState, openItems, phoneItemFor, phoneState, resolve, resolveOne, type Stored } from './setupitems.ts';
 
 const empty: Stored = { skipped: {}, done: {} };
+
+test('the phone item: not applicable only with neither the phone listener nor the Taskdesk network', () => {
+  assert.deepEqual(phoneState({ listener: false, mesh: false, phones: [], seen: false }), { ok: false, na: 'The phone listener is not set up here' });
+  // A server on the Taskdesk network: phones join and pair through its node, no Tailscale listener needed.
+  assert.deepEqual(phoneState({ listener: false, mesh: true, phones: [], seen: false }), { ok: false });
+  assert.deepEqual(phoneState({ listener: false, mesh: true, phones: ['Pixel'], seen: false }), { ok: true, detail: 'Pixel' });
+  assert.deepEqual(phoneState({ listener: false, mesh: true, phones: [], seen: true }), { ok: true, detail: 'Phone paired' });
+  assert.deepEqual(phoneState({ listener: true, mesh: false, phones: ['', ''], seen: false }), { ok: true, detail: '2 phones' });
+  assert.equal(resolveOne('iphone', phoneState({ listener: false, mesh: true, phones: [], seen: false }), empty).state, 'todo');
+});
+
+test('the phone item on a server only on the Taskdesk network opens Settings › Places (its phone join code), not the QR code', () => {
+  const server = itemsFor('server');
+  const phone = (l: typeof server) => l.find((i) => i.id === 'iphone')!;
+  const mesh = phone(phoneItemFor(server, { listener: false, mesh: true }));
+  assert.equal(mesh.manual.open, 'places');
+  assert.equal(mesh.manual.label, 'Show phone join code');
+  assert.ok(mesh.manual.steps.some((s) => s.includes('Taskdesk network')));
+  assert.ok(!mesh.manual.steps.some((s) => s.includes('QR code')), 'no QR code step: it needs a Tailscale address');
+  // With the Tailscale listener (also next to the network) or without the network: unchanged.
+  assert.equal(phone(phoneItemFor(server, { listener: true, mesh: true })).manual.open, 'phone');
+  assert.equal(phone(phoneItemFor(server, { listener: true, mesh: false })).manual.open, 'phone');
+  assert.equal(phoneItemFor(server, { listener: false, mesh: false }), server);
+});
+
+test('the passwords item names the password manager really connected', () => {
+  assert.deepEqual(loginsState([]), { ok: false });
+  assert.equal(loginsState([{ manager: 'taskdesk' }]).detail, 'Taskdesk vault set up');
+  assert.equal(loginsState([{ manager: 'taskdesk' }, { manager: 'taskdesk' }]).detail, 'Taskdesk vaults set up');
+  assert.equal(loginsState([{}]).detail, '1Password connected');
+  assert.equal(loginsState([{ manager: 'bitwarden' }]).detail, 'Bitwarden connected');
+  assert.equal(loginsState([{ manager: 'keepassxc' }]).detail, 'KeePassXC connected');
+  assert.equal(loginsState([{ manager: 'taskdesk' }, {}]).detail, 'Several password managers connected');
+});
 
 test('items only show where they can exist', () => {
   const mac = itemsFor('mac').map((i) => i.id);
@@ -60,7 +94,7 @@ test('the order on a local install: model, GitHub, then the server offer (securi
 
 test('on a server: model, GitHub, its security, passwords and the phone first, then the rest in the list order', () => {
   assert.deepEqual(itemsFor('server').map((i) => i.id), ['model', 'github', 'security', 'logins', 'iphone', 'place', 'desktop', 'folders', 'import', 'connectors', 'mail', 'mac', 'whatsapp', 'notify']);
-  assert.deepEqual(itemsFor('mac').slice(0, 4).map((i) => i.id), ['model', 'github', 'place', 'desktop']);
+  assert.deepEqual(itemsFor('mac').slice(0, 4).map((i) => i.id), ['model', 'place', 'github', 'mail'], 'a computer: the order of the setup session');
   assert.ok(SETUP_ITEMS.filter((i) => i.recommended).every((i) => i.optional));
 });
 
@@ -98,9 +132,12 @@ test('setup prompt: one item per card, then more accounts', async () => {
     assert.doesNotMatch(p, /Which of these should I set up now/);
     assert.match(p, /"action": "decline"/);
     assert.match(p, /No, I don't need it/);
-    assert.match(p, /more model accounts/);
+    assert.match(p, /More model accounts\*\* \(not on the checklist\)/);
     assert.match(p, /recommend Claude Code/);
-    assert.match(p, /Wait for their reply before proposing settings/);
+    // Setup first: the question what to work on comes only at the end, as the done card's first tasks.
+    assert.doesNotMatch(p, /What would you like help with first/);
+    assert.match(p, /Do not ask what Alice wants to work on before the setup is through/);
+    assert.ok(p.indexOf('## Step 4: ready, what first?') > p.indexOf('## Step 2: one item'), 'the goal question comes after the items');
     // report_done takes at most 6 next steps: the open items go into one step, not one each.
     assert.match(p, /at most 6 in all/);
     assert.doesNotMatch(p, /one "Set up <item> later" for each item/);
@@ -124,11 +161,55 @@ test('a local install offers a server of its own (recommended, not required); a 
   assert.equal(local.title, 'Your own server');
   assert.ok(local.optional && local.recommended);
   assert.ok(!('server' in local));
-  // The walkthrough: Create my server first, the setup token and docs/deploy.md as the fallback, what moves over, the join.
-  for (const w of ['Create my server', 'Make a setup token', 'docs/deploy.md', 'Hetzner', 'Hostinger', 'private sessions', 'Join', 'No, keep this computer']) assert.ok(local.agent.how.includes(w), w);
+  // The walkthrough: the setup token and docs/deploy.md, what moves over, the join.
+  for (const w of ['Make a setup token', 'docs/deploy.md', 'Hetzner', 'Hostinger', 'private sessions', 'Join', 'No, keep this computer']) assert.ok(local.agent.how.includes(w), w);
   const server = itemsFor('server').find((i) => i.id === 'place')!;
   assert.equal(server.title, 'Where agents run');
   assert.ok(server.optional && !server.recommended);
   assert.match(server.agent.how, /nothing to do/);
   assert.ok(!('server' in server));
+});
+
+test('connecting a computer: the desktop app and a join, never git clone + install.sh; the agent reads GET /api/mac first', async () => {
+  const { setupAgentPrompt } = await import('./setupPrompt.ts');
+  for (const id of ['mac', 'desktop'] as const) {
+    const item = itemsFor('server').find((i) => i.id === id)!;
+    const text = [item.about, ...item.manual.steps, item.agent.how, item.agent.you].join('\n');
+    // Only the warning against it may name a checkout install.
+    const rest = text.replace(/never offer git clone[^)]*\)/gi, '');
+    assert.ok(!/git clone|install\.sh|TASKDESK_JOIN/.test(rest), `${id} names no checkout install`);
+    for (const file of ['Taskdesk-arm64.dmg', 'Taskdesk-x64.dmg', 'TaskdeskSetup.exe', 'Taskdesk-x86_64.AppImage']) assert.ok(text.includes(file), `${id}: ${file}`);
+  }
+  const mac = itemsFor('server').find((i) => i.id === 'mac')!;
+  assert.match(mac.agent.how, /^First read `GET \/api\/mac`/);
+  assert.match(mac.agent.how, /pending/);
+  assert.ok(!/trust it/i.test(mac.agent.you), 'no extra OK for a computer that joined');
+  const prompt = setupAgentPrompt({ platform: 'server', items: [mac] });
+  assert.match(prompt, /read `GET \/api\/mac` before any card about/);
+  assert.ok(!setupAgentPrompt({ platform: 'mac', items: [] }).includes('GET /api/mac'), 'a computer of its own has no such rule');
+});
+
+test('setup session: own server first on a computer, GitHub only for software development, notifications later', async () => {
+  const { sessionItems } = await import('./setupitems.ts');
+  const ids = (l: { id: string }[]) => l.map((i) => i.id);
+  const mac = itemsFor('mac');
+  const everyday = sessionItems(mac, { platform: 'mac', developer: false });
+  assert.deepEqual(ids(everyday.ask).slice(0, 6), ['place', 'mail', 'chrome', 'iphone', 'whatsapp', 'dictation']);
+  assert.deepEqual(ids(everyday.later), ['github', 'notify']);
+  const dev = sessionItems(mac, { platform: 'mac', developer: true });
+  assert.deepEqual(ids(dev.ask).slice(0, 3), ['place', 'github', 'mail']);
+  assert.deepEqual(ids(dev.later), ['notify']);
+  // Not answered yet: GitHub is still asked.
+  assert.ok(ids(sessionItems(mac, { platform: 'mac' }).ask).includes('github'));
+  // A server keeps its own order (model, GitHub, security, passwords, phone first).
+  const server = sessionItems(itemsFor('server'), { platform: 'server', developer: true });
+  assert.deepEqual(ids(server.ask).slice(0, 5), ['model', 'github', 'security', 'logins', 'iphone']);
+  const { setupAgentPrompt } = await import('./setupPrompt.ts');
+  const p = setupAgentPrompt({ platform: 'mac', items: everyday.ask, later: everyday.later, name: 'Alice' });
+  // The done card names the later items from the live checklist only, never from a list fixed at the start.
+  assert.match(p, /Set up the rest later" step\. For it, call `GET \/api\/setup-items` right before report_done/);
+  assert.match(p, /like GitHub and Notifications/);
+  assert.match(p, /Never name an item from this message or from memory/);
+  assert.match(p, /started on this computer only/);
+  assert.doesNotMatch(setupAgentPrompt({ platform: 'server', items: server.ask, name: 'Alice' }), /started on this computer only/);
 });

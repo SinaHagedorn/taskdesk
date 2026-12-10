@@ -65,7 +65,7 @@ It checks the tools above, builds the UI, starts the background service (launchd
 
 Check: `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/setup` returns JSON. `claude`, `chrome` and `walkthrough` are `true` and `login` is not `null`.
 
-**With a Taskdesk server** (recommended; set one up with File › Set Up a New Server… in the app, [docs/deploy.md](docs/deploy.md)): the Mac joins it with the server's join link (`taskdesk://join?…`, the end of its setup, Settings › Taskdesk network or `sudo taskdesk-join` on the server). Run the install with it, `TASKDESK_JOIN='taskdesk://join?…' ./scripts/install.sh` (the app opens the link and asks once, naming the server), or paste it later: the welcome tour's "Join your server" (J) or File › Change Server…. No SSH login, host name or Tailscale address is needed. The local service stays for private sessions.
+**With a Taskdesk server** (recommended; set one up with File › Set Up a New Server… in the app, [docs/deploy.md](docs/deploy.md)): the Mac joins it with the server's join link (`taskdesk://join?…`, the end of its setup, Settings › Taskdesk network or `sudo taskdesk-join` on the server). For a person who only uses Taskdesk this whole section is not needed: the downloaded desktop app (README, the Mac's .dmg) carries Taskdesk, joins with the link on its first page or File › Change Server…, and that join connects the Mac to the server as theirs (no OK on top). With this checkout: run the install with it, `TASKDESK_JOIN='taskdesk://join?…' ./scripts/install.sh` (the app opens the link and asks once, naming the server), or paste it later: the welcome tour's first screen (Self-hosted › "I already have a Taskdesk server", or paste the link anywhere in the tour) or File › Change Server…. No SSH login, host name or Tailscale address is needed. The local service stays for private sessions.
 
 ## 3. taskdesk: accounts and connectors (recommended)
 
@@ -192,7 +192,7 @@ version in the background and starts it the next time the app starts (it starts 
 ⌘K "Update Taskdesk", Settings › General) gets it at once and restarts into it. A release is made by CI whenever the
 app changes on master (`.github/workflows/desktop-release.yml`, releases `desktop-v<version>`; `electron/updater.cjs`).
 
-The app starts at sign-in, links open in Chrome (else the default browser), and the menu keys use Ctrl instead of ⌘. Mac only: private sessions, the
+The app starts at sign-in, links and sign-ins open in your default browser, and the menu keys use Ctrl instead of ⌘. Mac only: private sessions, the
 claude.ai sign-in copy for the preview, and fn dictation (Ctrl+Alt+D works; for another app the text is left on the
 clipboard).
 
@@ -296,7 +296,7 @@ be writable by you. A .deb or .rpm updates with the system: `sudo apt update && 
 version is out (a notification; File › Download Taskdesk … and ⇧U open the release page).
 
 Everything else is as on Windows (6b2): it starts at sign-in (turn it off in your desktop's startup settings; Taskdesk
-keeps it off), links open in Chrome or Chromium (else the default browser), and "Run on your
+keeps it off), links and sign-ins open in your default browser, and "Run on your
 computer" (⇧D on the server) works through the app.
 
 **Build it yourself** on Linux with Node 22.18+, pnpm, `squashfs-tools` and `dpkg-deb` (`rpm` for the .rpm):
@@ -324,8 +324,23 @@ Instead of a checkout and `./scripts/install.sh` (sections 1–2), the Mac can t
 [Intel](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x64.dmg). Open it and drag Taskdesk into Applications (the app offers to move itself there when started from elsewhere).
 It carries the service and its own Node.js: on the first start it sets up the launchd job `dev.taskdesk.service`
 (macOS only: launchd keeps the service running when the app is closed; data in `~/.taskdesk`, log
-`~/.taskdesk/service.log`) and opens the welcome tour, which installs Claude Code when it is missing. It never touches
-a service `install.sh` set up: that one stays and the app shows it. The app updates itself from the releases
+`~/.taskdesk/service.log`) and opens the welcome tour, which asks where agents run and installs what Taskdesk needs when it is missing: Claude Code,
+the GitHub CLI and Cua Driver (`server/installer.ts`, no admin rights or Homebrew). Dictation is not part of it
+(whisper.cpp, llama.cpp and their models; the setup session sets it up, or a checkout's `install.sh`). It never touches
+a service `install.sh` set up: that one stays and the app shows it. With a server set (File › Change Server…), the
+app still starts this service at every start, in the background and without a window: it is the Mac's link to the
+server ("Connect your computer", `server/macagent.ts`) and the private side (⌥⌘P only opens its window). The app also
+keeps Cua Driver on the Mac (`electron/cuadriver.cjs`, with or without a server). It installs a missing one only after
+the person's yes to computer use (the welcome tour, or Settings › Features › Computer use; the tour's install on this
+app goes through the app too, `~/.taskdesk/cua-install-request.json`, so two installers never run at once) and then
+adds its connector; an installed one it keeps current without asking: a minute after it starts and then once
+a day, the newest stable release out for 3 days, its universal tarball checked against the release's `SHA256SUMS` and
+GitHub's digests, and its `CuaDriver.app` used only when `codesign` says it is Cua AI, Inc.'s (Developer ID, their
+signing team); it goes to `/Applications/CuaDriver.app` with `~/.local/bin/cua-driver` pointing into it (macOS keeps the
+two permissions for that app across updates; no script of trycua runs). No admin prompt: an admin account (the
+first account of a Mac) may write `/Applications`; a standard account may not, and then nothing is installed (the log
+says so). An app there that is not Cua AI's release, or that belongs to another account, is left alone, and so is a `~/.local/bin/cua-driver` of the person's own. A service on this Mac that is not the app's (a checkout's `install.sh`, one run by hand) keeps Cua Driver with `scripts/cua-maintain.sh` instead. `TASKDESK_CUA=0` turns it off,
+`TASKDESK_CUA_UPDATE=0` only the updates. The app updates itself from the releases
 (Squirrel.Mac, `RELEASES-darwin-<arch>.json`), and the service with it: `scripts/update-mac.sh` is not used there. Codex is not in
 this app (its CLI alone is about 400 MB); a checkout install has it.
 
@@ -353,7 +368,7 @@ Warning: with the lid closed the Mac keeps running, also in a bag. Turn it off w
 open ~/Applications/Taskdesk.app
 ```
 
-The welcome tour starts on the first open: it asks for the person's name (agents use it), how they use Taskdesk (everyday work or software development; this sets the Developer switch in Settings › Features), connects a model account (the one step that cannot be skipped), asks for the Mac permissions ("Allow Taskdesk on this computer") and makes them press each main key once. Then the app opens the setup task with its checklist (⇧S). **Person:** go through it (about 3 minutes). 
+The welcome tour starts on the first open: it asks for the person's name (agents use it), how they use Taskdesk (everyday work or software development; this sets the Developer switch in Settings › Features), connects a model account (the one step that cannot be skipped), asks for the Mac permissions ("Allow Taskdesk on this computer"). Then the app opens the setup task with its checklist (⇧S). **Person:** go through it (about 3 minutes). 
 
 Check: the tour's agent connection screen says "Your agents can think." Then start one small task (for example "Tell me which git repos are in ~/Source") and see that it ends with a done card.
 
@@ -381,7 +396,7 @@ What is different in server mode:
 - **Restart without lost work:** a stop or restart of `taskdesk.service` lets each working agent finish its current tool call first (a build or a test it started ends and its result is saved in the session), then ends the session; after the start the task goes on by itself. The wait is at most `TASKDESK_DRAIN_SECONDS` (30, in `/etc/taskdesk/env`); a tool call still running then is cut off as before. The web UI keeps answering meanwhile; messages sent then wait for the start. Multiplayer task units are not bound to the service (`taskdesk-as` starts them without `BindsTo=`): the service ends them itself, and one left from a crash on its next start.
 - What works where, feature by feature: [docs/server-parity.md](docs/server-parity.md).
 - **Network:** the service listens on `127.0.0.1:5270` and on the unix sockets `/run/taskdesk/http.sock` (for `tailscale serve`) and `/run/taskdesk/admin.sock` (for scripts on the server), both 0600 and owned by `taskdesk`. `tailscale serve` puts the first one on the tailnet over HTTPS; its name goes into `TASKDESK_PUBLIC_HOSTS` (comma list) so the Host, media and WebSocket checks accept it. Any other Host gets 403.
-- **Desktop app on the server:** the desktop app joins with the server's join link (Windows, Linux: the first page; Mac: `TASKDESK_JOIN='taskdesk://join?…' ./scripts/install.sh`, the welcome tour's "Join your server" or File › Change Server…). Only for a server in your tailnet (no Taskdesk network): run `TASKDESK_URL=https://<machine>.<tailnet>.ts.net ./scripts/install.sh` on the Mac. The app then opens that server instead of the local service and remembers the address in `~/Library/Application Support/Taskdesk/server.json` across updates. Use `TASKDESK_URL=http://127.0.0.1:5270 ./scripts/install.sh` to switch back. `TASKDESK_URL=… pnpm app` overrides the saved address for one development run.
+- **Desktop app on the server:** the desktop app (the downloads in the README, Mac, Windows and Linux) joins with the server's join link on its first page or File › Change Server… (a Mac also: the welcome tour's first screen, Self-hosted › "I already have a Taskdesk server"; a Mac checkout: `TASKDESK_JOIN='taskdesk://join?…' ./scripts/install.sh`). A join with the person's own link (also the first one, from the setup page or `sudo taskdesk-join`) pairs that computer's channel at once, no OK in Your computer. Only for a server in your tailnet (no Taskdesk network): run `TASKDESK_URL=https://<machine>.<tailnet>.ts.net ./scripts/install.sh` on the Mac. The app then opens that server instead of the local service and remembers the address in `~/Library/Application Support/Taskdesk/server.json` across updates. Use `TASKDESK_URL=http://127.0.0.1:5270 ./scripts/install.sh` to switch back. `TASKDESK_URL=… pnpm app` overrides the saved address for one development run.
 
 ### What the server needs
 
@@ -523,6 +538,19 @@ Where the server browser appears to be on the internet (the routing is in "Serve
 It backs up `/srv/taskdesk/data`, `/etc/taskdesk` and `/home` (`BACKUP_PATHS`), without caches, `node_modules` and worktrees, and keeps `BACKUP_KEEP` (7 daily, 4 weekly, 6 monthly; pruned on Sundays). The backup holds every token and key of the server.
 
 Restore on a new server: `sudo ./scripts/install-server.sh` (and `TASKDESK_MULTIPLAYER=1` plus add-person.sh with the same ids, when it had several people), copy `backup.env` and `restic.pass` to `/etc/taskdesk/`, `sudo systemctl stop taskdesk`, `sudo taskdesk-backup restore latest /` (or `sudo taskdesk-backup restore latest / --include /srv/taskdesk/data` for one folder), then `sudo ./scripts/install-server.sh` again and `doctor-server.sh`.
+
+### Local speech to text on an existing server
+
+`install-server.sh` builds whisper.cpp and its model on every install and update, but skips it with `WITH_DICTATION=0`, under 2 GB free disk or when the build fails, and `TASKDESK_DICTATION=0` in `/etc/taskdesk/env` turns it off. To turn it on later without a root shell (sudo does not work in agent sessions or the embedded terminal): Settings › Behavior › Speech to text on this server › **Install** (admins; an agent that asks puts a card up for an admin's click). The service leaves the word `install` in `/srv/taskdesk/data/dictation/request`; `taskdesk-dictation.path` starts `taskdesk-dictation.service`, which runs `scripts/server/dictation.sh --from-request` as root from the deploy checkout: it builds the pinned whisper.cpp, downloads the model (both checked by SHA-256), sets `TASKDESK_DICTATION=1` and restarts Taskdesk only when it was `0` (working tasks resume). The state shows in the same row (`GET /api/server-dictation`, `/var/lib/taskdesk-dictation/status.json`); the mic shows without a reload when it is done.
+
+By hand over SSH, the same steps:
+
+```bash
+sudo /opt/taskdesk-deploy/scripts/server/dictation.sh install   # build, download, TASKDESK_DICTATION=1, restart if it was off
+cat /var/lib/taskdesk-dictation/status.json                      # state: done
+```
+
+A server from before this has the units after its next update (`sudo /opt/taskdesk-deploy/scripts/update-server.sh`, or Update now in the app).
 
 ### More keys in /etc/taskdesk/env (optional)
 

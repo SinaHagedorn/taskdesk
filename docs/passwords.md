@@ -20,18 +20,20 @@ vault's token (`tdv_…`). The level decides where that token is:
 | Level | Where the key is | Agents |
 | --- | --- | --- |
 | Fills at once (`free`) | the service-only store (`tokenstore.ts`), like a free 1Password vault | fill at once |
-| Asks you (`approval`) | only sealed to the phone (and the paired Mac) for `release`, like an on-request vault | after Face ID / Touch ID, for that task and site |
-| Never for agents (`never`) | only sealed to the phone for `keep` | never; agents can still save new logins into it |
+| Asks you (`approval`) | only sealed to the person's devices (phone, computer) for `release`, like an on-request vault | after Face ID / Touch ID, for that task and site |
+| Never for agents (`never`) | only sealed to the person's devices for `keep` | never; agents can still save new logins into it |
 
-The phone also gets a `keep` copy of every vault's key (`StoredVault.keep`), so the phone app can read all of its
-person's vaults itself.
+Each device also gets a `keep` copy of every vault's key (`StoredVault.keep` for the phone, `keepMac` for the
+computer), so it can read all of its person's vaults itself. A vault that asks or never fills needs at least one
+device: the phone app, or this computer set up in Settings › Passwords › Your devices. Linking the two gives each the
+other's vaults (docs/logins.md "Devices").
 
 Free and approval vaults are website-login vaults of `sitelogins.ts` with manager `taskdesk` (`pwmanagers.ts`).
 Because the token is just a token there, `login_fill`, `login_otp`, `login_list`, `card_fill` and both approvals (Face
 ID on the phone, Touch ID on the Mac) work for them unchanged. An approval hands the server the vault's key for the
 seconds it reads the approved items, exactly like an on-request 1Password vault.
 
-Moving up (free → approval → never) works on the server: it seals the key to the phone and forgets its own copy.
+Moving up (free → approval → never) works on the server: it seals the key to the person's devices and forgets its own copy.
 Moving down needs the key, which only the phone holds: the phone app opens its `keep` copy after the person's
 approval and hands it over for that one change (`setLevel` with the token, see "On the phone"). A free vault can be shown and edited in the web app; protected vaults show titles and
 websites only, and their secret fields can be replaced but not read there.

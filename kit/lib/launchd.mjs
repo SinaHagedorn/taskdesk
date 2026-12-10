@@ -11,11 +11,13 @@ const esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
 export const envXml = env =>
   `<key>EnvironmentVariables</key><dict>${Object.entries(env).map(([k, v]) => `<key>${esc(k)}</key><string>${esc(v)}</string>`).join('')}</dict>`
 
+// AssociatedBundleIdentifiers: macOS names these node jobs Taskdesk in Login Items (not "Node.js Foundation").
 const plistXml = (label, args, extra, log) => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>${label}</string>
   <key>ProgramArguments</key><array>${[NODE, BIN, ...args].map(a => `<string>${esc(a)}</string>`).join('')}</array>
+  <key>AssociatedBundleIdentifiers</key><array><string>dev.taskdesk.app</string></array>
   ${extra}
   <key>RunAtLoad</key><true/>
   <key>StandardOutPath</key><string>${esc(log)}</string>

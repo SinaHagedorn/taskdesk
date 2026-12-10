@@ -1,0 +1,43 @@
+/* The add-provider wizard (web/ProviderWizard.tsx): a step list under the title, a search over a grid of provider
+   cards, one field per setting, and the sign-in step with its status line. Shared parts (Card, Chip, Segmented,
+   Badge, Notice) and tokens only. */
+.wiz { width: min(760px, calc(100vw - 32px)); gap: var(--space-3); }
+.wiz-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.wiz-head h2 { margin: 0; }
+.wiz-steps { display: flex; gap: var(--space-3); margin: 0 0 0 auto; padding: 0; list-style: none; font-size: var(--fs-xs); color: var(--ink-faint); }
+.wiz-steps li { display: flex; align-items: center; gap: 5px; }
+.wiz-steps li.on { color: var(--ink); font-weight: 500; }
+.wiz-steps li.done { color: var(--ink-muted); }
+.wiz-n { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-full); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-xs); }
+.wiz-steps li.on .wiz-n { background: var(--action); color: var(--on-action); box-shadow: none; }
+.wiz-loading { display: flex; align-items: center; gap: var(--space-2); color: var(--ink-muted); font-size: var(--fs-sm); padding: var(--space-4) 0; }
+.wiz-search { height: var(--control-h); border: 0; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); padding: 0 10px; font: inherit; font-size: var(--fs-sm); color: var(--ink); outline: none; }
+.wiz-search:focus { box-shadow: 0 0 0 1.5px var(--action); }
+.wiz-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-2); max-height: 52vh; overflow-y: auto; padding: 2px; }
+.wiz-card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 10px; text-align: left; font-size: var(--fs-sm); }
+.wiz-card-top { display: flex; align-items: center; gap: var(--space-2); }
+.wiz-card-name { flex: 1; min-width: 0; font-weight: 500; }
+.wiz-card-hint { color: var(--ink-muted); font-size: var(--fs-xs); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.wiz-card-badges { display: flex; gap: 4px; }
+.wiz-more { align-self: flex-start; }
+.wiz-body { display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; }
+.wiz-entry { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.wiz-entry-name { font-weight: 500; }
+.wiz-entry-hint { flex-basis: 100%; color: var(--ink-muted); font-size: var(--fs-xs); }
+.wiz-status { color: var(--ink-muted); font-size: var(--fs-xs); min-width: 0; overflow-wrap: anywhere; }
+.wiz-field { display: flex; flex-direction: column; gap: 4px; }
+.wiz-label { font-size: var(--fs-xs); color: var(--ink-muted); }
+.wiz-hint { color: var(--ink-faint); font-size: var(--fs-xs); }
+.wiz-methods { align-self: flex-start; flex-wrap: wrap; }
+.wiz-methods kbd { margin-left: 6px; }
+.wiz-install { display: flex; flex-direction: column; gap: var(--space-2); }
+.wiz-copy { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 5px 4px 12px; background: var(--surface-hover); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.wiz-copy code { flex: 1 1 auto; min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.wiz-link { font-size: var(--fs-xs); align-self: flex-start; color: var(--ink-muted); }
+@media (max-width: 640px) {
+  .wiz-steps { margin-left: 0; flex-basis: 100%; gap: var(--space-2); }
+  .wiz-grid { grid-template-columns: 1fr; max-height: 48vh; }
+  .wiz .dialog-bar { flex-wrap: wrap; }
+}
+.wiz .dialog-bar a { text-decoration: none; }
+.wiz-host { color: var(--ink-faint); }

@@ -479,8 +479,10 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
   for (const d of devices) {
     const alert: Record<string, string> = { title: prio ? `⚡ ${title}` : title, body };
     if (card?.kind === 'ask' && card.answerLabel) alert.subtitle = inLang(task.owner ?? null, `Recommended: ${card.answerLabel}`);
+    // content-available: the push also wakes the app in the background, so it loads the newest list before it opens
+    // (ios Push.swift AppDelegate). The push relay builds its own aps and leaves it out.
     const payload = {
-      aps: { alert, sound: 'default', badge: badgeFor(d.person), 'thread-id': task.id, category: categoryOf(card), ...(prio ? { 'interruption-level': 'time-sensitive' } : {}) },
+      aps: { alert, sound: 'default', badge: badgeFor(d.person), 'content-available': 1, 'thread-id': task.id, category: categoryOf(card), ...(prio ? { 'interruption-level': 'time-sensitive' } : {}) },
       taskId: task.id,
       ...(prio ? { priority: true } : {}),
       ...(card?.kind === 'ask' ? { askId: card.askId, ...(card.answer ? { answer: card.answer } : {}) } : {}),

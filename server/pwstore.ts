@@ -9,16 +9,21 @@
 // (`tdv_…`, pwmanagers.ts) and is kept by the vault's level:
 //
 //   free      the token is in the service-only store (tokenstore.ts), like a free 1Password vault: agents fill at once.
-//   approval  the token is only sealed to the person's phone (and paired Mac) for "release", like an on-request vault:
-//             every use needs Face ID / Touch ID, and the server holds it only for the seconds of an approval.
-//   never     the token is only sealed to the phone for "keep": agents can never use it; only the person's own
+//   approval  the token is only sealed to the person's devices (the phone, the computer, or both) for "release", like
+//             an on-request vault: every use needs Face ID / Touch ID, and the server holds it only for the seconds
+//             of an approval.
+//   never     the token is only sealed to the devices for "keep": agents can never use it; only the person's own
 //             devices read it.
+//
+// Each device is a key holder of its own: a phone alone, a computer alone (Settings › Passwords › This computer), or
+// both. Linking them (the pairing) gives each device the other's vaults: the phone seals its copies to the computer
+// (setMacKey + `setKeepMac`), the computer seals its copies to the phone (`macShareNeeds` + `setKeepPhone`).
 //
 // Free and approval vaults are website-login vaults of sitelogins.ts (manager "taskdesk"), so login_fill,
 // login_otp, login_list, card_fill and every approval work for them exactly as for the other managers; a never vault
 // is not one. The phone also gets a "keep" copy of every vault's token, so its own app can read all of them.
 //
-// Moving down (approval → free, never → anything) needs the token, so only the phone can do it; moving up and every
+// Moving down (approval → free, never → anything) needs the token, so only a device can do it; moving up and every
 // write work here. Item titles, websites, folders and a card's last 4 digits are stored in the clear (the server
 // needs them to match a site and to list them); everything else is sealed.
 import fs from 'node:fs';
@@ -28,7 +33,7 @@ import { DATA_DIR } from './store.ts';
 import { type Sealed, aadFor, isSealed, open, seal } from './sealed.ts';
 import { type Manager, decodeToken, encodeToken, managerFor } from './pwmanagers.ts';
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, hostOf, parseTotp, slugOf, totpCode, totpLeft } from './onepass.ts';
-import { byName, macKeyOf, phoneKeyOf, putVault, removeVault as removeLoginVault, renameVault as renameLoginVault, setIndex, tokenHashOf, vaultsOf as loginVaultsOf } from './sitelogins.ts';
+import { byName, macKeyOf, phoneKeyOf, putVault, setPhoneRelease, removeVault as removeLoginVault, renameVault as renameLoginVault, setIndex, tokenHashOf, vaultsOf as loginVaultsOf } from './sitelogins.ts';
 import { readLoginToken as readVaultToken } from './tokenstore.ts';
 import type { ImportedItem } from './pwimport.ts';
 
@@ -75,6 +80,9 @@ export type StoredVault = {
   createdAt: number;
   /** The token sealed to the phone for "keep" (the phone's own reading; never handed back to the server). */
   keep?: Sealed;
+  /** The same, sealed to the computer's logins key (sitelogins.ts MacKey): the computer's own reading, and what it
+   *  seals to a newly linked phone. */
+  keepMac?: Sealed;
   from?: SyncFrom;
   items: StoredItem[];
 };
@@ -82,6 +90,87 @@ export type StoredVault = {
 const ID = /^[a-z0-9]{26}$/;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const MAX_ITEMS = 20_000;
+
+// ---------- devices ----------
+
+const NO_DEVICE = 'A vault that needs your approval opens on your devices: set up the phone app (Settings › Protected › Website logins) or this computer (Settings › Passwords › This computer) first.';
+/** The computer's logins key, once it is set up (by itself or added by the phone). */
+const computerKey = (person: string) => {
+  const m = macKeyOf(person);
+  return m?.at ? m : undefined;
+};
+/** Whether the person has a device that can hold a vault's key (the phone, the computer). */
+export const hasDevice = (person: string) => !!phoneKeyOf(person) || !!computerKey(person);
+/** The computer's keep copy, only while it is sealed to the computer key the server has now. */
+const keepMacOf = (person: string, v: StoredVault): Sealed | undefined => {
+  const m = computerKey(person);
+  return m && v.keepMac && isSealed(v.keepMac, m.publicKey) ? v.keepMac : undefined;
+};
+const keepPhoneOf = (person: string, v: StoredVault): Sealed | undefined => {
+  const p = phoneKeyOf(person);
+  return p && v.keep && isSealed(v.keep, p.publicKey) ? v.keep : undefined;
+};
+
+/** For linking, on the phone's side: the phone's keep copies of the vaults the computer has none of (the phone opens
+ *  them with Face ID and seals them to the computer key itself, then sends them with `setKeepMac`). */
+export function macKeepNeeds(person: string): Record<string, Sealed> {
+  const out: Record<string, Sealed> = {};
+  if (!computerKey(person)) return out;
+  for (const v of storedVaults(person)) {
+    const k = keepPhoneOf(person, v);
+    if (k && !keepMacOf(person, v)) out[v.slug] = k;
+  }
+  return out;
+}
+
+/** The phone sealed its copies to the computer key (linking): each must be sealed to that key for "keep". */
+export function setKeepMac(person: string, given: unknown): number {
+  const m = computerKey(person);
+  if (!m || !given || typeof given !== 'object') return 0;
+  let n = 0;
+  for (const [slug, box] of Object.entries(given as Record<string, unknown>)) {
+    const v = SLUG.test(slug) ? read(person, slug) : null;
+    if (!v) continue;
+    if (!isSealed(box, m.publicKey)) throw new Error(`The copy of ${v.name} is not sealed to the computer key.`);
+    v.keepMac = box as Sealed;
+    write(person, v);
+    n++;
+  }
+  return n;
+}
+
+/** For linking, on the computer's side: the vaults the phone has no copy of, with the computer's keep copy (the
+ *  computer opens them with Touch ID and seals them to the phone key it trusts, then they come back to `setKeepPhone`).
+ *  Only when a phone key is there. */
+export function macShareNeeds(person: string): { slug: string; name: string; level: Level; keepMac: Sealed }[] {
+  if (!phoneKeyOf(person)) return [];
+  return storedVaults(person).flatMap((v) => {
+    const k = keepMacOf(person, v);
+    return k && !keepPhoneOf(person, v) ? [{ slug: v.slug, name: v.name, level: v.level, keepMac: k }] : [];
+  });
+}
+
+/** The computer sealed its copies to the phone key (linking): the keep copy, and for an approval vault the release
+ *  copy the phone approves with. */
+export function setKeepPhone(person: string, given: unknown): number {
+  const p = phoneKeyOf(person);
+  if (!p || !given || typeof given !== 'object') return 0;
+  let n = 0;
+  for (const [slug, raw] of Object.entries(given as Record<string, unknown>)) {
+    const v = SLUG.test(slug) ? read(person, slug) : null;
+    const b = raw as { keep?: unknown; release?: unknown } | null;
+    if (!v || !b) continue;
+    if (!isSealed(b.keep, p.publicKey)) throw new Error(`The copy of ${v.name} is not sealed to the phone key.`);
+    v.keep = b.keep as Sealed;
+    write(person, v);
+    if (v.level === 'approval' && b.release !== undefined && b.release !== null) {
+      if (!isSealed(b.release, p.publicKey)) throw new Error(`The approval copy of ${v.name} is not sealed to the phone key.`);
+      setPhoneRelease(person, v.slug, b.release as Sealed);
+    }
+    n++;
+  }
+  return n;
+}
 
 // ---------- files ----------
 
@@ -408,7 +497,7 @@ export function itemCode(person: string, slug: unknown, id: unknown, now = Date.
 /** The private key of a vault: from the token given, else (free vaults) the service-only store. */
 function privOf(person: string, v: StoredVault, token?: string): Buffer {
   const t = token ?? (v.level === 'free' ? readVaultToken(person, v.slug) : null);
-  if (!t) throw new Error(v.level === 'free' ? 'The key of this vault is missing on the server.' : `${v.name} only opens on your phone (Face ID).`);
+  if (!t) throw new Error(v.level === 'free' ? 'The key of this vault is missing on the server.' : `${v.name} only opens on your phone or computer (Face ID / Touch ID).`);
   const k = keyOfToken(t);
   if (k.person !== person || k.vault.slug !== v.slug) throw new Error('This key belongs to another vault.');
   return k.priv;
@@ -444,7 +533,7 @@ export function createVault(person: string, input: { name: unknown; level: unkno
   // A renamed vault keeps its slug (renameVault): a new vault with that old name gets the next free one.
   let slug = base;
   for (let i = 2; read(person, slug) || loginVaultsOf(person).some((x) => x.slug === slug); i++) slug = `${base.slice(0, 36)}-${i}`;
-  if (level !== 'free' && !phoneKeyOf(person)) throw new Error('A vault that needs your approval opens on your phone: set up the phone app first (Settings › Protected › Website logins).');
+  if (level !== 'free' && !hasDevice(person)) throw new Error(NO_DEVICE);
   const e = createECDH('prime256v1');
   e.generateKeys();
   const priv = e.getPrivateKey();
@@ -466,7 +555,9 @@ function publish(person: string, v: StoredVault, token: string) {
   // Checked before anything is written.
   if (had && had.manager !== 'taskdesk') throw new Error(`A vault "${had.name}" from another password manager uses the same name; rename one of them.`);
   const phone = phoneKeyOf(person);
+  const mac = computerKey(person);
   v.keep = phone ? seal(phone.publicKey, token, aadFor('keep', person, v.slug)) : undefined;
+  v.keepMac = mac ? seal(mac.publicKey, token, aadFor('keep', person, v.slug)) : undefined;
   write(person, v);
   const tier = v.level === 'free' ? 'free' : v.level === 'approval' ? 'request' : null;
   if (had && had.tier !== tier) removeLoginVault(person, v.slug);
@@ -475,15 +566,14 @@ function publish(person: string, v: StoredVault, token: string) {
   // The slug stays the vault's id after a rename (renameVault): never the slug of its name now.
   if (tier === 'free') putVault(person, { slug: v.slug, name: v.name, account: 'Taskdesk', tier, manager: 'taskdesk', token, index });
   else {
-    const mac = macKeyOf(person);
     putVault(person, {
       slug: v.slug,
       name: v.name,
       account: 'Taskdesk',
       tier,
       manager: 'taskdesk',
-      sealed: seal(phone!.publicKey, token, aadFor('release', person, v.slug)),
-      ...(mac?.at ? { sealedMac: seal(mac.publicKey, token, aadFor('release', person, v.slug)) } : {}),
+      ...(phone ? { sealed: seal(phone.publicKey, token, aadFor('release', person, v.slug)) } : {}),
+      ...(mac ? { sealedMac: seal(mac.publicKey, token, aadFor('release', person, v.slug)) } : {}),
       tokenHash: tokenHashOf(token),
       index,
     });
@@ -520,10 +610,10 @@ export function setLevel(person: string, slug: unknown, level: unknown, token?: 
   if (!LEVELS.includes(level as Level)) throw new Error('level must be "free", "approval" or "never".');
   const to = level as Level;
   if (to === v.level) return v;
-  if (to !== 'free' && !phoneKeyOf(person)) throw new Error('Set up the phone app first: a vault that needs your approval opens there.');
+  if (to !== 'free' && !hasDevice(person)) throw new Error(NO_DEVICE);
   const t = token ?? (v.level === 'free' ? readVaultToken(person, v.slug) : null);
   if (!t) {
-    if (RANK[to] < RANK[v.level]) throw new Error(`Only your phone can make ${v.name} less protected (it holds the key).`);
+    if (RANK[to] < RANK[v.level]) throw new Error(`Only your phone can make ${v.name} less protected (your devices hold the key).`);
     // approval → never: the key is not on the server; dropping the release boxes is all it takes.
     v.level = to;
     write(person, v);
@@ -591,6 +681,7 @@ export function overviewOf(person: string) {
     passkeys: live(v).filter((i) => i.kind === 'passkey').length,
     archived: v.items.length - live(v).length,
     onPhone: !!v.keep,
+    onComputer: !!keepMacOf(person, v),
     from: v.from ?? null,
     createdAt: v.createdAt,
   }));

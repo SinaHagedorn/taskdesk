@@ -7,13 +7,18 @@ import { isServer } from './mode.ts';
 
 const DROP = /^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_AGENT_SDK_|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_AUTOCOMPACT|CLAUDE_PREVIEW|ANTHROPIC_BASE_URL|MCP_|USE_LOCAL_OAUTH|USE_STAGING_OAUTH|AI_AGENT|DISABLE_MICROCOMPACT|DISABLE_AUTOUPDATER|API_TIMEOUT_MS|BAGGAGE|TASKDESK_SECRET_|TASKDESK_ACCOUNT_|TASKDESK_(?:ADMIN_)?SOCKET$)/i;
 
+/** Taskdesk's own tools on this computer (the GitHub CLI the welcome tour installs, installer.ts; the Mac's Touch ID
+ *  helpers): on the PATH of every session, terminal and command through cleanEnv. `TASKDESK_TOOLS` for a test instance. */
+export const TOOLS_DIR = () => process.env.TASKDESK_TOOLS || `${os.homedir()}/.taskdesk/bin`;
+
 export function cleanEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !DROP.test(k)) env[k] = v;
   const home = os.homedir();
   env.PATH = isServer()
     ? [`${home}/.local/bin`, '/usr/local/bin', '/usr/bin', '/bin', env.PATH ?? ''].filter(Boolean).join(':')
-    : [`${home}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin', env.PATH ?? '/usr/bin:/bin'].join(':');
+    : // Taskdesk's own tools (the pinned gh) last: only a fallback when the person has none of their own.
+      [`${home}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin', env.PATH ?? '/usr/bin:/bin', TOOLS_DIR()].join(':');
   return { ...env, ...extra };
 }
 

@@ -57,6 +57,7 @@ test('serviceEnv: the app’s Node and kit first, ~/.local/bin for Claude Code, 
 test('launchdPlist: install.sh’s job, run by the app’s own Node, marked as the app’s', () => {
   const env = L.serviceEnv({ bundle, home: '/Users/alice', version: '1.2.3', platform: 'darwin' });
   const p = L.launchdPlist({ bundle, env, home: '/Users/alice' });
+  assert.match(p, /<key>AssociatedBundleIdentifiers<\/key><array><string>dev.taskdesk.app<\/string><\/array>/, "Login Items name the job Taskdesk, not the node binary's signer");
   assert.match(p, /<key>Label<\/key><string>dev\.taskdesk\.service<\/string>/);
   assert.match(p, /<string>\/Applications\/Taskdesk\.app\/Contents\/Resources\/service\/runtime\/bin\/node<\/string><string>\/Applications\/Taskdesk\.app\/Contents\/Resources\/service\/server\/index\.ts<\/string>/);
   assert.match(p, /<key>TASKDESK_DESKTOP<\/key><string>1\.2\.3<\/string>/);
@@ -116,6 +117,7 @@ test('start on a Mac in /Applications writes the job and loads it again; install
   const fsx = fakeFs();
   const r = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile, spawn: () => assert.fail('no child'), log: () => {}, fs: fsx, fetchOk: async () => false } });
   assert.equal(r.mode, 'launchd');
+  await new Promise((res) => setImmediate(res));
   assert.match(fsx.files['/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist'], /TASKDESK_DESKTOP/);
   assert.deepEqual(calls, ['launchctl bootout gui/501/dev.taskdesk.service', 'launchctl bootstrap gui/501 /Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist', 'launchctl kickstart gui/501/dev.taskdesk.service']);
 
@@ -125,6 +127,21 @@ test('start on a Mac in /Applications writes the job and loads it again; install
   assert.equal(r2.mode, 'install.sh');
   assert.equal(theirs.files['/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist'], '<plist>install.sh</plist>');
   assert.equal(calls2.length, 0);
+});
+
+test('no launchd job while a service someone runs by hand answers on the port; written once it is gone', async () => {
+  const plist = '/Users/alice/Library/LaunchAgents/dev.taskdesk.service.plist';
+  const calls = [];
+  const fsx = fakeFs();
+  let answers = true;
+  const r = L.start({ bundle, url: 'http://127.0.0.1:5270', version: '1.2.3', home: '/Users/alice', platform: 'darwin', appPath: '/Applications/Taskdesk.app', env: {}, uid: 501, deps: { execFile: (cmd, a, cb) => (calls.push(a[0]), cb && cb(null)), spawn: () => assert.fail('no child'), log: () => {}, fs: fsx, fetchOk: async () => answers } });
+  await new Promise((res) => setImmediate(res));
+  assert.equal(fsx.files[plist], undefined);
+  assert.equal(calls.length, 0);
+  answers = false;
+  await r.retry();
+  assert.match(fsx.files[plist], /TASKDESK_DESKTOP/);
+  assert.deepEqual(calls, ['bootout', 'bootstrap', 'kickstart']);
 });
 
 test('start on Linux runs a child, unless a service already answers; stop ends it', async () => {
@@ -225,4 +242,15 @@ test('a launchd load that failed is tried again: by retry() and at the next star
   L.start({ ...args, deps: { execFile: (cmd, a, cb) => (calls3.push(a[0]), cb && cb(null)), spawn: () => assert.fail('no child'), log: () => {}, fs: fakeFs({ [plist]: fs.files[plist] }), fetchOk: async () => false } });
   await tick();
   assert.deepEqual(calls3, ['print']);
+});
+
+test('shouldStart: the app\'s own address always; a Mac with a server too, at app start, without a window (#879)', () => {
+  const srv = 'http://127.0.0.1:5270';
+  assert.equal(L.shouldStart({ bundle, selfService: true, platform: 'linux' }), true);
+  assert.equal(L.shouldStart({ bundle, selfService: true, platform: 'darwin' }), true);
+  assert.equal(L.shouldStart({ bundle, selfService: false, platform: 'darwin', privateUrl: srv }), true, 'the Mac\'s link to the server runs in it');
+  assert.equal(L.shouldStart({ bundle, selfService: false, platform: 'darwin', privateUrl: null }), false, 'no server and not its own address: nothing');
+  assert.equal(L.shouldStart({ bundle, selfService: false, platform: 'darwin', privateUrl: srv, smoke: true }), false, 'the smoke test makes no launchd job');
+  assert.equal(L.shouldStart({ bundle, selfService: false, platform: 'linux', privateUrl: srv }), false, 'Linux: the link runs inside the app');
+  assert.equal(L.shouldStart({ bundle: null, selfService: true, platform: 'darwin' }), false, 'a build without the service');
 });

@@ -63,56 +63,57 @@ enum CareRules {
     struct Label: Equatable, Decodable { var text: String; var tone: String }
     struct Line: Equatable, Decodable { var text: String; var warn: Bool }
 
-    static let reports: [(id: String, label: String, tip: String)] = [
-        ("issue", "Issue", "A GitHub issue for each problem in Taskdesk itself, masked, after a search for the same one (default)"),
-        ("issue+pr", "Issue and fix", "Also a pull request with the fix and a test from a fork or a worktree; never merged by itself"),
-        ("off", "Off", "Nothing leaves by itself; Report a bug still works"),
-    ]
+    static var reports: [(id: String, label: String, tip: String)] { [
+        ("issue", tr("Issue"), tr("A GitHub issue for each problem in Taskdesk itself, masked, after a search for the same one (default)")),
+        ("issue+pr", tr("Issue and fix"), tr("Also a pull request with the fix and a test from a fork or a worktree; never merged by itself")),
+        ("off", tr("Off"), tr("Nothing leaves by itself; Report a bug still works")),
+    ] }
 
     static func kindLabel(_ k: String) -> String {
         switch k {
-        case "run-failed": return "Run failed"
-        case "gate-error": return "Gate failed"
-        case "gate-timeout": return "Gate too slow"
-        case "paused": return "Job paused"
-        case "stuck": return "Bot stuck"
-        case "turn-error": return "Error"
+        case "run-failed": return tr("Run failed")
+        case "gate-error": return tr("Gate failed")
+        case "gate-timeout": return tr("Gate too slow")
+        case "paused": return tr("Job paused")
+        case "stuck": return tr("Bot stuck")
+        case "turn-error": return tr("Error")
         default: return k
         }
     }
 
     /// The one-word state of a failure: fixed, repairing, reported, open.
     static func failureState(_ f: CareFailure) -> Label {
-        if let at = f.fixedAt, at != 0 { return Label(text: f.report != nil ? "Fixed · reported" : "Fixed", tone: "ok") }
-        if f.repair?.state == "started" { return Label(text: "Repairing", tone: "now") }
-        if f.repair?.state == "queued" { return Label(text: "Repair waits", tone: "now") }
-        if f.report != nil { return Label(text: "Reported", tone: "muted") }
-        return Label(text: "Open", tone: "warn")
+        if let at = f.fixedAt, at != 0 { return Label(text: f.report != nil ? tr("Fixed · reported") : tr("Fixed"), tone: "ok") }
+        if f.repair?.state == "started" { return Label(text: tr("Repairing"), tone: "now") }
+        if f.repair?.state == "queued" { return Label(text: tr("Repair waits"), tone: "now") }
+        if f.report != nil { return Label(text: tr("Reported"), tone: "muted") }
+        return Label(text: tr("Open##state"), tone: "warn")
     }
 
     /// The update line: up to date, behind, failed or off (a server or a single computer).
     static func updateLine(_ u: CareStatus.Update) -> Line {
         let server = u.mode == "server"
-        if server && u.installed == false { return Line(text: "Not set up on this server (one root command, see General)", warn: true) }
-        if u.state == "failed" { return Line(text: "The last update failed" + ((u.message ?? "").isEmpty ? "" : ": \(u.message!)"), warn: true) }
-        if server && u.auto == false { return Line(text: "Automatic updates are off", warn: true) }
+        if server && u.installed == false { return Line(text: tr("Not set up on this server (one root command, see General)"), warn: true) }
+        if u.state == "failed" { return Line(text: (u.message ?? "").isEmpty ? tr("The last update failed") : tr("The last update failed: {message}", ["message": u.message!]), warn: true) }
+        if server && u.auto == false { return Line(text: tr("Automatic updates are off"), warn: true) }
         if let b = u.version?.behind, b.commits > 0 {
-            return Line(text: "\(b.commits) change\(b.commits == 1 ? "" : "s") behind" + (server ? "" : "; this computer updates within 5 minutes"), warn: b.stale == true)
+            let gap = b.commits == 1 ? tr("{n} change behind", ["n": b.commits]) : tr("{n} changes behind", ["n": b.commits])
+            return Line(text: server ? gap : tr("{gap}; this computer updates within 5 minutes", ["gap": gap]), warn: b.stale == true)
         }
-        if server, let c = u.channel, !c.isEmpty { return Line(text: "Up to date · automatic · \(ServerInfo.channelName(c).lowercased())", warn: false) }
-        return Line(text: "Up to date · automatic", warn: false)
+        if server, let c = u.channel, !c.isEmpty { return Line(text: tr("Up to date · automatic · {channel}", ["channel": ServerInfo.channelName(c).lowercased()]), warn: false) }
+        return Line(text: tr("Up to date · automatic"), warn: false)
     }
 
     /// What the last nightly care run did, in one line. `now` in milliseconds.
     static func nightlyLine(_ n: CareStatus.Nightly, now: Double = Date().timeIntervalSince1970 * 1000) -> String {
-        if !n.available { return n.why ?? "Not on this install" }
-        if !n.on { return "Off" }
+        if !n.available { return n.why ?? tr("Not on this install") }
+        if !n.on { return tr("Off") }
         func when(_ t: Double) -> String {
             let h = Int(((now - t) / 3_600_000).rounded())
-            return h < 1 ? "less than an hour ago" : h < 48 ? "\(h) h ago" : "\(Int((Double(h) / 24).rounded())) days ago"
+            return h < 1 ? tr("less than an hour ago") : h < 48 ? tr("{n} h ago", ["n": h]) : tr("{n} days ago", ["n": Int((Double(h) / 24).rounded())])
         }
         if let s = n.summary, !s.isEmpty, let at = n.summaryAt, at != 0 { return "\(when(at)): \(s)" }
         if let at = n.lastRunAt, at != 0 { return when(at) + ((n.last ?? "").isEmpty ? "" : ": \(n.last!)") }
-        return "Not run yet; every night at 03:30"
+        return tr("Not run yet; every night at 03:30")
     }
 }

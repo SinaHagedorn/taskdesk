@@ -2,8 +2,10 @@
 // taskdesk merge-needs-green: a PreToolUse hook that stops a PR merge while its checks fail or still run.
 // Branch protection needs a paid GitHub plan for private repos; this guards every agent's merge for free.
 // Checked: `gh pr merge [<number|url|branch>] [-R owner/repo]` as a command, and the GitHub MCP tools
-// `mcp__github*__merge_pull_request` (owner, repo, pullNumber). It asks `gh pr checks --json name,bucket`:
-// a check in "fail" or "cancel" blocks, one in "pending" blocks (wait with `gh pr checks <n> --watch`).
+// `mcp__github*__merge_pull_request` (owner, repo, pullNumber). It asks `gh pr checks --json name,bucket`, only the
+// required checks when the branch has any (`--required`; in taskdeskdev/taskdesk the CI core, while iOS, Android,
+// the design audit and the desktop builds run after the merge), else all of them:
+// a check in "fail" or "cancel" blocks, one in "pending" blocks (wait with `gh pr checks <n> --watch --required --interval 60`).
 // No checks, or gh cannot answer: the merge may run (the hook never blocks on its own error).
 // A Mac build stands in for a slow macOS CI check that still runs: after the agent built and tested the PR's head commit
 // on the person's Mac, it sets a commit status `mac-build/<check name>` = success on that commit (`MAC_BUILD` below).
@@ -11,13 +13,21 @@
 // a new Mac build (the status belongs to one commit).
 // Bot levels: a Taskdesk Bot's session has TASKDESK_BOT_LEVEL (0 watch, 1 propose, 2 merge on green, 3 deploy). Below 2
 // every PR merge is refused, below 3 every deploy or publish command (DEPLOY below). The Bot then asks on a card.
+// Merge queue: in a repository with a `queue` label (`gh label list`; any gh error counts as none) a direct merge is
+// refused for same-repo PRs into the default branch: the agent labels the PR `queue` and waits for the queue
+// (taskdeskdev/taskdesk: scripts/merge-queue). Forks, stacked PRs and emergency commands may still merge by hand.
+// Cancelled runs: `gh run cancel`, the REST cancel and force-cancel calls (`gh api`/`curl` …/actions/runs/<id>/cancel)
+// and the GitHub MCP `cancel_workflow_run` (or `actions_run_trigger` with a cancel method) are refused everywhere: builds and deploys run to the end. Only in an
+// emergency: a command that starts with `TASKDESK_EMERGENCY=1` and names its reason in a `# comment` (CANCEL below).
+// GitHub quota: `gh run watch` and `gh pr checks --watch` need `--interval 60` or more (watchBlock): every session of
+// a gh login shares one REST quota.
 // Turned on by a profile that lists "merge-needs-green" under "hooks" (profiles/team).
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const AT = String.raw`(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*(?:(?:sudo|command|exec|nohup|env|timeout\s+\S+)\s+)*`
+const AT = String.raw`(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*(?:(?:sudo|command|exec|nohup|env|timeout\s+\S+|\w+=\S*)\s+)*`
 const MERGE = new RegExp(AT + String.raw`gh\s+pr\s+merge\b([^;&|\n]*)`)
 
 /** The PR a tool call merges: { target, repo } (target '' = the current branch's PR), or null. */
@@ -45,6 +55,57 @@ export function mergeTarget(call) {
   return { target, repo }
 }
 
+/** Commands that cancel a workflow run (also behind xargs or inside a quoted `bash -c '…'`). */
+export const CANCEL = new RegExp(String.raw`(?:^|[;&|(\n]|\b(?:then|do|else|xargs(?:\s+-\S+)*)\s|\b(?:ba|z)?sh\s+-l?c\s+['"])\s*(?:(?:sudo|command|exec|nohup|env|timeout\s+\S+|\w+=\S*)\s+)*(?:gh\s+run\s+cancel\b|(?:gh\s+api|curl)\b[^;&|\n]*actions/runs/[^\s/]+/(?:force-)?cancel\b)`)
+
+/** An emergency command: it starts with TASKDESK_EMERGENCY=1 and names its reason in a trailing `# comment`. */
+export const isEmergency = (cmd) => /^\s*TASKDESK_EMERGENCY=1\s/.test(cmd) && /\s#\s*\S[^\n]*$/.test(cmd)
+
+/** Why this call may not cancel a run, or null: only `TASKDESK_EMERGENCY=1 <command>  # <reason>` may. */
+export function cancelBlock(call) {
+  const name = String(call?.tool_name ?? '')
+  const input = call?.tool_input ?? {}
+  const how = 'Builds and deploys always run to the end. Only in an emergency (label the fix `queue:hotfix`): start the command with `TASKDESK_EMERGENCY=1` and name the reason in a comment, e.g. `TASKDESK_EMERGENCY=1 gh run cancel <id>  # <why>`.'
+  if (/^mcp__github[^_]*__cancel_workflow_run$/.test(name)) return `no cancelling of workflow runs. ${how}`
+  if (/^mcp__github[^_]*__actions_run_trigger$/.test(name) && /cancel/.test(String(input.method ?? ''))) return `no cancelling of workflow runs. ${how}`
+  if (name !== 'Bash') return null
+  const cmd = String(input.command ?? '')
+  if (!CANCEL.test(cmd) || isEmergency(cmd)) return null
+  return `no cancelling of workflow runs. ${how}`
+}
+
+/** Watching a run or a PR's checks: `gh run watch` (polls every 3 s by default), `gh pr checks --watch` (10 s). */
+const WATCH = new RegExp(AT + String.raw`gh\s+(?:run\s+watch\b|pr\s+checks\b(?=[^;&|\n]*\s--watch\b))([^;&|\n]*)`)
+export const MIN_INTERVAL = 60
+
+/** Why this call may not watch at that pace, or null: every session of a gh login shares one REST quota (5000/h). */
+export function watchBlock(call) {
+  if (call?.tool_name !== 'Bash') return null
+  const m = WATCH.exec(String(call?.tool_input?.command ?? ''))
+  if (!m) return null
+  const i = /(?:^|\s)(?:-i|--interval)(?:\s+|=)(\d+)\b/.exec(m[1])
+  if (i && Number(i[1]) >= MIN_INTERVAL) return null
+  return `watching GitHub that often uses up the REST quota every session of this gh login shares (5000 calls an hour). Add \`--interval ${MIN_INTERVAL}\` (or more), or in a repository with a merge queue wait with its \`wait\` command.`
+}
+
+/** The repository a merge target names: its -R, else the owner/repo of a PR URL, else null (the cwd's). */
+export function repoOf(t) {
+  if (t.repo) return t.repo
+  const m = /github\.com\/([^/\s]+\/[^/\s]+)\/pull\/\d+/.exec(t.target || '')
+  return m ? m[1] : null
+}
+
+/** The refusal of a direct merge in a repository with a merge queue (labels: the repo's label names). pr: { base, fork,
+ * head, trunk } from gh (null: unknown, never refused). The queue takes only same-repo PRs into the default branch, so
+ * forks, stacked PRs and a back-merge of the trunk may still be merged by hand; so may an emergency command. */
+export function queueBlock(t, labels, pr, command = '') {
+  if (!Array.isArray(labels) || !labels.includes('queue')) return null
+  if (!pr || !pr.trunk || pr.base !== pr.trunk || pr.fork || pr.head === pr.trunk) return null
+  if (isEmergency(command)) return null
+  const n = /(\d+)\/?$/.exec(t.target || '')?.[1] || '<n>'
+  return `this repository merges through its merge queue: never merge by hand. Label the PR instead: \`gh pr edit ${n} --add-label queue\` (an urgent fix: \`queue:hotfix\`), then wait with \`node scripts/merge-queue/merge-queue.mjs wait ${n}\` (or the queue command the repo's CLAUDE.md names).`
+}
+
 /** Commands that ship to production or publish: deploy scripts and the usual deploy CLIs. */
 export const DEPLOY = new RegExp(String.raw`(?:^|[\s;&|("'/])(?:update-server\.sh|public-publish\.sh|wrangler\s+(?:pages\s+)?deploy|vercel\b[^;&|\n]*--prod|fly\s+deploy|kamal\s+deploy|(?:pnpm|npm|yarn)\s+(?:run\s+)?deploy\b|gh\s+workflow\s+run\s+\S*deploy|git\s+push\s+(?:\S+\s+)*(?:heroku|production)\b)`)
 
@@ -67,7 +128,7 @@ export function verdict(checks) {
   if (bad.length) return `checks failed: ${bad.map((c) => c.name).join(', ')}. Fix them first; never merge red.`
   const onMac = new Set(checks.filter((c) => c.bucket === 'pass' && c.name.startsWith(MAC_BUILD)).map((c) => c.name.slice(MAC_BUILD.length)))
   const wait = checks.filter((c) => c.bucket === 'pending' && !onMac.has(c.name))
-  if (wait.length) return `checks still run: ${wait.map((c) => c.name).join(', ')}. Wait with \`gh pr checks <n> --watch\`, then merge.`
+  if (wait.length) return `checks still run: ${wait.map((c) => c.name).join(', ')}. Wait with \`gh pr checks <n> --watch --interval 60\`, then merge.`
   return null
 }
 
@@ -80,12 +141,42 @@ if (isMain) {
     process.stderr.write(`Blocked by taskdesk (merge-needs-green): ${lv}\n`)
     process.exit(2)
   }
+  const cancel = cancelBlock(call) || watchBlock(call)
+  if (cancel) {
+    process.stderr.write(`Blocked by taskdesk (merge-needs-green): ${cancel}\n`)
+    process.exit(2)
+  }
   const t = mergeTarget(call)
   if (!t) process.exit(0)
+  const repo = repoOf(t)
+  const lr = spawnSync('gh', ['label', 'list', ...(repo ? ['--repo', repo] : []), '--search', 'queue', '--json', 'name', '--limit', '50'], { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 10_000 })
+  let labels = []
+  try { labels = (JSON.parse(lr.stdout || '[]') || []).map((l) => l.name) } catch {}
+  let pr = null
+  if (labels.includes('queue')) {
+    const opt = { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 10_000 }
+    const rr = repo ? ['--repo', repo] : []
+    try {
+      const p = JSON.parse(spawnSync('gh', ['pr', 'view', ...(t.target ? [t.target] : []), ...rr, '--json', 'baseRefName,headRefName,isCrossRepository'], opt).stdout)
+      const r = JSON.parse(spawnSync('gh', ['repo', 'view', ...(repo ? [repo] : []), '--json', 'defaultBranchRef'], opt).stdout)
+      pr = { base: p.baseRefName, head: p.headRefName, fork: p.isCrossRepository, trunk: r.defaultBranchRef?.name }
+    } catch {}
+  }
+  const queued = queueBlock(t, labels, pr, String(call.tool_input?.command ?? ''))
+  if (queued) {
+    process.stderr.write(`Blocked by taskdesk (merge-needs-green): ${queued}\n`)
+    process.exit(2)
+  }
   const args = ['pr', 'checks', ...(t.target ? [t.target] : []), ...(t.repo ? ['--repo', t.repo] : []), '--json', 'name,bucket']
-  const r = spawnSync('gh', args, { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 25_000 })
-  let checks = []
-  try { checks = JSON.parse(r.stdout || '[]') } catch { process.exit(0) }
+  const ask = (extra) => {
+    const r = spawnSync('gh', [...args, ...extra], { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 25_000 })
+    try { const v = JSON.parse(r.stdout || '[]'); return Array.isArray(v) ? v : [] } catch { return null }
+  }
+  // The required checks when the branch has any (only the core blocks; the slow ones run after the merge),
+  // else every check.
+  const required = ask(['--required'])
+  let checks = required && required.length ? required : ask([])
+  if (!checks) process.exit(0)
   const why = Array.isArray(checks) ? verdict(checks) : null
   if (why) {
     process.stderr.write(`Blocked by taskdesk (merge-needs-green): PR ${t.target || '(current branch)'}: ${why}\n`)

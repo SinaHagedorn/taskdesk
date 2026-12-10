@@ -49,6 +49,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.taskdesk.mobile.Pairing
+import dev.taskdesk.mobile.tr
 import java.net.URLEncoder
 
 private enum class Cam { Asking, Granted, Denied, None }
@@ -101,18 +102,16 @@ fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit, joining: Boolean
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Connect to Taskdesk", style = MaterialTheme.typography.headlineSmall, color = p.ink)
+        Text(tr("Connect to Taskdesk"), style = MaterialTheme.typography.headlineSmall, color = p.ink)
         Text(
-            "Scan the QR code your server's setup showed you (the join link). A new one: Settings › Taskdesk network › " +
-                "Add a phone, on a computer that is in already. No Tailscale needed.",
+            tr("Scan the QR code your server's setup showed you (the join link). A new one: Settings › Taskdesk network › Add a phone, on a computer that is in already. No Tailscale needed."),
             color = p.inkMuted,
         )
         Text(
-            "Server in your tailnet instead? Press ⇧I on your computer and scan that code, with Tailscale on, on this " +
-                "phone too.",
+            tr("Server in your tailnet instead? Press ⇧I on your computer and scan that code, with Tailscale on, on this phone too."),
             color = p.inkMuted,
         )
-        if (joining) Text("Joining the Taskdesk network…", color = p.ink, style = MaterialTheme.typography.titleMedium)
+        if (joining) Text(tr("Joining the Taskdesk network…"), color = p.ink, style = MaterialTheme.typography.titleMedium)
         if (joinError != null) Text(joinError, color = MaterialTheme.colorScheme.error)
         val frame = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp))
         when (cam) {
@@ -130,7 +129,7 @@ fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit, joining: Boolean
                 )
                 if (notPairing) {
                     Text(
-                        "Not a Taskdesk connection code",
+                        tr("Not a Taskdesk connection code"),
                         color = Color.White,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
@@ -140,7 +139,7 @@ fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit, joining: Boolean
             }
             Cam.Asking -> Box(frame.background(Color.Black))
             Cam.Denied -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Taskdesk may not use the camera, so it cannot scan the code. Allow it, or enter the details below.", color = p.inkMuted)
+                Text(tr("Taskdesk may not use the camera, so it cannot scan the code. Allow it, or enter the details below."), color = p.inkMuted)
                 OutlinedButton(onClick = {
                     // Asks again while Android still lets it, else the app's page in the system settings.
                     val act = context as? android.app.Activity
@@ -149,23 +148,23 @@ fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit, joining: Boolean
                     } else {
                         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
                     }
-                }) { Text("Allow the camera") }
+                }) { Text(tr("Allow the camera")) }
             }
-            Cam.None -> Text("This phone has no camera to scan with. Enter the details below.", color = p.inkMuted)
+            Cam.None -> Text(tr("This phone has no camera to scan with. Enter the details below."), color = p.inkMuted)
         }
 
         TextButton(onClick = { manual = !manual }, contentPadding = PaddingValues(0.dp)) {
-            Text(if (manual) "Hide the details" else "Enter the details instead")
+            Text(if (manual) tr("Hide the details") else tr("Enter the details instead"))
         }
         if (manual) {
             OutlinedTextField(
                 value = host, onValueChange = { host = it; bad = false },
-                label = { Text("Address, e.g. 100.64.0.1") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = { Text(tr("Address, e.g. {example}", "example" to "100.64.0.1")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             )
             OutlinedTextField(
                 value = port, onValueChange = { port = it.filter(Char::isDigit); bad = false },
-                label = { Text("Port") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = { Text(tr("Port")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
             OutlinedTextField(
@@ -173,18 +172,18 @@ fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit, joining: Boolean
                 label = { Text("Token") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 visualTransformation = PasswordVisualTransformation(),
                 isError = bad,
-                supportingText = { if (bad) Text("Not a Taskdesk on your tailnet, or the token is too short.") },
+                supportingText = { if (bad) Text(tr("Not a Taskdesk on your tailnet, or the token is too short.")) },
             )
             Button(
                 onClick = { bad = !onPair(pairLink(host.trim(), port, token.trim())) },
                 enabled = Pairing.isTailnet(host.trim()) && token.trim().length >= 32,
-            ) { Text("Connect") }
+            ) { Text(tr("Connect")) }
             OutlinedTextField(
                 value = link,
                 onValueChange = { link = it; badLink = false },
-                label = { Text("Or paste the connection link or join code") },
+                label = { Text(tr("Or paste the connection link or join code")) },
                 isError = badLink,
-                supportingText = { if (badLink) Text("Not a connection link of a Taskdesk on your tailnet, or a Taskdesk network join code.") },
+                supportingText = { if (badLink) Text(tr("Not a connection link of a Taskdesk on your tailnet, or a Taskdesk network join code.")) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
@@ -192,15 +191,15 @@ fun PairScreen(onPair: (String) -> Boolean, onDemo: () -> Unit, joining: Boolean
                 val text = link.ifBlank { clip.getText()?.text.orEmpty() }
                 badLink = !onPair(text)
                 if (!badLink) link = ""
-            }) { Text(if (link.isBlank()) "Paste and connect" else "Connect with the link") }
+            }) { Text(if (link.isBlank()) tr("Paste and connect") else tr("Connect with the link")) }
         }
         Text(
-            "No Taskdesk yet? Try the app with sample tasks first. Nothing leaves this phone.",
+            tr("No Taskdesk yet? Try the app with sample tasks first. Nothing leaves this phone."),
             color = p.inkMuted,
             modifier = Modifier.padding(top = 8.dp),
         )
-        OutlinedButton(onClick = onDemo) { Text("Try the demo") }
-        TextButton(onClick = { openPrivacy(context) }) { Text("Privacy policy") }
+        OutlinedButton(onClick = onDemo) { Text(tr("Try the demo")) }
+        TextButton(onClick = { openPrivacy(context) }) { Text(tr("Privacy policy")) }
     }
 }
 

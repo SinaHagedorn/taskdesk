@@ -4,6 +4,8 @@ import { wsUrl } from './api.ts';
 import { TerminalPane, type TermSpec } from './Terminal.tsx';
 import { tourSignIn, type BrowserProvider } from './tourSignIn.ts';
 import { useT } from './i18n.ts';
+import { Button } from './ui.tsx';
+import { buttonClass } from './ui/classes.ts';
 
 export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = true, cancel, onConnected, onRetry }: {
   provider: BrowserProvider;
@@ -90,12 +92,12 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
       ) : exit !== null || disconnected ? (
         <div className="tm-actions">
           <p className="tm-note" role="alert">{tr('Sign-in didn’t finish. You can try again.')}</p>
-          <button type="button" className="btn sm" onClick={onRetry}>{tr('Try again')}</button>
+          <Button size="sm" onClick={onRetry}>{tr('Try again')}</Button>
         </div>
       ) : link ? (
         <>
           <div className="tm-actions">
-            <a className="btn primary" href={link.url} target="_blank" rel="noreferrer" data-here="">{tr('Open sign-in page')}</a>
+            <a className={buttonClass("primary")} href={link.url} target="_blank" rel="noreferrer" data-here="">{tr('Open sign-in page')}</a>
             <CopySignInLink key={link.url} url={link.url} />
             {link.code && <CopySignInLink key={link.code} code={link.code} />}
           </div>
@@ -105,7 +107,7 @@ export function TourSignIn({ provider, spec, tab, terminal, openAutomatically = 
               <summary>{tr('Use a sign-in code instead')}</summary>
               <form className="tm-row" onSubmit={submit}>
                 <input aria-label={tr('Authorization code')} placeholder={tr('Code from the sign-in page')} autoComplete="off" spellCheck={false} type="password" value={code} onChange={(e) => setCode(e.target.value)} />
-                <button className="btn" disabled={!code.trim()}>{submitted ? tr('Send again') : tr('Confirm code')}</button>
+                <Button disabled={!code.trim()}>{submitted ? tr('Send again') : tr('Confirm code')}</Button>
               </form>
             </details>
           )}

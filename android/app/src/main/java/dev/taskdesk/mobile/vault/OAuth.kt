@@ -10,6 +10,7 @@ import dev.taskdesk.mobile.MainActivity
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.json
 import dev.taskdesk.mobile.secure.Crypto
+import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -78,7 +79,7 @@ object OAuth {
         "microsoft" to ("https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize" to "https://login.microsoftonline.com/consumers/oauth2/v2.0/token"),
         "google" to ("https://accounts.google.com/o/oauth2/v2/auth" to "https://oauth2.googleapis.com/token"),
     )
-    private fun endpoints(p: VaultProvider) = ENDPOINTS[p.id] ?: throw IllegalStateException("Unknown provider ${p.id}.")
+    private fun endpoints(p: VaultProvider) = ENDPOINTS[p.id] ?: throw IllegalStateException(tr("Unknown provider {id}.", "id" to p.id))
 
     /** What a read approval may hold (server/vault.ts SCOPES.read, plus the sign-in's identity scopes). */
     private val READ = mapOf(
@@ -86,7 +87,7 @@ object OAuth {
         "microsoft" to listOf("Mail.Read", "Files.Read", "Calendars.Read", "Contacts.Read", "Tasks.Read", "Notes.Read", "User.Read").map { "https://graph.microsoft.com/$it" },
     )
     private val IDENTITY = setOf("openid", "email", "profile", "offline_access", "https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/userinfo.profile")
-    fun readScopes(id: String): List<String> = READ[id] ?: throw IllegalStateException("Unknown provider $id.")
+    fun readScopes(id: String): List<String> = READ[id] ?: throw IllegalStateException(tr("Unknown provider {id}.", "id" to id))
     private fun norm(s: String) = s.lowercase().removePrefix("https://graph.microsoft.com/")
     /** The token's scopes (the provider's answer) are all read scopes; an answer without scopes counts as more. */
     fun onlyReads(id: String, granted: String?): Boolean {
@@ -98,12 +99,15 @@ object OAuth {
     /** Why a read-only sign-in or approval got more: the account once gave this app writing (another phone, an earlier
      *  connector with writing), and the provider puts every scope the account granted into each token. */
     fun moreThanRead(p: VaultProvider): String = p.name.substringBefore(" (").let { name ->
-        "$name gave more than read access: this account once allowed Taskdesk to write (an earlier connection with writing, maybe on another phone), and $name now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Taskdesk's access in your $name account" +
-            (if (p.id == "microsoft") " (account.live.com/consent/Manage, or myapps.microsoft.com for a work account)" else if (p.id == "google") " (myaccount.google.com/connections)" else "") + " and add it again."
+        when (p.id) {
+            "microsoft" -> tr("{name} gave more than read access: this account once allowed Taskdesk to write (an earlier connection with writing, maybe on another phone), and {name} now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Taskdesk's access in your {name} account (account.live.com/consent/Manage, or myapps.microsoft.com for a work account) and add it again.", "name" to name)
+            "google" -> tr("{name} gave more than read access: this account once allowed Taskdesk to write (an earlier connection with writing, maybe on another phone), and {name} now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Taskdesk's access in your {name} account (myaccount.google.com/connections) and add it again.", "name" to name)
+            else -> tr("{name} gave more than read access: this account once allowed Taskdesk to write (an earlier connection with writing, maybe on another phone), and {name} now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Taskdesk's access in your {name} account and add it again.", "name" to name)
+        }
     }
 
     suspend fun authorize(ctx: Context, p: VaultProvider, scope: String, verifier: String): String {
-        if (!handles(p.redirectUri)) throw IllegalStateException("This app build cannot take ${p.name}'s sign-in back (redirect ${p.redirectUri.substringBefore(':')}). Set it up on the server for Android (docs/android.md, Protected).")
+        if (!handles(p.redirectUri)) throw IllegalStateException(tr("This app build cannot take {name}'s sign-in back (redirect {redirect}). Set it up on the server for Android (docs/android.md, Protected).", "name" to p.name, "redirect" to p.redirectUri.substringBefore(':')))
         val state = verifier()
         val u = Uri.parse(endpoints(p).first).buildUpon()
             .appendQueryParameter("client_id", p.clientId)
@@ -122,15 +126,15 @@ object OAuth {
         waitingState = state
         ctx.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         val back = try { withTimeout(10 * 60_000L) { d.await() } } finally { if (waiting === d) waiting = null }
-        if (back.getQueryParameter("state") != state) throw IllegalStateException("The sign-in did not finish.")
-        return back.getQueryParameter("code") ?: throw IllegalStateException(back.getQueryParameter("error_description") ?: back.getQueryParameter("error") ?: "The sign-in did not finish.")
+        if (back.getQueryParameter("state") != state) throw IllegalStateException(tr("The sign-in did not finish."))
+        return back.getQueryParameter("code") ?: throw IllegalStateException(back.getQueryParameter("error_description") ?: back.getQueryParameter("error") ?: tr("The sign-in did not finish."))
     }
 
     /** One call to the token endpoint (form encoded, no secret: a public client). */
     suspend fun token(p: VaultProvider, fields: Map<String, String>): Token = withContext(Dispatchers.IO) {
         val form = FormBody.Builder().apply { (fields + ("client_id" to p.clientId)).filter { it.value.isNotEmpty() }.forEach { (k, v) -> add(k, v) } }.build()
         Api.http.newCall(Request.Builder().url(endpoints(p).second).post(form).build()).execute().use { r ->
-            val t = runCatching { json.decodeFromString(Token.serializer(), r.body?.string().orEmpty()) }.getOrElse { throw IllegalStateException("The provider answered ${r.code}.") }
+            val t = runCatching { json.decodeFromString(Token.serializer(), r.body?.string().orEmpty()) }.getOrElse { throw IllegalStateException(tr("The provider answered {code}.", "code" to r.code)) }
             if (t.error != null) throw IllegalStateException(t.error_description ?: t.error)
             t
         }

@@ -16,12 +16,14 @@
   --prio: #d97706; --prio-soft: #fdf3e3; --prio-line: #f2c57c;
   --warn: #b45309;
   --skeleton: #f4f4f5;
-  --shadow-card: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.04); --shadow-dialog: 0 16px 40px -8px rgb(var(--ink-rgb) / 0.22), 0 2px 6px rgb(var(--ink-rgb) / 0.06);
+  --shadow-card: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.04); --shadow-dialog: 0 16px 40px -8px rgb(var(--ink-rgb) / 0.22), 0 2px 6px rgb(var(--ink-rgb) / 0.06); --shadow-pop: 0 8px 24px -6px rgb(0 0 0 / 0.16);
   --scrim: rgb(28 25 23 / 0.2);
   --ring: #a1a1aa;
   --ink-rgb: 9 9 11;
   --code-bg: #18181b; --code-ink: #f4f4f5;
   --pill-bg: #1c1917; --pill-ink: #fafaf8;
+  --glass: rgb(255 255 255 / 0.1); --glass-hover: rgb(255 255 255 / 0.2);
+  --on-glass: #f4f2ee;
   --control-h-sm: 32px; --control-h: 36px;
   --radius-2xs: 4px; --radius-xs: 6px; --radius-sm: 8px; --radius-md: 8px; --radius-lg: 10px; --radius-bubble: 12px;
   --fs-2xs: 11px; --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-base: 15px; --fs-lg: 16px; --fs-xl: 18px; --fs-2xl: 22px; --fs-3xl: 26px; --fs-4xl: 34px;
@@ -52,7 +54,7 @@
     --prio: #f59e0b; --prio-soft: #2e2416; --prio-line: #7a5520;
     --warn: #f59e0b;
     --skeleton: #18181b;
-    --shadow-card: 0 0 0 1px var(--line); --shadow-dialog: 0 0 0 1px rgb(255 255 255 / 0.08), 0 16px 40px -8px rgb(0 0 0 / 0.6);
+    --shadow-card: 0 0 0 1px var(--line); --shadow-dialog: 0 0 0 1px rgb(255 255 255 / 0.08), 0 16px 40px -8px rgb(0 0 0 / 0.6); --shadow-pop: 0 8px 24px -6px rgb(0 0 0 / 0.16);
     --scrim: rgb(0 0 0 / 0.5);
     --ring: #52525b;
     color-scheme: dark;

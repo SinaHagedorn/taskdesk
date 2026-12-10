@@ -170,7 +170,7 @@ export function refusePrivatePath(file: string, dataDir = DATA_DIR): string | nu
 }
 
 /** The private side's own data under the data folder: tasks, chats, uploads, memory. */
-const PRIVATE_PARTS = ['tasks.json', 'events', 'uploads', 'private-memory'];
+const PRIVATE_PARTS = ['tasks.json', 'task-commands.json', 'events', 'uploads', 'private-memory'];
 
 /** Where Cua Driver may be on the Mac (it is not always on the service's PATH). */
 const CUA_PATHS = ['/opt/homebrew/bin/cua-driver', '/usr/local/bin/cua-driver', path.join(os.homedir(), '.local/bin/cua-driver'), '/Applications/CuaDriver.app/Contents/MacOS/cua-driver'];

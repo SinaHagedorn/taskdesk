@@ -6,6 +6,26 @@ import { createContext, useContext, useId, useLayoutEffect, useRef, type HTMLAtt
 import { Button } from "./ui/parts.tsx";
 import { useT } from "./i18n.ts";
 
+// Settings beside the chat (⇧⌘,): a key belongs to Settings only while the person works in it (the focus, or the last
+// click, is inside it, or a dialog of it is open); otherwise it belongs to the chat (or to the app's dialog over both). Settings' sections listen on the
+// window, so each of their key handlers asks `keyAway()` first. Full-screen Settings is never away.
+let lastClickInSettings = false;
+if (typeof document !== "undefined")
+  document.addEventListener("pointerdown", (e) => {
+    lastClickInSettings = !!(e.target as Element | null)?.closest?.(".settings");
+  }, true);
+export function keyAway(): boolean {
+  if (typeof document === "undefined" || !document.querySelector(".settings.beside")) return false;
+  // A dialog of Settings' own (inside it) has the keys; any other dialog (the help, the palette) keeps them from Settings.
+  const scrims = [...document.querySelectorAll(".scrim")];
+  if (scrims.some((d) => !d.closest(".settings"))) return true;
+  if (scrims.length) return false;
+  const el = document.activeElement;
+  if (el?.closest(".settings")) return false;
+  if ((!el || el === document.body) && lastClickInSettings) return false;
+  return true;
+}
+
 export const Embedded = createContext(false);
 export const useEmbedded = () => useContext(Embedded);
 

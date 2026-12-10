@@ -48,8 +48,8 @@ final class AttachmentDraft: ObservableObject {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         items[i].size = data.count
         let name = items[i].name
-        guard let api else { return fail(id, "Not connected.") }
-        if data.count > Self.limit { return fail(id, "Larger than 50 MB.") }
+        guard let api else { return fail(id, tr("Not connected.")) }
+        if data.count > Self.limit { return fail(id, tr("Larger than 50 MB.")) }
         Task {
             do {
                 let u = try await api.upload(data, name: name)
@@ -81,7 +81,7 @@ final class AttachmentDraft: ObservableObject {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             guard let data = try? Data(contentsOf: url) else {
-                items.append(Item(name: url.lastPathComponent, size: 0, error: "Could not read the file."))
+                items.append(Item(name: url.lastPathComponent, size: 0, error: tr("Could not read the file.")))
                 continue
             }
             let img = UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true ? UIImage(data: data) : nil
@@ -104,7 +104,7 @@ final class AttachmentDraft: ObservableObject {
                 items.append(item)
                 p.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
                     Task { @MainActor in
-                        if let data { self.upload(id, data, api: api) } else { self.fail(id, "Could not read the file.") }
+                        if let data { self.upload(id, data, api: api) } else { self.fail(id, tr("Could not read the file.")) }
                     }
                 }
             } else if p.canLoadObject(ofClass: UIImage.self) {
@@ -157,14 +157,14 @@ struct AttachButton: View {
 
     var body: some View {
         Menu {
-            Button { photos = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
+            Button { photos = true } label: { Label(tr("Photo Library"), systemImage: "photo.on.rectangle") }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button { camera = true } label: { Label("Take Photo", systemImage: "camera") }
+                Button { camera = true } label: { Label(tr("Take Photo"), systemImage: "camera") }
             }
-            Button { importer = true } label: { Label("Choose File", systemImage: "folder") }
+            Button { importer = true } label: { Label(tr("Choose File"), systemImage: "folder") }
             if Clipboard.hasAttachments {
                 Button { files.paste(api: api) } label: {
-                    Label(Clipboard.hasFiles ? "Paste File" : "Paste Image", systemImage: "doc.on.clipboard")
+                    Label(Clipboard.hasFiles ? tr("Paste File") : tr("Paste Image"), systemImage: "doc.on.clipboard")
                 }
             }
         } label: {
@@ -175,7 +175,7 @@ struct AttachButton: View {
                 .background(inField ? Color.clear : Palette.surfaceHover, in: Circle())
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("Attach")
+        .accessibilityLabel(tr("Attach"))
         .photosPicker(isPresented: $photos, selection: $picked, maxSelectionCount: 10, matching: .any(of: [.images, .screenshots]))
         .onChange(of: picked) { _, list in
             guard !list.isEmpty else { return }
@@ -223,7 +223,7 @@ struct AttachmentChips: View {
                 Text(it.name).font(.caption.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1).truncationMode(.middle)
                 Group {
                     if let e = it.error { Text(e).foregroundStyle(Palette.danger) }
-                    else if it.path == nil { Text("Uploading…").foregroundStyle(Palette.inkFaint) }
+                    else if it.path == nil { Text(tr("Uploading…")).foregroundStyle(Palette.inkFaint) }
                     else { Text(ByteCountFormatter.string(fromByteCount: Int64(it.size), countStyle: .file)).foregroundStyle(Palette.inkFaint) }
                 }
                 .font(.caption).lineLimit(1)
@@ -235,7 +235,7 @@ struct AttachmentChips: View {
                     .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             }
             .padding(.vertical, -6).padding(.horizontal, -6)
-            .accessibilityLabel("Remove \(it.name)")
+            .accessibilityLabel(tr("Remove {name}", ["name": it.name]))
         }
         .padding(.leading, 4).padding(.trailing, 6).padding(.vertical, 4)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))

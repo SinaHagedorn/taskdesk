@@ -94,7 +94,8 @@ import { splitMcpTool } from './enginemcp.ts';
 
 type Msg = { jsonrpc?: string; id?: number | string | null; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { code?: number; message?: string; data?: unknown } };
 
-/** A minimal ACP client over a child's stdio. Requests from the agent go to `onRequest` (its result is the answer). */
+/** A minimal ACP client over a child's stdio (agy, and every agent of the acp engine, acpagents.ts). Requests from the
+ *  agent go to `onRequest` (its result is the answer). */
 export class Acp {
   private buf = '';
   private next = 0;
@@ -106,9 +107,12 @@ export class Acp {
   lastId = 0;
   private onUpdate: (update: Record<string, unknown>) => void;
   private onRequest: (method: string, params: Record<string, unknown>) => unknown;
+  /** The agent's name in errors ("Kiro ended (exit 1): …"). */
+  private name: string;
 
-  constructor(child: AcpChild, onUpdate: (update: Record<string, unknown>) => void, onRequest: (method: string, params: Record<string, unknown>) => unknown = () => null) {
+  constructor(child: AcpChild, onUpdate: (update: Record<string, unknown>) => void, onRequest: (method: string, params: Record<string, unknown>) => unknown = () => null, name = 'Antigravity') {
     this.child = child;
+    this.name = name;
     this.onUpdate = onUpdate;
     this.onRequest = onRequest;
     child.stdout!.setEncoding('utf8');
@@ -125,7 +129,7 @@ export class Acp {
 
   private why(code: number | null, signal: NodeJS.Signals | null): string {
     const tail = this.stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ').slice(0, 500);
-    return `Antigravity ended (${signal ?? `exit ${code}`})${tail ? `: ${tail}` : ''}`;
+    return `${this.name} ended (${signal ?? `exit ${code}`})${tail ? `: ${tail}` : ''}`;
   }
 
   private fail(e: Error) {
@@ -211,6 +215,14 @@ export class Acp {
 export function allowPermission(params: Record<string, unknown>) {
   const options = (Array.isArray(params.options) ? params.options : []) as { optionId?: string; kind?: string }[];
   const pick = options.find((o) => o.kind === 'allow_always') ?? options.find((o) => o.kind === 'allow_once') ?? options[0];
+  return pick?.optionId ? { outcome: { outcome: 'selected', optionId: pick.optionId } } : { outcome: { outcome: 'cancelled' } };
+}
+
+/** A read-only session's answer to a permission request (the orchestrator, summaries, the status probe): reject once,
+ *  else reject always, else cancelled; never an allow option (pure, tested). */
+export function rejectPermission(params: Record<string, unknown>) {
+  const options = (Array.isArray(params.options) ? params.options : []) as { optionId?: string; kind?: string }[];
+  const pick = options.find((o) => o.kind === 'reject_once') ?? options.find((o) => o.kind === 'reject_always');
   return pick?.optionId ? { outcome: { outcome: 'selected', optionId: pick.optionId } } : { outcome: { outcome: 'cancelled' } };
 }
 
@@ -321,6 +333,14 @@ export class Updates {
         this.flush();
         const status = str(u.status);
         this.sink.tool(str(u.toolCallId), ev, status === 'completed' || status === 'failed');
+        return;
+      }
+      case 'plan': {
+        // ACP's own plan (every agent but agy, which has update_steps): the step list, patched in place.
+        const entries = (Array.isArray(u.entries) ? u.entries : []) as { content?: string; status?: string }[];
+        const todos = entries.map((e) => ({ content: str(e.content), status: e.status === 'completed' ? 'completed' : e.status === 'in_progress' ? 'in_progress' : 'pending', activeForm: str(e.content) }));
+        this.flush();
+        this.sink.tool('acp-plan', { kind: 'tool', name: 'TodoWrite', summary: `${todos.filter((t) => t.status === 'completed').length}/${todos.length} done`, input: JSON.stringify({ todos }, null, 2).slice(0, 20000) }, false);
         return;
       }
       case 'usage_update':

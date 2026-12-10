@@ -59,15 +59,15 @@ enum UsageReport {
     static func kTok(_ x: Double) -> String { "\(Int((x / 1000).rounded()))k" }
     static func ago(_ t: Double, now: Double = Date().timeIntervalSince1970 * 1000) -> String {
         let h = (now - t) / 3_600_000
-        return h < 1 ? "less than an hour ago" : h < 48 ? "\(Int(h.rounded())) h ago" : "\(Int((h / 24).rounded())) days ago"
+        return h < 1 ? tr("less than an hour ago") : h < 48 ? tr("{n} h ago", ["n": Int(h.rounded())]) : tr("{n} days ago", ["n": Int((h / 24).rounded())])
     }
 
     /// The note under "actually paid": plan prices that can't be read, or plans nobody knows.
     static func paidNote(_ s: UsageSummary) -> String {
         let fees = s.fees ?? []
-        if fees.contains(where: { s.plans?[$0.vendor ?? "claude"]?.error != nil }) { return "actually paid · plan prices unavailable" }
-        if fees.contains(where: { $0.plan == nil }) { return "actually paid · some plans unknown" }
-        return "actually paid"
+        if fees.contains(where: { s.plans?[$0.vendor ?? "claude"]?.error != nil }) { return tr("actually paid · plan prices unavailable") }
+        if fees.contains(where: { $0.plan == nil }) { return tr("actually paid · some plans unknown") }
+        return tr("actually paid")
     }
 
     /// The Subscriptions group's note (web `Subscriptions`): broken price sources, unknown Claude plans, else the total.
@@ -78,15 +78,15 @@ enum UsageReport {
         let broken = used.filter { s.plans?[$0]?.error != nil }
         let unknown = fees.contains { ($0.vendor ?? "claude") == "claude" && $0.plan == nil && s.plans?["claude"]?.error == nil }
         var notes = broken.map { v in
-            "Plan prices can't be read from \(s.plans?[v]?.source ?? v) right now (\(s.plans?[v]?.error ?? "")). \(vendorName[v] ?? v) subscriptions don't count until an update fixes it."
+            tr("Plan prices can't be read from {source} right now ({error}). {vendor} subscriptions don't count until an update fixes it.", ["source": s.plans?[v]?.source ?? v, "error": s.plans?[v]?.error ?? "", "vendor": vendorName[v] ?? v])
         }
         if unknown {
             notes.append(s.feesEditable == true
-                ? "Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it in Settings › Usage on the web."
-                : "Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it on the web.")
+                ? tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it in Settings › Usage on the web.")
+                : tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it on the web."))
         }
-        if broken.isEmpty && !unknown { notes.append("\(money(fees.reduce(0) { $0 + ($1.monthly ?? 0) })) a month in total.") }
-        notes.append("List prices: discounts and vouchers are not included.")
+        if broken.isEmpty && !unknown { notes.append(tr("{cost} a month in total.", ["cost": money(fees.reduce(0) { $0 + ($1.monthly ?? 0) })])) }
+        notes.append(tr("List prices: discounts and vouchers are not included."))
         return notes.joined(separator: " ")
     }
 
@@ -94,14 +94,14 @@ enum UsageReport {
     static func costParts(_ s: UsageSummary) -> [UsageSummary.Share] {
         guard let p = s.stats.parts else { return [] }
         let t = s.total.cost
-        return [("cacheRead", "Reading the prompt cache", p.cacheRead), ("cacheWrite", "Writing the prompt cache", p.cacheWrite), ("output", "The answers", p.output), ("input", "New input", p.input)]
+        return [("cacheRead", tr("Reading the prompt cache"), p.cacheRead), ("cacheWrite", tr("Writing the prompt cache"), p.cacheWrite), ("output", tr("The answers"), p.output), ("input", tr("New input"), p.input)]
             .map { .init(id: $0.0, label: $0.1, cost: $0.2, share: t > 0 ? $0.2 / t : 0, calls: 0) }
     }
 
     /// The context-size rows with calls, as bars.
     static func contextRows(_ s: UsageSummary) -> [UsageSummary.Share] {
         s.stats.contexts.filter { $0.calls > 0 }.map { c in
-            .init(id: c.label, label: "\(c.label) · \(money(c.perCall))/call", cost: c.cost, share: s.total.cost > 0 ? c.cost / s.total.cost : 0, calls: c.calls)
+            .init(id: c.label, label: tr("{label} · {cost}/call", ["label": c.label, "cost": money(c.perCall)]), cost: c.cost, share: s.total.cost > 0 ? c.cost / s.total.cost : 0, calls: c.calls)
         }
     }
 
@@ -124,8 +124,8 @@ struct UsageReportView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
-                Picker("Days", selection: $days) {
-                    ForEach([7, 14, 30], id: \.self) { Text("\($0) days").tag($0) }
+                Picker(tr("Days"), selection: $days) {
+                    ForEach([7, 14, 30], id: \.self) { Text(tr("{n} days", ["n": $0])).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 if let error {
@@ -142,51 +142,51 @@ struct UsageReportView: View {
         .background(Palette.bg)
         .refreshable { await load() }
         .task(id: days) { await load() }
-        .navigationTitle("Cost")
+        .navigationTitle(tr("Cost"))
         .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder private func content(_ s: UsageSummary) -> some View {
-        let priceNote = (s.prices?.fetched ?? 0) > 0 ? "Prices from OpenRouter's model list, updated \(UsageReport.ago(s.prices!.fetched))." : "Built-in Claude prices: the price list was not fetched yet."
+        let priceNote = (s.prices?.fetched ?? 0) > 0 ? tr("Prices from OpenRouter's model list, updated {ago}.", ["ago": UsageReport.ago(s.prices!.fetched)]) : tr("Built-in Claude prices: the price list was not fetched yet.")
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            Figure(value: UsageReport.money(s.total.cost), label: "list price · \(s.scope == "all" ? "everyone" : "your tasks")")
+            Figure(value: UsageReport.money(s.total.cost), label: s.scope == "all" ? tr("list price · everyone") : tr("list price · your tasks"))
             Figure(value: UsageReport.money(s.total.paid), label: UsageReport.paidNote(s))
-            Figure(value: Int(s.total.calls).formatted(), label: "model calls")
+            Figure(value: Int(s.total.calls).formatted(), label: tr("model calls"))
             if let c = s.change, c.afterHours >= 6 {
-                Figure(value: "\(UsageReport.money(c.beforePerDay)) → \(UsageReport.money(c.afterPerDay))", label: "a day, before → since 3 Dec")
+                Figure(value: "\(UsageReport.money(c.beforePerDay)) → \(UsageReport.money(c.afterPerDay))", label: tr("a day, before → since 3 Dec"))
             }
         }
-        Text("List price: what the tokens cost at list price; for Claude accounts it shows how fast the limits fill, not money. Actually paid: the subscriptions (\(UsageReport.money(s.total.subscriptions ?? 0)), spread over the days) + calls paid per use (\(UsageReport.money(s.total.perUse ?? 0))). \(priceNote)")
+        Text(tr("List price: what the tokens cost at list price; for Claude accounts it shows how fast the limits fill, not money. Actually paid: the subscriptions ({subs}, spread over the days) + calls paid per use ({perUse}).", ["subs": UsageReport.money(s.total.subscriptions ?? 0), "perUse": UsageReport.money(s.total.perUse ?? 0)]) + " " + priceNote)
             .font(.caption).foregroundStyle(Palette.inkFaint)
 
-        ReportGroup(title: "Per day") { DailyChart(s: s) }
+        ReportGroup(title: tr("Per day")) { DailyChart(s: s) }
         if s.scope == "all" && s.people.count > 1 {
-            ReportGroup(title: "Per person") { Bars(rows: s.people, color: { UsageReport.personColor($0) }) }
+            ReportGroup(title: tr("Per person")) { Bars(rows: s.people, color: { UsageReport.personColor($0) }) }
         }
         if let fees = s.fees, !fees.isEmpty {
-            ReportGroup(title: "Subscriptions", note: UsageReport.subscriptionNotes(s)) {
+            ReportGroup(title: tr("Subscriptions"), note: UsageReport.subscriptionNotes(s)) {
                 ForEach(fees) { f in FeeRow(fee: f, days: s.days) }
             }
         }
         if let paid = s.paid, !paid.isEmpty {
-            ReportGroup(title: "Paid per use") { Bars(rows: paid) }
+            ReportGroup(title: tr("Paid per use")) { Bars(rows: paid) }
         }
-        ReportGroup(title: "Per kind", note: "Task turns: your tasks' own sessions. Workflow runs: scheduled runs.") { Bars(rows: s.kinds) }
-        ReportGroup(title: "Per category", note: s.classifying == true ? "Sorting new tasks…" : "A small model on OpenRouter sorts each task once.") { Bars(rows: s.categories) }
-        ReportGroup(title: "Why the limits fill fast") {
-            Line(label: "Opus and Fable", value: "\(UsageReport.pct(s.stats.opusShare)) of cost")
-            Line(label: "Calls above 400k context", value: "\(UsageReport.pct(s.stats.over400kCalls)) of calls · \(UsageReport.pct(s.stats.over400k)) of cost")
-            Line(label: "Average context per call", value: UsageReport.kTok(s.stats.avgContext))
-            Line(label: "Cache hits", value: UsageReport.pct(s.stats.cacheHit))
+        ReportGroup(title: tr("Per kind"), note: tr("Task turns: your tasks' own sessions. Workflow runs: scheduled runs.")) { Bars(rows: s.kinds) }
+        ReportGroup(title: tr("Per category"), note: s.classifying == true ? tr("Sorting new tasks…") : tr("A small model on OpenRouter sorts each task once.")) { Bars(rows: s.categories) }
+        ReportGroup(title: tr("Why the limits fill fast")) {
+            Line(label: tr("Opus and Fable"), value: tr("{share} of cost", ["share": UsageReport.pct(s.stats.opusShare)]))
+            Line(label: tr("Calls above 400k context"), value: tr("{calls} of calls · {cost} of cost", ["calls": UsageReport.pct(s.stats.over400kCalls), "cost": UsageReport.pct(s.stats.over400k)]))
+            Line(label: tr("Average context per call"), value: UsageReport.kTok(s.stats.avgContext))
+            Line(label: tr("Cache hits"), value: UsageReport.pct(s.stats.cacheHit))
             Bars(rows: UsageReport.contextRows(s))
         }
         if s.stats.parts != nil {
-            ReportGroup(title: "What the cost pays for", note: "A long session pays mostly for reading and writing its prompt cache, not for the answers.") {
+            ReportGroup(title: tr("What the cost pays for"), note: tr("A long session pays mostly for reading and writing its prompt cache, not for the answers.")) {
                 Bars(rows: UsageReport.costParts(s))
-                if let night = s.stats.night { Line(label: "Night work (00:00–07:00)", value: UsageReport.pct(night)) }
+                if let night = s.stats.night { Line(label: tr("Night work (00:00–07:00)"), value: UsageReport.pct(night)) }
             }
         }
-        ReportGroup(title: "Top tasks") {
+        ReportGroup(title: tr("Top tasks")) {
             ForEach(s.top) { t in
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -195,7 +195,7 @@ struct UsageReportView: View {
                         Spacer(minLength: 4)
                         Text(UsageReport.money(t.cost)).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.ink)
                     }
-                    Text("\(s.categories.first { $0.id == t.category }?.label ?? t.category) · \(t.why) · \(Int(t.calls).formatted()) calls · \(UsageReport.kTok(t.avgContext)) avg · \(UsageReport.pct(t.cacheHit)) cache hits")
+                    Text("\(s.categories.first { $0.id == t.category }?.label ?? t.category) · \(t.why) · " + tr("{n} calls · {ctx} avg · {hits} cache hits", ["n": Int(t.calls).formatted(), "ctx": UsageReport.kTok(t.avgContext), "hits": UsageReport.pct(t.cacheHit)]))
                         .font(.caption).foregroundStyle(Palette.inkFaint)
                 }
                 .padding(.vertical, 2)
@@ -314,7 +314,7 @@ private struct DailyChart: View {
                     Text(String(d.day.suffix(2))).font(.system(size: 9).monospacedDigit()).foregroundStyle(Palette.inkFaint)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(d.day): \(UsageReport.money(d.cost)) list price, \(UsageReport.money(d.paid)) paid")
+                .accessibilityLabel(tr("{day}: {cost} list price, {paid} paid", ["day": d.day, "cost": UsageReport.money(d.cost), "paid": UsageReport.money(d.paid)]))
             }
         }
     }
@@ -331,9 +331,9 @@ private struct FeeRow: View {
                 Text(fee.monthly == nil ? "–" : UsageReport.money(fee.inPeriod)).font(.subheadline.monospacedDigit()).foregroundStyle(Palette.ink)
             }
             HStack(spacing: 6) {
-                Text(fee.planName ?? fee.plan ?? "Plan unknown").font(.caption).foregroundStyle(Palette.inkMuted)
-                if let m = fee.monthly { Text("· \(UsageReport.money(m)) a month").font(.caption).foregroundStyle(Palette.inkFaint) }
-                if fee.source == "manual" { Text("· set by hand, may have changed").font(.caption).foregroundStyle(Palette.inkFaint) }
+                Text(fee.planName ?? fee.plan ?? tr("Plan unknown")).font(.caption).foregroundStyle(Palette.inkMuted)
+                if let m = fee.monthly { Text(tr("· {cost} a month", ["cost": UsageReport.money(m)])).font(.caption).foregroundStyle(Palette.inkFaint) }
+                if fee.source == "manual" { Text(tr("· set by hand, may have changed")).font(.caption).foregroundStyle(Palette.inkFaint) }
             }
         }
         .accessibilityElement(children: .combine)

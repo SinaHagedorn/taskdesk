@@ -56,11 +56,11 @@ struct BotFacePicker: View {
                     Button { face = BotGlyph.make(cur.glyph.isEmpty ? "ghost" : cur.glyph, c.id) } label: {
                         Circle().fill(c.color).frame(width: 26, height: 26)
                             .overlay(Circle().stroke(Palette.ink, lineWidth: cur.color == c.id ? 2 : 0).padding(-3))
-                    }.buttonStyle(.plain).accessibilityLabel(c.id)
+                    }.buttonStyle(.plain).accessibilityLabel(tr(c.id))
                 }
                 Button { face = BotGlyph.make(cur.glyph.isEmpty ? "ghost" : cur.glyph, "") } label: {
                     Image(systemName: "nosign").font(.system(size: 24)).foregroundStyle(Palette.inkMuted)
-                }.buttonStyle(.plain).accessibilityLabel("No color")
+                }.buttonStyle(.plain).accessibilityLabel(tr("No color"))
             }
             Divider()
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 14) {

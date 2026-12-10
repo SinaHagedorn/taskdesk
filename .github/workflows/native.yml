@@ -1,0 +1,57 @@
+name: Native helpers
+
+# The small Go programs of native/go (scripts/install-server.sh builds them on a server): the session relay, checked
+# with the relay tests of server/relay.test.ts in every pairing with the Node relay (a deploy pairs an old relay with
+# a new attach), and the connectors' exec helper (kit/test/npx.test.mjs).
+on:
+  push:
+    branches: [master]
+    paths: ['native/go/**', 'deploy/taskdesk-relay.mjs', 'deploy/taskdesk-as', 'server/relay.test.ts', 'server/relaychild.ts', 'kit/lib/connectors.mjs', '.github/workflows/native.yml']
+  pull_request:
+    paths: ['native/go/**', 'deploy/taskdesk-relay.mjs', 'deploy/taskdesk-as', 'server/relay.test.ts', 'server/relaychild.ts', 'kit/lib/connectors.mjs', '.github/workflows/native.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  # A PR: a new push replaces its run. master (and every other event): a group per run, so no run there ever waits
+  # behind or is replaced by another one; every run finishes (scripts/merge-queue/README.md).
+  group: native-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  native:
+    name: Native helpers (Go)
+    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/go/go.mod
+          cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Vet and build
+        working-directory: native/go
+        run: |
+          go vet ./...
+          go test ./...
+          CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /tmp/taskdesk-relay ./cmd/taskdesk-relay
+          CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /tmp/taskdesk-exec ./cmd/taskdesk-exec
+      - name: Relay tests, every pairing of Node and Go
+        run: |
+          for pair in "node node" "go go" "node go" "go node"; do
+            set -- $pair
+            S=; A=
+            [ "$1" = go ] && S=/tmp/taskdesk-relay
+            [ "$2" = go ] && A=/tmp/taskdesk-relay
+            echo "serve=$1 attach=$2"
+            RELAY_SERVE_BIN=$S RELAY_ATTACH_BIN=$A node --test --test-timeout=60000 server/relay.test.ts
+          done
+      - name: Exec helper
+        run: node --test kit/test/npx.test.mjs

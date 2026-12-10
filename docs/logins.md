@@ -3,8 +3,9 @@
 Taskdesk's own vaults are the default way now (docs/passwords.md); they plug into everything below as the manager
 `taskdesk`. This page covers the connected password managers and the approvals both share.
 
-Agents in the server browser sign in to websites with logins from the person's 1Password. Taskdesk types the
-username, password and one-time code into the form of the agent's own tab; the agent never sees them. This is the
+Agents sign in to websites with logins from the person's 1Password, in the server browser and in the person's own
+Chrome on their computer (`browser_mac` through the Taskdesk extension). Taskdesk types the username, password and
+one-time code into the form of the agent's own tab; the agent never sees them. This is the
 way to give agents website logins (the server browser loads no password manager extension).
 
 Code: `server/sitelogins.ts` (tiers, approvals, the in-memory secrets), `server/loginflow.ts` (what the tools do),
@@ -30,8 +31,10 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
 
 ## How a fill works
 
-1. The agent calls `login_fill {reason, url?, item_id?}` (or `login_otp`, `login_list`). Taskdesk takes the task's
-   tab in the person's server browser (the one the agent used last, or the one whose address contains `url`).
+1. The agent calls `login_fill {reason, url?, item_id?, browser?}` (or `login_otp`, `login_list`). Taskdesk takes
+   the task's tab (the one the agent used last, or the one whose address contains `url`): `browser: "server"` in the
+   person's server browser, `"computer"` in the person's own Chrome (below); without it, of the two the tab the agent
+   used last (`pickTab` in `loginfill.ts`; `loginTab` in `browser.ts`).
 2. It finds the login items whose website host fits the tab's host (`hostMatch`), best fit first: the same host
    (`www.` counts as the same), then the tab on a subdomain of the item's host, then any host on the same registrable
    domain (a `dashboard.stripe.com` login fills on `connect.stripe.com`, so that a login is not
@@ -45,13 +48,51 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
 4. The fill: Taskdesk's own CDP client attaches to the tab, makes an isolated world in its main frame and calls one
    function there with the values as its argument. The function checks `location` again (a navigation since the
    server's check gets nothing), fills username + password, or the one-time code when the page shows a 2FA field
-   (also one box per digit), or only the username on a first step, fires input/change events and sends the form. It
-   returns only which kinds of fields it filled.
+   (also one box per digit), or only the username on a first step, fires input/change events and sends the form. The
+   isolated world keeps the function from the page's own scripts, not from the agent: an agent with DevTools on the
+   same tab sees the world's context and could use it. The form is sent only when it goes to https on the tab's site
+   (the button's `formaction`, else the form's `action`: the tab's host, the item's hosts or the same registrable
+   domain); else the fields stay filled, nothing is sent and the agent is told where the form would go (`notSent`).
+   It returns only which kinds of fields it filled.
 5. Each fill is logged (site, item title, tier, task; never a value): an activity row in the task, the grant's list
    on the iPhone, a line in the service log.
 
 The one-time code is made by Taskdesk from the item's TOTP secret (RFC 6238), so `login_otp` needs no new 1Password
 call.
+
+### In the person's own Chrome (browser_mac)
+
+Sites that block the server browser (shops, banks) are opened by the agent in the person's own Chrome through the
+Taskdesk extension (`browser_mac`, `server/chromebridge.ts`). `login_fill` and `login_otp` work there the same way:
+host match, approvals, the in-page address check (`fillTab`) and the activity row are unchanged.
+
+- Which tab: only a tab a live `browser_mac` connection of this task has an open session on (a tab the agent opened,
+  its popups, or one of the person's tabs shared with this task), newest use first (`bridgeTaskTab`). The person's
+  other tabs and other tasks' tabs are never filled.
+- Taskdesk's own calls: the fill runs on the server (`bridgeFill`), not through the agent's MCP server. The extension
+  lets one client drive a tab at a time, so the calls go as the task's client that holds the tab, in its session on
+  the tab, with ids of Taskdesk's own (`td-<random>-n`): their answers go to Taskdesk only, never to the client, and a
+  client may not use such ids, and a late answer is dropped too. Only `Page.getFrameTree`, `Page.createIsolatedWorld`
+  and `Runtime.callFunctionOn` go to the tab; attach and detach keep the agent's session.
+- The agent shares the debugger session: Chrome gives the extension one debugger per tab, and the fill's calls run in
+  the agent's own session. So the agent sees the events of the fill (the isolated world's context appears) and could
+  act in that world. What keeps the values from it is the scrub below, and while the scrub holds values the bridge
+  refuses `Debugger.*` (pausing the fill's function to read its argument) and `Fetch.*` (reading or changing the sent
+  request) to every agent client of the person.
+- Reconnects: when the extension reconnects or goes away, every client's sessions end (told with
+  `Target.detachedFromTarget`); a tab is offered for a fill again only after the client attached anew. When the
+  extension connects, the plain tunnel connections of that person's agents (below) are closed.
+- Scrub: before the first value is typed, the bridge's `Redactor` (the same as the server browser's, `cdpmux.ts`)
+  replaces the password for 30 minutes and the one-time code for 10 minutes in every frame the bridge sends to any
+  agent client of the person, and drops posted form bodies (`postData`, `postDataEntries`). The same scrub covers the
+  tab titles and addresses of the tabs API (`GET /api/chromebridge/tabs`, sharing errors) and of the claims in the
+  bridge's status: an agent could set a title or an address to the filled value and read it back there.
+- Limits: frames of another site in their own process (cross-origin iframes) are not reached there (the extension
+  shows no frame targets); the main frame and same-process frames are. Cards (`card_fill`) and `sms_code` fill only
+  in the server browser.
+- The Taskdesk Chrome profile shared over the SSH tunnel (`macbrowser.ts`, used only while the extension is not
+  connected) gets no fill: an agent's `browser_mac` there is a plain DevTools connection to that Chrome, with no tabs
+  per task and no place to scrub. `login_fill` then says so (`TUNNEL_NO_FILL`).
 
 ### Sign in with Google, Microsoft or Apple
 
@@ -159,6 +200,67 @@ every end: `server/sealed.ts` (server, Mac setup, the Mac's companion share), `i
   back to the phone by themselves (companion share, `phoneNeeds`); on-request vaults and vaults added on the phone
   alone need their setup again.
 
+## Devices: the phone, the computer, or both
+
+A device holds the keys of the person's vaults: the phone (its Secure Enclave key, Face ID) and the computer (its
+Secure Enclave key, Touch ID; `native/loginskey.swift`). Each works alone, and linking them gives each the other's
+vaults, so there is one set of vaults however many devices hold them (`server/computerkey.ts`, the server's half).
+
+- **The computer alone:** Settings › Passwords › Your devices › This computer › Set up (C, ⌘K; the person's own click,
+  `POST /api/site-logins/computer`, never an agent): the helper makes the computer's logins key (`logins-key` over the
+  Mac channel, `registerComputerKey` in `sitelogins.ts`). From then on every vault that asks or never fills is sealed
+  to it as well (`keepMac` for the computer's own reading, `sealedMac` for an approval's `release`), also without a
+  phone. Setting up again with another key needs `replace` and drops the old key's copies.
+- **The phone alone:** as before (On-request vaults, docs/passwords.md "On the phone").
+- **Linked:** the pairing's one code covers the phone's key and the computer's logins key (below). Linking (the
+  phone's "Link with your computer") does not turn the Computer guard on: the guard is a switch of its own on the
+  computer (⇧D, Touch ID there), and it stays as it was. The phone's half:
+  right after it, the phone seals its copies of each vault to the computer key itself (`setMacKey` with `sealed` for
+  release and `keep` for reading, `macKeep` in the phone's logins page lists what the computer lacks). The computer's
+  half (`shareToPhone`): the vaults only the computer holds go to the phone. The computer seals them to the phone key
+  only when the phone it trusts signed that key (`trustedLoginsKey`), after Touch ID there (`logins-share`, the
+  helper's `open` with purpose `keep`); the server only stores the boxes (`setKeepPhone`). It runs when the computer
+  connects and after either half; at most one dialog an hour for the same list, and the person's "Give phone n vaults"
+  asks at once. A vault made while both keys are known is sealed to both at once.
+- A `keep` box never opens as a `release` box (the AAD names the purpose), so an approval cannot hand the server a
+  device's own reading copy.
+- Approvals with Touch ID count without the Computer guard only with a key bound to Taskdesk's signed helper (next
+  section); a key in the key file still needs the guard (an agent that runs commands on the computer could swap that
+  helper).
+
+## Bound to the signed helper
+
+The computer's logins key can be bound to Taskdesk's own signed helper, so no other program on that computer can use
+it, also not one that runs as the same person (an agent with a shell there):
+
+- The released helper is a small app bundle, `TaskdeskLogins.app` (`scripts/desktop-mac.mjs`), signed with Taskdesk's
+  Developer ID and a Developer ID provisioning profile of the App ID `dev.taskdesk.app.logins`
+  (`scripts/mac-sign.mjs` step 7, the secret `MAC_LOGINS_PROFILE_B64`). The profile grants it one keychain group,
+  `TEAM.dev.taskdesk.logins` (the team is read from the profile at signing). macOS starts a program with that
+  entitlement only with a valid profile of the same team, so no one else can sign a program into the group.
+- With the entitlement, `native/loginskey.swift` keeps the Secure Enclave's blob in the data protection keychain in
+  that group (not in the key file); the key file holds only `{v: 2, publicKey, bound: true}`. Every use still needs
+  Touch ID. An agent can start the signed helper, but it shows its dialog and needs the finger; it can neither read
+  the key nor swap the helper for one that holds it.
+- The desktop app carries the bundle (`Resources/service/bin`). A computer that runs Taskdesk from a checkout gets the
+  same signed helper: each desktop release also publishes `TaskdeskLogins-<stamp>-darwin-<arch>.zip`, and
+  `install.sh` fetches the one whose stamp names this checkout's `native/loginskey.swift`, checks it (signature,
+  identifier, notarized Developer ID, the keychain group) and puts it at `~/.taskdesk/bin/TaskdeskLogins.app`, which
+  the service prefers (`server/loginsmac.ts`). Until a release carries a changed helper source, a signed helper of
+  before stays. A helper built on the computer (no release yet, `TASKDESK_SIGNED_LOGINS=0`) keeps the key in the file
+  as before (v 1) and refuses to touch a bound key.
+- The server stores `bound` with the computer key (`registerComputerKey`; the phone's signature of the same key keeps
+  it, `setMacKey`). `server/loginsonmac.ts` asks the computer and takes its approval when the Computer guard is on
+  or the key is bound (`macTrusted`). Item vaults (one item per approval) still need the guard: there the computer
+  acts with its own 1Password token, not with the bound key.
+- A key made before (v 1): Settings › Passwords › This computer › Bind key (C; the hello says `logins-bind` once the
+  helper there can bind) makes a new bound key (`key --rebind`, `setUpComputer(replace)`). The new key cannot open the
+  old key's copies, so Bind waits until no vault lives only on this computer (give them to the phone first), and the
+  phone links again with a new pairing (it seals its vaults to the key the pairing covers).
+- Left open: the dialog's text comes from whoever starts the helper, so an agent could show a request that reads
+  like another one; the person still has to give the finger for it. A Mac without the profile's team (a fork's own
+  build) has no group: its key stays in the file.
+
 ## On the Mac (Touch ID)
 
 Once the person paired their iPhone with their Mac (iPhone → Settings → Your Mac → Pair, the Mac guard), an
@@ -170,9 +272,10 @@ There is no step of its own: the one pairing covers both (the older "Add this Ma
   exported and every use needs Touch ID or the password. `~/.taskdesk/logins-key.json` (0600) holds only the
   Enclave's wrapped blob (useless on any other Mac) and the public key; the Mac channel's `file.read`/`file.write`
   refuse it.
-- The Mac guard must be paired: without it any agent could run commands on the Mac and replace the helper with one
-  that holds a plain key and approves without Touch ID. A Mac whose guard is off is neither asked nor can it approve,
-  and unpairing (Turn Mac guard off on the iPhone) removes the Mac's logins key and its sealed copies on the server.
+- The Mac guard must be paired, unless the key is bound to the signed helper ("Bound to the signed helper"): without
+  either, any agent could run commands on the Mac and replace the helper with one that holds a plain key and approves
+  without Touch ID. Such a Mac is neither asked nor can it approve, and unpairing (Turn Mac guard off on the iPhone)
+  removes the Mac's logins key and its sealed copies on the server.
 - The pairing (`server/macguardsig.ts` `pairCode`/`pairCommit`, the same in `ios/Taskdesk/MacGuard.swift`), commit
   then reveal:
   1. The phone makes a fresh 16-byte nonce and sends only a commitment, `SHA-256("taskdesk-pair/v2/commit\n" + phone
@@ -242,7 +345,14 @@ tokens are sealed for the purpose `keep` and open only as that, never as an on-r
   `~/.taskdesk/logins-tokens.json` lists the vaults, no token, refused for file.read/file.write), and the same token
   sealed to the iPhone's Secure Enclave key goes to the server (`POST /api/site-logins/phone-token`, `setPhoneToken`,
   the vault's `sealed`, purpose `keep`, "Sealed tokens" below). Only the phone opens it, after Face ID, to use it
-  itself; it never comes back, and it never opens as an on-request token to hand out. `--phone` hands a token this Mac has already to the phone (vaults set up before). The Mac uses the SDK in Node
+  itself; it never comes back, and it never opens as an on-request token to hand out. `--phone` hands a token this Mac has already to the phone (vaults set up before).
+  Removing a 1Password vault (item or free) in Settings › Passwords marks it removed on the server (`removed` in the
+  person's config): the computer gets `items-forget` (at once, or when it connects next) and deletes its token from
+  the Keychain (`forgetVault`, the helper's `token-del`, which asks nothing), and its lists and its shares for the phone
+  do not add the vault back. A setup run on the computer after the removal (its vault's `addedAt` is newer) brings it
+  back and ends the mark. The setup script's own replacement of a vault of the same name sends `keepOnComputer`.
+  The sync reads only the tokens of the item vaults it lists: each read is a Keychain read, and macOS asks again for
+  every item each time the helper's code changed (an unsigned build is a new program to the Keychain). The Mac uses the SDK in Node
   (officially supported); the iPhone runs it in a hidden WKWebView (`OnePassword.swift`): the SDK targets Node, so a
   small loader gives it its modules and instantiates its WebAssembly core asynchronously, and its requests go through
   URLSession (1Password's servers allow browsers only from their own sites), only over https to 1Password's own hosts.
@@ -320,7 +430,8 @@ Agents can pay with a card from the same vaults: `card_list` (title, last 4 digi
 number or the code) and `card_fill {reason, item_id?, url?, amount?, submit?}`. Code: `server/cardfill.ts` (the fill),
 the card parts of `server/sitelogins.ts` (`requestCard`, `activeCard`, `useCard`) and `server/loginflow.ts`
 (`cardList`, `cardFill`), `parseCard` in `server/onepass.ts`. Tests: `server/cardfill.test.ts` (with a real Chrome
-and a cross-origin payment iframe).
+and a cross-origin payment iframe). Only in the server browser: card fields sit in payment iframes of another site,
+which the extension in the person's own Chrome does not reach as targets of their own.
 
 - Always on request: a card fills only from an on-request vault (a card in a free vault is listed but refused), and
   every fill needs an approval on the iPhone (Face ID) or the Mac (Touch ID). The approval shows the site, the card's
@@ -387,10 +498,13 @@ and a cross-origin payment iframe).
   phone keeps for itself ("Sealed tokens" below).
 - The agent never gets a password, a TOTP secret or code, or a token: not in tool results, events, logs or API
   responses. The page itself gets the values (that is what a login is), and the agent drives that page. So for 30
-  minutes after a fill the browser's mux (`redact` in `cdpmux.ts`) replaces the password in everything it sends to
+  minutes after a fill the browser's mux (`Redactor` in `cdpmux.ts`) replaces the password in everything it sends to
   agents (reading the field with evaluate, the sent form in the network panel: raw, JSON- and URL-encoded) and drops
-  posted form bytes. What this does not stop: a script the agent puts into the page that changes the value (e.g.
-  base64) and sends it somewhere, or shows it on screen. Usernames and one-time codes are not scrubbed. Treat a login an
+  posted form bytes. In the person's own Chrome the extension bridge does the same with a `Redactor` of its own, for
+  every frame to any agent client of that person (`chromebridge.ts`); the tunnel profile gets no fill at all. What this does not stop: a script the agent puts into the page that changes the value (e.g.
+  base64) and sends it somewhere, or shows it on screen. Usernames are not scrubbed; one-time codes only where they
+  stand as a whole value. On the computer, other ways an agent may have there are not scrubbed either: `cua_mac`
+  (screenshots, Cua Driver's own browser tools) and `run_on_mac` while it runs without asking. Treat a login an
   agent may fill as one it could learn if it tried; the tiers decide which logins that is.
 - Other people's messages: a person who may reply to a task (another admin) can make its agent use the owner's free
   logins and approvals of that task. Same as everything else such a person can do in that task.
@@ -456,7 +570,8 @@ Each device works alone, and pairing only joins them:
   phone for changes. Swipe a vault to remove it.
   (`POST /api/vault/logins/vault`, `/remove`.)
 - **Mac without an iPhone:** `logins-setup.ts --item` and `--free` need no iPhone key; the Mac reads, changes and lists
-  on its own, and approvals are Touch ID on the Mac (with the Mac guard on).
+  on its own, and approvals are Touch ID on the Mac (with the Mac guard on). Taskdesk's own vaults work there too once
+  the computer is set up ("Devices", above).
 - **Unpairing:** each device keeps what it holds and goes on alone.
 
 The list both devices make is the same code (`listing` in `vaultops.cjs`): only new or changed items are read again;

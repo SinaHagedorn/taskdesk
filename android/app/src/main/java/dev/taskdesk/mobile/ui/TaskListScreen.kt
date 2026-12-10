@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.offset
 import kotlinx.coroutines.delay
@@ -113,6 +114,7 @@ fun sectionsOf(rows: List<Pair<View, TaskItem>>, segment: Segment): List<ListSec
     val needs = rows.filter { it.first != View.WORKING }
     val working = rows.filter { it.first == View.WORKING }
     if (working.isEmpty()) return listOf(ListSection(null, needs))
+    // i18n-ignore: English heads (tested); sectionHead translates them where they show
     return listOf(ListSection("Needs you · ${needs.size}", needs), ListSection("Working · ${working.size}", working))
 }
 
@@ -127,6 +129,7 @@ fun sectionsWithPins(rows: List<Pair<View, TaskItem>>, all: List<TaskItem>, segm
     val rest = sectionsOf(rows.filter { it.second.id !in ids }, segment)
         .filter { it.head != null || it.rows.isNotEmpty() }
         .map { if (it.head == null) it.copy(head = "Tasks · ${it.rows.size}") else it }
+    // i18n-ignore: English heads (tested); sectionHead translates them where they show
     return listOf(ListSection("Pinned · ${pins.size}", pins.map { ViewRule.viewOf(it) to it })) + rest
 }
 
@@ -185,11 +188,11 @@ fun TaskListScreen(
         containerColor = p.bg,
         floatingActionButton = {
             androidx.compose.material3.ExtendedFloatingActionButton(onClick = onNew, containerColor = p.ink, contentColor = p.onInk,
-                icon = { Icon(Icons.Filled.Add, null) }, text = { Text("New task", fontWeight = FontWeight.SemiBold) })
+                icon = { Icon(Icons.Filled.Add, null) }, text = { Text(tr("New task"), fontWeight = FontWeight.SemiBold) })
         },
         topBar = {
             TopAppBar(
-                title = { Text("Tasks", fontWeight = FontWeight.SemiBold) },
+                title = { Text(tr("Tasks"), fontWeight = FontWeight.SemiBold) },
                 actions = { QuickLinkButton() },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
@@ -229,8 +232,8 @@ fun TaskListScreen(
             if (updating && !offline && tasks.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = p.inkMuted, strokeWidth = 1.5.dp)
                 Spacer(Modifier.width(6.dp))
-                Text("Updating…", color = p.inkMuted, style = MaterialTheme.typography.labelMedium)
-            } else if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                Text(tr("Updating…"), color = p.inkMuted, style = MaterialTheme.typography.labelMedium)
+            } else if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             else if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             val rows = listFor(shown, segment, workingChip = workingChip).filter { it.second.id !in hidden }
             val pinWho = viewer.person ?: ""
@@ -249,11 +252,11 @@ fun TaskListScreen(
                         Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
                             Text(
                                 when (segment) {
-                                    Segment.ACTIVE -> if (everyone) "Nothing waits for anyone." else "Nothing needs you."
-                                    Segment.WORKING -> "No agent at work."
-                                    Segment.LATER -> "No reminders."
-                                    Segment.ARCHIVE -> "Nothing archived."
-                                    Segment.FLOWS -> "No workflows."
+                                    Segment.ACTIVE -> if (everyone) tr("Nothing waits for anyone.") else tr("Nothing needs you.")
+                                    Segment.WORKING -> tr("No agent at work.")
+                                    Segment.LATER -> tr("No reminders.")
+                                    Segment.ARCHIVE -> tr("Nothing archived.")
+                                    Segment.FLOWS -> tr("No workflows.")
                                 },
                                 color = p.inkFaint,
                             )
@@ -261,11 +264,11 @@ fun TaskListScreen(
                     }
                     sections.forEach { s ->
                         if (s.head != null) item(key = "head-" + s.head.substringBefore(" ·")) {
-                            Text(s.head, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = p.inkMuted,
+                            Text(sectionHead(s.head), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = p.inkMuted,
                                 modifier = Modifier.semantics { heading() }.padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
                         }
                         if (s.head?.startsWith("Needs you") == true && s.rows.isEmpty() && loaded) item(key = "needs-empty") {
-                            Text(if (everyone) "Nothing waits for anyone." else "Nothing needs you.", color = p.inkFaint, style = MaterialTheme.typography.bodyMedium,
+                            Text(if (everyone) tr("Nothing waits for anyone.") else tr("Nothing needs you."), color = p.inkFaint, style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                         items(s.rows, key = { it.second.id }) { (v, t) ->
@@ -312,8 +315,8 @@ private fun SwipeRow(
     var menu by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val pinItem: @Composable () -> Unit = {
-        if (pin != null) DropdownMenuItem(text = { Text(if (pinned) "Unpin" else "Pin") }, onClick = { menu = false; pin(t, !pinned) })
-        if (seen != null) DropdownMenuItem(text = { Text(if (unread) "Mark as read" else "Mark as unread") }, onClick = { menu = false; seen(t, !unread) })
+        if (pin != null) DropdownMenuItem(text = { Text(if (pinned) tr("Unpin") else tr("Pin")) }, onClick = { menu = false; pin(t, !pinned) })
+        if (seen != null) DropdownMenuItem(text = { Text(if (unread) tr("Mark as read") else tr("Mark as unread")) }, onClick = { menu = false; seen(t, !unread) })
     }
     if (act == null) {
         // A teammate's task: no swipes, only Pin in the long-press menu.
@@ -349,17 +352,17 @@ private fun SwipeRow(
                     Modifier.fillMaxSize().background(if (strong) p.ink else p.surfaceStrong).padding(horizontal = 20.dp),
                     contentAlignment = if (toStart) Alignment.CenterEnd else Alignment.CenterStart,
                 ) {
-                    if (a != null) Text(a.second, color = if (strong) p.onInk else p.ink, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                    if (a != null) Text(rowActionLabel(a.second), color = if (strong) p.onInk else p.ink, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
                 }
             },
         ) { Box(Modifier.background(p.bg)) { content { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true } } }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             pinItem()
             actions.leading?.let { (name, _) ->
-                DropdownMenuItem(text = { Text(if (name == "remind") "Remind in 1 hour" else "Unremind") }, onClick = { menu = false; act(t, name) })
+                DropdownMenuItem(text = { Text(if (name == "remind") tr("Remind in 1 hour") else tr("Unremind")) }, onClick = { menu = false; act(t, name) })
             }
             actions.trailing?.let { (name, label) ->
-                DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; act(t, name) })
+                DropdownMenuItem(text = { Text(rowActionLabel(label)) }, onClick = { menu = false; act(t, name) })
             }
         }
     }
@@ -374,7 +377,7 @@ private fun TaskRowSkeleton(index: Int) {
         0.45f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse",
     )
     val bar = p.surfaceStrong.copy(alpha = pulse)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp).semantics { contentDescription = "Loading tasks" }) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp).semantics { contentDescription = tr("Loading tasks") }) {
         Box(Modifier.padding(top = 4.dp).size(8.dp).background(bar, CircleShape))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -389,7 +392,7 @@ private fun TaskRowSkeleton(index: Int) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.taskdesk.mobile.api.PersonItem? = null, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
+internal fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.taskdesk.mobile.api.PersonItem? = null, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
     val p = LocalPalette.current
     val text = RowStatus.text(t, v)
     val since = if (t.busy) t.turnStartedAt else null
@@ -397,8 +400,9 @@ private fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.ta
     // The task open beside the list on a wide screen is shaded (WideFrame.kt).
     Row(
         Modifier.fillMaxWidth().background(if (LocalOpenTask.current == t.id) p.bubble else Color.Transparent)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "Actions" else null)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) tr("Actions") else null)
             .padding(horizontal = 16.dp, vertical = 14.dp)
+            // i18n-ignore: the title and status are translated already, "Bot" is the same word
             .semantics(mergeDescendants = true) { contentDescription = "${RowStatus.title(t)}, $text${if (t.bot != null) ", Bot" else ""}" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -408,7 +412,7 @@ private fun TaskRow(t: TaskItem, v: View, unread: Boolean = false, owner: dev.ta
         // Priority: an amber bolt before the title, and how long it still lasts when it has an end.
         val priority = t.isPriority()
         if (priority) {
-            Icon(Glyphs.Bolt, "Priority", tint = p.amber, modifier = Modifier.size(16.dp))
+            Icon(Glyphs.Bolt, tr("Priority"), tint = p.amber, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
         }
         Text(RowStatus.title(t), fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -502,8 +506,19 @@ fun FittedSegments(labels: List<String>, selected: Int, onSelect: (Int) -> Unit,
 }
 
 /** "Just now" under a minute (Android's own text would say "0 minutes ago"), else "5 minutes ago", "Yesterday", … */
-internal fun ago(at: Long, now: Long = System.currentTimeMillis()): String =
-    if (now - at in 0 until 60_000) "Just now" else DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString()
+internal fun ago(at: Long, now: Long = System.currentTimeMillis()): String {
+    if (now - at in 0 until 60_000) return tr("Just now")
+    // Android's own words follow the phone's language; in German the app's own (the phone may be in English).
+    if (dev.taskdesk.mobile.I18n.lang == dev.taskdesk.mobile.Lang.DE && now >= at) {
+        val m = (now - at) / 60_000
+        return when {
+            m < 60 -> tr("{n} min ago", "n" to m)
+            m < 24 * 60 -> tr("{n} h ago", "n" to m / 60)
+            else -> tr("{n} days ago", "n" to m / (24 * 60))
+        }
+    }
+    return DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString()
+}
 
 /** Whose task it is, on a shared server: the initial in the person's color, then the name (the iPhone's OwnerBadge). */
 @Composable
@@ -511,10 +526,19 @@ fun OwnerBadge(person: dev.taskdesk.mobile.api.PersonItem, showName: Boolean = t
     val p = LocalPalette.current
     val color = person.color?.takeIf { it.length == 7 && it.startsWith("#") }?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: p.inkMuted
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "${person.name}'s task" }) {
+        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = tr("{name}'s task", "name" to person.name) }) {
         Box(Modifier.size(16.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
             Text(person.initial, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 10.sp)
         }
         if (showName) Text(person.name, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = p.inkMuted, maxLines = 1)
     }
 }
+
+/** A section head of sectionsOf / sectionsWithPins ("Needs you · 3", tested in English) in the app's language. */
+private fun sectionHead(head: String): String {
+    val name = head.substringBefore(" · ")
+    return if (name == head) tr(head) else tr(name) + " · " + head.substringAfter(" · ")
+}
+
+/** A swipe's word of rowActionsOf (tested in English) in the app's language; "Archive" is the verb there. */
+private fun rowActionLabel(label: String): String = if (label == "Archive") tr("Archive##verb") else tr(label)

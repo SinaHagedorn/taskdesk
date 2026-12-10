@@ -12,7 +12,7 @@ import { activity, refOf } from './activity.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EDIT_TOOLS, type GitPlace, gitOf, isTrunk } from './gitplace.ts';
-import { type ChatEvent, type Proposal, type Task, DATA_DIR, addEvent, getEvents, getTask, isHiddenTask, listTasks, patchEvent, updateTask } from './store.ts';
+import { type ChatEvent, type Proposal, type Task, DATA_DIR, addEvent, askEvents, eventsRev, getEvents, getTask, isHiddenTask, lastEventAt, listTasks, patchEvent, updateTask } from './store.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { getSettings } from './settings.ts';
 import { computerWord } from './macchannel.ts';
@@ -38,7 +38,7 @@ export type Conflict = { a: string; b: string; reason: string; files: string[] }
 
 /** The files a task changed (from its chat), each in its git checkout, so two worktrees of one repository match. The
  *  branch is the one of the edit, not the checkout's current one: a shared checkout switched later is no collision. */
-export function workInfo(t: Pick<Task, 'id' | 'title' | 'cwd'>, events: ChatEvent[] = getEvents(t.id), git: (dir: string) => GitPlace | null = gitOf): WorkInfo {
+export function workInfo(t: Pick<Task, 'id' | 'title' | 'cwd'>, events: ChatEvent[] = getEvents(t.id), git: (dir: string) => GitPlace | null = gitOf, trunk: (repo: string, branch: string | null) => boolean = isTrunk): WorkInfo {
   const seen = new Map<string, Edit>();
   const edits: Edit[] = [];
   const places = new Map<string, GitPlace | null>();
@@ -60,7 +60,7 @@ export function workInfo(t: Pick<Task, 'id' | 'title' | 'cwd'>, events: ChatEven
       continue;
     }
     const edit: Edit = { repo: g.repo, branch, file, at: e.at };
-    if (isTrunk(g.repo, branch)) edit.trunk = true;
+    if (trunk(g.repo, branch)) edit.trunk = true;
     seen.set(key, edit);
     edits.push(edit);
   }
@@ -145,7 +145,59 @@ const PERSON_GAP = 10 * 60_000;
 const lastCard = new Map<string, number>();
 
 type AskEv = Extract<ChatEvent, { kind: 'ask' }>;
-const openProposals = (taskId: string) => getEvents(taskId).filter((e): e is AskEv => e.kind === 'ask' && !e.answered && !!e.proposal);
+// The task's question cards only (store.ts askEvents): the check runs every minute over every task, and reading each
+// task's whole chat for it kept every chat in memory.
+const openProposals = (taskId: string) => askEvents(taskId).filter((e): e is AskEv => e.kind === 'ask' && !e.hidden && !e.answered && !!e.proposal);
+
+/** The tasks the check must look at: those that work (only a pair with one of them gets a card), those whose newest
+ *  event is late enough for an edit in BRANCH_WINDOW of one of theirs, and both tasks of every open merge card
+ *  (whether it still holds). No other pair could get a card or close one (findConflicts looks at pairs one by one),
+ *  so the check skips reading those tasks' chats. `info(t, false)` may answer null (not read this time, see
+ *  FRESH_PER_CHECK); the working tasks and both tasks of an open card are always read (`must`). In the order of `mine`. */
+/** Each task's WorkInfo while its chat did not change (no new event, no patch; same folder and title), at most
+ *  INFO_KEEP (store.ts eventsRev): a working task's old edits put most tasks in its window, and reading their chats again every minute
+ *  was the check's whole cost (and kept them in memory). After INFO_KEEP it is read again (a checkout's default branch
+ *  or worktree may have changed). */
+const infoCache = new Map<string, { key: string; at: number; info: WorkInfo }>();
+const INFO_KEEP = 3600_000;
+/** At most this many other tasks' chats are read in one check (the rest in the next ones): after a start every task's
+ *  WorkInfo is new, and reading them all in one go held the service for half a second. A pair seen a minute later only
+ *  gets its card a minute later. */
+const FRESH_PER_CHECK = 40;
+const infoKey = (t: Pick<Task, 'id' | 'title' | 'cwd'>) => `${eventsRev(t.id)}|${t.cwd}|${t.title}`;
+const hasWorkInfo = (t: Pick<Task, 'id' | 'title' | 'cwd'>, now: number) => {
+  const have = infoCache.get(t.id);
+  return !!have && have.key === infoKey(t) && now - have.at < INFO_KEEP;
+};
+export function cachedWorkInfo(t: Pick<Task, 'id' | 'title' | 'cwd'>, now: number, make: () => WorkInfo): WorkInfo {
+  const key = infoKey(t);
+  const have = infoCache.get(t.id);
+  if (have && have.key === key && now - have.at < INFO_KEEP) return have.info;
+  const info = make();
+  infoCache.set(t.id, { key, at: now, info });
+  return info;
+}
+
+export function candidates(mine: Task[], info: (t: Task, must: boolean) => WorkInfo | null, last: (id: string) => number, proposals: (id: string) => AskEv[]): WorkInfo[] {
+  const infos = new Map<string, WorkInfo | null>(mine.filter((t) => t.busy || t.status === 'working').map((t) => [t.id, info(t, true)]));
+  let first = Infinity;
+  for (const w of infos.values()) for (const e of w?.edits ?? []) if (e.branch && !e.trunk) first = Math.min(first, e.at);
+  const ids = new Set(mine.map((t) => t.id));
+  const keep = new Set<string>();
+  for (const t of mine) {
+    for (const p of proposals(t.id)) {
+      if (p.proposal?.kind !== 'merge') continue;
+      keep.add(t.id);
+      if (ids.has(p.proposal.other)) keep.add(p.proposal.other);
+    }
+  }
+  const out: WorkInfo[] = [];
+  for (const t of mine) {
+    const w = infos.get(t.id) ?? (keep.has(t.id) ? info(t, true) : first < Infinity && last(t.id) >= first - BRANCH_WINDOW ? info(t, false) : null);
+    if (w) out.push(w);
+  }
+  return out;
+}
 
 /** The card in the newer task, a short note in the older one. */
 export function proposeMerge(newer: Task, older: Task, reason: string, now = Date.now()) {
@@ -175,12 +227,27 @@ export const STALE_MERGE = 'Taskdesk no longer sees these two as one work stream
  *  whose pair is no longer one work stream (an older rule made them, the other task is gone) close. */
 export function checkCollisions(now = Date.now()): number {
   const s = load();
+  // One check reads each folder's checkout and each repository's default branch once, not once per task and edit.
+  const places = new Map<string, GitPlace | null>();
+  const git = (dir: string) => {
+    if (!places.has(dir)) places.set(dir, gitOf(dir));
+    return places.get(dir) ?? null;
+  };
+  const trunks = new Map<string, boolean>();
+  const trunk = (repo: string, branch: string | null) => {
+    const key = `${repo}\0${branch}`;
+    if (!trunks.has(key)) trunks.set(key, isTrunk(repo, branch));
+    return trunks.get(key) ?? false;
+  };
   const people: (string | null)[] = isMultiplayer() ? listPeople().map((p) => p.id) : [null];
   let made = 0;
+  for (const [id, e] of infoCache) if (now - e.at >= INFO_KEEP) infoCache.delete(id); // deleted or archived tasks too
   for (const person of people) {
     // The WhatsApp chat is never merged: Merge would archive the chat.
     const mine = listTasks().filter((t) => t.status !== 'archived' && !t.incognito && !isHiddenTask(t) && (person ? t.owner === person : true));
-    const conflicts = mine.length < 2 ? [] : findConflicts(mine.map((t) => workInfo(t)));
+    let fresh = FRESH_PER_CHECK;
+    const info = (t: Task, must: boolean) => (must || hasWorkInfo(t, now) || fresh-- > 0 ? cachedWorkInfo(t, now, () => workInfo(t, undefined, git, trunk)) : null);
+    const conflicts = mine.length < 2 ? [] : findConflicts(candidates(mine, info, lastEventAt, openProposals));
     const live = new Set(conflicts.map((c) => pairKey(c.a, c.b)));
     for (const t of mine) {
       for (const p of openProposals(t.id)) {
@@ -325,4 +392,5 @@ export function startStreams() {
 export function resetStreams() {
   state = null;
   lastCard.clear();
+  infoCache.clear();
 }

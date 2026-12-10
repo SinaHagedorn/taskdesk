@@ -145,3 +145,11 @@ test('waitPortFree waits for the last run\'s helper to let go of its port, then 
   assert.equal(await m.waitPortFree(30000, 2000, { ...clock, isFree: async () => t >= freeAt }), false);
   assert.ok(t >= 2000);
 });
+
+test('portPlan: never another port (and so no restart of the app) while the app quits (#926, #919)', () => {
+  assert.equal(m.portPlan({ free: true }), 'start');
+  assert.equal(m.portPlan({ free: false }), 'move');
+  // The quit's own helper still holds the port: moving now would start the app again in the middle of an update.
+  assert.equal(m.portPlan({ free: false, quitting: true }), 'none');
+  assert.equal(m.portPlan({ free: true, quitting: true }), 'none');
+});

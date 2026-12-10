@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -42,7 +43,7 @@ fun HelpText(text: String, modifier: Modifier = Modifier, color: Color = LocalPa
         Text(lead, Modifier.weight(1f, fill = false), style = style, color = color)
         Box {
             IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Outlined.Info, contentDescription = "More info", tint = p.inkMuted, modifier = Modifier.size(16.dp))
+                Icon(Icons.Outlined.Info, contentDescription = tr("More info"), tint = p.inkMuted, modifier = Modifier.size(16.dp))
             }
             if (open) {
                 Popup(alignment = Alignment.TopEnd, onDismissRequest = { open = false }, properties = PopupProperties(focusable = true)) {

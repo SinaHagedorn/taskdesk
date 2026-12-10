@@ -15,7 +15,7 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 - **Card:** how an agent stops. A **question card** asks you something (options, a text field, commands, an approval); a **done card** gives a summary, links, screenshots or a video, and next steps. Spec: [cards.md](cards.md).
 - **Needs you:** the list of tasks waiting for you. Everything else works without you; the orchestrator answers the simple stops itself.
 - **Scheduled** (formerly Workflows): tasks that run on a schedule, for example a daily check. They show a card only when something needs you. Set one up without an agent: turn on **Repeat** on the New task screen (⇧⌘E: every day, weekday, week, month, or your own cron, at most once an hour); the first run is now. The Scheduled page (G F) lists every schedule with its next and last run, and Run now (R), Pause/Resume (P), Edit schedule (S) and Delete (⌫ twice).
-- **First start:** a short tour (your name, everyday work or software development, your model account, the keys), then a setup task that walks you through the rest (GitHub, passwords, phone app, connectors) with a checklist next to it (⇧S).
+- **First start:** a short tour (where your agents run: your own server, recommended, or this computer; your name, everyday work or software development, your model account, on a Mac computer use and its permissions), then a setup task that walks you through the rest with a checklist next to it (⇧S): on a server GitHub if you write software, security, passwords and the phone app; on a computer a server after all, GitHub if you write software, mail and calendar, Chrome for agents, the phone app or WhatsApp, dictation. When everything is set up or skipped, it asks what to start with.
 - **Places:** where an agent runs: this machine, another machine over SSH, or (from a server) your own computer (Mac, Windows or Linux). "Auto" picks one per task.
 - **Connectors:** MCP servers that give agents access to other services (GitHub, Linear, Google, ...). Taskdesk's kit adds and signs them in; protected connectors need your Face ID per task.
 - **Server browser:** on a server, a Chrome that agents use for web work, with a live view you can watch and click in. Website logins come from Taskdesk's own vaults ([passwords.md](passwords.md)) or your password manager: 1Password, Bitwarden or KeePassXC ([logins.md](logins.md)); Chrome on a Mac: [chrome.md](chrome.md).
@@ -26,6 +26,7 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 - [mesh.md](mesh.md): the Taskdesk network: your devices reach the server with a join code, no VPN app
 - [passwords.md](passwords.md): Taskdesk's own password manager for logins, cards and one-time codes
 - [deploy.md](deploy.md): your own server in one step (cloud-init or one command), with the providers and sizes
+- [hosted.md](hosted.md): hosted Taskdesk (pilot): the operator's script that creates a customer's private server and its join code
 - [security-model.md](security-model.md): who can reach Taskdesk, what agents can see, what leaves the machine
 - [server-parity.md](server-parity.md): what works on a server compared with a local install
 - [iphone.md](iphone.md): build the iPhone and iPad app with your own Apple ID, pair it, push (optional)
@@ -47,5 +48,5 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 - [onboarding-research.md](onboarding-research.md): what the setup checklist takes from other tools' onboarding
 - [RELEASING.md](RELEASING.md): versions, update channels, releases
 - [maintainers/](maintainers/): for the people who build and release Taskdesk: the Android app's plan and Play release ([android.md](maintainers/android.md)), TestFlight and the App Store ([iphone.md](maintainers/iphone.md)), the voice model tests ([voice-transcription.md](maintainers/voice-transcription.md)), why agents use Chrome DevTools ([chrome.md](maintainers/chrome.md))
-- [CLAUDE.md](../CLAUDE.md): the map of the code (written for coding agents, useful for people too)
+- [CLAUDE.md](../CLAUDE.md) and [.claude/rules/](../.claude/rules/): the map of the code and one note per feature (written for coding agents, useful for people too)
 - [CONTRIBUTING.md](../CONTRIBUTING.md), [SECURITY.md](../SECURITY.md)

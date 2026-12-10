@@ -1,9 +1,12 @@
+import BackgroundTasks
 import SwiftUI
 
 @main
 struct TaskdeskApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var store = Store()
+    // The app's language (I18n.swift): a change draws every view again in the new language.
+    @ObservedObject private var l10n = L10n.shared
     @Environment(\.scenePhase) private var phase
     @State private var offer: Pairing?
     @State private var code: CodeLink?
@@ -25,6 +28,8 @@ struct TaskdeskApp: App {
                 if store.pairing == nil { PairView() } else { TaskListView() }
             }
             .environmentObject(store)
+            .id(l10n.lang)
+            .environment(\.locale, l10n.locale)
             .tint(Palette.ink)
             // Every link (cards, messages): Safari, or Safari's in-app view when Settings › Behavior says so.
             .environment(\.openURL, OpenURLAction { LinkOpening.handle($0) })
@@ -45,14 +50,15 @@ struct TaskdeskApp: App {
                 if let link = PwOtpLink(c.url) { AddCodeSheet(link: link).environmentObject(store) }
                 else { BadCodeLink() }
             }
-            .alert("Connect to this Taskdesk?", isPresented: Binding(get: { offer != nil }, set: { if !$0 { offer = nil } }), presenting: offer) { p in
-                Button("Connect") { store.pair(p) }
-                Button("Cancel", role: .cancel) {}
+            .alert(tr("Connect to this Taskdesk?"), isPresented: Binding(get: { offer != nil }, set: { if !$0 { offer = nil } }), presenting: offer) { p in
+                Button(tr("Connect")) { store.pair(p) }
+                Button(tr("Cancel"), role: .cancel) {}
             } message: { p in
-                Text("Taskdesk at \(p.label). Connect only to your own Taskdesk or your team's server.")
+                Text(tr("Taskdesk at {address}. Connect only to your own Taskdesk or your team's server.", ["address": p.label]))
             }
             .onChange(of: phase, initial: true) { _, p in
                 if p == .active {
+                    WarmNetwork.back()
                     MeshNet.cameToFront()
                     store.start()
                     // A share the extension could not open the app for: it waits in the App Group.
@@ -68,8 +74,12 @@ struct TaskdeskApp: App {
                 } else {
                     store.stop()
                     ApprovalCenter.shared.stop()
-                    // The Taskdesk network's node ends in the background (the next request starts it again).
-                    if p == .background { MeshNet.stop() }
+                    // The Taskdesk network's node ends in the background (the next request starts it again), after
+                    // a short while: a quick look at another app comes back to a running node and a current list.
+                    if p == .background {
+                        WarmNetwork.leave()
+                        BackgroundRefresh.schedule()
+                    }
                 }
             }
         }
@@ -94,34 +104,35 @@ struct PairView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Scan the QR code your server's setup showed you (the join link). A new one: Settings › Taskdesk network › Add a phone, on a computer that is in already. No Tailscale needed. Server in your tailnet instead? Press **⇧I** on your computer and scan that code, with Tailscale on, on this \(Device.name) too.")
+                    // LocalizedStringKey keeps the **bold** of the key cap.
+                    Text(LocalizedStringKey(tr("Scan the QR code your server's setup showed you (the join link). A new one: Settings › Taskdesk network › Add a phone, on a computer that is in already. No Tailscale needed. Server in your tailnet instead? Press **⇧I** on your computer and scan that code, with Tailscale on, on this {device} too.", ["device": Device.name])))
                         .font(.callout)
                     scanner
                         .listRowInsets(EdgeInsets())
                 }
                 Section {
-                    DisclosureGroup("Enter the details instead", isExpanded: $manual) {
-                        TextField("Address, e.g. 100.64.0.1", text: $host).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        TextField("Port", text: $port).keyboardType(.numberPad)
+                    DisclosureGroup(tr("Enter the details instead"), isExpanded: $manual) {
+                        TextField(tr("Address, e.g. 100.64.0.1"), text: $host).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        TextField(tr("Port"), text: $port).keyboardType(.numberPad)
                         SecureField("Token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Button("Connect") {
+                        Button(tr("Connect")) {
                             store.pair(Pairing(host: host.trimmingCharacters(in: .whitespaces), port: Int(port) ?? 5272, token: token.trimmingCharacters(in: .whitespaces)))
                         }
                         .disabled(!Pairing.isTailnet(host.trimmingCharacters(in: .whitespaces)) || token.count < 32)
-                        Button("Paste the link") { pasteLink() }
+                        Button(tr("Paste the link")) { pasteLink() }
                         if badLink {
-                            Text("The clipboard holds no connection link of a Taskdesk on your tailnet or a Taskdesk network.")
+                            Text(tr("The clipboard holds no connection link of a Taskdesk on your tailnet or a Taskdesk network."))
                                 .font(.footnote).foregroundStyle(Palette.danger)
                         }
                     }
                 }
                 Section {
-                    Button("Try the demo") { store.startDemo() }
+                    Button(tr("Try the demo")) { store.startDemo() }
                 } footer: {
-                    Text("No Taskdesk yet? The demo shows the app with sample tasks. Nothing runs and nothing leaves this \(Device.name); leave it in Settings.")
+                    Text(tr("No Taskdesk yet? The demo shows the app with sample tasks. Nothing runs and nothing leaves this {device}; leave it in Settings.", ["device": Device.name]))
                 }
             }
-            .navigationTitle("Connect to Taskdesk")
+            .navigationTitle(tr("Connect to Taskdesk"))
             .task {
                 camera = await CameraAccess.request()
                 if camera != .granted { manual = true }
@@ -138,27 +149,27 @@ struct PairView: View {
                 .aspectRatio(1, contentMode: .fit)
                 .overlay(alignment: .bottom) {
                     if notPairing {
-                        Text("Not a Taskdesk connection code")
+                        Text(tr("Not a Taskdesk connection code"))
                             .font(.footnote.weight(.semibold))
                             .padding(.horizontal, 12).padding(.vertical, 6)
                             .background(.regularMaterial, in: Capsule())
                             .padding(12)
                     }
                 }
-                .accessibilityLabel("Camera, scanning for the connection QR code")
+                .accessibilityLabel(tr("Camera, scanning for the connection QR code"))
         case .unknown:
             Color.black.aspectRatio(1, contentMode: .fit)
         case .denied:
             VStack(alignment: .leading, spacing: 8) {
-                Text("Taskdesk may not use the camera, so it cannot scan the code. Allow it in Settings, or enter the details below.")
+                Text(tr("Taskdesk may not use the camera, so it cannot scan the code. Allow it in Settings, or enter the details below."))
                     .font(.callout).foregroundStyle(Palette.inkMuted)
-                Button("Open Settings") {
+                Button(tr("Open Settings")) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
             }
             .padding()
         case .unavailable:
-            Text("This \(Device.name) has no camera to scan with. Enter the details below.")
+            Text(tr("This {device} has no camera to scan with. Enter the details below.", ["device": Device.name]))
                 .font(.callout).foregroundStyle(Palette.inkMuted)
                 .padding()
         }
@@ -193,8 +204,68 @@ struct BadCodeLink: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            ContentUnavailableView("Not a code Taskdesk can keep", systemImage: "exclamationmark.triangle", description: Text("Only time-based one-time codes (TOTP) work. Ask the site for an authenticator-app code."))
+            ContentUnavailableView(tr("Not a code Taskdesk can keep"), systemImage: "exclamationmark.triangle", description: Text(tr("Only time-based one-time codes (TOTP) work. Ask the site for an authenticator-app code.")))
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } } }
         }
+    }
+}
+
+/// The Taskdesk network after the app leaves the front: it keeps running `keep` seconds (a background task), so
+/// coming back from a quick look at another app needs no new start (about 5 s on a good network). Then it ends.
+@MainActor
+enum WarmNetwork {
+    static let keep: TimeInterval = 20
+    private static var gen = 0
+    private static var task: UIBackgroundTaskIdentifier = .invalid
+
+    static func leave() {
+        gen += 1
+        let g = gen
+        end()
+        task = UIApplication.shared.beginBackgroundTask(withName: "Taskdesk network") {
+            MainActor.assumeIsolated { MeshNet.stop(); end() }
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(keep))
+            guard gen == g else { return }
+            MeshNet.stop()
+            end()
+        }
+    }
+
+    /// The app is in front again: the node stays.
+    static func back() {
+        gen += 1
+        end()
+    }
+
+    private static func end() {
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
+    }
+}
+
+/// iOS's background refresh (BGAppRefreshTask): now and then, while the app is in the background, it loads the newest
+/// list (Store.backgroundRefresh), so the app opens on a current list. iOS decides when (often every 15 min to hours).
+enum BackgroundRefresh {
+    static let id = "dev.taskdesk.refresh"
+
+    /// In application(_:didFinishLaunchingWithOptions:), before the launch ends (iOS's rule).
+    static func register() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { task in
+            schedule()
+            let work = Task { @MainActor in
+                let ok = await (Store.live ?? Store()).backgroundRefresh()
+                task.setTaskCompleted(success: ok)
+            }
+            task.expirationHandler = { work.cancel() }
+        }
+    }
+
+    static func schedule() {
+        let r = BGAppRefreshTaskRequest(identifier: id)
+        r.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(r)
     }
 }

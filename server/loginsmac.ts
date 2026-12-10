@@ -13,11 +13,27 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { slugOf } from './onepass.ts';
-import { type Sealed, SEALED_V } from './sealed.ts';
+import { type Sealed, SEALED_V, aadFor, seal } from './sealed.ts';
 
-export const loginsHelperPath = () => process.env.TASKDESK_LOGINS_HELPER || path.join(os.homedir(), '.taskdesk', 'bin', 'taskdesk-logins');
+/** The signed helper of a release (install.sh fetches it: TaskdeskLogins.app, whose keychain group binds the key to
+ *  it; docs/logins.md "Bound to the signed helper"), else the one built on this Mac. */
+export const signedHelperPath = () => path.join(os.homedir(), '.taskdesk', 'bin', 'TaskdeskLogins.app', 'Contents', 'MacOS', 'taskdesk-logins');
+export const loginsHelperPath = () => {
+  if (process.env.TASKDESK_LOGINS_HELPER) return process.env.TASKDESK_LOGINS_HELPER;
+  const signed = signedHelperPath();
+  return fs.existsSync(signed) ? signed : path.join(os.homedir(), '.taskdesk', 'bin', 'taskdesk-logins');
+};
 export const loginsKeyFile = () => process.env.TASKDESK_LOGINS_KEY_FILE || path.join(os.homedir(), '.taskdesk', 'logins-key.json');
 export const hasLoginsHelper = () => fs.existsSync(loginsHelperPath());
+/** Whether the helper here carries the keychain group (the signed bundle of a release: a new key is bound to it), as
+ *  its `pubkey` says; the hello then names `logins-bind`. Read once per connection (`refreshBind`). */
+let bindable = false;
+export const canBindHere = () => bindable;
+export async function refreshBind(): Promise<boolean> {
+  if (!hasLoginsHelper()) return (bindable = false);
+  const r = await helper(['pubkey'], null, () => {});
+  return (bindable = r.canBind === true);
+}
 
 /** Runs the helper: `input` on stdin, the first JSON line of stdout. `keep`: resolve on the first line and let it run
  *  on (the code dialog). Tests replace it. */
@@ -185,3 +201,64 @@ export function loginsDismissHere(id: unknown) {
 
 /** For tests. */
 export const _state = () => ({ queue: queue.map((p) => p.a.id), showing: showing?.a.id ?? null });
+
+// ---------- this computer as a device of its own (docs/logins.md "Devices") ----------
+
+/** Set up this computer for passwords (the person's click in the app, Settings › Passwords › This computer): the
+ *  helper makes this computer's logins key in the Secure Enclave if there is none and gives its public half, and
+ *  whether the key is bound to the signed helper. `rebind` (Set up again): a signed helper replaces a key of before
+ *  with a bound one. */
+export async function registerHere(rebind = false): Promise<{ ok: boolean; publicKey?: string; host?: string; bound?: boolean; error?: string }> {
+  if (!hasLoginsHelper()) return { ok: false, error: 'The Touch ID helper is missing on this computer (scripts/install.sh builds it; it needs a Mac with Touch ID or a password).' };
+  const r = await helper(rebind ? ['key', '--rebind'] : ['key'], null, () => {});
+  if (typeof r.publicKey !== 'string') return { ok: false, error: typeof r.error === 'string' ? r.error : 'The Secure Enclave made no key.' };
+  return { ok: true, publicKey: r.publicKey, host: os.hostname().replace(/\.local$/, ''), bound: r.bound === true };
+}
+
+export type ShareVault = { slug: string; name: string; level: 'free' | 'approval' | 'never'; keepMac: Sealed };
+
+/** The vaults of the share request as the server sent them, checked; null when it is not one. */
+export function readShare(m: Record<string, unknown>): { person: string; vaults: ShareVault[] } | null {
+  if (typeof m.person !== 'string' || m.person.length > 80 || !Array.isArray(m.vaults)) return null;
+  const vaults: ShareVault[] = [];
+  for (const raw of m.vaults.slice(0, 50)) {
+    const v = raw as Record<string, unknown>;
+    const s = v?.keepMac as Sealed | undefined;
+    if (typeof v?.slug !== 'string' || !SLUG.test(v.slug) || !['free', 'approval', 'never'].includes(String(v.level))) return null;
+    if (!s || s.v !== SEALED_V || typeof s.epk !== 'string' || typeof s.box !== 'string' || s.box.length > 8000 || s.epk.length > 200) return null;
+    const n = str(v.name, 100).replace(/[\r\n]+/g, ' ').trim();
+    vaults.push({ slug: v.slug, name: n && slugOf(n) === v.slug ? n : n ? `${n} (${v.slug})` : v.slug, level: v.level as ShareVault['level'], keepMac: { v: SEALED_V, epk: s.epk, box: s.box, kid: str(s.kid, 40) } });
+  }
+  return vaults.length ? { person: m.person, vaults } : null;
+}
+
+/**
+ * Linking, this computer's half: give the paired phone the vaults only this computer holds. `phoneKey` must be the
+ * phone's logins key that the phone this computer trusts signed (the caller checks it, macitemlogins.ts
+ * trustedLoginsKey). One Touch ID opens this computer's keep copies; each token is sealed to the phone here, for "keep"
+ * (its own reading) and for an approval vault also for "release" (its approvals). The tokens never leave this computer
+ * in the clear.
+ */
+export async function shareHere(m: Record<string, unknown>, phoneKey: string): Promise<{ ok: boolean; boxes?: Record<string, { keep: Sealed; release?: Sealed }>; error?: string }> {
+  const req = readShare(m);
+  if (!req) return { ok: false, error: 'Bad share request.' };
+  if (!hasLoginsHelper()) return { ok: false, error: 'The Touch ID helper is missing on this computer.' };
+  const names = req.vaults.map((v) => `• ${v.name}`).join('\n');
+  const input = JSON.stringify({
+    title: 'Taskdesk: give your phone these vaults?',
+    info: `Your phone is linked with this computer. These vaults are only on this computer so far:\n\n${names}\n\nWith Touch ID your phone gets its own copy: it shows them, opens them with Face ID and approves their logins too. Nothing is readable on the server.`,
+    person: req.person,
+    purpose: 'keep',
+    sealed: Object.fromEntries(req.vaults.map((v) => [v.slug, v.keepMac])),
+  });
+  const r = await helper(['open'], input, () => {});
+  const tokens = r.ok === true && r.tokens && typeof r.tokens === 'object' ? (r.tokens as Record<string, unknown>) : null;
+  if (!tokens) return { ok: false, error: typeof r.error === 'string' ? r.error : 'Not approved on the computer.' };
+  const boxes: Record<string, { keep: Sealed; release?: Sealed }> = {};
+  for (const v of req.vaults) {
+    const t = tokens[v.slug];
+    if (typeof t !== 'string' || !t) continue;
+    boxes[v.slug] = { keep: seal(phoneKey, t, aadFor('keep', req.person, v.slug)), ...(v.level === 'approval' ? { release: seal(phoneKey, t, aadFor('release', req.person, v.slug)) } : {}) };
+  }
+  return { ok: true, boxes };
+}

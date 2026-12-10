@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, CloseX, Dialog, Dot, Empty, Icon, IconButton, Kbd, Notice, Progress, Segmented, Select, Spinner, Switch, type IconName } from "./ui.tsx";
+import { Badge, Button, Card, CloseX, Chip, Dialog, Dot, Empty, Icon, IconButton, Kbd, Menu, MenuSep, Notice, Progress, Segmented, Select, Spinner, Switch, type IconName } from "./ui.tsx";
 import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS, DOT_TONES, NOTICE_TONES, PROGRESS_SIZES, PROGRESS_TONES } from "./ui/classes.ts";
 import { groupTokens, type TokenRow } from "./designsystem.ts";
 import { SetupRail } from "./SetupChecklist.tsx";
@@ -15,6 +15,27 @@ import { useT } from "./i18n.ts";
 
 const groups = groupTokens();
 const ICONS = Object.keys(I).filter((k) => typeof (I as Record<string, unknown>)[k] === "function").sort() as IconName[];
+
+function ChipDemo() {
+  const tr = useT();
+  const [on, setOn] = useState<string[]>(["Work"]); // i18n-ignore
+  const flip = (g: string) => setOn((l) => (l.includes(g) ? l.filter((x) => x !== g) : [...l, g]));
+  return (
+    <div className="dg-line">
+      {["Work", "Private", "Home"].map((g) => ( // i18n-ignore: sample group names
+        <Chip key={g} on={on.includes(g)} onClick={() => flip(g)}>
+          {g}
+        </Chip>
+      ))}
+      <Chip square aria-label={tr("New group")} data-tip={tr("New group")}>
+        <Icon name="plus" />
+      </Chip>
+      <Chip size="sm" on>
+        sm
+      </Chip>
+    </div>
+  );
+}
 
 function SegDemo() {
   const tr = useT();
@@ -175,6 +196,15 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           <CloseX label={tr("Close the example")} onClick={() => {}} />
           <span className="dg-cap">{tr("icon buttons")}</span>
         </div>
+        <div className="dg-line dg-media">
+          <IconButton glass label={tr("Zoom in")}>
+            <I.plus />
+          </IconButton>
+          <IconButton glass label={tr("Close")}>
+            <I.close />
+          </IconButton>
+          <span className="dg-cap">glass</span>
+        </div>
       </Section>
 
       <Section id="states" title={tr("Badges and states")}>
@@ -184,6 +214,9 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
               {t}
             </Badge>
           ))}
+          <Badge tone="warn" size="sm">
+            <Dot tone="warn" size="sm" /> sm
+          </Badge>
         </div>
         <div className="dg-line">
           {DOT_TONES.map((t) => (
@@ -220,9 +253,39 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           <Kbd>esc</Kbd>
         </div>
       </Section>
-      <Section id="segmented" title={tr("Segmented")} note={tr("<Segmented>: one pick out of a few (a radio group), or tabs over one view with an optional count.")}>
+      <Section id="segmented" title={tr("Segmented and chips")} note={tr("<Segmented>: one pick out of a few (a radio group), or tabs over one view with an optional count. <Chip>: a round toggle in a row of choices.")}>
         <div className="dg-stack">
           <SegDemo />
+          <ChipDemo />
+        </div>
+      </Section>
+      <Section id="card" title={tr("Cards")} note={tr("<Card>: a surface for a block of content, or with onClick a whole card that is a choice (hover lift, focus ring). sm for tiles; selected for the picked one of a set.")}>
+        <div className="dg-cards">
+          <Card>
+            <b>{tr("Blank Bot")}</b>
+            <span className="muted">{tr("Describe any job in your own words. The Bot works out its name, schedule and how much it does alone with you in its chat.")}</span>
+          </Card>
+          <Card size="sm" onClick={() => {}}>
+            <b>{tr("Templates")}</b>
+            <span className="muted">{tr("Ready-made Bots. Pick one, then change anything before you create it.")}</span>
+          </Card>
+          <Card size="sm" selected onClick={() => {}}>
+            <b>{tr("Recommended")}</b>
+            <span className="muted">{tr("model calls")}</span>
+          </Card>
+        </div>
+      </Section>
+      <Section id="menu" title={tr("Menus")} note={tr("<Menu>: a small popover of actions (⋯ menus, sort, context menus). Plain buttons inside, an icon first, the key at the right, <MenuSep /> between groups.")}>
+        <div className="dg-menu">
+          <Menu label={tr("Menus")}>
+            <div className="menu-label">{tr("Show")}</div>
+            <button type="button" role="menuitem"><Icon name="pin" /> {tr("Pin")}</button>
+            <button type="button" role="menuitem"><Icon name="pencil" /> {tr("Rename")} <Kbd>R</Kbd></button>
+            <button type="button" role="menuitem" disabled><Icon name="folder" /> {tr("Move to folder…")}</button>
+            <MenuSep />
+            {/* design-lint: allow a menu item's danger class is part of <Menu> */}
+            <button type="button" role="menuitem" className="danger"><Icon name="trash" /> {tr("Delete…")}</button>
+          </Menu>
         </div>
       </Section>
       <Section id="empty" title={tr("Empty states")} note={tr("<Empty>: what a list, panel or page says when it has nothing or is loading.")}>

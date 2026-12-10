@@ -1,10 +1,12 @@
 name: Android
 
 # Builds the Android app (android/, docs/android.md) and runs its unit tests (with the shared cases web/view.cases.json
-# and web/quote.cases.json) when it or what it shares with the server changes. The debug APK is the run's artifact: it
+# web/quote.cases.json and the others) when it or what it shares with the server changes. The debug APK is the run's artifact: it
 # installs on a phone without the Play Store, and runs without push unless the build had the Firebase values.
 on:
-  pull_request:
+  # Only after the merge (and by hand): PR merges wait only for the core checks (ci.yml).
+  push:
+    branches: [master]
     paths:
       - 'android/**'
       - 'mesh/**'
@@ -14,27 +16,14 @@ on:
       - 'server/fcm.ts'
       - 'server/mobile.ts'
       - 'server/pwstore.ts'
-      - 'server/pwstore.cases.json'
-      - 'server/vaultops.cjs'
       - 'scripts/onepassword-sdk-*.sh'
       - 'web/view.cases.json'
+      - 'web/connection.cases.json'
       - 'web/plan.cases.json'
       - 'web/quote.cases.json'
       - 'web/serverinfo.cases.json'
       - 'web/care.cases.json'
-      - '.github/workflows/android.yml'
-  push:
-    branches: [master]
-    paths:
-      - 'android/**'
-      - 'mesh/**'
-      - 'scripts/mesh-android.sh'
-      - 'scripts/mesh-go.sh'
-      - 'web/view.cases.json'
-      - 'web/plan.cases.json'
-      - 'web/quote.cases.json'
-      - 'web/serverinfo.cases.json'
-      - 'web/care.cases.json'
+      - 'web/sharetargets.cases.json'
       - 'server/vaultops.cjs'
       - 'server/pwstore.cases.json'
       - '.github/workflows/android.yml'
@@ -44,8 +33,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
+  # A PR: a new push replaces its run. master (and every other event): a group per run, so no run there ever waits
+  # behind or is replaced by another one; every run finishes (scripts/merge-queue/README.md).
+  group: android-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -65,9 +56,24 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: 1Password SDK (website logins)
         run: ../scripts/onepassword-sdk-android.sh
+      - name: Taskdesk network from the cache
+        # scripts/mesh-android.sh builds again only when its stamp (mesh/ and the scripts) does not match, so a stale
+        # or missing cache only means a fresh build.
+        id: meshcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: android/app/build/mesh
+          key: mesh-android-${{ runner.os }}-${{ hashFiles('mesh/**/*.go', 'mesh/go.mod', 'mesh/go.sum', 'scripts/mesh-go.sh', 'scripts/mesh-android.sh') }}
       - name: Taskdesk network (gomobile .aar)
         # mesh/mobile for the app (MeshNode.kt): the Go of mesh/go.mod (SHA-256 checked) and its gomobile, the NDK pinned in the script.
         run: ../scripts/mesh-android.sh
+      - name: Taskdesk network into the cache
+        # Saved right after the build, so a parallel run on master that starts later finds it.
+        if: steps.meshcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: android/app/build/mesh
+          key: ${{ steps.meshcache.outputs.cache-primary-key }}
       - name: Build and unit tests
         # The runner image has the Android SDK (ANDROID_HOME); AGP fetches the platform it needs.
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest

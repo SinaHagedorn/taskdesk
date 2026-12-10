@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
+import { Menu } from './ui.tsx';
 
 /** `keys`: the item's key, shown at its right (keyboard first). `icon`: a short sign for the direct button
  * (↑ ↓), the label then goes into its tooltip. `disabled`: shown greyed as a direct button (keeps the
@@ -15,7 +16,8 @@ const buttonWidth = (it: Item) => (it.icon ? 28 : it.label.length * 6.6 + 22) + 
 
 /** A row's actions: direct buttons when the row has room, else a ⋯ menu. A dangerous item asks once
  * more in place ("Remove" → "Click again to remove"). */
-export function RowMenu({ items, label }: { items: Item[]; label: string }) {
+/** `menu`: always the ⋯ menu, also on a wide row (a card's corner). */
+export function RowMenu({ items, label, menu = false }: { items: Item[]; label: string; menu?: boolean }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const [armed, setArmed] = useState<string | null>(null);
@@ -45,7 +47,7 @@ export function RowMenu({ items, label }: { items: Item[]; label: string }) {
     return () => (document.removeEventListener('mousedown', off), window.removeEventListener('keydown', esc, true));
   }, [open]);
   if (!items.length) return null;
-  if (wide)
+  if (wide && !menu)
     return (
       <span className="rowacts" ref={ref} onMouseLeave={() => setArmed(null)}>
         {items.map((it) => (
@@ -76,7 +78,7 @@ export function RowMenu({ items, label }: { items: Item[]; label: string }) {
         <I.more />
       </button>
       {open && (
-        <span className="rowmenu-list" role="menu">
+        <Menu as="span" className="rowmenu-list">
           {shown.map((it) => (
             <button
               key={it.label}
@@ -91,10 +93,10 @@ export function RowMenu({ items, label }: { items: Item[]; label: string }) {
               }}
             >
               {armed === it.label ? it.confirm : it.label}
-              {it.keys && armed !== it.label && <kbd className="rowmenu-key">{it.keys}</kbd>}
+              {it.keys && armed !== it.label && <kbd>{it.keys}</kbd>}
             </button>
           ))}
-        </span>
+        </Menu>
       )}
     </span>
   );

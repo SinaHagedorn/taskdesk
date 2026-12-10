@@ -26,25 +26,40 @@ import dev.taskdesk.mobile.vault.Note
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.Me
 import dev.taskdesk.mobile.api.ServerUpdate
+import dev.taskdesk.mobile.api.TrackReport
 import dev.taskdesk.mobile.api.VersionInfo
+import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
 /** What the Server row and page know of the server: its mode (server or a computer), version and updates. */
-data class ServerState(val version: VersionInfo? = null, val update: ServerUpdate? = null) {
+data class ServerState(val version: VersionInfo? = null, val update: ServerUpdate? = null, val track: TrackReport? = null) {
     /** A server (shared or not); a single computer's Taskdesk says `mac`. */
     val isServer: Boolean get() = version?.mode == "server" || update != null
     val behind: VersionInfo.Behind? get() = update?.version?.behind ?: version?.behind
 }
 
 /** One load for the Settings row and the page: the version (both modes), and on a server its updates. */
-suspend fun loadServer(api: Api): ServerState {
+suspend fun loadServer(api: Api, build: Long = 0): ServerState {
     val v = runCatching { api.version() }.getOrNull()
     val u = if (v?.mode == "mac") null else runCatching { api.serverUpdate() }.getOrNull()
-    return ServerState(v, u)
+    val t = if (build > 0) runCatching { api.track(build) }.getOrNull() else null
+    return ServerState(v, u, t)
 }
+
+/** This app's version as every app shows it, "0.3.3 (build 195)": versionName (package.json's) and versionCode. */
+fun appVersionLabel(context: android.content.Context): String? = runCatching {
+    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+    ServerInfo.appVersion(info.versionName, appBuild(context).takeIf { it > 0 }?.toString())
+}.getOrNull()
+
+/** This app's versionCode, the build the server compares with its channels (server/track.ts). */
+fun appBuild(context: android.content.Context): Long = runCatching {
+    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+    if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong() // i18n-ignore: annotation
+}.getOrDefault(0L)
 
 /**
  * Settings › Server (the iPhone's ServerView): the Taskdesk this phone is connected to, in one place. How the app
@@ -62,7 +77,9 @@ fun ServerPage(api: Api, pairing: Pairing, me: Me?, offline: Boolean, onDisconne
     var disconnecting by remember { mutableStateOf(false) }
     var channelOpen by remember { mutableStateOf(false) }
 
-    suspend fun load() { state = loadServer(api) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    suspend fun load() { state = loadServer(api, appBuild(context)) }
     LaunchedEffect(Unit) { load() }
     // Follow an update while it runs.
     val running = state?.update?.let { it.pending == true || it.state == "updating" || it.state == "waiting" } == true
@@ -72,7 +89,7 @@ fun ServerPage(api: Api, pairing: Pairing, me: Me?, offline: Boolean, onDisconne
         busy = true
         runCatching { api.askServerUpdate(body) }
             .onSuccess { u -> state = (state ?: ServerState()).copy(update = u.copy(version = u.version ?: state?.update?.version)); note = Note(true, done) }
-            .onFailure { note = Note(false, it.message ?: "Did not work") }
+            .onFailure { note = Note(false, it.message ?: tr("Did not work")) }
         busy = false
         delay(1500)
         load()
@@ -80,55 +97,69 @@ fun ServerPage(api: Api, pairing: Pairing, me: Me?, offline: Boolean, onDisconne
 
     val s = state
     val isServer = s?.isServer ?: (me?.multiplayer == true)
-    val hostName = if (isServer) "the server" else "Taskdesk"
-    Page(if (isServer) "Server" else "Taskdesk", onBack) {
+    Page(if (isServer) tr("Server") else "Taskdesk", onBack) {
         note?.let { n -> item { NoteRow(n) } }
 
-        item { Head("Connection") }
-        item { InfoRow("Address", pairing.mesh?.let { pairing.host } ?: "${pairing.host}:${pairing.port}") }
-        item { InfoRow("Connected via", ServerInfo.connectionWord(pairing.mesh != null)) }
-        item { InfoRow("Status", if (offline) "Offline (view only)" else "Connected") }
-        if (me?.multiplayer == true && me.name != null) item { InfoRow("Signed in as", if (me.admin == true) "${me.name} · admin" else me.name) }
+        // SERVER = DESKTOP = MOBILE: this app is not on the server's channel.
+        s?.track?.takeIf { it.mismatch }?.let { t ->
+            item { Head(tr("One track")) }
+            item { Plain(t.warning ?: tr("This app is not on the server's channel.")) }
+            t.actions.forEach { a ->
+                if (a.kind == "switch" && a.channel != null) item {
+                    SettingsRow(a.label, chevron = false, enabled = !busy && !offline && s?.update?.admin == true) {
+                        ask(mapOf("channel" to a.channel), tr("Channel: {name}. The server and the desktop app follow it from the next check.", "name" to ServerInfo.channelName(a.channel)))
+                    }
+                } else if (a.url != null) item { SettingsRow(a.label) { runCatching { uri.openUri(a.url) } } }
+            }
+            item { SetFoot(if (s?.update?.admin == true) tr("Server, desktop app and phone app belong on the same channel.") else tr("Server, desktop app and phone app belong on the same channel. Only an admin can switch the server and the desktop app.")) }
+        }
+
+        item { Head(tr("Connection")) }
+        item { InfoRow(tr("Address"), pairing.mesh?.let { pairing.host } ?: "${pairing.host}:${pairing.port}") }
+        item { InfoRow(tr("Connected via"), ServerInfo.connectionWord(pairing.mesh != null)) }
+        item { InfoRow(tr("Status"), if (offline) tr("Offline (view only)") else tr("Connected")) }
+        if (me?.multiplayer == true && me.name != null) item { InfoRow(tr("Signed in as"), if (me.admin == true) "${me.name} · ${tr("admin")}" else me.name) }
         item {
             SetFoot(
-                if (pairing.mesh != null) "The app reaches $hostName over the Taskdesk network, through its own connection in the app. Nothing else to keep on."
-                else "The app reaches $hostName over Tailscale. Keep Tailscale on, on this phone and where Taskdesk runs.",
+                if (pairing.mesh != null) (if (isServer) tr("The app reaches the server over the Taskdesk network, through its own connection in the app. Nothing else to keep on.") else tr("The app reaches Taskdesk over the Taskdesk network, through its own connection in the app. Nothing else to keep on."))
+                else if (isServer) tr("The app reaches the server over Tailscale. Keep Tailscale on, on this phone and where Taskdesk runs.") else tr("The app reaches Taskdesk over Tailscale. Keep Tailscale on, on this phone and where Taskdesk runs."),
             )
         }
 
         if (s == null) item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
         val v = s?.update?.version ?: s?.version
         if (v?.commit != null) {
-            item { Head("Version") }
-            item { InfoRow("Running", v.commit.take(7) + (v.at?.let { " · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it.toLong())) } ?: "")) }
-            item { InfoRow("Channel", ServerInfo.channelName(s?.update?.channel ?: v.channel)) }
-            item { InfoRow("Newest", ServerInfo.behindLabel(v.behind?.commits) ?: "Up to date") }
-            v.behind?.takeIf { it.commits > 0 }?.latest?.let { l -> item { SetFoot("Compared with the newest Taskdesk of its channel on GitHub ($l).") } }
+            item { Head(tr("Version")) }
+            item { InfoRow(tr("Running"), (ServerInfo.serverVersion(v.version, v.commit) ?: v.commit.take(7)) + (v.at?.let { " · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it.toLong())) } ?: "")) }
+            appVersionLabel(context)?.let { a -> item { InfoRow(tr("This app"), a) } }
+            item { InfoRow(tr("Channel"), ServerInfo.channelName(s?.update?.channel ?: v.channel)) }
+            item { InfoRow(tr("Newest"), ServerInfo.behindLabel(v.behind?.commits) ?: tr("Up to date")) }
+            v.behind?.takeIf { it.commits > 0 }?.latest?.let { l -> item { SetFoot(tr("Compared with the newest Taskdesk of its channel on GitHub ({version}).", "version" to l)) } }
         }
 
         val u = s?.update
         if (u != null) {
-            item { Head("Updates") }
-            ServerInfo.updateLabel(u)?.let { l -> item { InfoRow("State", l.text) } }
-            if (u.state == "waiting") item { InfoRow("Why it waits", waitLine(u)) }
+            item { Head(tr("Updates")) }
+            ServerInfo.updateLabel(u)?.let { l -> item { InfoRow(tr("State"), l.text) } }
+            if (u.state == "waiting") item { InfoRow(tr("Why it waits"), waitLine(u)) }
             if (u.state == "failed" && !u.message.isNullOrEmpty()) item { Plain(u.message) }
-            u.checkedAt?.let { at -> item { InfoRow("Last check", DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at.toLong()))) } }
+            u.checkedAt?.let { at -> item { InfoRow(tr("Last check"), DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at.toLong()))) } }
             if (u.installed) item {
                 SettingsRow(
-                    if (u.state == "waiting") "Update now, tasks resume" else "Update now",
+                    if (u.state == "waiting") tr("Update now, tasks resume") else tr("Update now"),
                     value = if (busy) "…" else null, chevron = false,
                     enabled = !busy && !offline && u.pending != true && u.state != "updating",
-                ) { ask(mapOf("now" to true), "Update started. Working tasks resume after the restart.") }
+                ) { ask(mapOf("now" to true), tr("Update started. Working tasks resume after the restart.")) }
             }
             if (u.admin == true && u.installed) {
                 item {
-                    SwitchRow("Update automatically", null, u.auto != false, !busy && !offline) { on ->
-                        ask(mapOf("auto" to on), if (on) "Automatic updates on" else "Automatic updates paused (Update now still works)")
+                    SwitchRow(tr("Update automatically"), null, u.auto != false, !busy && !offline) { on ->
+                        ask(mapOf("auto" to on), if (on) tr("Automatic updates on") else tr("Automatic updates paused (Update now still works)"))
                     }
                 }
                 item {
                     Box {
-                        SettingsRow("Channel", value = ServerInfo.channelName(u.channel), enabled = !busy && !offline) { channelOpen = true }
+                        SettingsRow(tr("Channel"), value = ServerInfo.channelName(u.channel), enabled = !busy && !offline) { channelOpen = true }
                         DropdownMenu(channelOpen, onDismissRequest = { channelOpen = false }, modifier = Modifier.align(Alignment.TopEnd)) {
                             ServerInfo.channels.forEach { (id, label, tip) ->
                                 DropdownMenuItem(
@@ -138,44 +169,44 @@ fun ServerPage(api: Api, pairing: Pairing, me: Me?, offline: Boolean, onDisconne
                                             Text(tip, style = androidx.compose.material3.MaterialTheme.typography.bodySmall, color = p.inkFaint)
                                         }
                                     },
-                                    onClick = { channelOpen = false; ask(mapOf("channel" to id), "Channel: $label. The server follows it from the next check.") },
+                                    onClick = { channelOpen = false; ask(mapOf("channel" to id), tr("Channel: {name}. The server follows it from the next check.", "name" to label)) },
                                 )
                             }
                         }
                     }
                 }
             } else if (u.installed) {
-                item { InfoRow("Updates", "${if (u.auto == false) "Paused" else "Automatic"} · ${ServerInfo.channelName(u.channel)}") }
+                item { InfoRow(tr("Updates"), (if (u.auto == false) tr("Paused") else tr("Automatic")) + " · " + ServerInfo.channelName(u.channel)) }
             }
             item {
                 SetFoot(
                     when {
-                        !u.installed -> "Automatic updates are not set up on this server yet. Once as root on the server: sudo /opt/taskdesk-deploy/scripts/update-server.sh. After that every update goes through Taskdesk."
-                        u.admin == true -> "Checks every 5 minutes. A new version that restarts the service waits up to 10 minutes for a moment without a working task; tasks resume after it. " +
+                        !u.installed -> tr("Automatic updates are not set up on this server yet. Once as root on the server: sudo /opt/taskdesk-deploy/scripts/update-server.sh. After that every update goes through Taskdesk.")
+                        u.admin == true -> tr("Checks every 5 minutes. A new version that restarts the service waits up to 10 minutes for a moment without a working task; tasks resume after it.") + " " +
                             (ServerInfo.channels.firstOrNull { it.first == (u.channel ?: "stable") }?.third ?: "")
-                        else -> "Everyone of the server can update it now. " +
-                            (u.admins?.takeIf { it.isNotEmpty() }?.let { "${it.joinToString(", ")} can change the channel and automatic updates." } ?: "An admin of the server can change the channel and automatic updates.")
+                        else -> tr("Everyone of the server can update it now.") + " " +
+                            (u.admins?.takeIf { it.isNotEmpty() }?.let { tr("{names} can change the channel and automatic updates.", "names" to it.joinToString(", ")) } ?: tr("An admin of the server can change the channel and automatic updates."))
                     },
                 )
             }
         }
 
-        item { Head("Switch or disconnect") }
-        item { SettingsRow("Disconnect from $hostName", danger = true, chevron = false) { disconnecting = true } }
-        item { SetFoot("This phone forgets $hostName. To switch to another server, disconnect and connect to it: press ⇧I in Taskdesk on your computer and scan the code, or open a join code of the Taskdesk network.") }
+        item { Head(tr("Switch or disconnect")) }
+        item { SettingsRow(if (isServer) tr("Disconnect from the server") else tr("Disconnect from Taskdesk"), danger = true, chevron = false) { disconnecting = true } }
+        item { SetFoot(if (isServer) tr("This phone forgets the server. To switch to another server, disconnect and connect to it: press ⇧I in Taskdesk on your computer and scan the code, or open a join code of the Taskdesk network.") else tr("This phone forgets Taskdesk. To switch to another server, disconnect and connect to it: press ⇧I in Taskdesk on your computer and scan the code, or open a join code of the Taskdesk network.")) }
     }
 
     if (disconnecting) AlertDialog(
         onDismissRequest = { disconnecting = false },
-        title = { Text("Disconnect from $hostName?") },
-        text = { Text("Your tasks stay ${if (isServer) "on the server" else "in Taskdesk"}. Connect this phone again, or to another server, any time.") },
-        confirmButton = { TextButton(onClick = { disconnecting = false; onDisconnect() }) { Text("Disconnect", color = p.danger) } },
-        dismissButton = { TextButton(onClick = { disconnecting = false }) { Text("Cancel") } },
+        title = { Text(if (isServer) tr("Disconnect from the server?") else tr("Disconnect from Taskdesk?")) },
+        text = { Text(if (isServer) tr("Your tasks stay on the server. Connect this phone again, or to another server, any time.") else tr("Your tasks stay in Taskdesk. Connect this phone again, or to another server, any time.")) },
+        confirmButton = { TextButton(onClick = { disconnecting = false; onDisconnect() }) { Text(tr("Disconnect"), color = p.danger) } },
+        dismissButton = { TextButton(onClick = { disconnecting = false }) { Text(tr("Cancel")) } },
     )
 }
 
 private fun waitLine(u: ServerUpdate): String {
-    var s = u.working?.let { if (it == 1) "1 task works" else "$it tasks work" } ?: "Waits for no task working"
-    u.waitUntil?.let { s += ", by ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.toLong()))} at the latest" }
+    var s = u.working?.let { if (it == 1) tr("1 task works") else tr("{n} tasks work", "n" to it) } ?: tr("Waits for no task working")
+    u.waitUntil?.let { s += ", " + tr("by {time} at the latest", "time" to DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.toLong()))) }
     return s
 }

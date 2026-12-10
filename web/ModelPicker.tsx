@@ -1,0 +1,465 @@
+// The model picker, built like T3 Code's (MIT; spec in docs) in Taskdesk's look: a bar of provider icons on top with ♥ Favorites, search over every
+// model, ⌘1–⌘9, "Show more", and, docked under the reply box or in New task, the Reasoning column for the picked model
+// and a bottom bar with Speed and Ultracode). One picker for every place that picks a model: the reply box's trigger
+// (ModelTrigger), New task, ⌘K › Model, ⇧A and the Models page. The options per model come from the service
+// (`Model.options`, web/modeloptions.ts); a task keeps its picks in `Task.traits`; the last picks per model are kept
+// on this device (like T3's sticky options) and go with the next pick of that model. Pure rules in modelpicker.ts.
+import { useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes } from 'react';
+import { api, logoKey, type Model, type ProviderStatus, type Task } from './api.ts';
+import { I } from './icons.tsx';
+import { useT } from './i18n.ts';
+import { Logo } from './Logo.tsx';
+import { barOptions, claudeOptions, columnOptions, currentValue, reasoningOf, triggerDetail, validTraits, type OptionDescriptor, type Traits } from './modeloptions.ts';
+import { FAV, favKey, initialTab, kindTags, rowsFor, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
+import { AUTO_PICK, isAutoPick, useModels, type Pick } from './Models.tsx';
+import { Badge, Chip, Segmented } from './ui.tsx';
+
+export const OPEN_MODEL_PICKER = 'taskdesk:model-picker';
+export const OPEN_MODEL_EFFORT = 'taskdesk:model-effort';
+
+/** A plain button with the picker's own look (T3's controls); the design system has no control of this shape. */
+function Btn(props: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button /* design-lint: allow the model picker's own T3-style controls */ type="button" {...props} />;
+}
+
+const Bolt = () => (
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M13 2 3 14h9l-1 8 10-12h-9z" />
+  </svg>
+);
+const Flow = () => (
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="3" width="8" height="8" rx="2" />
+    <path d="M7 11v4a2 2 0 0 0 2 2h4" />
+    <rect x="13" y="13" width="8" height="8" rx="2" />
+  </svg>
+);
+/** The person's favourite models (Settings: `favorites`, the same on every device). */
+let favCache: Fav[] | null = null;
+const favSubs = new Set<() => void>();
+function useFavorites(): [Fav[], (f: Fav) => void] {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const f = () => tick((n) => n + 1);
+    favSubs.add(f);
+    if (favCache === null)
+      api.settings().then(
+        (s) => ((favCache = (s as { favorites?: Fav[] }).favorites ?? []), favSubs.forEach((g) => g())),
+        () => {},
+      );
+    return () => void favSubs.delete(f);
+  }, []);
+  const toggle = (f: Fav) => {
+    const was = favCache ?? [];
+    const next = was.some((x) => favKey(x) === favKey(f)) ? was.filter((x) => favKey(x) !== favKey(f)) : [...was, f];
+    favCache = next;
+    favSubs.forEach((g) => g());
+    void api.setFavorites(next, was).catch(() => {
+      favCache = was;
+      favSubs.forEach((g) => g());
+    });
+  };
+  return [favCache ?? [], toggle];
+}
+
+/** The options of a model: what the service says, else Claude's own table. */
+export function optionsOf(models: Model[], providers: ProviderStatus[], p: Pick): OptionDescriptor[] {
+  if (isAutoPick(p)) return [];
+  const m = models.find((x) => x.provider === p.provider && x.id === p.model);
+  if (m?.options) return m.options;
+  const kind = providers.find((x) => x.id === p.provider)?.kind ?? (p.provider === 'claude' || !p.provider ? 'claude' : undefined);
+  return kind === 'claude' ? claudeOptions(p.model) : [];
+}
+
+const OPEN_KEY_MAC = '⌘⇧M';
+const mod = (e: KeyboardEvent | React.KeyboardEvent) => e.metaKey || e.ctrlKey;
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+const OPEN_KEY = isMac ? OPEN_KEY_MAC : 'Ctrl+Shift+M'; // i18n-ignore: key names
+
+export function ModelPicker({
+  models,
+  providers,
+  current,
+  onPick,
+  onClose,
+  only,
+  auto,
+  className = 'pick right',
+  docked,
+  traits,
+  onTraits,
+  focusEffort,
+}: {
+  models: Model[];
+  providers: ProviderStatus[];
+  current: Pick;
+  onPick: (p: Pick, traits?: Traits) => void;
+  onClose: () => void;
+  /** Show only this provider. */
+  only?: string;
+  /** Offer "Automatic" first (New task, New tasks use). */
+  auto?: boolean;
+  className?: string;
+  /** Under the reply box or in New task: stays open after a pick, with the Reasoning column and the bottom bar. */
+  docked?: boolean;
+  traits?: Traits;
+  onTraits?: (t: Traits) => void;
+  /** Open with the focus on the Reasoning column (⌘⇧E). */
+  focusEffort?: boolean;
+}) {
+  const tr = useT();
+  const [favs, toggleFav] = useFavorites();
+  const [q, setQ] = useState('');
+  const [tab, setTab] = useState<string>(() => initialTab({ providers, favs, current, only, auto }));
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [active, setActive] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const column = useRef<HTMLDivElement>(null);
+  const rail = useRef<HTMLDivElement>(null);
+
+  const shownProviders = useMemo(() => providers.filter((p) => (!only || p.id === only) && (p.ready || p.id === current.provider || models.some((m) => m.provider === p.id))), [providers, only, current.provider, models]);
+  const rows = useMemo(() => rowsFor({ models, providers: shownProviders, favs, tab, q, open, auto: !!auto && !only, current }), [models, shownProviders, favs, tab, q, open, auto, only, current]);
+  const tags = useMemo(() => kindTags(shownProviders), [shownProviders]);
+  const pickable = rows.filter((r): r is Extract<PickRow, { kind: 'model' }> => r.kind === 'model');
+  const name = (id: string) => providers.find((p) => p.id === id)?.name ?? id;
+  const kindOf = (id: string) => {
+    const p = providers.find((x) => x.id === id);
+    return p ? logoKey(p) : id === 'claude' ? 'claude' : id === 'auto' ? 'auto' : 'anthropic';
+  };
+  const tabProvider = tab === FAV ? null : providers.find((p) => p.id === tab);
+
+  useEffect(() => {
+    const i = rows.findIndex((r) => r.kind === 'model' && r.provider === current.provider && r.id === current.model);
+    setActive(q ? 0 : Math.max(0, i));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, tab]);
+  useEffect(() => {
+    list.current?.querySelector('.mp-row.on')?.scrollIntoView({ block: 'nearest' });
+  }, [active]);
+  useEffect(() => {
+    if (focusEffort && docked) column.current?.querySelector<HTMLButtonElement>('.mp-level.sel, .mp-level')?.focus();
+    else input.current?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const pick = (r: Extract<PickRow, { kind: 'model' }>) => {
+    const p = { provider: r.provider, model: r.id };
+    const t = validTraits(optionsOf(models, providers, p), stickyTraits(p));
+    onPick(p, t);
+    if (docked) setTimeout(() => column.current?.querySelector<HTMLButtonElement>('.mp-level.sel, .mp-level')?.focus(), 0);
+  };
+  const tabs = [FAV, ...shownProviders.map((p) => p.id)];
+  const stepTab = (dir: 1 | -1) => {
+    const i = tabs.indexOf(tab);
+    setTab(tabs[(i + dir + tabs.length) % tabs.length]!);
+    setQ('');
+  };
+
+  // ⌘1–⌘9 and ⌘⇧↑/↓ win over the app while the picker is open (capture phase, like T3).
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!mod(e) || e.altKey || e.isComposing) return;
+      if (!e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
+        const r = pickable[Number(e.code.slice(5)) - 1];
+        if (!r) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        pick(r);
+      } else if (e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        stepTab(e.key === 'ArrowDown' ? 1 : -1);
+      }
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  });
+
+  const toggleMore = (provider: string) => setOpen((s) => { const n = new Set(s); if (n.has(provider)) n.delete(provider); else n.add(provider); return n; });
+
+  const opts = optionsOf(models, providers, current);
+  const shownTraits = validTraits(opts, traits);
+  const setTrait = (id: string, v: string | boolean) => {
+    const next = { ...shownTraits, [id]: v };
+    const d = opts.find((o) => o.id === id);
+    if (d && d.type === 'select' && d.options.find((o) => o.isDefault)?.id === v) delete next[id];
+    if (v === false) delete next[id];
+    saveSticky(current, next);
+    onTraits?.(next);
+  };
+
+  let n = 0;
+  const notReady = tabProvider && tabProvider.ready === false ? tabProvider : null;
+  return (
+    <div /* design-lint: allow a popover anchored to its trigger, not a dialog */ className={`${className} mp${docked ? ' mp-docked' : ''}`} role="dialog" aria-label={tr('Choose a model')} onMouseDown={(e) => e.stopPropagation()}>
+      {!only && (
+        <div className="mp-rail" ref={rail} role="toolbar" aria-orientation="horizontal" aria-label={tr('Providers')}>
+          <div className="mp-rail-list">
+            <Btn className={`mp-rail-btn mp-fav-tab${tab === FAV && !q ? ' sel' : ''}`} aria-pressed={tab === FAV} data-tip={tr('Favorites')} onClick={() => { setQ(''); setTab(FAV); }}
+              onKeyDown={(e) => railKey(e, rail.current, input.current)}>
+              <I.heart />
+            </Btn>
+            <span className="mp-rail-sep" />
+            {shownProviders.map((p) => (
+              <Btn key={p.id} className={`mp-rail-btn${tab === p.id && !q ? ' sel' : ''}${p.ready === false ? ' off' : ''}`} aria-pressed={tab === p.id}
+                data-tip={p.ready === false ? tr('{name}: Not ready. {msg}', { name: p.name, msg: p.status ?? '' }) : p.name}
+                onClick={() => { setQ(''); setTab(p.id); }} onKeyDown={(e) => railKey(e, rail.current, input.current)}>
+                <Logo kind={logoKey(p)} size={18} />
+                {tags.get(p.id) && <span className="mp-rail-tag">{tags.get(p.id)}</span>}
+              </Btn>
+            ))}
+          </div>
+          <Btn className="mp-rail-add" data-tip={tr('Add provider')} aria-label={tr('Add provider')}
+            onClick={() => { onClose(); window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'add-provider' })); }}>
+            <I.plus />
+          </Btn>
+        </div>
+      )}
+      <div className="mp-main">
+        <div className="mp-listcol">
+          <div className="mp-search">
+            <span className="mp-search-icon"><I.search /></span>
+            <input
+              ref={input}
+              placeholder={tabProvider && tabProvider.kind !== 'claude' ? tr('Search models, or type a model id') : tr('Search models...')}
+              value={q}
+              spellCheck={false}
+              aria-label={tr('Search models')}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'ArrowDown') setActive((a) => Math.min(rows.length - 1, a + 1));
+                else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
+                else if (e.key === 'Enter') {
+                  const r = rows[active];
+                  if (r?.kind === 'model') pick(r);
+                  else if (r?.kind === 'more') toggleMore(r.provider);
+                } else if (e.key === 'Escape') onClose();
+                else if ((e.key === 'ArrowLeft' && !q) || (e.key === 'Tab' && e.shiftKey)) {
+                  const b = rail.current?.querySelector<HTMLButtonElement>('.mp-rail-btn.sel') ?? rail.current?.querySelector<HTMLButtonElement>('.mp-rail-btn');
+                  if (!b) return;
+                  b.focus();
+                } else if (e.key === 'ArrowRight' && docked && e.currentTarget.selectionStart === q.length) {
+                  const r = rows[active];
+                  if (r?.kind === 'model' && (r.provider !== current.provider || r.id !== current.model)) pick(r);
+                  else column.current?.querySelector<HTMLButtonElement>('.mp-level.sel, .mp-level')?.focus();
+                } else return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.nativeEvent.stopImmediatePropagation();
+              }}
+            />
+          </div>
+          <div className="mp-list" ref={list} role="listbox">
+            {rows.length === 0 && <div className="mp-empty">{tab === FAV && !q ? tr('No favorites yet') : tr('No models found')}</div>}
+            {rows.map((r, i) => {
+              if (r.kind === 'more')
+                return (
+                  <Btn key={`more-${r.provider}`} className={`mp-more${i === active ? ' on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => toggleMore(r.provider)}>
+                    {r.open ? tr('Show less') : tr('Show more')}
+                  </Btn>
+                );
+              const num = ++n;
+              const sel = r.provider === current.provider && r.id === current.model;
+              const fav = favs.some((f) => f.provider === r.provider && f.model === r.id);
+              return (
+                <div key={`${r.typed ? 't' : ''}${r.provider}/${r.id}`} className={`mp-row${i === active ? ' on' : ''}`} role="option" aria-selected={sel}
+                  onMouseEnter={() => setActive(i)} onClick={() => pick(r)}>
+                  <span className="mp-row-icon">{r.provider === 'auto' ? <I.repeat /> : <Logo kind={kindOf(r.provider)} size={16} />}</span>
+                  <span className="mp-row-name" title={r.label}>{r.provider === 'auto' ? tr(r.label) : r.label}</span>
+                  {sel && <span className="mp-row-check"><I.check /></span>}
+                  {(q || tab === FAV) && r.provider !== 'auto' && !r.typed && <span className="mp-row-sub">{name(r.provider)}</span>}
+                  <span className="mp-row-end">
+                    {r.provider !== 'auto' && !r.typed && (
+                      <Btn className={`mp-star${fav ? ' fav' : ''}`} aria-label={fav ? tr('Remove from favorites') : tr('Add to favorites')} data-tip={fav ? tr('Remove from favorites') : tr('Add to favorites')}
+                        onClick={(e) => { e.stopPropagation(); toggleFav({ provider: r.provider, model: r.id }); }}>
+                        <I.heart />
+                      </Btn>
+                    )}
+                    {num <= 9 && <kbd className="mp-kbd">{isMac ? '⌘' : 'Ctrl+'}{num}</kbd>} {/* i18n-ignore: key names */}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          {notReady && !q && (
+            <div className="mp-notice">
+              <span>{notReady.status || tr('Not ready')}</span>
+              <Btn className="mp-link" onClick={() => { onClose(); window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'add-provider' })); }}>{tr('Open provider setup')}</Btn>
+            </div>
+          )}
+        </div>
+        {docked && <EffortColumn refEl={column} options={opts} traits={shownTraits} modelLabel={isAutoPick(current) ? tr('Automatic') : (models.find((m) => m.provider === current.provider && m.id === current.model)?.label ?? current.model)} onSet={setTrait} onBack={() => input.current?.focus()} />}
+      </div>
+      {docked && <Footer options={opts} traits={shownTraits} onSet={setTrait} />}
+    </div>
+  );
+}
+
+function railKey(e: React.KeyboardEvent<HTMLButtonElement>, rail: HTMLElement | null, input: HTMLInputElement | null) {
+  const items = [...(rail?.querySelectorAll<HTMLButtonElement>('.mp-rail-btn') ?? [])];
+  const i = items.indexOf(e.currentTarget);
+  if (e.key === 'ArrowRight') items[Math.min(items.length - 1, i + 1)]?.focus();
+  else if (e.key === 'ArrowLeft') items[Math.max(0, i - 1)]?.focus();
+  else if (e.key === 'ArrowDown') input?.focus();
+  else return;
+  e.preventDefault();
+}
+
+/** The right column: "Reasoning · <model>" and its levels, then the model's other selects and switches. */
+function EffortColumn({ refEl, options, traits, modelLabel, onSet, onBack }: { refEl: React.RefObject<HTMLDivElement | null>; options: OptionDescriptor[]; traits: Traits; modelLabel: string; onSet: (id: string, v: string | boolean) => void; onBack: () => void }) {
+  const tr = useT();
+  const col = columnOptions(options);
+  const r = reasoningOf(col);
+  const rest = col.filter((d) => d !== r);
+  const title = r ? tr(r.label) : col.length ? tr('Options') : tr('Effort');
+  const keys = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = [...(refEl.current?.querySelectorAll<HTMLButtonElement>('.mp-level') ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === 'ArrowDown') items[Math.min(items.length - 1, i + 1)]?.focus();
+    else if (e.key === 'ArrowUp') items[Math.max(0, i - 1)]?.focus();
+    else if (e.key === 'ArrowLeft') onBack();
+    else if (/^[a-z]$/i.test(e.key) && !mod(e)) {
+      const after = [...items.slice(i + 1), ...items.slice(0, i + 1)];
+      after.find((b) => b.textContent?.trim().toLowerCase().startsWith(e.key.toLowerCase()))?.focus();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const select = (d: Extract<OptionDescriptor, { type: 'select' }>) => {
+    const v = currentValue(d, traits);
+    return d.options
+      .filter((o) => !d.promptInjectedValues?.includes(o.id))
+      .map((o) => (
+        <Btn key={o.id} className={`mp-level${o.id === v ? ' sel' : ''}`} data-tip={o.description} onClick={() => onSet(d.id, o.id)}>
+          <span>{tr(o.label)}</span>
+          {o.isDefault && <Badge size="sm" className="mp-level-rec">{tr('Recommended')}</Badge>}
+          {o.id === v && <span className="mp-level-check"><I.check /></span>}
+        </Btn>
+      ));
+  };
+  return (
+    <div className="mp-effort" ref={refEl} onKeyDown={keys}>
+      <div className="mp-effort-head">
+        <span>{title}</span>
+        <span className="mp-effort-model">{modelLabel}</span>
+      </div>
+      <div className="mp-effort-body">
+        {r && r.type === 'select' && select(r)}
+        {rest.map((d) => (
+          <div key={d.id} className="mp-effort-group">
+            <div className="mp-effort-sub">{tr(d.label)}</div>
+            {d.type === 'select' ? (
+              select(d)
+            ) : (
+              <Btn className={`mp-level mp-switch-row${traits[d.id] === true ? ' sel' : ''}`} role="switch" aria-checked={traits[d.id] === true} onClick={() => onSet(d.id, traits[d.id] !== true)}>
+                <span>{traits[d.id] === true ? tr('On') : tr('Off')}</span>
+                <span className={`mp-switch${traits[d.id] === true ? ' on' : ''}`} />
+              </Btn>
+            )}
+          </div>
+        ))}
+        {!col.length && <div className="mp-empty">{tr('No effort levels')}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** The bottom bar: Speed (Standard · Fast, or the service tiers), and Ultracode. */
+function Footer({ options, traits, onSet }: { options: OptionDescriptor[]; traits: Traits; onSet: (id: string, v: string | boolean) => void }) {
+  const tr = useT();
+  const bar = barOptions(options);
+  const tier = bar.find((d) => d.id === 'serviceTier');
+  const fast = bar.find((d) => d.id === 'fastMode');
+  const ultra = bar.find((d) => d.id === 'ultracode');
+  if (!tier && !fast && !ultra) return null;
+  return (
+    <div className="mp-foot">
+      {tier && tier.type === 'select' && (
+        <Segmented as="span" label={tr('Speed')} value={String(currentValue(tier, traits))} onChange={(v) => onSet(tier.id, v)}
+          options={tier.options.map((o) => ({ value: o.id, tip: o.description, label: <>{o.id !== 'default' && <Bolt />}{tr(o.label)}</> }))} />
+      )}
+      {!tier && fast && (
+        <Segmented as="span" label={tr('Speed')} value={traits.fastMode === true ? 'fast' : 'standard'} onChange={(v) => onSet('fastMode', v === 'fast')}
+          options={[{ value: 'standard', label: tr('Standard') }, { value: 'fast', tip: fast.description ? tr(fast.description) : undefined, label: <><Bolt />{tr('Fast')}</> }]} />
+      )}
+      {ultra && (
+        <Chip size="sm" on={traits.ultracode === true} data-tip={ultra.description ? tr(ultra.description) : undefined} onClick={() => onSet('ultracode', traits.ultracode !== true)}>
+          <Flow />
+          {tr('Ultracode')}
+        </Chip>
+      )}
+    </div>
+  );
+}
+
+/** The button under the reply box: "<logo> Opus 5.5  Medium · Fast". It opens the picker docked above it (⌘⇧M; ⌘⇧E on
+ *  the Reasoning column). A pick changes this task from the next message. */
+export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'start' | 'end' }) {
+  const tr = useT();
+  const { models, providers, taskLabel, providerKind } = useModels();
+  const [open, setOpen] = useState<false | 'models' | 'effort'>(false);
+  const current: Pick = task.route && !task.provider ? AUTO_PICK : { provider: task.provider || 'claude', model: task.model };
+  const real: Pick = { provider: task.provider || 'claude', model: task.model };
+  const opts = optionsOf(models, providers, real);
+  const detail = triggerDetail(opts, task.traits);
+  // The model's own name (T3: the icon says the provider); Automatic keeps its "· Auto".
+  const shortName = task.route && !task.provider ? taskLabel(task) : (models.find((m) => m.provider === real.provider && m.id === real.model)?.label ?? taskLabel(task));
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!mod(e) || !e.shiftKey || e.altKey) return;
+      if (e.code !== 'KeyM' && e.code !== 'KeyE') return;
+      e.preventDefault();
+      const want = e.code === 'KeyE' ? 'effort' : 'models';
+      setOpen((o) => (o && want === 'models' ? false : want));
+    };
+    const show = () => setOpen('models');
+    const effort = () => setOpen('effort');
+    window.addEventListener('keydown', key);
+    window.addEventListener(OPEN_MODEL_PICKER, show);
+    window.addEventListener(OPEN_MODEL_EFFORT, effort);
+    return () => (window.removeEventListener('keydown', key), window.removeEventListener(OPEN_MODEL_PICKER, show), window.removeEventListener(OPEN_MODEL_EFFORT, effort));
+  }, []);
+
+  return (
+    <span className="mp-trigger-wrap">
+      <Btn className={`mp-trigger${open ? ' open' : ''}`} aria-haspopup="dialog" aria-expanded={!!open} aria-label={`${taskLabel(task)}${detail ? `, ${detail}` : ''}`}
+        data-tip={`${taskLabel(task)}${detail ? ` · ${tr(detail)}` : ''} · ${OPEN_KEY}`} onClick={() => setOpen((o) => (o ? false : 'models'))}>
+        <Logo kind={providerKind(task.provider) ?? (task.provider || 'claude')} size={16} />
+        <span className="mp-trigger-name">{shortName}</span>
+        {detail && (
+          <span className="mp-trigger-detail">
+            {task.traits?.fastMode === true || (task.traits?.serviceTier && task.traits.serviceTier !== 'default') ? <Bolt /> : null}
+            {task.traits?.ultracode === true ? <Flow /> : null}
+            {detail.split(' · ').filter((w) => w !== 'Fast' && w !== 'Ultracode').map((w) => tr(w)).join(' · ')}
+          </span>
+        )}
+      </Btn>
+      {open && (
+        <>
+          <div className="mp-scrim" onMouseDown={() => setOpen(false)} />
+          <ModelPicker
+            className={`mp-pop mp-pop-${align}`}
+            docked
+            auto={!task.incognito}
+            only={task.incognito ? 'claude' : undefined}
+            focusEffort={open === 'effort'}
+            models={models}
+            providers={providers}
+            current={current}
+            traits={task.traits}
+            onClose={() => setOpen(false)}
+            onPick={(p, t) => {
+              if (p.provider !== current.provider || p.model !== current.model) void api.setModel(task.id, p.provider, p.model).catch(() => {});
+              if (isAutoPick(p)) return;
+              if (t && JSON.stringify(t) !== JSON.stringify(task.traits ?? {})) void api.setTraits(task.id, t, task.traits ?? {}).catch(() => {});
+            }}
+            onTraits={(t) => void api.setTraits(task.id, t, task.traits ?? {}).catch(() => {})}
+          />
+        </>
+      )}
+    </span>
+  );
+}

@@ -145,13 +145,15 @@
    *   and nothing that comes after it is shown or joined;
    * - joined and expired end it too.
    * `ended` is then set and every later report is ignored; the caller stops polling and forgets the token.
+   * `expect.ip`: the server's IPv4 known before any report (the desktop app's Create my server has it from the provider's
+   * API), pinned from the start, so even the first report must name it.
    */
-  function createTracker() {
+  function createTracker(expect = {}) {
     let state = null;
     let seq = -Infinity;
     let seen = false;
     let ended = '';
-    const pin = { meshHost: '', ip: '' };
+    const pin = { meshHost: '', ip: /^\d{1,3}(\.\d{1,3}){3}$/.test(String(expect.ip || '')) ? String(expect.ip) : '' };
     return {
       get state() {
         return state;
@@ -230,6 +232,101 @@
     other: { name: 'your provider', fix: `Your provider’s firewall in front of the machine (often called a security group or cloud firewall) must let in ${PORTS} from anywhere. The firewall on the server itself is already open.` },
   };
   const providerOf = (id) => PROVIDERS[id] || PROVIDERS.other;
+
+  /**
+   * Where to create the server, for the desktop app's tour (web/TourWhere.tsx), from the website's get-started page
+   * (taskdeskdev/website get-started.html: create links, sizes and where the user data goes), so the two can share this
+   * list later. In this order; the first is preselected; `more`: behind "More providers". Each: where it runs (in world
+   * terms), its create page, `field` where the user data goes, `plan` (only where the website names one), `kind` what to
+   * paste: cloud-config, the script (fields that take only a script) or the script's one line in the server's browser
+   * terminal (no user-data field), and `fw` the key of its firewall fix in PROVIDERS when a provider firewall is in front.
+   */
+  const SIZE = '4 vCPU and 8 GB memory';
+  const CREATE = [
+    { id: 'digitalocean', name: 'DigitalOcean', where: 'North America, Europe, Asia and Australia', url: 'https://cloud.digitalocean.com/droplets/new?image=ubuntu-24-04-x64&size=s-4vcpu-8gb', kind: 'cloud', field: 'Advanced options › Add initialization scripts', plan: 's-4vcpu-8gb (4 vCPU, 8 GB)', prefilled: true },
+    { id: 'vultr', name: 'Vultr', where: 'Data centers worldwide', url: 'https://my.vultr.com/deploy/', kind: 'cloud', field: 'Cloud-init user data', plan: '' },
+    { id: 'linode', name: 'Akamai (Linode)', where: 'Data centers worldwide', url: 'https://cloud.linode.com/linodes/create', kind: 'cloud', field: 'Add user data', plan: 'Linode 8 GB' },
+    { id: 'lightsail', name: 'AWS Lightsail', where: 'AWS regions worldwide', url: 'https://lightsail.aws.amazon.com/', kind: 'bash', field: 'Add launch script', plan: '', fw: 'aws' },
+    { id: 'ec2', name: 'AWS EC2', where: 'AWS regions worldwide', url: 'https://console.aws.amazon.com/ec2/home#LaunchInstances:', kind: 'cloud', field: 'Advanced details › User data', plan: 't3.large', fw: 'aws', more: true },
+    { id: 'gcp', name: 'Google Cloud', where: 'Google Cloud regions worldwide', url: 'https://console.cloud.google.com/compute/instancesAdd', kind: 'cloud', field: 'Advanced › Management › Metadata, key user-data', plan: 'e2-standard-4', fw: 'gcp', more: true },
+    { id: 'hetzner', name: 'Hetzner', where: 'US, Europe and Singapore', url: 'https://console.hetzner.com/', kind: 'cloud', field: 'Add server › Cloud config', plan: 'CX33', more: true },
+    { id: 'scaleway', name: 'Scaleway', where: 'Paris, Amsterdam and Warsaw', url: 'https://console.scaleway.com/instance/servers', kind: 'cloud', field: 'Create instance › Cloud-init', plan: '', more: true },
+    { id: 'ovh', name: 'OVHcloud', where: 'North America, Europe and Asia-Pacific', url: 'https://www.ovh.com/manager/', kind: 'cloud', field: 'Public Cloud › Create an instance › Post-installation script', plan: '', more: true },
+    { id: 'ionos', name: 'IONOS Cloud', where: 'US and Europe', url: 'https://dcd.ionos.com/', kind: 'cloud', field: 'the server’s volume › Cloud-Init user data', plan: '', more: true },
+    { id: 'upcloud', name: 'UpCloud', where: 'US, Europe, Asia and Australia', url: 'https://hub.upcloud.com/', kind: 'bash', field: 'Initialization script', plan: '', more: true },
+    { id: 'hostinger', name: 'Hostinger', where: 'US, Europe, Asia and South America', url: 'https://hpanel.hostinger.com/', kind: 'line', field: '', plan: '', more: true },
+    { id: 'contabo', name: 'Contabo', where: 'US, Europe, Asia and Australia', url: 'https://my.contabo.com/', kind: 'line', field: '', plan: '', more: true },
+    { id: 'other', name: 'Other provider', where: 'Any Ubuntu 24.04 machine', url: '', kind: 'cloud', field: 'its “user data”, “cloud-init” or “startup script” field', plan: '', more: true },
+  ];
+  const createOf = (id) => CREATE.find((x) => x.id === id) || CREATE[CREATE.length - 1];
+  /** English with its {marks} filled: createSteps' words when no translator is passed (the website). */
+  const english = (key, vars) => String(key).replace(/\{(\w+)\}/g, (m, k) => (vars && k in vars ? String(vars[k]) : m));
+
+  /**
+   * The provider's 3 or 4 short steps, from its facts above. `L`: the desktop app's translator (electron/i18n.cjs t),
+   * so the tour shows them in the person's language; the provider's own field names and plans stay as its console
+   * shows them.
+   */
+  function createSteps(id, L = english) {
+    const p = createOf(id);
+    const steps = [
+      p.prefilled
+        ? L('The page has Ubuntu 24.04 and {plan} picked already. Choose a region near you.', { plan: p.plan })
+        : L('Pick Ubuntu 24.04, {size}, and a region near you.', { size: p.plan ? `${p.plan} (${L(SIZE)})` : L(SIZE) }),
+    ];
+    if (p.kind === 'line') {
+      steps.push(L('Create the server with a password, or your SSH key if you have one.'));
+      steps.push(L('Once it runs, open the server’s browser terminal (console) and paste the one line there (it is on your clipboard).'));
+    } else {
+      if (p.id === 'other') steps.push(L('Paste the user data into its “user data”, “cloud-init” or “startup script” field (it is on your clipboard).'));
+      else if (p.kind === 'bash') steps.push(L('{field}: paste the script (it is on your clipboard).', { field: p.field }));
+      else steps.push(L('{field}: paste the user data (it is on your clipboard).', { field: p.field }));
+      steps.push(L('Pick a password, or your SSH key if you have one, then create the server. You never need to sign in to it.'));
+    }
+    if (p.fw) steps.push(L('Its firewall must let in {ports}: {name}’s fix shows here if the check finds them closed.', { ports: L(PORTS), name: PROVIDERS[p.fw].name }));
+    else if (p.id === 'other') steps.push(L('A firewall in front of it must let in {ports} from anywhere.', { ports: L(PORTS) }));
+    return steps;
+  }
+
+  /** What to paste for a provider: the cloud-config, the script, or the script's one line (a browser terminal). */
+  function pasteFor(token, id) {
+    const p = createOf(id);
+    if (p.kind === 'cloud') return userData(token);
+    const script = userData(token, 'bash');
+    return p.kind === 'bash' ? script : oneLine(token);
+  }
+  /** The script's one line, for a server's browser terminal (Hostinger VPS, Contabo: no user-data field). */
+  const oneLine = (token) => `curl -fsSL ${INSTALL_URL} | sudo TASKDESK_NETWORK=mesh TASKDESK_CLAIM=${parseToken(token).token} bash`;
+
+  /**
+   * One self-contained prompt for a coding agent (Claude Code, Codex) that creates the server at this provider with
+   * its CLI or API. The user data goes in whole (with the setup token: the prompt is the person's to paste, like the
+   * user data itself).
+   */
+  function agentPrompt(id, data) {
+    const p = createOf(id);
+    const what = p.kind === 'cloud' ? 'cloud-config' : 'script';
+    return [
+      `Create a new server for Taskdesk ${p.id === 'other' ? 'at the cloud provider I use' : `at ${p.name}`}, with its CLI or API.`,
+      '',
+      'Requirements:',
+      `- Ubuntu 24.04, ${p.plan ? `${p.plan} (${SIZE})` : SIZE}, or the nearest plan above it; a public IPv4 address; a region near me.`,
+      p.kind === 'line'
+        ? `- This provider has no user-data field: once the server runs, run the line below on it as root (its console, or SSH if I gave you access). Do not change it.`
+        : `- Pass the ${what} below exactly as it is as the server's user data${p.field && p.id !== 'other' ? ` (in the console: ${p.field})` : ''}. Do not change it.`,
+      ...(p.fw ? [`- Open ${PORTS} in the provider's firewall in front of the machine.`] : []),
+      '- Use my existing login for the CLI. If it is not installed or not signed in, tell me what to run. Never ask me to paste an API token into the chat, and never print one.',
+      '- Before you create anything that costs money, tell me the plan and its monthly price and wait for my OK.',
+      '',
+      'You are done once the server is created and running with this user data: tell me its IP address. The Taskdesk desktop app on my computer watches the install (10 to 15 minutes) and joins the server by itself once the server reports that it is ready.',
+      '',
+      `${p.kind === 'line' ? 'The line' : `User data (${what})`}:`,
+      '```',
+      String(data || '').trimEnd(),
+      '```',
+      '',
+    ].join('\n');
+  }
 
   /** Whether the firewall check should run now: the server named its network's host and reached that step. */
   function firewallDue(state, now = Date.now()) {
@@ -383,6 +480,12 @@
     seal,
     open,
     providerOf,
+    CREATE,
+    createSteps,
+    pasteFor,
+    oneLine,
+    createOf,
+    agentPrompt,
     firewallDue,
     viewOf,
     joinHost,

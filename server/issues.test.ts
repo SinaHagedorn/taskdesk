@@ -146,6 +146,23 @@ test('the board: lanes and what a drop changes', () => {
     { priority: 1, order: -5, at: 1, n: 'urgent-early' },
   ];
   assert.deepEqual([...list].sort(rules.byPriority).map((x) => x.n), ['urgent-early', 'urgent-late', 'low', 'none']);
+  // Ordering (Linear's Display › Ordering): priority by default, every other one sorts the same lane differently.
+  assert.equal(rules.cleanOrderBy(null), 'priority');
+  assert.equal(rules.cleanOrderBy('nonsense'), 'priority');
+  assert.equal(rules.cleanOrderBy('due'), 'due');
+  assert.equal(rules.nextOrderBy('title'), 'priority');
+  const lane = [
+    { n: 'a', priority: 3, order: 2, at: 10, updatedAt: 50, due: '2026-12-20', text: 'banana' },
+    { n: 'b', priority: 1, order: 3, at: 30, updatedAt: 20, text: 'Apple' },
+    { n: 'c', priority: 0, order: 1, at: 20, updatedAt: 40, due: '2026-12-12', text: 'cherry' },
+  ];
+  const by = (o: Parameters<typeof rules.sorter>[0]) => [...lane].sort(rules.sorter(o)).map((x) => x.n).join('');
+  assert.equal(by('priority'), 'bac');
+  assert.equal(by('manual'), 'cab');
+  assert.equal(by('due'), 'cab', 'no date last');
+  assert.equal(by('created'), 'bca');
+  assert.equal(by('updated'), 'acb');
+  assert.equal(by('title'), 'bac', 'A to Z, case does not matter');
   assert.equal(rules.groupKeyFor('Taskdesk', ['TAS']), 'TAS2');
   assert.equal(rules.groupKeyFor('Ünïcode Things', []), 'UT');
   assert.equal(rules.groupKeyFor('42', []), 'G42');

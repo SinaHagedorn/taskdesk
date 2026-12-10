@@ -12,7 +12,14 @@ test('Chrome on Windows: per machine first, then per person; none found means th
   const perPerson = 'C:\\Users\\alice\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe';
   assert.equal(p.findChrome('win32', env, (f) => f === perPerson), perPerson);
   assert.equal(p.findChrome('win32', env, () => false), null);
-  assert.equal(p.findChrome('darwin', env, () => true), null, 'the Mac uses open -a');
+});
+
+test('Chrome on the Mac: /Applications or ~/Applications, else null (the default browser opens the page)', () => {
+  const sys = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  const own = '/Users/alice/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  assert.equal(p.findChrome('darwin', { HOME: '/Users/alice' }, (f) => f === sys), sys);
+  assert.equal(p.findChrome('darwin', { HOME: '/Users/alice' }, (f) => f === own), own);
+  assert.equal(p.findChrome('darwin', { HOME: '/Users/alice' }, () => false), null);
 });
 
 test('Chrome on Linux comes from the PATH', () => {

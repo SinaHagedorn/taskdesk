@@ -19,8 +19,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { relayPasskey } from './macbrowser.ts';
-import { loginsAskHere, loginsDismissHere, loginsKeyFile, loginsKeyForPairing } from './loginsmac.ts';
-import { dismissAsk, onAsk, onChange, onRead, doneFile, onRun, setConfig, startItems, syncNow, tokensFile, shareWithPhone, configDue } from './macitemlogins.ts';
+import { hasLoginsHelper, loginsAskHere, loginsDismissHere, loginsKeyFile, loginsKeyForPairing, registerHere, shareHere, canBindHere, refreshBind } from './loginsmac.ts';
+import { dismissAsk, onAsk, onChange, onRead, doneFile, onRun, setConfig, startItems, syncNow, tokensFile, shareWithPhone, configDue, trustedLoginsKey, forgetVault, changeable } from './macitemlogins.ts';
 import { channelServer, meshHeaders, refusePrivatePath } from './private.ts';
 import { ACTIONS, actionArgv, checkAction } from './macactions.ts';
 import { availableMb } from './places.ts';
@@ -185,13 +185,31 @@ let stopped = false;
 let retry = 2_000;
 let timer: NodeJS.Timeout | null = null;
 
+/** How often the agent looks for a server while none is known yet. */
+let waitMs = 5_000;
+/** Tests: look for a server sooner. */
+export function _setServerWait(ms: number) {
+  waitMs = ms;
+}
+
 export function startMacAgent() {
+  stopped = false;
+  if (timer) clearTimeout(timer);
+  timer = null;
   const server = channelServer();
   status.server = server;
-  if (!server) return;
+  if (!server) {
+    // The service often starts before the app saves or joins a server (first setup): look again until it has one.
+    // The channel switched off on purpose (TASKDESK_MAC_CHANNEL=off) stays off.
+    if (process.env.TASKDESK_MAC_CHANNEL === 'off') return;
+    timer = setTimeout(() => {
+      if (!stopped) startMacAgent();
+    }, waitMs);
+    timer.unref();
+    return;
+  }
   // A mark from before this start is old: this start already loaded what it was for.
   fs.rmSync(restartMark(), { force: true });
-  stopped = false;
   connect(server);
 }
 
@@ -231,8 +249,9 @@ function connect(server: string) {
     beat.unref();
     retry = 2_000;
     status.error = null;
-    // caps "spawn": this Mac runs whole task sessions for the server (procs below).
-    send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version ?? '', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : [])], guard: guardInfo(), home: os.homedir(), ...machine() });
+    // caps "spawn": this Mac runs whole task sessions for the server (procs below). "logins-bind": the logins helper
+    // here is the signed bundle (asked first, at most 3 s).
+    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version ?? '', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), ...machine() }));
     stats = setInterval(() => send({ t: 'stats', ...machine() }), 60_000);
     stats.unref();
   });
@@ -283,6 +302,17 @@ function connect(server: string) {
     else if (m.t === 'guard-ask') {
       askHere(m as Parameters<typeof askHere>[0], (a) => sendNow({ t: 'guard-local', ...a }));
     } else if (m.t === 'guard-dismiss') dismissHere(m.id);
+    // This computer as a device of its own (loginsmac.ts): its logins key for the person's vaults, and linking's half
+    // here: the vaults only this computer holds, sealed to the phone this computer trusts (the guard pairing).
+    else if (m.t === 'logins-key' && typeof m.id === 'string') {
+      const id = m.id;
+      void registerHere((m as { rebind?: unknown }).rebind === true).then((r) => send({ t: 'guard-result', id, ...r }));
+    } else if (m.t === 'logins-share' && typeof m.id === 'string') {
+      const id = m.id;
+      const phoneKey = trustedLoginsKey((m as { key?: unknown }).key);
+      if (!phoneKey) send({ t: 'guard-result', id, ok: false, error: 'This computer trusts no phone key: pair the phone with it first.' });
+      else void shareHere(m as Record<string, unknown>, phoneKey).then((r) => send({ t: 'guard-result', id, ...r }));
+    }
     // Website logins (loginsmac.ts): requests approved here with Touch ID.
     else if (m.t === 'logins-ask') loginsAskHere(m as Record<string, unknown>, (a) => sendNow({ t: 'logins-local', ...a }));
     else if (m.t === 'logins-dismiss') (loginsDismissHere(m.id), dismissAsk(m.id));
@@ -297,7 +327,12 @@ function connect(server: string) {
       void (m.t === 'items-read' ? onRead(m as Record<string, unknown>) : m.t === 'items-run' ? onRun(m as Record<string, unknown>, sendNow) : onChange(m as Record<string, unknown>, sendNow)).then((r) => sendNow({ t: 'items-result', id, ...r }));
     } else if (m.t === 'items-ask') void onAsk(m as Record<string, unknown>, sendNow);
     // A change the iPhone made itself: read that vault's list now (no secrets leave this Mac).
-    else if (m.t === 'items-sync-now') {
+    // The person removed a vault: its token leaves this computer, its sync stops.
+    else if (m.t === 'items-forget') {
+      const { vault, before } = m as Record<string, unknown>;
+      if (typeof vault === 'string' && vault.length <= 80 && typeof before === 'number')
+        void forgetVault(vault, before).then((gone) => gone && sendNow({ t: 'items-sync', vaults: [], changeable: changeable() }));
+    } else if (m.t === 'items-sync-now') {
       const v = (m as Record<string, unknown>).vault;
       if (typeof v === 'string' && v.length <= 80) void syncNow(sendNow, v);
     }
@@ -325,10 +360,37 @@ function connect(server: string) {
     status.since = null;
     if (code === 4403) status.error = 'The server did not allow this Mac.';
     if (stopped) return;
-    timer = setTimeout(() => connect(server), retry);
+    timer = setTimeout(() => reconnect(server), retry);
     timer.unref();
-    retry = Math.min(retry * 2, 60_000);
+    retry = Math.min(retry * 2, maxRetry(server));
   });
+}
+
+/**
+ * The address a reconnect goes to: the one saved now (read again each time), else the last one. On the Taskdesk
+ * network the address is the desktop app's proxy, http://127.0.0.1:<port> from server.json, and an app that restarts
+ * (an update) may take another port when the last run's helper still holds the old one: a reconnect to the old port
+ * would never reach the server again (#919).
+ */
+export function reconnectTarget(last: string, saved: string | null): string {
+  return saved ?? last;
+}
+
+/** The longest wait between reconnects: short for the app's proxy on this computer (a refused connect costs nothing
+ *  and the app is back within seconds after a restart), a minute for a server out on the network. */
+export function maxRetry(server: string): number {
+  return /^https?:\/\/127\.0\.0\.1:\d+$/.test(server) ? 10_000 : 60_000;
+}
+
+function reconnect(last: string) {
+  if (stopped) return;
+  const next = reconnectTarget(last, channelServer());
+  if (next !== last) {
+    console.log(`[mac channel] the server's address changed: ${last} -> ${next}`);
+    status.server = next;
+    retry = 2_000;
+  }
+  connect(next);
 }
 
 export type RunResult = { exitCode: number | null; output: string; ms: number; error?: string };
@@ -385,6 +447,8 @@ export function installChromeExtension(
     fs.writeFileSync(target, content, { mode });
     fs.chmodSync(target, mode);
   }
+  // Chrome by name on purpose: this installs the Taskdesk Chrome extension (Your Chrome, server/chromebridge.ts), which
+  // only Chrome loads (chrome://extensions). Without Chrome it only writes the files and says so (hasChrome false).
   const hasChrome = process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app');
   let openedChrome = false;
   if (openChrome && process.platform === 'darwin') {
@@ -511,7 +575,7 @@ function machine() {
   return {
     memTotalMb,
     memAvailableMb: s?.memTotal ? Math.round((s.memTotal - s.memUsed) / MB) : availableMb(),
-    cpus: os.cpus().length,
+    cpus: os.availableParallelism(),
     load: Math.round(os.loadavg()[0] * 100) / 100,
     ...(s ? { cpuPct: s.cpuAvg, ...(s.total ? { diskFree: s.free, diskTotal: s.total } : {}) } : {}),
   };

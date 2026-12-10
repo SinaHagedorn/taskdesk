@@ -79,10 +79,10 @@ enum PwWebAuthn {
         case badKey, unsupported, otherSite(String), otherPasskey
         var errorDescription: String? {
             switch self {
-            case .badKey: return "This passkey's key is damaged."
-            case .unsupported: return "Taskdesk makes ES256 passkeys only, and this site does not take them."
-            case let .otherSite(rp): return "This passkey belongs to \(rp), not to this site."
-            case .otherPasskey: return "The site asked for another passkey."
+            case .badKey: return tr("This passkey's key is damaged.")
+            case .unsupported: return tr("Taskdesk makes ES256 passkeys only, and this site does not take them.")
+            case let .otherSite(rp): return tr("This passkey belongs to {site}, not to this site.", ["site": rp])
+            case .otherPasskey: return tr("The site asked for another passkey.")
             }
         }
     }

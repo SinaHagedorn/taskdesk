@@ -20,24 +20,25 @@ object RemindTimes {
         val tomorrow = t.plusDays(1).with(nine)
         val monday = t.with(TemporalAdjusters.next(DayOfWeek.MONDAY)).with(nine)
         return listOf(
-            Preset("In 1 hour", t.plusHours(1).toInstant().toEpochMilli()),
-            Preset("In 3 hours", t.plusHours(3).toInstant().toEpochMilli()),
-            Preset("Tomorrow 9:00", tomorrow.toInstant().toEpochMilli()),
-            Preset("Monday 9:00", monday.toInstant().toEpochMilli()),
+            Preset(tr("In 1 hour"), t.plusHours(1).toInstant().toEpochMilli()),
+            Preset(tr("In 3 hours"), t.plusHours(3).toInstant().toEpochMilli()),
+            Preset(tr("Tomorrow 9:00"), tomorrow.toInstant().toEpochMilli()),
+            Preset(tr("Monday 9:00"), monday.toInstant().toEpochMilli()),
         )
     }
 
-    /** "15:30", "tomorrow 9:00", "Mon 9:00" (within a week), else "12 Dec 9:00". */
+    /** "15:30", "tomorrow 9:00", "Mon 9:00" (within a week), else "12 Dec 9:00"; in the app's language. */
     fun text(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
         val t = ZonedDateTime.ofInstant(Instant.ofEpochMilli(at), zone)
         val n = ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zone)
         val days = ChronoUnit.DAYS.between(n.toLocalDate(), t.toLocalDate())
-        val time = t.format(DateTimeFormatter.ofPattern("H:mm", Locale.ENGLISH))
+        val loc = if (I18n.lang == Lang.DE) Locale.GERMAN else Locale.ENGLISH
+        val time = t.format(DateTimeFormatter.ofPattern("H:mm", loc))
         return when {
             days == 0L -> time
-            days == 1L -> "tomorrow $time"
-            days in 2..6 -> t.format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)) + " $time"
-            else -> t.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)) + " $time"
+            days == 1L -> tr("tomorrow {time}", "time" to time)
+            days in 2..6 -> t.format(DateTimeFormatter.ofPattern("EEE", loc)) + " $time"
+            else -> t.format(DateTimeFormatter.ofPattern(if (loc == Locale.GERMAN) "d. MMM" else "d MMM", loc)) + " $time"
         }
     }
 

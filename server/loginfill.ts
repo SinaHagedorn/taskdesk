@@ -1,4 +1,5 @@
-// Types a login into a tab of the server browser over CDP (website logins, sitelogins.ts). Taskdesk's own mux client
+// Types a login into a tab over CDP (website logins, sitelogins.ts): of the server browser through Taskdesk's own mux client,
+// or of the person's own Chrome through the extension bridge (chromebridge.ts bridgeFill). It
 // attaches to the tab, makes an isolated world in its main frame (the page's scripts cannot see it or its source)
 // and calls one function there with the values as an argument. That function checks the page's own address again
 // (exactly the host the server checked: a navigation since the server's check gets nothing), fills the fields with
@@ -10,8 +11,12 @@ import type { CdpCaller } from './cdpmux.ts';
 export type FillValues = { username?: string; password?: string; otp?: string };
 /** `tabHost`: the exact host the server checked (`fillAllowed`); the page then fills only on that host. Without it the
  *  page uses the item's hosts (the same host or a subdomain of one). */
-export type FillRequest = FillValues & { hosts: string[]; tabHost?: string; submit: boolean };
-export type FillResult = { ok: boolean; host: string; filled: ('username' | 'password' | 'otp')[]; fields: { username: boolean; password: boolean; otp: boolean }; submitted: boolean; error?: 'host' | 'nofields' };
+/** `sites`: the registrable domains the form may send to besides `tabHost` and `hosts` (sitelogins.ts `siteOf`, made
+ *  on the server: the page has no Public Suffix List). */
+export type FillRequest = FillValues & { hosts: string[]; tabHost?: string; sites?: string[]; submit: boolean };
+/** `notSent`: the fields were filled but the form was not sent, because it sends to this address (another site, or
+ *  not https). */
+export type FillResult = { ok: boolean; host: string; filled: ('username' | 'password' | 'otp')[]; fields: { username: boolean; password: boolean; otp: boolean }; submitted: boolean; error?: 'host' | 'nofields'; notSent?: string };
 
 /** Runs in the page's isolated world. Exported for the tests (they run it on a fake document). */
 export const FILL_FN = `function (req) {
@@ -19,10 +24,11 @@ export const FILL_FN = `function (req) {
   const host = norm(location.hostname);
   const raw = String(location.hostname || '').toLowerCase().replace(/\\.$/, '');
   const local = /^(localhost|\\d+\\.\\d+\\.\\d+\\.\\d+)$|:|\\.localhost$/.test(raw);
-  const okHost = !local && (req.tabHost ? raw === String(req.tabHost).toLowerCase().replace(/\\.$/, '') : req.hosts.some((h) => {
+  const itemHost = (r) => req.hosts.some((h) => {
     const i = String(h || '').toLowerCase().replace(/\\.$/, '');
-    return i && (i === raw || norm(i) === norm(raw) || (!i.startsWith('www.') && raw.endsWith('.' + i)));
-  }));
+    return i && (i === r || norm(i) === norm(r) || (!i.startsWith('www.') && r.endsWith('.' + i)));
+  });
+  const okHost = !local && (req.tabHost ? raw === String(req.tabHost).toLowerCase().replace(/\\.$/, '') : itemHost(raw));
   const okProto = location.protocol === 'https:';
   const out = { ok: false, host, filled: [], fields: { username: false, password: false, otp: false }, submitted: false };
   if (!okHost || !okProto) return Object.assign(out, { error: 'host' });
@@ -73,6 +79,16 @@ export const FILL_FN = `function (req) {
   if (req.submit) {
     const form = last.form;
     const btn = (form || document).querySelector('button[type=submit], input[type=submit]') || (form ? form.querySelector('button:not([type=button])') : null);
+    // Where the form sends the values: the button's formaction, else the form's action (attributes, so an input named
+    // "action" cannot hide it), else this page. Only https and the same site as the tab (the tab's host, the item's
+    // hosts, or the same registrable domain); else the fields stay filled and nothing is sent.
+    const owner = btn && vis(btn) ? btn.form : form;
+    const target = (btn && vis(btn) && btn.getAttribute('formaction')) || (owner && owner.getAttribute('action')) || '';
+    let dest = null;
+    try { dest = new URL(target || location.href, document.baseURI); } catch (e) { dest = null; }
+    const dh = dest ? String(dest.hostname || '').toLowerCase().replace(/\\.$/, '') : '';
+    const sameSite = (h) => !!h && (h === raw || itemHost(h) || (req.sites || []).some((s) => { const x = String(s || '').toLowerCase(); return x && (h === x || h.endsWith('.' + x)); }));
+    if (!dest || dest.protocol !== 'https:' || !sameSite(dh)) { out.notSent = dest ? dest.protocol + '//' + dh : String(target).slice(0, 80); return out; }
     if (btn && vis(btn)) { btn.click(); out.submitted = true; }
     else if (form && form.requestSubmit) { form.requestSubmit(); out.submitted = true; }
     else { last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true })); out.submitted = true; }
@@ -171,4 +187,13 @@ export async function fillTab(cdp: CdpCaller, targetId: string, req: FillRequest
   }
   // The main frame's answer counts when no frame fills (its host, or "no fields").
   return main ?? NONE;
+}
+
+/** Which tab a login fill goes to: the one asked for (`want`), else of the server browser's and the computer's the one
+ *  the task's agent used last (`at`); a tab without a time loses against one with. Pure, tested. */
+export function pickTab<T extends { at?: number }>(server: T | null, computer: T | null, want?: 'server' | 'computer'): T | null {
+  if (want === 'server') return server;
+  if (want === 'computer') return computer;
+  if (server && computer) return (computer.at ?? 0) > (server.at ?? 0) ? computer : server;
+  return server ?? computer;
 }

@@ -246,6 +246,7 @@ function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | nul
     at,
     text,
     to: str(m.to, 400),
+    addr: typeof m.addr === 'string' && m.addr.includes('@') ? str(m.addr, 200) : undefined,
     reply: str(m.reply, 200),
     url: str(m.url, 1000),
     files: Array.isArray(m.files) ? m.files.filter((f): f is string => typeof f === 'string').slice(0, 20) : undefined,
@@ -418,6 +419,20 @@ export function markSent(person: string | null, id: string, body: Record<string,
     t.lastAt = at;
   }
   t.updatedAt = Date.now();
+  save(person, data);
+  return t;
+}
+
+/** A message the person sent outside the draft (a forward): it shows at once; the draft and the state stay. */
+export function recordSent(person: string | null, id: string, body: { messageId?: string; url?: string; text: string; to?: string }): InboxThread {
+  const data = readInbox(person);
+  const t = data.threads.find((x) => x.id === id);
+  if (!t) throw new Error('No such thread');
+  const at = Date.now();
+  const mid = str(body.messageId, 200) ?? `sent-${at}`;
+  if (!t.messages.some((m) => m.id === mid)) t.messages = [...t.messages, { id: mid, from: 'Me', fromMe: true, at, text: body.text.slice(0, 20000), to: str(body.to, 400), url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
+  t.lastAt = at;
+  t.updatedAt = at;
   save(person, data);
   return t;
 }

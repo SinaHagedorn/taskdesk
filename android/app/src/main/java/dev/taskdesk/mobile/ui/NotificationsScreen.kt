@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -67,52 +68,52 @@ fun NotificationsScreen(demo: Boolean, onBack: () -> Unit) {
         containerColor = p.bg,
         topBar = {
             TopAppBar(
-                title = { Text("Notifications", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                title = { Text(tr("Notifications"), fontWeight = FontWeight.SemiBold) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item {
-                Toggle("Notifications", null, on, built) { v ->
+                Toggle(tr("Notifications"), null, on, built) { v ->
                     if (v && !osAllowed) openAppNotificationSettings(ctx)
                     else { testResult = null; Push.setEnabled(ctx, v) }
                 }
             }
             val status = when {
-                !built -> "Not in this build"
-                !osAllowed -> "Off in Android settings"
-                enabled && configured == false -> "Taskdesk cannot reach this phone"
+                !built -> tr("Not in this build")
+                !osAllowed -> tr("Off in Android settings")
+                enabled && configured == false -> tr("Taskdesk cannot reach this phone")
                 else -> null
             }
-            status?.let { s -> item { Text("Status: $s", style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) } }
+            status?.let { s -> item { Text(tr("Status: {status}", "status" to s), style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) } }
             if (built && !osAllowed) item {
-                TextButton(onClick = { openAppNotificationSettings(ctx) }, modifier = Modifier.padding(horizontal = 4.dp)) { Text("Open Android settings") }
+                TextButton(onClick = { openAppNotificationSettings(ctx) }, modifier = Modifier.padding(horizontal = 4.dp)) { Text(tr("Open Android settings")) }
             } else if (built && enabled && !demo) item {
                 TextButton(
                     onClick = { testing = true; scope.launch { testResult = Push.test(ctx); testing = false } },
                     enabled = !testing,
                     modifier = Modifier.padding(horizontal = 4.dp),
-                ) { Text(if (testing) "Sending…" else "Send a test notification") }
+                ) { Text(if (testing) tr("Sending…") else tr("Send a test notification")) }
             }
             item {
                 HelpText(
-                    testResult ?: when {
-                        !built -> "This build of the app has no push notifications (it was built without a Firebase project). Everything else works: open the app to see what needs you."
-                        enabled && configured == false -> "Taskdesk has no Firebase key for this app and its push relay is off or not reachable. Its admin adds the key or leaves TASKDESK_PUSH_RELAY on (docs/android.md). Open the app to see what needs you."
-                        on -> "A tap opens the task or the request."
-                        else -> "Off: Taskdesk sends this phone no notifications. Requests for your computer and protected accounts still wait in the app."
+                    testResult?.let { tr(it) } ?: when {
+                        !built -> tr("This build of the app has no push notifications (it was built without a Firebase project). Everything else works: open the app to see what needs you.")
+                        enabled && configured == false -> tr("Taskdesk has no Firebase key for this app and its push relay is off or not reachable. Its admin adds the key or leaves TASKDESK_PUSH_RELAY on (docs/android.md). Open the app to see what needs you.")
+                        on -> tr("A tap opens the task or the request.")
+                        else -> tr("Off: Taskdesk sends this phone no notifications. Requests for your computer and protected accounts still wait in the app.")
                     },
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
             if (built && on) {
-                item { Text("What reaches this phone", style = MaterialTheme.typography.labelLarge, color = p.inkFaint, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 6.dp)) }
+                item { Text(tr("What reaches this phone"), style = MaterialTheme.typography.labelLarge, color = p.inkFaint, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 6.dp)) }
                 items(NotifyKinds.all, key = { it.id }) { k ->
-                    Toggle(k.title, k.detail, k.id !in off, true) { v -> Push.setKind(ctx, k.id, v) }
+                    Toggle(tr(k.title), tr(k.detail), k.id !in off, true) { v -> Push.setKind(ctx, k.id, v) }
                 }
-                item { HelpText("Each kind on its own, for this phone only. What you turn off still waits in the app.", Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+                item { HelpText(tr("Each kind on its own, for this phone only. What you turn off still waits in the app."), Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
             }
         }
     }

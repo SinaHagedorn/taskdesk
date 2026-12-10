@@ -9,15 +9,20 @@ The setup takes about 15 minutes, mostly waiting.
 You need:
 
 - A cloud account (DigitalOcean, AWS, Google Cloud, Vultr, Akamai (Linode), ... any provider with Ubuntu 24.04).
-- The Taskdesk desktop app ([Windows, Linux](https://github.com/taskdeskdev/taskdesk/releases/tag/desktop); on a Mac:
-  [SETUP.md](../SETUP.md)) or the phone app, on the device you open Taskdesk on.
+- The Taskdesk desktop app (Mac, Windows or Linux: the downloads in the [README](../README.md), all on the release
+  [desktop](https://github.com/taskdeskdev/taskdesk/releases/tag/desktop)) or the phone app, on the device you open
+  Taskdesk on. Joining the server from the desktop app also connects that computer to it as yours: nothing to install
+  or allow on top.
 - A model account for the agents: a Claude subscription (recommended), or Codex, OpenRouter, ... The welcome tour
   connects it after the install.
 
 About 15 minutes, most of it waiting.
 
-**The easy way, no SSH:** start in the desktop app: its start page › **Set up a new server** (File › Set Up a New
-Server… on every computer, or [taskdesk.dev/setup/](https://taskdesk.dev/setup/)). It gives you the user data for step 1
+**The easy way, no SSH:** start in the desktop app. On a fresh computer its welcome tour asks "Where should your
+agents live?": Self-hosted › **Set one up now** picks the provider right in the tour, opens its create page with the
+user data on your clipboard (or copies one prompt for your coding agent to do it) and shows the install live. Later:
+the start page › **Set up a new server** (File › Set Up a New Server… on every computer, or
+[taskdesk.dev/setup/](https://taskdesk.dev/setup/)). It gives you the user data for step 1
 with a setup token inside, shows the install live and ends with your **join link** (`taskdesk://join?…`), which the app
 joins by itself ([Without SSH](#without-ssh)). That link is all your other devices need too: no `root@`, host name or
 Tailscale address to type anywhere. The plain user data below works as well; then you fetch the join link over SSH
@@ -72,8 +77,10 @@ Watching the install: the same SSH, `tail -f /var/log/taskdesk-bootstrap.log`.
 
 The recommended way: no SSH at all. You watch the install live and join from a page on your side.
 
-1. Make a setup token: the desktop app's start page › **Set up a new server** › Make a setup token (also File › Set
-   Up a New Server…), or [taskdesk.dev/setup/](https://taskdesk.dev/setup/) › Make a setup token (a page with no
+1. Make a setup token: the desktop app's welcome tour (Self-hosted › Set one up now: it makes the token by itself and
+   copies the user data for the provider you pick, with that provider's steps; the list is `CREATE` in
+   [electron/setupclaim.cjs](../electron/setupclaim.cjs)), its start page › **Set up a new server** › Make a setup
+   token (also File › Set Up a New Server…), or [taskdesk.dev/setup/](https://taskdesk.dev/setup/) › Make a setup token (a page with no
    analytics and a strict content policy). Both make it on your device and print the user data with the token inside:
 
    ```yaml
@@ -134,6 +141,94 @@ How it works and what it keeps:
 - It works on a new server with the Taskdesk network only, not with Tailscale or for a machine image.
 - No certificate (the usual sign of a closed 443/tcp): the install says so in its log and on the page, and Headscale
   keeps trying; open the ports and it goes on.
+
+## Create it from the desktop app
+
+The desktop app can also create the machine for you, with an API token of your cloud account: start page › **Set up
+a new server** (N) › **Create my server** (C).
+
+1. Pick the provider (1–5): Hetzner, DigitalOcean, Vultr, Akamai (Linode), or Hostinger (below).
+2. Paste an API token. The page says where to make one and which access it needs:
+
+   | Provider | Where | Access |
+   | --- | --- | --- |
+   | Hetzner | [Console](https://console.hetzner.com/) › your project › Security › API tokens | Read & Write |
+   | DigitalOcean | [API tokens](https://cloud.digitalocean.com/account/api/tokens) | Full, or custom: `droplet:create`, `droplet:read`, `ssh_key:create`, `ssh_key:read`, `tag:create`, `regions:read`, `sizes:read`, `image:read` |
+   | Vultr | [Account › API](https://my.vultr.com/settings/#settingsapi) | The API key; allow this computer's IP address under Access Control |
+   | Akamai (Linode) | [API tokens](https://cloud.linode.com/profile/tokens) | Linodes: Read/Write |
+   | Hostinger | [hPanel › Profile › API](https://hpanel.hostinger.com/profile/api) | The API token |
+
+3. The app reads the provider's regions, sizes and prices, and picks the region nearest to this computer's time zone
+   and 4 vCPU / 8 GB (2 vCPU / 4 GB is offered as cheaper and slower). Change both if you like. Your SSH key
+   (`~/.ssh/*.pub`, ed25519 first) is added when there is one; untick it to leave it out. Taskdesk never needs it.
+4. The button says the provider's exact monthly price: "Create server for €8.49/month". Only a click on it, or ↵ while
+   it has the focus (Tab), creates the server. It is named `taskdesk`, runs Ubuntu 24.04 and has the user data with a
+   setup token made on this computer (the cloud-config of "Without SSH" above).
+5. Then the setup page above takes over: it watches the install, and when the join code is there it asks once
+   ("Join <host>?") and joins this computer.
+   The app knows the server's IPv4 address from the provider, so a report that names another address is refused from
+   the first one on, and the join dialog names the provider and that address.
+   The app remembers the provider and the server's id (never the token) with the server, so the app's menu has
+   **Delete This Server at …**: it opens that server in the provider's console, where you delete it (the app deletes
+   nothing itself).
+
+The API token stays in the desktop app's own process: it goes only to the provider's API, is kept in memory until
+the server exists (or you go back, or close the window), and is never written to disk, logged, or sent to a Taskdesk
+server or the setup relay. Errors come in plain words: a refused token, a token that may only read, the account's
+server limit, a size sold out in a region, a missing payment method.
+
+The **setup token** (not the API token) is in the server's user data, so the provider and anyone with access to
+your cloud account can read it there, as with "Without SSH". It only reads the install's progress and the join code
+from the setup relay, and it stops working once the first device joined. This computer keeps it in `setup.json` and
+`create-pending.json` (mode 600) until then. At Hostinger it is also in the post-install script in your account: the
+app deletes that script at the server's first report, at the latest 30 minutes after the setup (the only time the app
+keeps the Hostinger token in memory after the create); if it could not, the start notice asks you to delete it in
+hPanel.
+
+**One server per Create.** A server costs money, so one Create never makes two. The app runs one Create at a time:
+the button turns off at the first click, and while it runs a second click, a reload, another Create my server or the
+setup agent's request only shows the running one. Closing the window does not stop it. None of these providers offers
+an idempotency key on its create call, so every Create gets a request id instead. The app keeps it on disk
+(`create-pending.json` in the app's data folder, mode 600, with the setup token, never the API token) until the server
+is handed to the setup page, and the server carries it (a Hetzner label, a DigitalOcean, Vultr or Akamai tag
+`taskdesk-req-…`, the name of Hostinger's script; a DigitalOcean token therefore needs `tag:create`, and the app
+makes the tag before the droplet and stops when it may not).
+
+- Once the provider gave the server's id, the app never creates again for that request: it checks that server. If the
+  provider does not show it (you deleted it, or the token is from another project), Create stays off until you
+  choose **Forget it** (F) and confirm it.
+- When the provider's answer gets lost (a timeout, a 5xx), the app looks for the server for two minutes, and no new
+  create starts for five minutes after the call. After that, a Create that still finds nothing creates once more with
+  the same request id and a new setup token. If the provider cannot say, nothing is created.
+- An unfinished try at another provider shows at the top of the page, and Create stays off there until you create at
+  that provider again or choose **Forget it** and confirm.
+- Every server the app created is listed in `created-servers.json` (provider, id, console address; mode 600) until
+  this computer joined it or you say you deleted it. Going back from the setup page, a setup that ended, or a crash
+  do not lose it: at start the app says which server waits, and the File menu has one item per server (open its
+  console, or "I deleted it").
+
+**Hostinger** sells a VPS as a plan paid for months ahead, so the app buys nothing there: buy the VPS in hPanel, leave
+it without an operating system, then pick Hostinger here. The app lists the VPS that wait for their setup and sets
+the one you pick up with Ubuntu 24.04 and Taskdesk's script as its post-install script (it runs once after the
+install; its output is `/post_install.log` on the VPS). The script holds the setup token, so the app deletes it from
+your Hostinger account once the server reported that it started.
+
+**From the setup session:** the setup agent opens this page for the person with the app call `openCreateServer`
+(`POST /api/setup/create-server`, `{ provider?, size? }`, size `small`, `rec` or `team`): the open desktop app shows
+the page with that provider's token step and that size picked ahead; the person still pastes the token and clicks
+Create. With no desktop app window open the call answers 409, and the agent walks the person through "Without SSH"
+instead. The picker also lists **Taskdesk hosting** as "Coming soon" (a server Taskdesk runs for you; not pickable yet).
+
+Not here: Scaleway (creating a server there needs a project id or the access key besides the secret key, and three
+more calls); use "Without SSH" with its console.
+
+**Sign in instead of a token** (for the maintainers; the code is ready for it in `OAUTH` of
+[electron/cloudcreate.cjs](../electron/cloudcreate.cjs), the page still asks for a token): DigitalOcean takes a public
+OAuth client (authorization code with PKCE S256, a loopback redirect `http://127.0.0.1/…` on any port); register it
+once (Dynamic Client Registration at `https://cloud.digitalocean.com/v1/oauth/register`, keep the
+`registration_access_token`) and ship its client id as `TASKDESK_OAUTH_DIGITALOCEAN_CLIENT_ID`. Akamai (Linode): an
+OAuth client made in Cloud Manager (OAuth Apps), public, with the app's callback; Linode documents no PKCE, so a public
+client gets the implicit flow (a 2-hour token, no refresh). Hetzner, Vultr and Hostinger have no OAuth for other apps.
 
 ## A server you already have
 

@@ -167,6 +167,24 @@ test('the folder: the same path below home on the Mac, made when it is missing',
   assert.equal(await mp.prepareMacFolder('ann', 't4', serverCwd, () => {}), got, 'there: nothing to do');
 });
 
+test('the clone: a refused git login on the Mac is tried once more with the GitHub CLI login', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const bin = path.join(dir, 'fake-bin');
+  fs.mkdirSync(bin, { recursive: true });
+  // git: refuses unless it runs with the CLI's credential helper; gh: signed in.
+  fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\ncase "$*" in *"gh auth git-credential"*) mkdir -p "$(eval echo \\${$#})"; exit 0;; esac\necho "remote: Invalid username or token." >&2; exit 128\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\necho tok\n', { mode: 0o755 });
+  const run = (script: string) => execFileSync('/bin/sh', ['-c', script], { env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` }, stdio: 'pipe' });
+  const to = path.join(dir, 'clones', 'a');
+  run(mp.macCloneScript('https://github.com/acme/app.git', to));
+  assert.ok(fs.statSync(to).isDirectory(), 'cloned with the CLI login');
+  // No signed-in CLI: the first error stays.
+  fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  assert.throws(() => run(mp.macCloneScript('https://github.com/acme/app.git', path.join(dir, 'clones', 'b'))), /Invalid username or token/);
+  // Another host: no GitHub CLI.
+  assert.doesNotMatch(mp.macCloneScript('https://gitlab.com/acme/app.git', to), /gh auth/);
+});
+
 test('a file for a card comes from the Mac byte for byte', async () => {
   const f = path.join(dir, 'shot.png');
   const bytes = Buffer.from(Array.from({ length: 70_000 }, (_, i) => i % 256));

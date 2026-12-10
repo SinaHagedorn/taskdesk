@@ -1,4 +1,4 @@
-// Server mode: where a link opens (the server browser or Chrome on this device) and how long to remember it.
+// Server mode: where a link opens (the server browser or the browser on this device) and how long to remember it.
 // Used by the link chips on cards (Chat.tsx) and the link picker (L).
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -73,7 +73,7 @@ export function LinkChoicePopup({ link, rect, onClose, onDone }: { link: Link; r
       <button type="button" className="lch-opt" onClick={() => go("here")}>
         <I.laptop />
         <span className="lch-text">
-          <b>{tr("Chrome on this device")}</b>
+          <b>{tr("Your browser on this device")}</b>
           <small>{tr("A new tab with your own sign-ins")}</small>
         </span>
         <kbd>2</kbd>

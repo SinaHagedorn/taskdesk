@@ -98,6 +98,7 @@ test('reportUrl: default, off, custom', () => {
 test('offerReport: a card once per error, not for limits, not when off; Send carries the note', async () => {
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
   assert.equal(br.offerReport(t.id, 'error', 'You have hit your usage limit').ok, false);
+  assert.equal(br.offerReport(t.id, 'error', 'Kiro is not installed on this server (sudo /opt/taskdesk-deploy/scripts/install-acp-agent.sh kiro)').ok, false, 'a setup step, not a bug');
   assert.equal(br.offerReport(t.id, 'error', 'TypeError: cannot read properties of undefined').ok, true);
   const card = store.getEvents(t.id).find((e) => e.kind === 'ask' && e.proposal?.kind === 'bug') as Extract<ReturnType<typeof store.getEvents>[number], { kind: 'ask' }>;
   assert.ok(card);

@@ -21,12 +21,12 @@ object Bots {
         return out.filter { it.second.isNotEmpty() }
     }
 
-    /** The Bot's state in one line. */
+    /** The Bot's state in one line, in the app's language. */
     fun state(b: BotStats, now: Double = System.currentTimeMillis().toDouble()): String = when {
-        b.needsYou -> "Needs you"
-        b.stuck != null -> "Stuck: " + b.stuck.why
-        b.working -> "Working"
-        b.nextWake != null && b.nextWake > now -> "Next wake " + RemindTimes.text(b.nextWake.toLong())
-        else -> "Idle"
+        b.needsYou -> tr("Needs you")
+        b.stuck != null -> tr("Stuck: {why}", "why" to b.stuck.why)
+        b.working -> tr("Working")
+        b.nextWake != null && b.nextWake > now -> tr("Next wake {when}", "when" to RemindTimes.text(b.nextWake.toLong()))
+        else -> tr("Idle")
     }
 }

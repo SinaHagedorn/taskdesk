@@ -7,6 +7,7 @@ import type { Sidebar } from './api.ts';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
 import { NO_FOLDER, addFolder, removeFolder } from './sidesort.ts';
+import { Menu, MenuSep } from './ui.tsx';
 
 type Who = 'mine' | 'all';
 
@@ -47,10 +48,10 @@ export function SideSort({ sidebar, onChange, who, onWho, showWho, groups }: { s
         <I.filter />
       </button>
       {open && (
-        <div className="side-sort-menu" role="menu">
+        <Menu className="side-sort-menu">
           {showWho && (
             <>
-              <div className="side-sort-label">{tr("Show")}</div>
+              <div className="menu-label">{tr("Show")}</div>
               {(['mine', 'all'] as const).map((w) => (
                 <button type="button" key={w} role="menuitemradio" aria-checked={who === w} className={who === w ? 'on' : ''} onClick={() => onWho(w)}>
                   {w === 'all' ? <I.people /> : <I.user />}
@@ -58,10 +59,10 @@ export function SideSort({ sidebar, onChange, who, onWho, showWho, groups }: { s
                   {who === w && <span className="side-sort-check"><I.check /></span>}
                 </button>
               ))}
-              <div className="side-sort-sep" />
+              <MenuSep />
             </>
           )}
-          <div className="side-sort-label">{tr("Sort into")}</div>
+          <div className="menu-label">{tr("Sort into")}</div>
           {sorts.map((s) => (
             <button type="button" key={s.id} role="menuitemradio" aria-checked={sort === s.id} className={sort === s.id ? 'on' : ''} data-tip={s.tip} onClick={() => onChange({ ...sidebar, sort: s.id })}>
               {s.id === 'folders' ? <I.folder /> : s.id === 'groups' ? <I.people /> : <I.filter />}
@@ -91,7 +92,7 @@ export function SideSort({ sidebar, onChange, who, onWho, showWho, groups }: { s
               />
             </div>
           )}
-        </div>
+        </Menu>
       )}
     </div>
   );
@@ -104,8 +105,8 @@ export function FolderPick({ at, sidebar, taskId, onMove, onClose }: { at: { x: 
   useClose(true, ref, onClose);
   const cur = sidebar.taskFolders[taskId] ?? null;
   return (
-    <div className="side-sort-menu fixed" role="menu" ref={ref} style={{ left: at.x, top: at.y }}>
-      <div className="side-sort-label">{tr("Move to folder")}</div>
+    <Menu className="side-sort-menu fixed" ref={ref} style={{ left: at.x, top: at.y }}>
+      <div className="menu-label">{tr("Move to folder")}</div>
       {[...sidebar.folders, null].map((f) => (
         <button type="button" key={f ?? ''} role="menuitemradio" aria-checked={cur === f} className={cur === f ? 'on' : ''} onClick={() => (onMove(f), onClose())}>
           <I.folder />
@@ -113,6 +114,6 @@ export function FolderPick({ at, sidebar, taskId, onMove, onClose }: { at: { x: 
           {cur === f && <span className="side-sort-check"><I.check /></span>}
         </button>
       ))}
-    </div>
+    </Menu>
   );
 }

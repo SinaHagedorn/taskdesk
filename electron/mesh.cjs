@@ -113,6 +113,18 @@ async function waitPortFree(port, ms = 10_000, { isFree = portFree, sleep = (t) 
   }
 }
 
+/**
+ * What the app does with the saved proxy port once it waited for it (waitPortFree): 'start' the helper there, 'move'
+ * to another port (save it and start the app again on it), or 'none' while the app quits. Never 'move' while it
+ * quits: the helper the quit just ended still holds the port for a few seconds, and a restart then would start the app
+ * again in the middle of the quit: during an update Squirrel.Mac's ShipIt then gives up ("App Still Running", #926) or
+ * macOS opens a half-replaced app ("damaged"), and the new port strands the computer's channel (#919). Pure.
+ */
+function portPlan({ free, quitting = false }) {
+  if (quitting) return 'none';
+  return free ? 'start' : 'move';
+}
+
 /** A free port for the proxy: `preferred` when free, else a random one of the range (a few tries). */
 async function freePort(preferred, { random = Math.random, isFree = portFree } = {}) {
   if (preferred && (await isFree(preferred))) return preferred;
@@ -241,6 +253,7 @@ function withSecret(requestHeaders, reqUrl, origin, secret) {
 
 module.exports = {
   HEADER,
+  portPlan,
   PORT_MIN,
   PORT_MAX,
   binName,

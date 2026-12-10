@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
@@ -70,10 +71,10 @@ fun PreviewsButton(previews: List<TaskItem.PreviewRef>, fresh: Boolean = false, 
     var menu by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { if (previews.size == 1) onOpen(previews[0]) else menu = true }) {
-            Icon(Glyphs.Preview, if (previews.size == 1) "Open the preview" else "Previews (${previews.size})", tint = if (fresh) p.info else androidx.compose.ui.graphics.Color.Unspecified)
+            Icon(Glyphs.Preview, if (previews.size == 1) tr("Open the preview") else tr("Previews ({n})", "n" to previews.size), tint = if (fresh) p.info else androidx.compose.ui.graphics.Color.Unspecified)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            Text("Previews", style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            Text(tr("Previews"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             val now = System.currentTimeMillis().toDouble()
             previews.forEach { pv ->
                 DropdownMenuItem(
@@ -82,7 +83,7 @@ fun PreviewsButton(previews: List<TaskItem.PreviewRef>, fresh: Boolean = false, 
                         Column {
                             Text(Previews.nameOf(pv.url, pv.label), color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                listOf(Previews.whereOf(pv.url), Previews.ago(pv.at, now)).filter { it.isNotBlank() }.joinToString(" · "),
+                                listOf(Previews.whereOf(pv.url), shownAgo(pv.at, now)).filter { it.isNotBlank() }.joinToString(" · "),
                                 style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -92,6 +93,15 @@ fun PreviewsButton(previews: List<TaskItem.PreviewRef>, fresh: Boolean = false, 
             }
         }
     }
+}
+
+/** Previews.ago in the app's language ("now", "5 min", "2 h", "3 d"; Previews.ago stays English for its tests). */
+private fun shownAgo(at: Double, now: Double): String {
+    val m = Math.round((now - at) / 60_000.0)
+    if (m < 1) return tr("now")
+    if (m < 60) return tr("{n} min", "n" to m)
+    val h = Math.round(m / 60.0)
+    return if (h < 24) tr("{n} h", "n" to h) else tr("{n} d", "n" to Math.round(h / 24.0))
 }
 
 /** Under the chat's bar while the agent's newest page is not shown: "Opened in the preview", Open, Not now. */
@@ -104,11 +114,11 @@ fun PreviewBanner(preview: TaskItem.PreviewRef, open: () -> Unit, dismiss: () ->
     ) {
         Icon(Glyphs.Preview, null, tint = p.info, modifier = Modifier.padding(end = 12.dp))
         Column(Modifier.weight(1f)) {
-            Text("Opened in the preview", style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
+            Text(tr("Opened in the preview"), style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
             Text(Previews.nameOf(preview.url, preview.label), color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
         }
-        TextButton(onClick = open) { Text("Open") }
-        IconButton(onClick = dismiss) { Icon(Icons.Filled.Close, "Not now", tint = p.inkMuted) }
+        TextButton(onClick = open) { Text(tr("Open")) }
+        IconButton(onClick = dismiss) { Icon(Icons.Filled.Close, tr("Not now"), tint = p.inkMuted) }
     }
 }
 
@@ -191,7 +201,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
         containerColor = p.bg,
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, if (beside) "Close the preview" else "Close") } },
+                navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, if (beside) tr("Close the preview") else tr("Close")) } },
                 title = {
                     Column {
                         Text(heading, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
@@ -201,15 +211,15 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
                 },
                 actions = {
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, tr("More")) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (demoHtml == null && kind == Previews.Kind.WEB) {
-                                DropdownMenuItem(text = { Text("Open in browser") }, onClick = {
+                                DropdownMenuItem(text = { Text(tr("Open in browser")) }, onClick = {
                                     menu = false
                                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(shareUrl))) }
                                 })
                             }
-                            DropdownMenuItem(text = { Text("Share") }, onClick = {
+                            DropdownMenuItem(text = { Text(tr("Share")) }, onClick = {
                                 menu = false
                                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareUrl).putExtra(Intent.EXTRA_SUBJECT, heading)
                                 runCatching { ctx.startActivity(Intent.createChooser(send, null)) }
@@ -224,14 +234,14 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
             if (web != null) Column(Modifier.navigationBarsPadding()) {
                 HorizontalDivider(color = p.line)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    IconButton(onClick = { web.goBack() }, enabled = canBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                    IconButton(onClick = { web.goForward() }, enabled = canForward) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Forward") }
-                    IconButton(onClick = { failed = null; web.reload() }) { Icon(Icons.Filled.Refresh, "Reload") }
+                    IconButton(onClick = { web.goBack() }, enabled = canBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) }
+                    IconButton(onClick = { web.goForward() }, enabled = canForward) { Icon(Icons.AutoMirrored.Filled.ArrowForward, tr("Forward")) }
+                    IconButton(onClick = { failed = null; web.reload() }) { Icon(Icons.Filled.Refresh, tr("Reload")) }
                     // Back to the page the agent opened, once the person went elsewhere.
                     IconButton(
                         onClick = { if (demoHtml != null) web.loadDataWithBaseURL(start, demoHtml, "text/html", "utf-8", null) else start?.let(web::loadUrl) },
                         enabled = start != null && Previews.away(current, start),
-                    ) { Icon(Icons.Filled.Home, "Back to the page the agent opened") }
+                    ) { Icon(Icons.Filled.Home, tr("Back to the page the agent opened")) }
                 }
             }
         },
@@ -239,7 +249,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
         Box(Modifier.padding(pad).fillMaxSize()) {
             if (web == null) {
                 Note(
-                    if (kind == Previews.Kind.ON_COMPUTER) Previews.ON_COMPUTER else "This page can't be shown here.",
+                    if (kind == Previews.Kind.ON_COMPUTER) tr(Previews.ON_COMPUTER) else tr("This page can't be shown here."),
                     preview.url,
                 )
             } else {
@@ -248,10 +258,10 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
                 failed?.let { why ->
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            if (kind == Previews.Kind.TASK_FILE) "This file did not load ($why). Is your Taskdesk reachable?" else "This page did not load ($why).",
+                            if (kind == Previews.Kind.TASK_FILE) tr("This file did not load ({why}). Is your Taskdesk reachable?", "why" to why) else tr("This page did not load ({why}).", "why" to why),
                             color = p.ink, textAlign = TextAlign.Center,
                         )
-                        TextButton(onClick = { failed = null; web.reload() }) { Text("Reload") }
+                        TextButton(onClick = { failed = null; web.reload() }) { Text(tr("Reload")) }
                     }
                 }
             }
@@ -265,7 +275,7 @@ fun PreviewScreen(preview: TaskItem.PreviewRef, api: Api?, demo: Boolean, beside
  */
 private fun fileResponse(api: Api?, address: String, headers: Map<String, String>, mainFrame: Boolean): WebResourceResponse {
     fun page(code: Int, reason: String, html: String) =
-        WebResourceResponse("text/html", "utf-8", code, reason, mapOf("Cache-Control" to "no-store"), html.byteInputStream())
+        WebResourceResponse("text/html", "utf-8", code, reason, mapOf("Cache-Control" to "no-store"), html.byteInputStream()) // i18n-ignore
     val path = Previews.serverPath(address) ?: return page(404, "Not found", "")
     if (api == null) return page(502, "not connected", "")
     return try {

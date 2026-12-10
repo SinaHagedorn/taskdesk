@@ -13,16 +13,18 @@ on:
   push:
     branches: [master]
     paths: ['web/**', 'design/**', 'scripts/design-*.mjs', 'scripts/headless.mjs', 'scripts/pngdiff.mjs', 'server/**', '.github/workflows/design.yml']
-  pull_request:
-    paths: ['web/**', 'design/**', 'scripts/design-*.mjs', 'scripts/headless.mjs', 'scripts/pngdiff.mjs', '.github/workflows/design.yml']
+  # Only after the merge (and by hand): PR merges wait only for the core checks (ci.yml).
+  workflow_dispatch:
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: design-${{ github.ref }}
-  cancel-in-progress: true
+  # A PR: a new push replaces its run. master (and every other event): a group per run, so no run there ever waits
+  # behind or is replaced by another one; every run finishes (scripts/merge-queue/README.md).
+  group: design-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   audit:

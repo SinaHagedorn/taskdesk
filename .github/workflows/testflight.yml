@@ -6,7 +6,9 @@ name: TestFlight
 # Secrets of the environment "testflight" (Settings › Environments; deployments from master only, so forks and pull
 # requests never see them): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_B64 (an App Store Connect API key with the Admin
 # role, base64 of the .p8), APPLE_TEAM_ID and IOS_BUNDLE_ID. Xcode signs with the key (no certificates anywhere).
-# Build numbers: 2000 + this workflow's run number (above every earlier build of the app).
+# Build numbers: 2000 + this workflow's run number (above every earlier build of the app). The version name
+# (CFBundleShortVersionString) is package.json's version, the same on every platform (docs/RELEASING.md, "Version
+# names"); ios/project.yml's MARKETING_VERSION is its copy, so a version change (promote.mjs raises both) starts a build.
 # Every build is the edge channel (docs/RELEASING.md, "Channels and promotion"): only the internal group "Team" (the
 # maintainers, scripts/testflight-testers.mjs) gets it at once. Each upload is tagged ios-b<build> on its commit, so a
 # commit maps to a build; .github/workflows/promote.yml later puts a chosen build into the external group "Public Beta"
@@ -23,19 +25,52 @@ on:
       - 'mesh/**'
       - '.github/workflows/testflight.yml'
   workflow_dispatch:
+  # The catch-up: when the newest app change on master has no build yet (its run was replaced, or GitHub gave up on it:
+  # "The job was not acquired by Runner of type hosted even after multiple attempts", which happens after about an hour
+  # in the queue while the organization's 5 macOS runners are busy), build master's head. The job "decide" says whether.
+  schedule:
+    - cron: '17 * * * *'
 
 permissions:
   contents: write # the build tag ios-b<build>
 
-concurrency:
-  group: ios-testflight
-  cancel-in-progress: false
-
 jobs:
+  decide:
+    # Push and by hand: always build. The hourly run: only when the newest commit on master that touches the app has
+    # no ios-b tag on it or after it, no TestFlight run is waiting or running, and no run of a commit with that change
+    # ever got a runner (a real failure needs a fix or a run by hand, not a new try every hour).
+    if: github.repository == 'taskdeskdev/taskdesk'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: ${{ github.event_name == 'schedule' && 0 || 1 }}
+          fetch-tags: true
+          filter: blob:none
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+        run: scripts/testflight-decide.sh
+
   testflight:
     # Needs the maintainers' App Store Connect key: only in their repository, never in forks.
-    if: github.repository == 'taskdeskdev/taskdesk'
+    needs: decide
+    if: needs.decide.outputs.build == 'true'
     name: Build and upload
+    concurrency:
+      # One group for all builds, like the other macOS jobs (#1017): at most one build runs and one waits, the newest
+      # commit. A started build always finishes; a waiting build of an older commit drops out when a newer one comes,
+      # since the newer build carries its change too. So the queue never grows, and the catch-up above makes sure the
+      # newest change still gets its build when GitHub drops a waiting one.
+      group: ios-testflight
+      cancel-in-progress: false
     environment: testflight
     # The Xcode 27 image: App Store uploads need the iOS 27 SDK from April 2027 (ITMS-90725).
     runs-on: xcode-27
@@ -79,11 +114,16 @@ jobs:
           # Build numbers only go up: 2000 + this workflow's run number (Xcode Cloud's builds before stayed below 2000).
           BUILD=$((2000 + GITHUB_RUN_NUMBER))
           echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          # The version name: package.json's version (its copy in project.yml must agree, release-lib.test.mjs).
+          VERSION="$(node -p "require('../package.json').version")"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::package.json's version is not X.Y.Z: $VERSION"; exit 1; }
+          grep -q "MARKETING_VERSION: \"$VERSION\"" project.yml || echo "::warning::ios/project.yml MARKETING_VERSION is not package.json's $VERSION; the build uses $VERSION."
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           set -o pipefail
           xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Taskdesk.xcarchive" -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_KEY_FILE" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            CURRENT_PROJECT_VERSION="$BUILD" archive | tail -40
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" archive | tail -40
       - name: Upload to TestFlight
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -105,14 +145,27 @@ jobs:
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Taskdesk.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
             -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_KEY_FILE" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -40
-          echo "Uploaded build $BUILD. It shows in TestFlight after Apple has processed it (about 5 to 15 minutes)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Uploaded $VERSION (build $BUILD). It shows in TestFlight after Apple has processed it (about 5 to 15 minutes)." >> "$GITHUB_STEP_SUMMARY"
       - name: Tag the build
-        # ios-b<build> on the commit it was built from (scripts/release-status.mjs and promote.yml read it). A tag pushed
-        # with GITHUB_TOKEN starts no workflow.
+        # ios-b<build> on the commit it was built from (scripts/release-status.mjs and promote.yml read it). No workflow
+        # runs on ios-b tags. GITHUB_TOKEN may not tag a commit whose workflow files differ from master's (master moved
+        # on with a workflow change during the build: "refusing to allow a GitHub App to create or update workflow",
+        # build 2139); RELEASE_TOKEN (Contents + Workflows write), when set, can, like in promote.yml (#524). The tag is
+        # made through the REST API, so the checkout's own credentials do not get in the way.
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          REPO: ${{ github.repository }}
         run: |
-          git tag "ios-b$BUILD" "$GITHUB_SHA"
-          git push origin "ios-b$BUILD"
-          echo "Tagged ios-b$BUILD on ${GITHUB_SHA:0:8} (edge: TestFlight group Team)." >> "$GITHUB_STEP_SUMMARY"
+          TAG="ios-b$BUILD"
+          code="$(curl -sS -o "$RUNNER_TEMP/tag.json" -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/git/refs" -d "{\"ref\":\"refs/tags/$TAG\",\"sha\":\"$GITHUB_SHA\"}")"
+          if [ "$code" != 201 ]; then
+            cat "$RUNNER_TEMP/tag.json"
+            echo "::error::Could not tag $TAG (HTTP $code). The build is uploaded; tag it by hand: git tag $TAG $GITHUB_SHA && git push origin $TAG"
+            exit 1
+          fi
+          echo "Tagged $TAG ($VERSION) on ${GITHUB_SHA:0:8} (edge: TestFlight group Team)." >> "$GITHUB_STEP_SUMMARY"
       - name: Testers
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}

@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 // The steps of .github/workflows/promote.yml that are not a phone store (docs/RELEASING.md, "Channels and promotion").
-//   plan --to beta|stable [--commit <sha>] [--older-desktop] [--dry-run]   the plan: JSON into $RUNNER_TEMP/plan.json (or --out), the
+//   plan --to beta|stable [--commit <sha>] [--older-desktop] [--nightly] [--dry-run]   the plan: JSON into $RUNNER_TEMP/plan.json (or --out), the
 //                                                         text into the log and the job summary, outputs for the jobs
+//                                                         --nightly (beta, promote.yml on schedule): the commit pickNightly
+//                                                         chooses, or a plan with `skip` (a green run, nothing tagged)
 //   release                                              the tag and the GitHub release of the plan
 //   changelog                                            stable only: a branch with CHANGELOG "Unreleased" moved into
-//                                                         the release's section and package.json at the next patch
+//                                                         the release's section and package.json at the next minor (with
+//                                                         its copies ios/project.yml MARKETING_VERSION and android/VERSION)
 // Needs gh (GH_TOKEN); `changelog` runs in a checkout of the branch.
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { planBeta, planStable, planText, REPO, BRANCH } from './release-gh.mjs'
-import { nextPatch, releaseChangelog, setPackageVersion } from './release-lib.mjs'
+import { planBeta, planNightly, planStable, planText, REPO, BRANCH } from './release-gh.mjs'
+import { betaDownloadNotes, buildsLine, compareVersions, nextMinor, releaseChangelog, setMarketingVersion, setPackageVersion } from './release-lib.mjs'
 
 const argv = process.argv.slice(2)
 const cmd = argv[0]
@@ -25,11 +28,16 @@ async function plan() {
   if (to !== 'beta' && to !== 'stable') throw new Error('--to beta or --to stable')
   const commit = opt('commit') || undefined
   const olderDesktop = argv.includes('--older-desktop')
-  const p = to === 'beta' ? await planBeta({ commit, olderDesktop }) : await planStable({ commit, olderDesktop })
+  const nightly = argv.includes('--nightly')
+  if (nightly && (to !== 'beta' || commit)) throw new Error('--nightly is for --to beta without --commit.')
+  const p = nightly ? await planNightly({ releaseToken: process.env.HAS_RELEASE_TOKEN !== 'false' })
+    : to === 'beta' ? await planBeta({ commit, olderDesktop }) : await planStable({ commit, olderDesktop })
   writeFileSync(planFile, JSON.stringify(p, null, 2))
   const text = planText(p, argv.includes('--dry-run'))
   console.log(text)
-  summary(`## Plan\n\n\`\`\`\n${text}\n\`\`\``)
+  summary(p.skip ? `## No beta tonight\n\n${text}` : `## Plan\n\n\`\`\`\n${text}\n\`\`\``)
+  output('to', p.to)
+  output('skip', p.skip ? 'true' : '')
   output('sha', p.sha)
   output('tag', p.tag)
   output('version', p.version)
@@ -39,11 +47,10 @@ async function plan() {
   output('desktop_tag', p.desktop?.tag)
 }
 
-function release() {
-  const p = JSON.parse(readFileSync(planFile, 'utf8'))
-  const notes = `${p.notes}\n\n${p.to === 'beta' ? `Beta of ${p.version}` : `Stable from ${p.beta}`}. iPhone build: ${p.ios?.build ?? '-'}. Android: ${p.android ? `${p.android.versionName} (${p.android.versionCode})` : '-'}. Desktop app: ${p.desktop?.tag ?? '-'}.`
-  const notesFile = join(process.env.RUNNER_TEMP || '/tmp', 'notes.md')
-  writeFileSync(notesFile, notes)
+/** A tag with its GitHub release on a commit; skips one that exists already (a re-run is safe). */
+function publish(p) {
+  const notesFile = join(process.env.RUNNER_TEMP || '/tmp', `notes-${p.tag}.md`)
+  writeFileSync(notesFile, p.notes)
   const existing = (() => { try { return JSON.parse(run('gh', ['release', 'view', p.tag, '--repo', REPO, '--json', 'tagName'])) } catch { return null } })()
   if (existing) {
     const line = `${p.tag} exists already: https://github.com/${REPO}/releases/tag/${p.tag}`
@@ -70,6 +77,26 @@ function release() {
   summary(`## Service\n\n${line}`)
 }
 
+// server/track.ts reads the phone builds back out of this line (buildsOfNotes), also on older servers: release-lib
+// buildsLine keeps its machine-read form.
+const buildLine = buildsLine
+
+function release() {
+  const p = JSON.parse(readFileSync(planFile, 'utf8'))
+  if (p.skip) { console.log(`No beta tonight: ${p.skip}.`); return }
+  const notes = `${p.notes}\n\n${p.to === 'beta' ? `Beta of ${p.version}` : `Stable from ${p.beta}`}. ${buildLine(p)}${p.to === 'beta' ? `\n\n${betaDownloadNotes(REPO)}` : ''}`
+  publish({ tag: p.tag, sha: p.sha, notes, prerelease: p.prerelease })
+  // Stable from an older beta: the newest beta again as the next minor's first beta, right after the stable, so the
+  // beta channel (which sorts a release after all its betas) keeps the newest code (release-lib retagAfterStable).
+  if (p.retag) {
+    const version = p.retag.tag.replace(/^v/, '').replace(/-beta\.\d+$/, '')
+    publish({
+      tag: p.retag.tag, sha: p.retag.sha, prerelease: true,
+      notes: `The same build as ${p.retag.from}, tagged again after the stable ${p.tag} so the beta channel keeps the newest code.\n\nBeta of ${version}. ${buildLine(p.retag)}\n\n${betaDownloadNotes(REPO)}`,
+    })
+  }
+}
+
 /** Stable: the branch that moves CHANGELOG "Unreleased" into the release and raises package.json, for a pull request. */
 function changelog() {
   const p = JSON.parse(readFileSync(planFile, 'utf8'))
@@ -77,21 +104,26 @@ function changelog() {
   const date = new Date().toISOString().slice(0, 10)
   const pkg = readFileSync('package.json', 'utf8')
   const current = JSON.parse(pkg).version
-  const next = nextPatch(p.version)
+  // The next minor (release-lib nextMinor); never back: after a hotfix X.Y.1 master is already on X.(Y+1).0 or later.
+  const next = compareVersions(nextMinor(p.version), current) > 0 ? nextMinor(p.version) : current
   writeFileSync('CHANGELOG.md', releaseChangelog(readFileSync('CHANGELOG.md', 'utf8'), p.changelog, p.version, date))
   if (current !== next) writeFileSync('package.json', setPackageVersion(pkg, next))
+  // The phone builds' copies of the version (docs/RELEASING.md, "Version names"): the change to ios/ and android/
+  // starts an iPhone and an Android build of the new version once the pull request is merged.
+  writeFileSync('ios/project.yml', setMarketingVersion(readFileSync('ios/project.yml', 'utf8'), next))
+  writeFileSync('android/VERSION', `${next}\n`)
   const branch = `changelog-v${p.version}`
   const title = `Release ${p.version}: CHANGELOG and version ${next}`
   run('git', ['checkout', '-b', branch])
-  run('git', ['add', 'CHANGELOG.md', 'package.json'])
+  run('git', ['add', 'CHANGELOG.md', 'package.json', 'ios/project.yml', 'android/VERSION'])
   run('git', ['-c', 'user.name=github-actions[bot]', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com', 'commit', '-m', title])
   run('git', ['push', 'origin', branch])
   // The pull request is opened by a maintainer or the promotion agent: one opened with GITHUB_TOKEN would get no CI runs
   // (and this repository does not let workflows open pull requests).
-  const body = `Moves the CHANGELOG entries of ${p.tag} into their section and sets package.json to ${next}, the next version on ${BRANCH}.`
-  const open = `gh pr create --repo ${REPO} --base ${BRANCH} --head ${branch} --title '${title}' --body '${body}'`
+  const body = `Moves the CHANGELOG entries of ${p.tag} into their section and sets package.json (and its copies ios/project.yml and android/VERSION) to ${next}, the next version on ${BRANCH}. Merge it right away (label queue:hotfix): no beta can be made until it is in.`
+  const open = `gh pr create --repo ${REPO} --base ${BRANCH} --head ${branch} --title '${title}' --body '${body}' --label queue:hotfix`
   console.log(`Pushed ${branch}. Open the pull request:\n${open}`)
-  summary(`## CHANGELOG\n\nPushed the branch \`${branch}\`. Open its pull request (CI runs only on one a person or agent opens):\n\n\`\`\`\n${open}\n\`\`\``)
+  summary(`## CHANGELOG and version ${next}\n\nPushed the branch \`${branch}\`. Open its pull request (CI runs only on one a person or agent opens) and merge it right away with the label queue:hotfix: until it is in, no beta can be made, and once Apple approves ${p.version} it refuses iPhone uploads of ${p.version}.\n\n\`\`\`\n${open}\n\`\`\``)
 }
 
 const steps = { plan, release, changelog }

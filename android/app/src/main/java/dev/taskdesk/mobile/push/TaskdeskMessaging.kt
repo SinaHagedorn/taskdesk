@@ -63,13 +63,13 @@ class TaskdeskMessaging : FirebaseMessagingService() {
             if (d["category"] == "td-ask-option" && answer != null) {
                 b.addAction(0, recommended(answer).first.take(40), action(NotificationActions.ANSWER) { putExtra(NotificationActions.ASK, d["askId"]); putExtra(NotificationActions.TEXT, answer) })
             }
-            val input = RemoteInput.Builder(NotificationActions.REPLY_TEXT).setLabel("Your answer").build()
+            val input = RemoteInput.Builder(NotificationActions.REPLY_TEXT).setLabel(dev.taskdesk.mobile.tr("Your answer")).build()
             b.addAction(
-                NotificationCompat.Action.Builder(0, "Reply", action(NotificationActions.REPLY, mutable = true) { putExtra(NotificationActions.ASK, d["askId"]) })
+                NotificationCompat.Action.Builder(0, dev.taskdesk.mobile.tr("Reply"), action(NotificationActions.REPLY, mutable = true) { putExtra(NotificationActions.ASK, d["askId"]) })
                     .addRemoteInput(input).setAllowGeneratedReplies(false).build(),
             )
-            b.addAction(0, "Remind in 1 hour", action(NotificationActions.REMIND) {})
-            if (d["category"] == "td-done") b.addAction(0, "Archive", action(NotificationActions.ARCHIVE) {})
+            b.addAction(0, dev.taskdesk.mobile.tr("Remind in 1 hour"), action(NotificationActions.REMIND) {})
+            if (d["category"] == "td-done") b.addAction(0, dev.taskdesk.mobile.tr("Archive##verb"), action(NotificationActions.ARCHIVE) {})
         }
         val n = b.build()
         runCatching { nm.notify(tag, 1, n) } // SecurityException when notifications are not allowed: nothing to show

@@ -11,7 +11,17 @@ const MODELS = path.join(os.homedir(), '.taskdesk', 'models');
 const MODEL = path.join(MODELS, 'ggml-large-v3-turbo-q5_0.bin');
 const VAD = path.join(MODELS, 'ggml-silero-v5.1.2.bin');
 const PORT = Number(process.env.TASKDESK_WHISPER_PORT) || 5279;
-const BIN = ['/opt/homebrew/bin/whisper-server', '/usr/local/bin/whisper-server'].find((p) => fs.existsSync(p));
+// Looked up at each use, not once at start: a server's "Install local dictation" (serverdictation.ts) puts it there while
+// the service runs, and the mic then shows without a restart.
+const whisperBin = () => ['/opt/homebrew/bin/whisper-server', '/usr/local/bin/whisper-server'].find((p) => fs.existsSync(p));
+
+/**
+ * Threads for whisper-server: 8 at most, never more than the cores there are. More threads than cores make every
+ * run about twice as slow (a 4-core server: 12 s with 4 threads, 25 s with 8 for the same message).
+ */
+export function whisperThreads(cores = os.availableParallelism()): number {
+  return Math.max(1, Math.min(8, Math.floor(cores) || 1));
+}
 
 // Words Whisper gets wrong without a hint. The prompt also sets the style: punctuation, German and English mixed.
 // Add your own names and terms as "words": ["…"] in ~/.taskdesk/dictation.json (read at each service start).
@@ -85,11 +95,16 @@ const SERVER_OPENROUTER = () => !caps.keychain && VOICE_STT !== 'off' && !!proce
 const CLOUD_LLM = process.env.TASKDESK_CLEANUP_MODEL || 'gpt-4.1-mini';
 const cloudFirst = () => (!!CLOUD_KEY() || SERVER_OPENROUTER()) && !caps.keychain; // server mode (no Keychain): the CPU is slow
 
+/** This machine's own whisper.cpp works: whisper-server and its model are here and TASKDESK_DICTATION is not 0. */
+export function localDictation(): boolean {
+  return caps.dictation && !!whisperBin() && fs.existsSync(MODEL);
+}
+
 /** Whether speech to text works for `person`: whisper.cpp and its model are here (install-server.sh builds them by
  *  default), or a cloud key: the server's OpenAI or OpenRouter key, or the person's own OpenRouter key (⇧A). When it is
  *  false every app hides its mic (caps.dictation, GET /api/dictate). */
 export function dictationStatus(person?: string | null) {
-  const local = caps.dictation && !!BIN && fs.existsSync(MODEL);
+  const local = localDictation();
   const cloud = !!CLOUD_KEY() || SERVER_OPENROUTER() || (person !== undefined && !!openRouterKey(person));
   return {
     engine: !cloudFirst() ? 'whisper.cpp large-v3-turbo' : CLOUD_KEY() ? `OpenAI ${CLOUD_STT}` : `OpenRouter ${VOICE_STT}`,
@@ -273,10 +288,11 @@ async function up(): Promise<boolean> {
 /** Starts whisper-server once and waits until the model is loaded. */
 function ensure(): Promise<void> {
   if (ready) return ready;
+  const BIN = whisperBin();
   if (!BIN || !fs.existsSync(MODEL)) return Promise.reject(new Error('dictation-not-installed'));
   ready = (async () => {
     if (await up()) return; // left over from an earlier service run
-    const args = ['-m', MODEL, '--host', '127.0.0.1', '--port', String(PORT), '-t', '8', '-nf', '--prompt', VOCAB];
+    const args = ['-m', MODEL, '--host', '127.0.0.1', '--port', String(PORT), '-t', String(whisperThreads()), '-nf', '--prompt', VOCAB];
     if (fs.existsSync(VAD)) args.push('--vad', '--vad-model', VAD);
     proc = spawn(BIN, args, { stdio: 'ignore' });
     // Cannot run (permissions, wrong architecture): without a listener the 'error' event would end the service.
@@ -312,7 +328,7 @@ const HALLUCINATIONS = /^(\[[^\]]*\]|\([^)]*\)|untertitel.*|vielen dank\.?|danke
 /** Transcribes a 16 kHz mono WAV. `language` is "auto", "de" or "en". `voice`: a voice message of `person` (the
  *  most accurate engine first; live dictation takes the fastest). */
 export async function transcribe(wav: Buffer, language = 'auto', opts: { person?: string | null; voice?: boolean } = {}): Promise<string> {
-  const local = caps.dictation && !!BIN && fs.existsSync(MODEL);
+  const local = caps.dictation && !!whisperBin() && fs.existsSync(MODEL);
   const list = engines(opts.person, !!opts.voice);
   if (list.length && (cloudFirst() || !local)) {
     try {

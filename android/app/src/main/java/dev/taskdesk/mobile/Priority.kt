@@ -11,11 +11,12 @@ import dev.taskdesk.mobile.api.TaskItem
 object Priority {
     /** The choices of the task menu (minutes; 0 = until turned off), web PRIORITY_CHOICES. */
     data class Choice(val label: String, val minutes: Int)
-    val CHOICES = listOf(
-        Choice("Until I turn it off", 0),
-        Choice("For 1 hour", 60),
-        Choice("For 2 hours", 120),
-        Choice("For 4 hours", 240),
+    /** In the app's language (a getter: it follows a change). */
+    val CHOICES get() = listOf(
+        Choice(tr("Until I turn it off"), 0),
+        Choice(tr("For 1 hour"), 60),
+        Choice(tr("For 2 hours"), 120),
+        Choice(tr("For 4 hours"), 240),
     )
 
     /** Priority now: set and not past its end. */
@@ -36,10 +37,10 @@ object Priority {
 
     /** The toast after a change. */
     fun toast(on: Boolean, minutes: Int?): String = when {
-        !on -> "Priority off"
-        minutes == null || minutes <= 0 -> "Priority on"
-        minutes % 60 == 0 -> "Priority on · ${minutes / 60} h"
-        else -> "Priority on · $minutes min"
+        !on -> tr("Priority off")
+        minutes == null || minutes <= 0 -> tr("Priority on")
+        minutes % 60 == 0 -> tr("Priority on · {h} h", "h" to minutes / 60)
+        else -> tr("Priority on · {n} min", "n" to minutes)
     }
 
     /** A priority task waiting for the person in Needs you. */

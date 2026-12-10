@@ -54,13 +54,13 @@ function stunCheck(host, { port = 3478, timeoutMs = 2500, tries = 3, dgramImpl =
  * itself and the caller forgets the token. `relay` must be https (plain http only on this computer). `deps` lets the
  * tests run it without a network.
  */
-function createWatcher({ token, relay = process.env.TASKDESK_SETUP_RELAY || claim.RELAY, onView = () => {}, onJoin = () => {}, onEnd = () => {}, intervalMs = 3000, firewallEveryMs = 15_000, deps = {} }) {
+function createWatcher({ token, relay = process.env.TASKDESK_SETUP_RELAY || claim.RELAY, onView = () => {}, onJoin = () => {}, onEnd = () => {}, expect = {}, intervalMs = 3000, firewallEveryMs = 15_000, deps = {} }) {
   const fetchImpl = deps.fetch || fetch;
   const now = deps.now || Date.now;
   const health = deps.health || ((h) => healthCheck(h, { fetchImpl }));
   const stun = deps.stun || ((h) => stunCheck(h));
   const t = claim.parseToken(token);
-  const tracker = claim.createTracker();
+  const tracker = claim.createTracker(expect); // expect.ip: pinned before the first report (Create my server)
   const badRelay = !claim.relayOk(relay);
   let keys = null;
   let checks = {};

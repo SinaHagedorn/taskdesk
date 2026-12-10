@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.secure
 
+import dev.taskdesk.mobile.tr
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -162,12 +163,12 @@ object Crypto {
 
     /** The same ECIES with the AAD given (a password vault's field, vault/Passwords.kt `PwKeys`). */
     fun openAad(s: Sealed, recipientB64: String, aad: ByteArray, agree: (ECPublicKey) -> ByteArray): ByteArray {
-        require(s.v == SEALED_V) { "A sealed token was made by an older Taskdesk. Set the vault up again." }
+        require(s.v == SEALED_V) { tr("A sealed token was made by an older Taskdesk. Set the vault up again.") }
         val rpk = unb64(recipientB64)
         val epkBytes = unb64(s.epk)
         val epk = publicKey(epkBytes)
         val raw = unb64(s.box)
-        require(raw.size >= 12 + 16 + 1) { "A sealed token is damaged." }
+        require(raw.size >= 12 + 16 + 1) { tr("A sealed token is damaged.") }
         val shared = agree(epk)
         val key = hkdf(shared, SALT, epkBytes + rpk)
         shared.fill(0)
@@ -193,12 +194,12 @@ object Signed {
     }
 
     /** How long one approval of the Mac lasts (this phone's own setting, minutes; 0 = every time). */
-    val windows = listOf(0 to "Every time", 15 to "15 minutes", 60 to "1 hour", 120 to "2 hours", 240 to "4 hours", 480 to "8 hours", 1440 to "24 hours")
+    val windows get() = listOf(0 to tr("Every time"), 15 to tr("15 minutes"), 60 to tr("1 hour"), 120 to tr("2 hours"), 240 to tr("4 hours"), 480 to tr("8 hours"), 1440 to tr("24 hours"))
     fun windowText(minutes: Int) = when {
-        minutes == 0 -> "this one step"
-        minutes < 60 -> "$minutes min"
-        minutes == 60 -> "1 hour"
-        else -> "${minutes / 60} hours"
+        minutes == 0 -> tr("this one step")
+        minutes < 60 -> tr("{n} min", "n" to minutes)
+        minutes == 60 -> tr("1 hour")
+        else -> tr("{n} hours", "n" to minutes / 60)
     }
 
     /** A grant for one Mac request (macguardsig.ts readGrant). With a window: every task and every kind of job until

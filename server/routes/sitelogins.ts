@@ -9,6 +9,9 @@
 //   POST /api/site-logins/index    { name, index?, cards? }: a new item list without a new token (logins-setup.ts
 //                                  --reindex; titles, URLs, the cards' last 4 digits and expiry, nothing secret)
 //   POST /api/site-logins/mac/remove   takes the Mac out (approvals stay on the iPhone)
+//   POST /api/site-logins/computer { replace? }: sets up this computer as a device of its own (its logins key, made
+//                                  there in the Secure Enclave; computerkey.ts)
+//   POST /api/site-logins/computer/share: linking, gives the linked phone this computer's vaults (Touch ID there)
 //   POST /api/site-logins/ask-mac  { id }: shows an open request in the Mac's Touch ID dialog (again)
 //   POST /api/site-logins/ask-phone { id }: sends the iPhone a push that opens its approval (Face ID); also for
 //                                  protected-account and SMS-code requests
@@ -23,9 +26,9 @@ import { isServer } from '../mode.ts';
 import { checkFreeToken, denyLogin, getLoginGrant, macAskOf, setIndex, setPhoneToken, loginGrantsOf, onLoginGrantChange, overview, putVault, removeMacKey, removeVault } from '../sitelogins.ts';
 import { isOwnVault } from '../pwstore.ts';
 import { slugOf } from '../sitelogins.ts';
-import { askOnMac, dismissAllOnMac } from '../loginsonmac.ts';
-import { askItemsOnMac, macCanAnswer, macNoteOf, onMacNote, syncItemVaultsNow } from '../itemsonmac.ts';
-import { macGuardOf } from '../macchannel.ts';
+import { askOnMac, dismissAllOnMac, macTrusted } from '../loginsonmac.ts';
+import { setUpComputer, shareToPhone } from '../computerkey.ts';
+import { askItemsOnMac, forgetOnMac, macCanAnswer, macNoteOf, onMacNote, syncItemVaultsNow } from '../itemsonmac.ts';
 import { accountsOf, deny as denyVault, getGrant as getVaultGrant, grantsOf as vaultGrantsOf, onGrantChange as onVaultGrantChange } from '../vault.ts';
 import { denySms, getSms, onSmsChange, smsView } from '../smscode.ts';
 import { notifyVault } from '../push.ts';
@@ -36,7 +39,7 @@ import { broadcast } from '../store.ts';
 const openRequests = (p: string) =>
   loginGrantsOf(p)
     .filter((g) => g.state === 'pending')
-    .map((g) => ({ id: g.id, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, sites: g.sites, items: g.kind === 'change' ? (g.lines ?? []).slice(0, 4) : g.items.map((i) => (i.id ? i.title : `Any login for ${i.host}`)), createdAt: g.createdAt, onMac: macCanAnswer(g) || (g.kind !== 'change' && !!macAskOf(g) && !!macGuardOf(p || null)?.on), ...(macNoteOf(g.id) ? { macError: macNoteOf(g.id) } : {}), ...(g.kind === 'card' ? { kind: 'card', ...(g.amount ? { amount: g.amount } : {}) } : g.kind === 'change' ? { kind: 'change' } : {}) }));
+    .map((g) => ({ id: g.id, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, sites: g.sites, items: g.kind === 'change' ? (g.lines ?? []).slice(0, 4) : g.items.map((i) => (i.id ? i.title : `Any login for ${i.host}`)), createdAt: g.createdAt, onMac: macCanAnswer(g) || (g.kind !== 'change' && !!macAskOf(g) && macTrusted(p)), ...(macNoteOf(g.id) ? { macError: macNoteOf(g.id) } : {}), ...(g.kind === 'card' ? { kind: 'card', ...(g.amount ? { amount: g.amount } : {}) } : g.kind === 'change' ? { kind: 'change' } : {}) }));
 /** The other open approvals that only the iPhone can give (the sign-in or the code lives there): protected accounts
  *  (protected_access, vault.ts) and SMS codes (sms_code, smscode.ts). */
 const phoneOnly = (p: string) => [
@@ -112,7 +115,12 @@ export function register(router: Router) {
         console.log(`[logins] ${p || 'single'}: vault "${v.name}" set up (${v.tier}, ${v.index?.length ?? '?'} logins)`);
         return json(res, 200, { vault: { slug: v.slug, name: v.name, tier: v.tier, items: v.index?.length ?? null } });
       }
-      if (what === 'remove') return json(res, 200, { ok: removeVault(p, body.slug) });
+      if (what === 'remove') {
+        const ok = removeVault(p, body.slug, { keepOnComputer: body.keepOnComputer === true });
+        // The computer forgets its token for it now (or when it connects next).
+        if (ok && typeof body.slug === 'string') forgetOnMac(p, [body.slug]);
+        return json(res, 200, { ok });
+      }
       // An item vault's token for the iPhone (the setup on the Mac): sealed to the phone's key, never in the clear.
       if (what === 'phone-token') {
         const v = setPhoneToken(p, { name: body.name, account: body.account, sealed: body.sealed });
@@ -123,6 +131,20 @@ export function register(router: Router) {
         const v = setIndex(p, { name: body.name, index: body.index, cards: body.cards });
         console.log(`[logins] ${p || 'single'}: vault "${v.name}" re-indexed (${v.index?.length ?? '?'} logins, ${v.cards?.length ?? 0} cards)`);
         return json(res, 200, { vault: { slug: v.slug, name: v.name, tier: v.tier, items: v.index?.length ?? null, cards: v.cards?.length ?? 0 } });
+      }
+      // This computer as a device of its own (computerkey.ts): its logins key, made there in the Secure Enclave.
+      if (what === 'computer' && parts.length === 3) {
+        if (!isServer()) return json(res, 400, { error: 'This computer is the server here: its vaults need the phone app for now.' });
+        const mac = await setUpComputer(p, body.replace === true);
+        console.log(`[logins] ${p || 'single'}: ${mac.host} set up for passwords`);
+        changed(p);
+        return json(res, 200, { ok: true, host: mac.host });
+      }
+      // Linking: give the linked phone this computer's vaults now (one Touch ID there).
+      if (what === 'computer' && parts[3] === 'share') {
+        const r = await shareToPhone(p, true);
+        changed(p);
+        return json(res, r.error ? 400 : 200, { ok: !r.error, ...r });
       }
       if (what === 'mac' && parts[3] === 'remove') {
         const ok = removeMacKey(p);

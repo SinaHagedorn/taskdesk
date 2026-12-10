@@ -1,0 +1,3 @@
+/* approval-expired: loaded after styles.css (main.tsx imports every file in web/css). */
+/* The approval card's hint when the site's request expired (Dock.tsx, approval.expired). */
+.approval-hint.expired { color: var(--warn); }

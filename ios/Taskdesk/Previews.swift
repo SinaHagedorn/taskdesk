@@ -96,6 +96,30 @@ enum PreviewLink: Equatable {
         let h = Int((Double(m) / 60).rounded())
         return h < 24 ? "\(h) h" : "\(Int((Double(h) / 24).rounded())) d"
     }
+
+    /// `ago` in the app's language (`ago` itself stays English: PicksTests checks it).
+    static func agoShown(_ at: Double, now: Double) -> String {
+        let m = Int(((now - at) / 60_000).rounded())
+        if m < 1 { return tr("now") }
+        if m < 60 { return tr("{n} min", ["n": m]) }
+        let h = Int((Double(m) / 60).rounded())
+        return h < 24 ? tr("{n} h", ["n": h]) : tr("{n} d", ["n": Int((Double(h) / 24).rounded())])
+    }
+
+    /// `detail` in the app's language (only its fixed text changes).
+    static func detailShown(_ url: String) -> String {
+        let d = detail(url)
+        return url.hasPrefix("/preview/") && d == "Files of this task" ? tr("Files of this task") : d
+    }
+
+    /// A `.note`'s reason in the app's language (the notes stay English: PicksTests compares them).
+    static func noteShown(_ why: String) -> String {
+        switch why {
+        case onComputer: return tr("This page runs on your computer, which the phone cannot reach. Open it there.")
+        case unknown: return tr("This page cannot open here. Open it on your computer.")
+        default: return why
+        }
+    }
 }
 
 // MARK: - The sheet, the pane beside the chat
@@ -115,11 +139,11 @@ struct PreviewsSheet: View {
                     PreviewPage(preview: p, api: api, close: { dismiss() })
                 } else {
                     List(previews, id: \.self) { p in NavigationLink(value: p) { PreviewRow(preview: p, api: api) } }
-                        .navigationTitle("Previews")
+                        .navigationTitle(tr("Previews"))
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
-                                Button { dismiss() } label: { Label("Close", systemImage: "xmark") }.keyboardShortcut(.cancelAction)
+                                Button { dismiss() } label: { Label(tr("Close"), systemImage: "xmark") }.keyboardShortcut(.cancelAction)
                             }
                         }
                 }
@@ -157,10 +181,10 @@ struct PreviewPane: View {
                     .id(p)
             } else {
                 VStack(spacing: 0) {
-                    PreviewHead(title: "Previews", back: nil, close: onClose) { EmptyView() }
+                    PreviewHead(title: tr("Previews"), back: nil, close: onClose) { EmptyView() }
                     Divider()
                     if previews.isEmpty {
-                        ContentUnavailableView("No previews", systemImage: "macwindow", description: Text("Pages the agent opens show here."))
+                        ContentUnavailableView(tr("No previews"), systemImage: "macwindow", description: Text(tr("Pages the agent opens show here.")))
                     } else {
                         List(previews, id: \.self) { p in
                             Button { open = p; list = false } label: { PreviewRow(preview: p, api: store.api) }
@@ -193,18 +217,18 @@ struct PreviewBanner: View {
         HStack(spacing: 10) {
             Image(systemName: "macwindow").foregroundStyle(Palette.info)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Opened in the preview").font(.caption).foregroundStyle(Palette.inkMuted)
+                Text(tr("Opened in the preview")).font(.caption).foregroundStyle(Palette.inkMuted)
                 Text(PreviewLink.name(url: preview.url, label: preview.label)).font(.subheadline.weight(.semibold))
                     .foregroundStyle(Palette.ink).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 6)
-            Button("Open", action: open)
+            Button(tr("Open"), action: open)
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.onInk)
                 .padding(.horizontal, 14).frame(height: 32)
                 .background(Palette.ink, in: Capsule())
                 .keyboardShortcut("v", modifiers: [.command, .shift])
             Button(action: dismiss) { Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
-                .accessibilityLabel("Not now")
+                .accessibilityLabel(tr("Not now"))
         }
         .padding(.leading, 12).padding(.trailing, 12).padding(.vertical, 8)
         .background(Palette.infoSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -225,10 +249,10 @@ struct PreviewRow: View {
             Image(systemName: icon).font(.body).foregroundStyle(Palette.inkMuted).frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(PreviewLink.name(url: preview.url, label: preview.label)).font(.body).foregroundStyle(Palette.ink).lineLimit(2)
-                Text(PreviewLink.detail(preview.url)).font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1).truncationMode(.middle)
+                Text(PreviewLink.detailShown(preview.url)).font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 8)
-            Text(PreviewLink.ago(preview.at, now: now)).font(.caption).foregroundStyle(Palette.inkFaint).monospacedDigit()
+            Text(PreviewLink.agoShown(preview.at, now: now)).font(.caption).foregroundStyle(Palette.inkFaint).monospacedDigit()
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
@@ -250,13 +274,13 @@ struct PreviewHead<Extra: View>: View {
     var body: some View {
         HStack(spacing: 14) {
             if let back {
-                Button(action: back) { Label("Previews", systemImage: "chevron.backward").labelStyle(.iconOnly) }
+                Button(action: back) { Label(tr("Previews"), systemImage: "chevron.backward").labelStyle(.iconOnly) }
                     .keyboardShortcut("[", modifiers: .command)
             }
             Text(title).font(.headline).foregroundStyle(Palette.ink).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 8)
             extra()
-            Button(action: close) { Label("Close", systemImage: "xmark").labelStyle(.iconOnly) }
+            Button(action: close) { Label(tr("Close"), systemImage: "xmark").labelStyle(.iconOnly) }
                 .keyboardShortcut(.cancelAction)
         }
         .font(.body.weight(.medium))
@@ -301,7 +325,7 @@ struct PreviewPage: View {
         .toolbar {
             if !inline {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { close() } label: { Label("Close", systemImage: "xmark") }.keyboardShortcut(.cancelAction)
+                    Button { close() } label: { Label(tr("Close"), systemImage: "xmark") }.keyboardShortcut(.cancelAction)
                 }
                 if start != nil {
                     ToolbarItem(placement: .primaryAction) { shareMenu }
@@ -317,16 +341,16 @@ struct PreviewPage: View {
             PreviewWebView(web: web, api: api)
                 .overlay { if let e = web.failed { failure(e) } }
                 .overlay(alignment: .top) {
-                    if web.loading { ProgressView(value: web.progress).progressViewStyle(.linear).tint(Palette.ink) }
+                    if web.loading { PartProgress(value: web.progress * 100, size: .xs) }
                 }
                 .onAppear { web.attach(api); web.open(u) }
         case .note(let why):
             ContentUnavailableView {
                 Label(PreviewLink.name(url: preview.url, label: preview.label), systemImage: "laptopcomputer")
             } description: {
-                Text(why)
+                Text(PreviewLink.noteShown(why))
             } actions: {
-                Button { UIPasteboard.general.string = preview.url } label: { Label("Copy link", systemImage: "doc.on.doc") }
+                Button { UIPasteboard.general.string = preview.url } label: { Label(tr("Copy link"), systemImage: "doc.on.doc") }
             }
             .frame(maxHeight: .infinity)
         }
@@ -336,40 +360,40 @@ struct PreviewPage: View {
     @ViewBuilder private var shareMenu: some View {
         Menu {
             if let u = web.url ?? start, u.scheme != PreviewScheme.scheme {
-                ShareLink(item: u) { Label("Share", systemImage: "square.and.arrow.up") }
-                Button { UIApplication.shared.open(u) } label: { Label("Open in browser", systemImage: "safari") }
-                Button { UIPasteboard.general.url = u } label: { Label("Copy link", systemImage: "doc.on.doc") }
+                ShareLink(item: u) { Label(tr("Share"), systemImage: "square.and.arrow.up") }
+                Button { UIApplication.shared.open(u) } label: { Label(tr("Open in browser"), systemImage: "safari") }
+                Button { UIPasteboard.general.url = u } label: { Label(tr("Copy link"), systemImage: "doc.on.doc") }
             } else {
-                Button { UIPasteboard.general.string = preview.url } label: { Label("Copy link", systemImage: "doc.on.doc") }
+                Button { UIPasteboard.general.string = preview.url } label: { Label(tr("Copy link"), systemImage: "doc.on.doc") }
             }
-        } label: { Label("Share", systemImage: "square.and.arrow.up") }
+        } label: { Label(tr("Share"), systemImage: "square.and.arrow.up") }
     }
 
     @ViewBuilder private var navButtons: some View {
-        Button { web.view.goBack() } label: { Label("Back", systemImage: "chevron.backward") }
+        Button { web.view.goBack() } label: { Label(tr("Back"), systemImage: "chevron.backward") }
             .disabled(!web.canGoBack).keyboardShortcut("[", modifiers: [.command, .option])
         Spacer()
-        Button { web.view.goForward() } label: { Label("Forward", systemImage: "chevron.forward") }
+        Button { web.view.goForward() } label: { Label(tr("Forward"), systemImage: "chevron.forward") }
             .disabled(!web.canGoForward).keyboardShortcut("]", modifiers: [.command, .option])
         Spacer()
         Button { if web.loading { web.view.stopLoading() } else { web.reload() } } label: {
-            Label(web.loading ? "Stop" : "Reload", systemImage: web.loading ? "xmark" : "arrow.clockwise")
+            Label(web.loading ? tr("Stop") : tr("Reload"), systemImage: web.loading ? "xmark" : "arrow.clockwise")
         }
         .keyboardShortcut("r", modifiers: .command)
         Spacer()
         // The page the agent opened, after the person navigated away from it.
-        Button { if let start { web.open(start) } } label: { Label("Start page", systemImage: "house") }
+        Button { if let start { web.open(start) } } label: { Label(tr("Start page"), systemImage: "house") }
             .disabled(!web.awayFrom(start))
             .keyboardShortcut("h", modifiers: [.command, .shift])
     }
 
     private func failure(_ e: String) -> some View {
         ContentUnavailableView {
-            Label("The page did not load", systemImage: "exclamationmark.triangle")
+            Label(tr("The page did not load"), systemImage: "exclamationmark.triangle")
         } description: {
             Text(e)
         } actions: {
-            Button("Try again") { web.reload() }
+            Button(tr("Try again")) { web.reload() }
         }
         .background(Palette.bg)
     }
@@ -613,7 +637,7 @@ struct PickedList: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
                             if p.n > 0 {
-                                Text("image #\(p.n)").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                                Text(tr("image #{n}", ["n": p.n])).font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkMuted)
                                     .padding(.horizontal, 5).padding(.vertical, 1)
                                     .background(Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                             }
@@ -626,8 +650,8 @@ struct PickedList: View {
                 }
                 .accessibilityElement(children: .combine)
                 .contextMenu {
-                    if !p.selector.isEmpty { Button { UIPasteboard.general.string = p.selector } label: { Label("Copy selector", systemImage: "doc.on.doc") } }
-                    if !p.source.isEmpty { Button { UIPasteboard.general.string = p.source } label: { Label("Copy source", systemImage: "chevron.left.forwardslash.chevron.right") } }
+                    if !p.selector.isEmpty { Button { UIPasteboard.general.string = p.selector } label: { Label(tr("Copy selector"), systemImage: "doc.on.doc") } }
+                    if !p.source.isEmpty { Button { UIPasteboard.general.string = p.source } label: { Label(tr("Copy source"), systemImage: "chevron.left.forwardslash.chevron.right") } }
                 }
             }
         }

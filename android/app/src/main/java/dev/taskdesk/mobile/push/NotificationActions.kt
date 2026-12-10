@@ -56,8 +56,8 @@ class NotificationActions : BroadcastReceiver() {
                 if (result.isSuccess || intent.action == REPLY) NotificationManagerCompat.from(context).cancel(taskId, 1)
                 if (result.isFailure) {
                     if (!typed.isNullOrEmpty()) Drafts.restore(context, taskId, typed)
-                    val why = result.exceptionOrNull()?.message ?: "Did not go through."
-                    Toast.makeText(context, if (!typed.isNullOrEmpty()) "Not sent: $why Your reply waits in the task." else why, Toast.LENGTH_LONG).show()
+                    val why = result.exceptionOrNull()?.message ?: dev.taskdesk.mobile.tr("Did not go through.")
+                    Toast.makeText(context, if (!typed.isNullOrEmpty()) dev.taskdesk.mobile.tr("Not sent: {why} Your reply waits in the task.", "why" to why) else why, Toast.LENGTH_LONG).show()
                 }
             }
             done.finish()

@@ -1,0 +1,27 @@
+package dev.taskdesk.mobile
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.io.File
+
+/** The app's translations (I18n.kt): German from assets/i18n/de-*.json, English fallback, {marks}, ## contexts. */
+class I18nTest {
+    private val de = mapOf("Settings" to "Einstellungen", "Hi {name}" to "Hallo {name}", "Archive##verb" to "Archivieren")
+
+    @Test fun translates() {
+        assertEquals("Einstellungen", translate(Lang.DE, "Settings", de))
+        assertEquals("Settings", translate(Lang.EN, "Settings", de))
+        assertEquals("Not in the list", translate(Lang.DE, "Not in the list", de))
+        assertEquals("Hallo Alice", translate(Lang.DE, "Hi {name}", de, "name" to "Alice"))
+        assertEquals("Hi Alice", translate(Lang.EN, "Hi {name}", de, "name" to "Alice"))
+        assertEquals("Archive", translate(Lang.EN, "Archive##verb", de))
+        assertEquals("Archivieren", translate(Lang.DE, "Archive##verb", de))
+        assertEquals("Unknown", translate(Lang.DE, "Unknown##x", de))
+    }
+
+    @Test fun everyDictionaryParses() {
+        val dir = listOf(File("src/main/assets/i18n"), File("app/src/main/assets/i18n")).first { it.isDirectory }
+        val all = dir.listFiles { f -> f.name.startsWith("de-") && f.name.endsWith(".json") }!!.flatMap { I18n.parse(it.readText()).entries }
+        assertEquals("Einstellungen", all.first { it.key == "Settings" }.value)
+    }
+}

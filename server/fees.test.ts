@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DAYS_A_MONTH, detectPlan, feeFor, feeRows, forgetDetected, googleFeedName, googlePlanOf, loadPicks, parseGoogleFeed, parseOpenAIPricing, parsePricingPage, planFromProfile, planPrices, refreshPlanPrices, resetPlanPrices, savePick } from './fees.ts';
+import { DAYS_A_MONTH, detectPlan, feeFor, feeRows, forgetDetected, googleFeedName, googlePlanOf, loadPicks, MAX_PAGE_BYTES, parseGoogleFeed, parseOpenAIPricing, parsePricingPage, planFromProfile, planPrices, refreshPlanPrices, resetPlanPrices, savePick } from './fees.ts';
 
 // The shape of claude.com/pricing: a plan heading, then its price marked with data-plan; Team has seats.
 const PAGE = `
@@ -50,6 +50,24 @@ test('rows: Anthropic wins over a pick, a pick is flagged manual, unknown counts
   assert.ok(Math.abs(feeFor(200, 7) - (200 * 7 * 12) / 365) < 1e-9);
 });
 
+test('rows: a list kept after 3 days still counts its prices; no list counts nothing', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-planprices-'));
+  resetPlanPrices(dir);
+  assert.equal(await refreshPlanPrices((async () => new Response(PAGE)) as unknown as typeof fetch, 1000), true);
+  const picks = { a: { plan: 'max_20x', at: 1, by: 'bob' } };
+  const old = planPrices('claude', 1000 + 4 * 86_400_000);
+  assert.equal(old.stale, true);
+  const kept = feeRows([{ id: 'a', label: 'A' }], {}, picks, { claude: old.plans }, DAYS_A_MONTH);
+  assert.equal(kept[0]?.monthly, 200);
+  assert.equal(kept[0]?.inPeriod, 200);
+  resetPlanPrices(null);
+  const none = planPrices('claude', 1000 + 4 * 86_400_000);
+  assert.equal(none.plans, null);
+  const nothing = feeRows([{ id: 'a', label: 'A' }], {}, picks, { claude: none.plans }, DAYS_A_MONTH);
+  assert.equal(nothing[0]?.monthly, null);
+  assert.equal(nothing[0]?.inPeriod, 0);
+});
+
 test('picks are kept with who and when; null clears', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-plans-'));
   savePick(dir, 'a', 'max_5x', 'alice', 10);
@@ -58,7 +76,7 @@ test('picks are kept with who and when; null clears', () => {
   assert.deepEqual(loadPicks(dir), { a: { plan: 'max_5x', at: 10, by: 'alice' } });
 });
 
-test('prices: fetched and kept; a changed page or old list is broken with a reason', async () => {
+test('prices: fetched and kept; a changed page keeps the list; an old list is kept and flagged stale', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-planprices-'));
   resetPlanPrices(dir);
   assert.equal(planPrices().plans, null);
@@ -70,8 +88,10 @@ test('prices: fetched and kept; a changed page or old list is broken with a reas
   assert.equal(await refreshPlanPrices(page('<html>new design</html>'), 3000), false);
   assert.equal(planPrices('claude', 4000).plans?.length, 5, 'one failed refresh keeps the list');
   const later = planPrices('claude', 1000 + 4 * 86_400_000);
-  assert.equal(later.plans, null);
-  assert.match(later.error ?? '', /no longer lists/);
+  assert.equal(later.plans?.length, 5, 'an old list is kept, flagged stale');
+  assert.equal(later.stale, true);
+  assert.equal(later.fetched, 1000);
+  assert.equal(later.error, null);
   resetPlanPrices(null);
 });
 
@@ -84,6 +104,43 @@ test('detectPlan: the profile when the token may read it, else null; cached per 
   assert.equal(calls, 1);
   assert.equal(await detectPlan('y', 'tok', f(403, { error: { type: 'permission_error' } }), 1), null);
   assert.equal(await detectPlan('z', null), null);
+  forgetDetected();
+});
+
+test('prices: an HTTP 500, a timeout and an oversized page fail the refresh and keep the list', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-planprices-'));
+  resetPlanPrices(dir);
+  assert.equal(await refreshPlanPrices((async () => new Response(PAGE)) as unknown as typeof fetch, 1000), true);
+  let signal: AbortSignal | null | undefined;
+  const h500 = (async (_url: unknown, init?: RequestInit) => {
+    signal = init?.signal;
+    return new Response('oops', { status: 500 });
+  }) as unknown as typeof fetch;
+  const timeout = (async () => {
+    throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  }) as unknown as typeof fetch;
+  const big = (async () => new Response('x'.repeat(MAX_PAGE_BYTES + 1))) as unknown as typeof fetch;
+  assert.equal(await refreshPlanPrices(h500, 2000), false);
+  assert.ok(signal, 'the request carries a timeout signal');
+  assert.equal(await refreshPlanPrices(timeout, 3000), false);
+  assert.equal(await refreshPlanPrices(big, 4000), false);
+  assert.equal(planPrices('claude', 5000).plans?.length, 5, 'the list survives all three');
+  resetPlanPrices(null);
+  assert.equal(await refreshPlanPrices(h500, 1), false);
+  assert.match(planPrices('claude', 2).error ?? '', /claude\.com answered 500/);
+  assert.equal(await refreshPlanPrices(timeout, 1), false);
+  assert.match(planPrices('claude', 2).error ?? '', /timeout/);
+  assert.equal(await refreshPlanPrices(big, 1), false);
+  assert.match(planPrices('claude', 2).error ?? '', /more than 5 MB/);
+  resetPlanPrices(null);
+});
+
+test('detectPlan: a new token for the same account does not keep the old plan', async () => {
+  forgetDetected();
+  const max = { organization: { organization_type: 'claude_max', rate_limit_tier: 'default_claude_max_20x' } };
+  const f = (body: unknown) => (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch;
+  assert.equal(await detectPlan('x', 'old', f(max), 1), 'max_20x');
+  assert.equal(await detectPlan('x', 'new', f({}), 2), null);
   forgetDetected();
 });
 

@@ -17,6 +17,7 @@ import type { HireChosen } from "./botdir.ts";
 import { AUTO_FOLDER, FolderPicker } from "./NewSession.tsx";
 import { folderName, tildify } from "./md.tsx";
 import { t, useT, useTN } from "./i18n.ts";
+import { Badge, Button, Card, IconButton } from "./ui.tsx";
 
 /** Where the Bot works; a field left out: the Bot picks it (company and team only when clear, the folder: its own). */
 export type Details = { company?: string; unit?: string; cwd?: string };
@@ -181,14 +182,13 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
       </p>
       {error && <p className="bot-error">{error}</p>}
       <div className="bot-actions">
-        <button type="button" className="icon-btn sm" onClick={files.pick} data-tip={tr("Attach files (or drop or paste them)")} aria-label={tr("Attach files")}>
+        <IconButton size="sm" onClick={files.pick} tip={tr("Attach files (or drop or paste them)")} label={tr("Attach files")}>
           <I.clip />
-        </button>
+        </IconButton>
         <VoiceMic voice={voice} />
         <span style={{ flex: 1 }} />
-        <button type="button" className="btn primary" disabled={(!want.trim() && !voice.recording) || busy} onClick={() => void go()}>
-          {busy ? tr("Starting…") : tpl ? tr("Create {name}", { name: tr(tpl.name) }) : tr("Create Bot")} <kbd>↵</kbd>
-        </button>
+        <Button variant="primary" disabled={(!want.trim() && !voice.recording) || busy} onClick={() => void go()} kbd="↵">
+          {busy ? tr("Starting…") : tpl ? tr("Create {name}", { name: tr(tpl.name) }) : tr("Create Bot")}</Button>
       </div>
     </div>
   );
@@ -197,14 +197,14 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
   if (!chosen)
     return (
       <Page title={tr("Hire a Bot")} lede={tr("A Bot is a teammate with a standing job: it wakes up on its own and asks you only when it must. Start blank, or from a ready-made Bot you can adjust.")} onBack={onClose} className="bot-page hire-wide">
-        <button type="button" ref={blankRef} className="hire-blank" onClick={() => pick()} data-tip={tr("Start blank · ↵")}>
+        <Card size="sm" ref={blankRef} className="hire-blank" onClick={() => pick()} data-tip={tr("Start blank · ↵")}>
           <span className="hire-card-face">✨</span>
           <span className="hire-card-main">
             <b>{tr("Blank Bot")}</b>
             <span className="hire-card-tag">{tr("Describe any job in your own words. The Bot works out its name, schedule and how much it does alone with you in its chat.")}</span>
           </span>
           <span className="hire-blank-go">{tr("Start →")}</span>
-        </button>
+        </Card>
         <div className="hire-tplhead">
           <b>{tr("Templates")}</b>
           <span>{tr("Ready-made Bots. Pick one, then change anything before you create it.")}</span>
@@ -215,14 +215,14 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
               <h3 className="hire-h3">{tr(a)}</h3>
               <div className="hire-grid">
                 {ts.map((t) => (
-                  <button type="button" key={t.id} className="hire-card" onClick={() => pick(t)}>
+                  <Card size="sm" key={t.id} className="hire-card" onClick={() => pick(t)}>
                     <span className="hire-card-face"><BotFace face={t.face} /></span>
                     <span className="hire-card-main">
                       <b>{tr(t.name)}</b>
                       <span className="hire-card-tag">{tr(t.tagline)}</span>
                       <NeedBadge t={t} need={need} />
                     </span>
-                  </button>
+                  </Card>
                 ))}
               </div>
             </section>
@@ -304,12 +304,12 @@ function NeedBadge({ t, need, short }: { t: BotTemplate; need: NeedState; short?
   const tr = useT();
   if (!need || !t.needs?.length) return null;
   const miss = missingOf(t, need);
-  if (!miss.length) return <span className="badge hire-badge ok" title={tr("Works with {what}: connected", { what: t.needs.map((n) => tr(NEEDS[n].label)).join(", ") })}>{tr("Ready")}</span>;
+  if (!miss.length) return <Badge tone="ok" className="hire-badge" title={tr("Works with {what}: connected", { what: t.needs.map((n) => tr(NEEDS[n].label)).join(", ") })}>{tr("Ready")}</Badge>;
   const words = miss.map((n) => tr(NEEDS[n].label)).join(", ");
   return (
-    <span className="badge hire-badge need" title={tr("Needs {what}. The Bot helps you connect it.", { what: words })}>
+    <Badge className="hire-badge" title={tr("Needs {what}. The Bot helps you connect it.", { what: words })}>
       {short ? tr("Needs setup") : tr("Needs {what}", { what: words })}
-    </span>
+    </Badge>
   );
 }
 

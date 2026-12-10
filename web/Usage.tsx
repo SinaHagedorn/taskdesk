@@ -5,10 +5,11 @@
 // server/prices.ts): for Claude accounts it measures how fast the limits fill, not money. "Actually paid" is the money:
 // the calls paid per use (OpenRouter, an API key, a custom endpoint) plus the Claude accounts' monthly fees, spread over
 // the days shown (server/fees.ts: prices from claude.com/pricing, plans from Anthropic or picked in Subscriptions).
+import { keyAway } from "./surface.tsx";
 import { useEffect, useState } from "react";
 import { api, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
-import { Progress, Select, Segmented } from "./ui.tsx";
+import { Progress, Select, Segmented, Badge, Card } from "./ui.tsx";
 import { personColor, personName } from "./team.ts";
 import { isTyping } from "./typing.ts";
 import { getLang, langLocale, t, uiLocale, useT } from "./i18n.ts";
@@ -22,6 +23,10 @@ const kTok = (x: number) => `${Math.round(x / 1000)}k`;
 const ago = (at: number) => {
   const h = (Date.now() - at) / 3_600_000;
   return h < 1 ? t("less than an hour ago") : h < 48 ? t("{n} h ago", { n: Math.round(h) }) : t("{n} days ago", { n: Math.round(h / 24) });
+};
+const staleDate = (s: UsageSummary) => {
+  const at = s.fees.map((f) => s.plans[f.vendor ?? "claude"]).filter((p) => p?.stale && p.fetched).map((p) => p.fetched!);
+  return at.length ? Math.min(...at) : null;
 };
 const priceNote = (s: UsageSummary) => (s.prices.fetched ? t("Prices from OpenRouter's model list, updated {ago} (every 12 h).", { ago: ago(s.prices.fetched) }) : t("Built-in Claude prices: the price list was not fetched yet."));
 
@@ -105,9 +110,11 @@ function Subscriptions({ s, onChange }: { s: UsageSummary; onChange: () => void 
   const total = s.fees.reduce((x, f) => x + (f.monthly ?? 0), 0);
   const used = [...new Set(s.fees.map((f) => f.vendor ?? "claude"))];
   const broken = used.filter((v) => s.plans[v]?.error);
+  const stale = used.filter((v) => s.plans[v]?.stale && s.plans[v].fetched);
   const unknown = s.fees.some((f) => (f.vendor ?? "claude") === "claude" && !f.plan && !s.plans.claude?.error);
   const notes = [
     ...broken.map((v) => tr("Plan prices can't be read from {source} right now ({error}). {vendor} subscriptions don't count until an update fixes it.", { source: s.plans[v].source, error: s.plans[v].error ?? "", vendor: VENDOR_NAME[v] })),
+    ...stale.map((v) => tr("Prices from {date}, the pricing page could not be read ({source}). {vendor} subscriptions count at the last known prices.", { date: new Date(s.plans[v].fetched!).toLocaleDateString(uiLocale()), source: s.plans[v].source, vendor: VENDOR_NAME[v] })),
     unknown
       ? s.feesEditable
         ? tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it for each, so the page knows what you pay.")
@@ -214,6 +221,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
   // Keys on this page: D steps through 7 / 14 / 30 days, M the month view, ← / → the month before / after, T this month.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e)) return;
       const k = e.key.toLowerCase();
       if (k === "d") {
@@ -263,31 +271,31 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
       {s && (
         <>
           <div className="usum">
-            <div data-tip={`${tr("What all these tokens cost at list price. For Claude accounts it shows how fast the limits fill, not money.")} ${priceNote(s)}`}>
+            <Card size="sm" data-tip={`${tr("What all these tokens cost at list price. For Claude accounts it shows how fast the limits fill, not money.")} ${priceNote(s)}`}>
               <b>{money(s.total.cost)}</b>
               <span className="muted">{s.scope === "all" ? tr("list price · everyone") : tr("list price · your tasks")}</span>
-            </div>
-            <div data-tip={`${tr("Money really spent in these {n} days: the subscriptions (Claude accounts, and the ChatGPT and Google AI plans behind Codex and Antigravity: each plan's list price, spread over the days; discounts not included) {subs} + calls paid per use (OpenRouter, an API key, a custom endpoint) {perUse}. Local models are free.", { n: s.days, subs: money(s.total.subscriptions), perUse: money(s.total.perUse) })} ${priceNote(s)}`}>
+            </Card>
+            <Card size="sm" data-tip={`${tr("Money really spent in these {n} days: the subscriptions (Claude accounts, and the ChatGPT and Google AI plans behind Codex and Antigravity: each plan's list price, spread over the days; discounts not included) {subs} + calls paid per use (OpenRouter, an API key, a custom endpoint) {perUse}. Local models are free.", { n: s.days, subs: money(s.total.subscriptions), perUse: money(s.total.perUse) })} ${priceNote(s)}`}>
               <b>{money(s.total.paid)}</b>
-              <span className="muted">{tr("actually paid")}{s.fees.some((f) => s.plans[f.vendor ?? "claude"]?.error) ? ` · ${tr("plan prices unavailable")}` : s.fees.some((f) => !f.plan) ? ` · ${tr("some plans not set")}` : ""}</span>
-            </div>
+              <span className="muted">{tr("actually paid")}{s.fees.some((f) => s.plans[f.vendor ?? "claude"]?.error) ? ` · ${tr("plan prices unavailable")}` : staleDate(s) ? ` · ${tr("plan prices from {date}", { date: new Date(staleDate(s)!).toLocaleDateString(uiLocale()) })}` : s.fees.some((f) => !f.plan) ? ` · ${tr("some plans not set")}` : ""}</span>
+            </Card>
             {month && (
-              <div>
+              <Card size="sm">
                 <b>{money(s.total.cost / Math.max(1, fillMonth(s, month).length))}</b>
                 <span className="muted">{tr("a day on average")}</span>
-              </div>
+              </Card>
             )}
-            <div>
+            <Card size="sm">
               <b>{s.total.calls.toLocaleString(loc())}</b>
               <span className="muted">{tr("model calls")}</span>
-            </div>
+            </Card>
             {s.change && s.change.afterHours >= 6 && (
-              <div data-tip={tr("Compaction at 400k, cache-stable workflow runs and the Opus/Sonnet router went live on 3 Dec.")}>
+              <Card size="sm" data-tip={tr("Compaction at 400k, cache-stable workflow runs and the Opus/Sonnet router went live on 3 Dec.")}>
                 <b>
                   {money(s.change.beforePerDay)} → {money(s.change.afterPerDay)}
                 </b>
                 <span className="muted">{tr("a day: before → since 3 Dec")}</span>
-              </div>
+              </Card>
             )}
           </div>
           <SetGroup title={month ? monthName(month) : tr("Per day")}>
@@ -345,7 +353,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
                   {s.scope === "all" && t.person && <span className="udot" style={{ background: personColor(t.person) }} data-tip={s.people.find((p) => p.id === t.person)?.label} />}
                   <span className="mrow-name">{t.title}</span>
                   <span className="mrow-fill" />
-                  <span className="badge">{s.categories.find((c) => c.id === t.category)?.label ?? t.category}</span>
+                  <Badge>{s.categories.find((c) => c.id === t.category)?.label ?? t.category}</Badge>
                   <b className="utop-cost">{money(t.cost)}</b>
                 </div>
                 <div className="utop-why muted">

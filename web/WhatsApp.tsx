@@ -6,7 +6,7 @@ import { api, type WhatsAppStatus } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { AssistantNote } from "./Messenger.tsx";
 import { getMe } from "./team.ts";
-import { Notice } from "./ui.tsx";
+import { Button, Notice } from "./ui.tsx";
 import { uiLocale, t, useT, useTN } from "./i18n.ts";
 
 /** The words for a state: linked and up, linked but down, or not linked. */
@@ -124,9 +124,9 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
         <SetGroup title={tr("Linked number")}>
           <SetRow label={<span className="mono">{st.number ? `+${st.number}` : "—"}</span>} tip={tr("The number Taskdesk is linked to as a WhatsApp linked device")}>
             <span className={`badge ${state.tone}`}>{state.text}</span>
-            <button type="button" className="btn sm" onClick={unlink} disabled={busy} data-tip={tr("Log Taskdesk out of this number")}>
+            <Button size="sm" onClick={unlink} disabled={busy} tip={tr("Log Taskdesk out of this number")}>
               {tr("Unlink")}
-            </button>
+            </Button>
           </SetRow>
         </SetGroup>
       ) : (
@@ -160,9 +160,9 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
                 </SetRow>
               )}
               <SetRow label="">
-                <button type="button" className="btn sm primary" onClick={() => void link()} disabled={busy || (byCode && !phone.trim())} data-testid="wa-link">
+                <Button variant="primary" size="sm" onClick={() => void link()} disabled={busy || (byCode && !phone.trim())} data-testid="wa-link">
                   {busy ? tr("Starting…") : byCode ? tr("Get the code") : tr("Show the QR code")}
-                </button>
+                </Button>
               </SetRow>
             </>
           )}
@@ -187,9 +187,9 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
                 </div>
               )}
               <SetRow label="">
-                <button type="button" className="btn sm ghost" onClick={() => void run(api.whatsappUnlink())} disabled={busy}>
+                <Button variant="ghost" size="sm" onClick={() => void run(api.whatsappUnlink())} disabled={busy}>
                   {tr("Cancel")}
-                </button>
+                </Button>
               </SetRow>
             </>
           )}
@@ -234,9 +234,9 @@ function AllowList({ allow, busy, add, setAdd, onSave }: { allow: string[]; busy
     <SetGroup title={tr("Who may write to the assistant")} note={allow.length ? undefined : tr("Nobody yet: add your own WhatsApp number, with the country code.")}>
       {allow.map((n) => (
         <SetRow key={n} label={<span className="mono">+{n}</span>}>
-          <button type="button" className="btn sm ghost" onClick={() => onSave(allow.filter((x) => x !== n))} disabled={busy} data-tip={tr("Remove this number")}>
+          <Button variant="ghost" size="sm" onClick={() => onSave(allow.filter((x) => x !== n))} disabled={busy} tip={tr("Remove this number")}>
             {tr("Remove")}
-          </button>
+          </Button>
         </SetRow>
       ))}
       <SetRow label={tr("Add a number")}>
@@ -251,9 +251,9 @@ function AllowList({ allow, busy, add, setAdd, onSave }: { allow: string[]; busy
           spellCheck={false}
           data-testid="wa-allow-input"
         />
-        <button type="button" className="btn sm" onClick={submit} disabled={busy || !add.trim()}>
+        <Button size="sm" onClick={submit} disabled={busy || !add.trim()}>
           {tr("Add")}
-        </button>
+        </Button>
       </SetRow>
     </SetGroup>
   );
@@ -292,9 +292,9 @@ function ShareLine({ number }: { number: string | null }) {
             </option>
           ))}
         </select>
-        <button type="button" className="btn sm" onClick={make} disabled={busy || !who}>
+        <Button size="sm" onClick={make} disabled={busy || !who}>
           {tr("Make code")}
-        </button>
+        </Button>
       </SetRow>
       {made && (
         <SetRow label={tr("Code for {name}", { name: name(made.person) })} tip={tr("Valid until {when}", { when: new Date(made.until).toLocaleString(uiLocale()) })}>

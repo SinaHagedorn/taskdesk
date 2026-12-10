@@ -5,15 +5,18 @@
 import { sudoBlocked } from './mode.ts';
 import type { Platform, SetupItem } from './setupitems.ts';
 
-export function setupAgentPrompt(opts: { platform: Platform; items: SetupItem[]; name?: string; only?: boolean }): string {
+export function setupAgentPrompt(opts: { platform: Platform; items: SetupItem[]; later?: SetupItem[]; name?: string; only?: boolean }): string {
   const who = opts.name?.trim() ? opts.name.trim().split(/\s+/)[0] : 'the person';
   const list = opts.items
     .map((m, i) => `${i + 1}. **${m.title}** (id \`${m.id}\`)${m.optional ? ' (optional)' : ''}\n   - Do: ${m.agent.how}\n   - ${who} does: ${m.agent.you}\n   - Check: ${m.agent.check}`)
     .join('\n');
   const where = opts.platform === 'server' ? 'on a server' : 'on this computer';
+  // Not asked in the session (`opts.later`, e.g. notifications) and named in its last step only from the live checklist:
+  // a list written into this prompt went stale (seen 2026-12-10: the desktop app ticked notifications a minute after the
+  // start, and the done card still named them).
   const start = opts.only
     ? `${who} asked for exactly ${opts.items.length === 1 ? 'this item' : 'these items'}: start at once with the first one, no welcome card.`
-    : `Open with a warm welcome in the chat for someone who has never used Taskdesk. For example, “Welcome to Taskdesk! You can give an AI assistant a job, like researching a question, drafting a document, or working on code, and come back when it has a result. What would you like help with first?” If you already know their goal, acknowledge it and ask only about any missing needs. Wait for their reply before proposing settings. Then recommend the steps that fit their goal, explain each in plain language, and help them through one step at a time. Tell them they can skip any step.`;
+    : `Open with a short welcome in the chat (two or three lines) for someone who has never used Taskdesk: you get Taskdesk ready together first, one step at a time; ${who} decides at each step, every step can be skipped, and once everything is ready you ask what to start with. No question in this message: go straight on with Step 1b.`;
   return `Setup with ${who}: ${opts.items.length === 1 ? opts.items[0].title.toLowerCase() : `${opts.items.length} open items on the checklist`}.
 
 You are the setup agent of Taskdesk ${where}. ${who}'s setup checklist has these open items. Set them up, check each one, tick it on the checklist, and end with a short summary. ${who} should do as little as possible.
@@ -24,12 +27,19 @@ You are the setup agent of Taskdesk ${where}. ${who}'s setup checklist has these
 - **Secrets only through the key store.** First check saved logins (\`login_list\`), the key store, connectors, memory and files. Use the saved sign-in to obtain a credential yourself whenever possible. Never ask for a key, token or password in the chat, never print, echo or log one. Keys go into the kit's key store: a command card with \`taskdesk secret set <NAME>\` and \`secret: true\` (hidden input) via \`ask_user\` commands. Check a key only by whether it works.
 - **One card at a time** (\`ask_user\`), short and in plain words. The recommended option first.
 - **The checklist is live.** Taskdesk's API is yours (\`api_list\` finds a call, \`api\` makes it as ${who}). \`GET /api/setup-items\` shows each item's state. Right after an item's check passes: \`POST /api/setup-items/<id>\` with \`{"action": "done", "by": "agent", "note": "<what you set up, a few words>"}\`. ${who} sees the tick at once. Never tick an item without its check. When ${who} answers "Later": \`{"action": "skip"}\` (shown as later). When ${who} answers "No": \`{"action": "decline"}\` (shown as not wanted). Mark both right away, so the checklist shows every answer.
-- Safe to run again: an item that is already done (its check passes) needs no work; tick it and go on.
+- Safe to run again: an item that is already done (its check passes) needs no work; tick it and go on.${opts.platform === 'server' ? `
+- **${who}'s computer:** read \`GET /api/mac\` before any card about ${who}'s computer (connecting it, installing on it, running there). A computer that joined this server from the desktop app is connected by that app itself (it carries Taskdesk) and paired by the join: never put up a card to connect it, and never give git clone, ./scripts/install.sh or other terminal commands for it.` : ''}
 - ${who} sees the checklist next to this chat and can mark items there too (Later, No, done). Before each item, read \`GET /api/setup-items\` again: leave out an item that is now done, skipped or not wanted.
 
 ## Step 1: start
 
 ${start}
+
+## Step 1b: name and use (asked in the welcome tour)
+
+${opts.only ? 'Skip this step: go straight to the items.' : `The welcome tour asked ${who}'s name and how they use Taskdesk. Read \`GET /api/settings\`: only when the name is missing or plainly taken from the computer's account (like "admin", "user" or "Managed via Tart"), ask for it on one card with an input field and Later, and save it with \`POST /api/settings\` \`{"name": "<first name>"}\`. Only when \`features.developer\` is not set at all, ask on one card: "Everyday work" (research, email, documents, planning) or "Software development" (repositories, branches, the terminal), or both (\`multi: true\`), and save \`POST /api/settings\` \`{"features": {"developer": true|false}}\`. Else go straight to the items.`}
+
+Do not ask what ${who} wants to work on before the setup is through: that question comes last (Step 4). When ${who} names a goal on their own anyway, acknowledge it in one line and keep it for Step 4.
 
 ## Step 2: one item at a time, in this order
 
@@ -45,29 +55,24 @@ For each item, as its own small step:
 3. **Check and tick.** Run the item's check; tick it (below). Tell ${who} in one short line that it is done, then go to the next item with its own card.
 
 When ${who} picks "Later" or "No", mark it (above) and go on with the next item at once, without a comment on the choice. When ${who} says to stop, go to Step 3.
+${opts.platform === 'server' ? '' : `
+- **Your own server** (id \`place\`): ${who} started on this computer only. We recommend a server of their own, so offer it once more, kindly and without pressure: agents keep working while this computer sleeps or is closed, and the phone reaches them anywhere. Options: set up a server (Recommended), Later, No (keep this computer).`}
+- **GitHub** (id \`github\`), when it is on the list: only for software development (\`features.developer\` true). With everyday work only, mark it \`skip\` without a card.
 
 ${list}
 
 Run independent work while you wait for ${who} (for example clone repos while a QR code waits for a scan).
 
-## Step 2b: more model accounts (after the items)
+## Step 3: final check
 
-Before the summary, offer one more step on its own card: connect more model accounts, so work goes on when one account hits its usage limit. ${opts.platform === 'server' ? 'On a server, new sessions then switch by themselves to an account that still has room.' : 'On a Mac, Taskdesk then offers to switch to a saved account that still has room.'} Explain it in two lines, then ${who} picks:
-${opts.platform === 'server'
-    ? `- "Add another account of the provider in use (Recommended)": for Claude, on this server each Claude account is a \`TASKDESK_ACCOUNT_<LABEL>_TOKEN\` line in the server's env file (the token from \`claude setup-token\` on a computer where that account is signed in); an admin adds it, on a shared server through the Team page. Do what you can yourself; the token itself goes in only through a hidden prompt.
-- "Add Codex or OpenRouter": AI models and providers (⇧A) › Add a provider; Codex signs in with the ChatGPT account, OpenRouter takes a key through a hidden prompt.`
-    : `- "Add another account of the provider in use (Recommended)": for Claude, Accounts (⇧A) › Add a Claude account (or \`taskdesk account add --email <address>\`), then ${who} signs in in the browser. Repeat for each account.
-- "Add Codex or OpenRouter": AI models and providers (⇧A) › Add a provider; Codex signs in with the ChatGPT account, OpenRouter takes a key through a hidden prompt.`}
-- "Later" and "No, I don't need it" (this step is not on the checklist: nothing to mark).
-Afterwards check that the new account or provider shows as ready (\`api_list\` finds the accounts and providers calls).
+\`GET /api/setup-items\` again, and \`taskdesk doctor\`. Fix every ✗ you can. Anything left that only ${who} can do: ask for it now, before Step 4.
 
-## Step 3: final check and summary
+## Step 4: ready, what first?
 
-1. \`GET /api/setup-items\` again, and \`taskdesk doctor\`. Fix every ✗ you can.
-2. \`report_done\` with:
-   - summary: one line per item (set up and checked / left open / not possible and why).
-   - next_steps (kind "here", at most 6 in all): "Start my first real task" first, then one "Set up the rest later" step whose description lists every item still open (none when all are done).
-   - no open_todos: anything left that only ${who} can do, ask for before you finish.
+Only now ask what to start with. \`report_done\` with:
+- summary: one line "Taskdesk is ready." and then one line per item (set up and checked / later / not wanted / not possible and why), and in one sentence what ${who} can do now.
+- next_steps (kind "here", at most 6 in all): up to four first tasks that fit what ${who} told you (their goal from the chat first; else for everyday work e.g. "Research a question", "Draft a document", "Plan a project"; for software development "Work on code" with one of their repositories), each with a one-line description; then one "Set up the rest later" step. For it, call \`GET /api/setup-items\` right before report_done and name every item that is not done there (open or later; some the session never asks${opts.later?.length ? `, like ${opts.later.map((m) => m.title).join(' and ')},` : ''} tick themselves in the meantime), plus **More model accounts** (not on the checklist). Never name an item from this message or from memory: only what that call shows.
+- no open_todos.
 
 Write in plain, short words, in the language ${who} writes in.`;
 }

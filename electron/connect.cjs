@@ -83,7 +83,7 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
   // The network check (netcheck.cjs) knows better than the interface flag: a Wi-Fi without internet is offline.
   const net = reason.net || null;
   if (net && ['offline', 'nointernet', 'dns', 'portal'].includes(net.verdict)) reason = { kind: 'offline' };
-  else if (net && net.verdict === 'server' && reason.kind === 'offline') reason = { kind: 'unreachable' };
+  else if (net && net.verdict === 'server' && (reason.kind === 'offline' || wantsNetCheck(reason, !!mesh))) reason = { kind: 'unreachable' };
   if (mesh && reason.kind === 'unreachable') reason = { kind: 'meshdown' };
   let { title, body } = textOf(reason);
   // The app's own service on its first half minute (the first start, or right after login): a calm start screen, no
@@ -253,4 +253,40 @@ function mayRetry({ loading, waiting, changing }) {
   return !loading && (waiting || changing);
 }
 
-module.exports = { mayRetry, RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, SETUP_URL, backoff, isLocal, reasonOf, pageState, offlinePage };
+// A blank window at start (no internet yet, a network that is still coming up): three ways the window could stay an
+// empty page instead of saying what is wrong. Each one now ends on the start page above, which retries by itself.
+/** The Taskdesk network's helper waits up to a minute for its control server; the window waits this long for it. */
+const MESH_WAIT_MS = 10_000;
+/** How long one load of the server's page may take before the start page shows again: 10 s at first (a hang must
+ *  not leave an empty window), longer on later tries so a slow but working line still gets the whole page in. */
+function loadTimeout(attempt) {
+  return Math.min(30_000, 10_000 + 5000 * Math.max(0, attempt - 1));
+}
+/** After the page loaded: no drawing within this long counts as a blank window, no connection as a failed start. */
+const DRAW_MS = 10_000;
+const LIVE_MS = 10_000;
+/** After this long the page is on its own: a later outage is the bottom bar's (web/App.tsx ReconnectBanner). */
+const WATCH_MS = 60_000;
+
+/**
+ * What the app does a while after the server's page loaded, from what the page shows (main.cjs asks it every second):
+ * done (it reached the server once, or the watch is over), wait, reload (it drew nothing: load it again, which shows
+ * the start page when the server is gone), or offline (it drew its frame but its live connection never opened: show
+ * the start page full screen instead of an empty app; main.cjs first checks that the server really does not answer,
+ * so a slow connection or an older server's page without the mark stays as it is). Pure.
+ */
+function afterLoad({ drawn = 0, live = false, elapsed = 0 } = {}) {
+  if (live) return 'done';
+  if (elapsed >= WATCH_MS) return 'done';
+  if (!drawn) return elapsed >= DRAW_MS ? 'reload' : 'wait';
+  return elapsed >= LIVE_MS ? 'offline' : 'wait';
+}
+
+/** Whether a failed load runs the network check (netcheck.cjs) so the page can say which side is down. A gateway
+ *  error of the Taskdesk network's own proxy (502–504) means the server did not answer through it, not that it broke. */
+function wantsNetCheck(reason, mesh = false) {
+  if (reason.kind === 'unreachable' || reason.kind === 'offline') return true;
+  return Boolean(mesh && reason.kind === 'error' && [502, 503, 504].includes(reason.status));
+}
+
+module.exports = { MESH_WAIT_MS, DRAW_MS, LIVE_MS, WATCH_MS, loadTimeout, afterLoad, wantsNetCheck, mayRetry, RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, SETUP_URL, backoff, isLocal, reasonOf, pageState, offlinePage };

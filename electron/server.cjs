@@ -44,14 +44,41 @@ function readMesh(file) {
   }
 }
 
-/** Save a server on the Taskdesk network: the address is its proxy on this computer, the mesh entry says which. */
-function writeMesh(file, { control, target, port }) {
+/**
+ * Save a server on the Taskdesk network: the address is its proxy on this computer, the mesh entry says which. `cloud`:
+ * where this app created it (Create my server: {provider, id, name, ip, consoleUrl}, never a token); without it, the
+ * saved one stays while the server is the same.
+ */
+function writeMesh(file, { control, target, port, cloud }) {
   const url = `http://127.0.0.1:${port}`;
+  let keep = cloud && cleanCloud(cloud);
+  if (cloud === undefined) {
+    try {
+      const was = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (was.mesh?.target === target && was.mesh?.control === control) keep = cleanCloud(was.cloud);
+    } catch {}
+  }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, `${JSON.stringify({ url, mesh: { control, target, port } }, null, 2)}\n`, { mode: 0o600 });
+  fs.writeFileSync(tmp, `${JSON.stringify({ url, mesh: { control, target, port }, ...(keep ? { cloud: keep } : {}) }, null, 2)}\n`, { mode: 0o600 });
   fs.renameSync(tmp, file);
   return url;
+}
+
+/** Only the fields "Delete this server" needs, each a short plain string. */
+function cleanCloud(c) {
+  if (!c || typeof c !== 'object' || !/^[a-z]+$/.test(String(c.provider || '')) || !/^[A-Za-z0-9-]{1,64}$/.test(String(c.id || ''))) return null;
+  const s = (v) => String(v || '').slice(0, 128);
+  return { provider: c.provider, id: String(c.id), name: s(c.name), ip: s(c.ip) };
+}
+
+/** The server this app created, from server.json (Create my server), or null. */
+function readCloud(file) {
+  try {
+    return cleanCloud(JSON.parse(fs.readFileSync(file, 'utf8')).cloud);
+  } catch {
+    return null;
+  }
 }
 
 function resolve({ env = process.env, file } = {}) {
@@ -86,4 +113,4 @@ function privateCwd(cwd, home, exists) {
   return here && exists(here) ? here : 'auto';
 }
 
-module.exports = { DEFAULT_URL, normalize, read, write, readMesh, writeMesh, resolve, privateUrl, privateCwd };
+module.exports = { DEFAULT_URL, normalize, read, write, readMesh, writeMesh, readCloud, resolve, privateUrl, privateCwd };

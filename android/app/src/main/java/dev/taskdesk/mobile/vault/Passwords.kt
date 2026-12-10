@@ -9,6 +9,7 @@ import dev.taskdesk.mobile.secure.Crypto
 import dev.taskdesk.mobile.secure.LoginsKey
 import dev.taskdesk.mobile.secure.SealPurpose
 import dev.taskdesk.mobile.secure.Sealed
+import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -100,11 +101,11 @@ data class PwSecrets(val username: String? = null, val password: String? = null,
 object PwLevel {
     val all = listOf("free", "approval", "never")
     fun rank(l: String) = all.indexOf(l).coerceAtLeast(0)
-    fun label(l: String) = when (l) { "free" -> "Fills at once"; "approval" -> "Asks you"; else -> "Never for agents" }
+    fun label(l: String) = when (l) { "free" -> tr("Fills at once"); "approval" -> tr("Asks you"); else -> tr("Never for agents") }
     fun about(l: String) = when (l) {
-        "free" -> "Agents fill these logins without asking. The server keeps the vault's key."
-        "approval" -> "Agents get a login only after your approval here (or on your computer), for that task and site."
-        else -> "Agents never get these logins. Only your own devices open the vault; agents can still save new logins into it."
+        "free" -> tr("Agents fill these logins without asking. The server keeps the vault's key.")
+        "approval" -> tr("Agents get a login only after your approval here (or on your computer), for that task and site.")
+        else -> tr("Agents never get these logins. Only your own devices open the vault; agents can still save new logins into it.")
     }
 }
 
@@ -118,14 +119,14 @@ object PwKeys {
 
     fun parse(token: String): VaultKey {
         val t = token.trim()
-        require(t.startsWith("tdv_")) { "Not a Taskdesk vault key." }
+        require(t.startsWith("tdv_")) { tr("Not a Taskdesk vault key.") }
         val o = json.parseToJsonElement(String(Base64.getUrlDecoder().decode(t.removePrefix("tdv_")))).jsonObject
         val p = o["p"]?.jsonPrimitive?.content ?: error("Not a Taskdesk vault key.")
         val v = o["v"]?.jsonPrimitive?.content ?: error("Not a Taskdesk vault key.")
         var k = Base64.getUrlDecoder().decode(o["k"]?.jsonPrimitive?.content ?: error("Not a Taskdesk vault key."))
         // Keys made before pwstore.ts padded them may have lost a leading zero byte.
         if (k.size in 28..31) k = ByteArray(32 - k.size) + k
-        require(k.size == 32) { "Not a Taskdesk vault key." }
+        require(k.size == 32) { tr("Not a Taskdesk vault key.") }
         return VaultKey(p, v, t, k)
     }
 
@@ -162,7 +163,7 @@ object Totp {
         var buf = 0; var bits = 0
         for (c in clean) {
             val v = abc.indexOf(c)
-            require(v >= 0) { "Not a one-time-code secret." }
+            require(v >= 0) { tr("Not a one-time-code secret.") }
             buf = (buf shl 5) or v; bits += 5
             if (bits >= 8) { out.write((buf shr (bits - 8)) and 0xff); bits -= 8 }
         }
@@ -413,15 +414,15 @@ object Passwords {
      * the keys stay in memory (0: only for this call's result). Needs an activity in front (Auth.attach).
      */
     suspend fun unlock(slugs: List<String>, title: String, subtitle: String, holdMs: Long = HOLD_MS): Map<String, PwKeys.VaultKey> {
-        val l = list.value ?: throw IllegalStateException("The vaults are not loaded yet.")
-        check(LoginsKey.supported) { "Passwords on this phone need Android 12 or newer." }
-        val want = slugs.distinct().map { s -> l.vaults.firstOrNull { it.slug == s } ?: throw IllegalStateException("No such vault.") }
+        val l = list.value ?: throw IllegalStateException(tr("The vaults are not loaded yet."))
+        check(LoginsKey.supported) { tr("Passwords on this phone need Android 12 or newer.") }
+        val want = slugs.distinct().map { s -> l.vaults.firstOrNull { it.slug == s } ?: throw IllegalStateException(tr("No such vault.")) }
         want.firstOrNull { it.keep == null }?.let { throw IllegalStateException(notHere(it.name)) }
         Auth.confirm(title, subtitle)
         val out = want.associate { v ->
             val token = LoginsKey.open(v.keep!!, SealPurpose.KEEP, l.person, v.slug, v.name)
             val k = PwKeys.parse(token)
-            check(k.person == l.person && k.vault == v.slug) { "This key belongs to another vault." }
+            check(k.person == l.person && k.vault == v.slug) { tr("This key belongs to another vault.") }
             v.slug to k
         }
         runCatching { rememberUsers(out) }
@@ -434,8 +435,8 @@ object Passwords {
     }
 
     fun secrets(slug: String, item: PwItem, key: PwKeys.VaultKey? = key(slug)): PwSecrets {
-        val k = key ?: throw IllegalStateException("Open the vault first.")
-        val v = vault(slug) ?: throw IllegalStateException("No such vault.")
+        val k = key ?: throw IllegalStateException(tr("Open the vault first."))
+        val v = vault(slug) ?: throw IllegalStateException(tr("No such vault."))
         return PwKeys.secrets(k, v.publicKey, item)
     }
 
@@ -448,7 +449,7 @@ object Passwords {
      */
     suspend fun setLevel(api: Api, v: PwVault, to: String) {
         val down = PwLevel.rank(to) < PwLevel.rank(v.level)
-        val token = if (down) (key(v.slug) ?: unlock(listOf(v.slug), "Less protection for ${v.name}?", "${PwLevel.label(v.level)} → ${PwLevel.label(to)}", holdMs = 0)[v.slug])!!.token else null
+        val token = if (down) (key(v.slug) ?: unlock(listOf(v.slug), tr("Less protection for {name}?", "name" to v.name), "${PwLevel.label(v.level)} → ${PwLevel.label(to)}", holdMs = 0)[v.slug])!!.token else null
         api.call("/api/vault/passwords/level", "POST", mapOf("vault" to v.slug, "level" to to, "token" to token))
     }
 
@@ -505,7 +506,7 @@ object Passwords {
         runCatching { File(ctx.noBackupFilesDir, "passwords").deleteRecursively() }
     }
 
-    fun notHere(name: String) = "“$name” does not open on this phone: its key was handed to another phone. A vault that fills at once moves to this phone by itself; for the others, open them on that phone and lower their level once, then raise it again."
+    fun notHere(name: String) = tr("“{name}” does not open on this phone: its key was handed to another phone. A vault that fills at once moves to this phone by itself; for the others, open them on that phone and lower their level once, then raise it again.", "name" to name)
 
     /** The API of the paired server (services and the fill screen run without the app's Store). */
     fun api(ctx: Context): Api? = Pairing.load(ctx)?.takeIf { !it.isDemo }?.let(::Api)
@@ -598,7 +599,7 @@ object PwSave {
      * the password (and the address when it is new to the item). Nothing secret in the clear.
      */
     fun body(person: String, vault: PwVault, title: String, url: String?, username: String, password: String, existing: PwItem? = null, id: String = existing?.id ?: newId()): Map<String, Any?> {
-        require(password.isNotEmpty()) { "No password to save." }
+        require(password.isNotEmpty()) { tr("No password to save.") }
         fun seal(field: String, v: String) = PwKeys.sealField(vault.publicKey, person, vault.slug, id, field, v).toMap()
         if (existing != null) {
             val urls = if (url == null || existing.urls.any { it.equals(url, ignoreCase = true) }) null else existing.urls + url

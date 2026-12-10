@@ -9,9 +9,10 @@ import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "
 import { canNotify } from "./notify.ts";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { I } from "./icons.tsx";
-import { Embedded } from "./surface.tsx";
+import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
-import { InfoTip, shortNote } from "./ui.tsx";
+import { Badge, Button, InfoTip, Segmented, shortNote } from "./ui.tsx";
+import { IconButton } from "./ui/parts.tsx";
 import { isTyping } from "./typing.ts";
 
 export type SettingsId =
@@ -26,6 +27,7 @@ export type SettingsId =
   | "import"
   | "places"
   | "usage"
+  | "load"
   | "memory"
   | "notifications"
   | "phone"
@@ -62,6 +64,8 @@ export function Settings({
   onClose,
   ctx,
   jump,
+  beside = false,
+  onBeside,
   children,
 }: {
   sections: SettingsSection[];
@@ -72,9 +76,16 @@ export function Settings({
   ctx: SearchCtx;
   /** A row to show once its section is open (from ⌘K): the text to find on the page. */
   jump?: { find: string; at: number } | null;
+  /** Shown beside the chat (the column right of it) instead of over the whole window. */
+  beside?: boolean;
+  /** Switch between beside the chat and full screen (⇧⌘,); missing where only one fits (no task open, a phone). */
+  onBeside?: () => void;
   children: ReactNode;
 }) {
   const tr = useT();
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Beside the chat, Settings' own keys (⌘F, /) count only while the person works in it: the chat keeps its own.
+  const outside = keyAway;
   const navRef = useRef<HTMLElement>(null);
   const paneRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -143,13 +154,14 @@ export function Settings({
         return;
       }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+        if (outside()) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         searchRef.current?.focus();
         searchRef.current?.select();
         return;
       }
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || outside()) return;
       const el = document.activeElement as HTMLElement | null;
       if (isTyping(e)) return;
       window.setTimeout(() => {
@@ -201,6 +213,8 @@ export function Settings({
     navRef.current?.querySelector<HTMLButtonElement>(`[data-id="${marked}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [marked]);
   useEffect(() => {
+    // Beside the chat, a reply being typed keeps its focus (an agent may open Settings there).
+    if (beside && isTyping()) return;
     navRef.current?.querySelector<HTMLButtonElement>(`[data-id="${marked}"]`)?.focus({ preventScroll: true });
     // only when Settings opens
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -213,13 +227,25 @@ export function Settings({
     else groups.push({ name: s.group, items: [s] });
   }
   return (
-    <div className="settings" role="dialog" aria-label={tr("Settings")}>
+    <div ref={rootRef} className={beside ? "settings beside preview" : "settings"} role={beside ? "complementary" : "dialog"} aria-label={tr("Settings")}>
       <div className="settings-top">
-        <button type="button" className="page-back" onClick={onClose} data-tip={tr("Back · esc")}>
-          <I.back />
-          <span>{tr("Back")}</span>
-        </button>
+        {!beside && (
+          <button type="button" className="page-back" onClick={onClose} data-tip={tr("Back · esc")}>
+            <I.back />
+            <span>{tr("Back")}</span>
+          </button>
+        )}
         <h1>{tr("Settings")}</h1>
+        {onBeside && (
+          <IconButton label={beside ? tr("Full screen") : tr("Beside the chat")} tip={beside ? tr("Full screen · ⇧⌘,") : tr("Beside the chat · ⇧⌘,")} onClick={onBeside}>
+            {beside ? <I.expand /> : <I.panel />}
+          </IconButton>
+        )}
+        {beside && (
+          <IconButton label={tr("Close Settings")} tip={tr("Close · ⌘,")} onClick={onClose}>
+            <I.close />
+          </IconButton>
+        )}
       </div>
       <div className="settings-body">
         <nav className="settings-nav" ref={navRef} aria-label={tr("Sections")}>
@@ -423,13 +449,7 @@ export function LinkWhere() {
     ["here", "This device"],
   ];
   return (
-    <div className="seg" role="radiogroup" aria-label={tr("Open links")}>
-      {opts.map(([h, label]) => (
-        <button type="button" key={label} role="radio" aria-checked={how === h} className={how === h ? "on" : ""} onClick={() => pick(h)}>
-          {tr(label)}
-        </button>
-      ))}
-    </div>
+    <Segmented label={tr("Open links")} value={how ?? "ask"} options={opts.map(([h, label]) => ({ value: h ?? "ask", label: tr(label) }))} onChange={(v) => pick(v === "ask" ? null : (v as LinkHow))} />
   );
 }
 
@@ -456,21 +476,21 @@ export function BrowserNotify({ onChange }: { onChange: (on: boolean) => void })
   return (
     <SetRow label={tr("This browser")} tip={tr("A system notification when a task needs you and this tab is in the background")}>
       {state === "on" ? (
-        <span className="badge ok">{tr("On")}</span>
+        <Badge tone="ok">{tr("On")}</Badge>
       ) : state === "ask" ? (
-        <button type="button" className="btn sm primary" onClick={ask}>
+        <Button variant="primary" size="sm" onClick={ask}>
           {tr("Turn on")}
-        </button>
+        </Button>
       ) : typeof Notification === "undefined" || !window.isSecureContext ? (
         <span className="muted">{tr("Not possible on this page")}</span>
       ) : (
         <>
-          <span className="badge bad" data-tip={tr("To allow: the icon left of the address › Notifications › Allow, then reload")}>
+          <Badge tone="bad" tip={tr("To allow: the icon left of the address › Notifications › Allow, then reload")}>
             {tr("Blocked")}
-          </span>
-          <button type="button" className="btn sm ghost" onClick={recheck} data-tip={tr("Read the browser's permission again")}>
+          </Badge>
+          <Button variant="ghost" size="sm" onClick={recheck} tip={tr("Read the browser's permission again")}>
             {tr("Check again")}
-          </button>
+          </Button>
         </>
       )}
     </SetRow>
@@ -512,18 +532,18 @@ export function WebPushRow() {
         <span className="muted">…</span>
       ) : endpoint ? (
         <>
-          <span className="badge ok">{tr("On")}</span>
-          <button type="button" className="btn sm ghost" onClick={test} data-tip={tr("A test notification to this browser")}>
+          <Badge tone="ok">{tr("On")}</Badge>
+          <Button variant="ghost" size="sm" onClick={test} tip={tr("A test notification to this browser")}>
             {tr("Send a test")}
-          </button>
-          <button type="button" className="btn sm ghost" onClick={off} data-tip={tr("No notifications here while no tab is open")}>
+          </Button>
+          <Button variant="ghost" size="sm" onClick={off} tip={tr("No notifications here while no tab is open")}>
             {tr("Turn off")}
-          </button>
+          </Button>
         </>
       ) : (
-        <button type="button" className="btn sm primary" onClick={() => void on(true)}>
+        <Button variant="primary" size="sm" onClick={() => void on(true)}>
           {tr("Turn on")}
-        </button>
+        </Button>
       )}
       {note && <span className="muted">{note}</span>}
     </SetRow>

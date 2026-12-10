@@ -34,7 +34,7 @@ test('pickRelease takes the newest desktop release with a RELEASES file', () => 
     rel('desktop-v0.1.16', { prerelease: true }),
     rel('desktop-v0.1.13', { assets: [{ name: 'RELEASES' }, { name: 'taskdesk-0.1.13-full.nupkg', size: 104857600 }] }),
   ];
-  assert.deepEqual(pickRelease(list, '0.1.10', 'o/r'), { version: '0.1.13', feed: 'https://github.com/o/r/releases/download/desktop-v0.1.13', size: 104857600 });
+  assert.deepEqual(pickRelease(list, '0.1.10', 'o/r'), { version: '0.1.13', shown: '0.1.13', feed: 'https://github.com/o/r/releases/download/desktop-v0.1.13', size: 104857600 });
   assert.equal(pickRelease([rel('desktop-v0.1.12')], '0.1.10', 'o/r').size, 0); // no package listed: size unknown
   assert.equal(pickRelease(list, '0.1.13', 'o/r'), null);
   assert.equal(pickRelease(null, '0.1.0'), null);
@@ -126,7 +126,7 @@ test('pickLinuxRelease: newest release with the file and SHA256SUMS', () => {
     lrel('desktop-v0.2.7'),
   ];
   const p = pickLinuxRelease(list, '0.2.5', 'Taskdesk-x86_64.AppImage', 'o/r');
-  assert.deepEqual(p, { version: '0.2.8', tag: 'desktop-v0.2.8', url: 'https://example.com/desktop-v0.2.8/Taskdesk-x86_64.AppImage', sums: 'https://example.com/desktop-v0.2.8/SHA256SUMS', digest: 'a'.repeat(64), page: 'https://example.com/desktop-v0.2.8' });
+  assert.deepEqual(p, { version: '0.2.8', shown: '0.2.8', tag: 'desktop-v0.2.8', url: 'https://example.com/desktop-v0.2.8/Taskdesk-x86_64.AppImage', sums: 'https://example.com/desktop-v0.2.8/SHA256SUMS', digest: 'a'.repeat(64), page: 'https://example.com/desktop-v0.2.8' });
   assert.equal(pickLinuxRelease(list, '0.2.8', 'Taskdesk-x86_64.AppImage'), null);
   assert.equal(pickLinuxRelease(list, '0.2.0', 'taskdesk_amd64.deb'), null);
 });
@@ -214,8 +214,8 @@ test('pickMacRelease: the newest release with this architecture\'s Mac zip and f
   ];
   assert.deepEqual(macAssets('arm64'), { zip: 'Taskdesk-darwin-arm64.zip', feed: 'RELEASES-darwin-arm64.json' });
   assert.deepEqual(macAssets('x64'), { zip: 'Taskdesk-darwin-x64.zip', feed: 'RELEASES-darwin-x64.json' });
-  assert.deepEqual(pickMacRelease(releases, '0.3.0', 'acme/td', 'arm64'), { version: '0.3.2', feed: 'https://github.com/acme/td/releases/download/desktop-v0.3.2/RELEASES-darwin-arm64.json', size: 7 });
-  assert.deepEqual(pickMacRelease(releases, '0.3.0', 'acme/td', 'x64'), { version: '0.3.3', feed: 'https://github.com/acme/td/releases/download/desktop-v0.3.3/RELEASES-darwin-x64.json', size: 7 });
+  assert.deepEqual(pickMacRelease(releases, '0.3.0', 'acme/td', 'arm64'), { version: '0.3.2', shown: '0.3.2', feed: 'https://github.com/acme/td/releases/download/desktop-v0.3.2/RELEASES-darwin-arm64.json', size: 7 });
+  assert.deepEqual(pickMacRelease(releases, '0.3.0', 'acme/td', 'x64'), { version: '0.3.3', shown: '0.3.3', feed: 'https://github.com/acme/td/releases/download/desktop-v0.3.3/RELEASES-darwin-x64.json', size: 7 });
   assert.equal(pickMacRelease(releases, '0.3.3', undefined, 'x64'), null);
   assert.equal(pickMacRelease(releases, '0.3.2', undefined, 'arm64'), null);
   assert.equal(pickMacRelease(null, '0.0.1'), null);
@@ -227,7 +227,7 @@ test('the universal bridge: the names apps of the earlier universal releases loo
   assert.equal(MAC_FEED, 'RELEASES.json');
 });
 
-const { channelOf, updateChannel, pointerTag, releaseSource } = require('./updater.cjs');
+const { channelOf, updateChannel, setUpdateChannel, pointerTag, releaseSource } = require('./updater.cjs');
 
 test('channelOf reads the service channel words, trunk is edge', () => {
   assert.equal(channelOf('stable\n'), 'stable');
@@ -255,6 +255,24 @@ test('updateChannel: env first, then the file, else stable (and a missing file i
   files.set('/c', 'garbage\n');
   assert.equal(updateChannel({ env: {}, file: '/c', fsx, write: true }), 'stable');
   assert.equal(files.get('/c'), 'garbage\n', 'an existing file is never overwritten');
+});
+
+test('setUpdateChannel writes the channel file, only a real channel, and says what the app follows', () => {
+  const files = new Map();
+  const fsx = {
+    readFileSync: (f) => { if (!files.has(f)) throw new Error('ENOENT'); return files.get(f); },
+    writeFileSync: (f, t) => files.set(f, t),
+    mkdirSync: () => {},
+  };
+  assert.equal(setUpdateChannel('beta', { env: {}, file: '/c', fsx }), 'beta');
+  assert.equal(files.get('/c'), 'beta\n');
+  assert.equal(setUpdateChannel('trunk', { env: {}, file: '/c', fsx }), 'edge');
+  assert.equal(setUpdateChannel('nightly', { env: {}, file: '/c', fsx }), null);
+  assert.equal(files.get('/c'), 'edge\n', 'a wrong word changes nothing');
+  // TASKDESK_UPDATE_CHANNEL still wins: the answer says what the app really follows
+  assert.equal(setUpdateChannel('stable', { env: { TASKDESK_UPDATE_CHANNEL: 'edge' }, file: '/c', fsx }), 'edge');
+  // a file that can not be written
+  assert.equal(setUpdateChannel('beta', { env: {}, file: '/c', fsx: { ...fsx, writeFileSync: () => { throw new Error('EACCES'); } } }), null);
 });
 
 test('pointerTag reads the build a pointer release names', () => {
@@ -349,4 +367,17 @@ test('releaseSource.pointer names the build of a pointer release', async () => {
   const src = releaseSource({ fetch: fakeGitHub({ [`${api}/releases/tags/desktop-beta`]: { body: '<!-- desktop: desktop-v0.3.64 -->' } }).fetch, repo: 'o/r' });
   assert.equal(await src.pointer('beta'), 'desktop-v0.3.64');
   assert.equal(await src.pointer('stable'), null);
+});
+
+test('a release shows the name a person reads: the Taskdesk version and the build, not the updaters\' number', () => {
+  const { shownOf, pickRelease } = require('./updater.cjs');
+  assert.equal(shownOf({ name: 'Taskdesk desktop 0.3.3 (build 195)' }, '0.3.195'), '0.3.3 (build 195)');
+  assert.equal(shownOf({ name: 'Taskdesk desktop 0.3.94' }, '0.3.94'), '0.3.94'); // a release from before #1008
+  assert.equal(shownOf({ name: 'something else' }, '0.3.95'), '0.3.95');
+  assert.equal(shownOf(null, '0.3.95'), '0.3.95');
+  // The order stays the technical version's: desktop-v0.3.195 (shown 0.3.3) is newer than an install at 0.3.94.
+  const list = [rel('desktop-v0.3.195', { name: 'Taskdesk desktop 0.3.3 (build 195)' }), rel('desktop-v0.3.94', { name: 'Taskdesk desktop 0.3.94' })];
+  const p = pickRelease(list, '0.3.94', 'o/r');
+  assert.equal(p.version, '0.3.195');
+  assert.equal(p.shown, '0.3.3 (build 195)');
 });

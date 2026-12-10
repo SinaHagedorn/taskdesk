@@ -396,3 +396,64 @@ test('two tasks on their own branches that change the same hub file get no card;
   store.updateTask(chrome.id, { status: 'archived', busy: false });
   store.updateTask(inbox.id, { status: 'archived', busy: false });
 });
+
+test('candidates: only tasks that could make or close a card are read; the same conflicts as reading all', () => {
+  type Task = import('./store.ts').Task;
+  const day = 86_400_000;
+  const now = 100 * day;
+  const t = (id: string, extra: Partial<Task> = {}) => ({ id, title: id, cwd: '/w', status: 'input', busy: false, ...extra }) as Task;
+  const edit = (branch: string, at: number) => ({ repo: '/r/.git', branch, file: 'x.ts', at });
+  const infos: Record<string, import('./streams.ts').WorkInfo> = {
+    a: { id: 'a', title: 'a', edits: [edit('feat', now)] },
+    b: { id: 'b', title: 'b', edits: [edit('feat', now - day)] },
+    old: { id: 'old', title: 'old', edits: [edit('feat', now - 40 * day)] },
+    p: { id: 'p', title: 'p', edits: [edit('other', now - 50 * day)] },
+    q: { id: 'q', title: 'q', edits: [edit('other', now - 50 * day)] },
+  };
+  const last: Record<string, number> = { a: now, b: now - day, old: now - 40 * day, p: now - 50 * day, q: now - 50 * day };
+  const mine = [t('a', { status: 'working', busy: true }), t('b'), t('old'), t('p'), t('q')];
+  const read: string[] = [];
+  const info = (x: Task) => (read.push(x.id), infos[x.id]);
+  const merge = (other: string) => [{ id: 'm', at: 1, kind: 'ask' as const, question: '', options: [], links: [], commands: [], proposal: { kind: 'merge' as const, other } }];
+  const out = s.candidates(mine, info, (id) => last[id], (id) => (id === 'p' ? merge('q') : []));
+  assert.deepEqual(out.map((w) => w.id), ['a', 'b', 'p', 'q'], '"old" has nothing near a working task’s edits and no card: not read');
+  assert.deepEqual(read.sort(), ['a', 'b', 'p', 'q']);
+  assert.deepEqual(s.findConflicts(out), s.findConflicts(Object.values(infos)), 'the same pairs as when every task is read');
+  // Nothing works and no card is open: nothing is read.
+  read.length = 0;
+  assert.deepEqual(s.candidates(mine.map((x) => ({ ...x, busy: false, status: 'input' as const })), info, (id) => last[id], () => []), []);
+  assert.deepEqual(read, []);
+});
+
+test('candidates: a task not read this time (null) waits for the next check; working tasks and open cards are always read', () => {
+  type Task = import('./store.ts').Task;
+  const t = (id: string, extra: Partial<Task> = {}) => ({ id, title: id, cwd: '/w', status: 'input', busy: false, ...extra }) as Task;
+  const w = (id: string) => ({ id, title: id, edits: [{ repo: '/r/.git', branch: 'feat', file: 'x.ts', at: 10 }] });
+  const musts: string[] = [];
+  const out = s.candidates(
+    [t('a', { busy: true, status: 'working' }), t('b'), t('p'), t('q')],
+    (x, must) => (must ? (musts.push(x.id), w(x.id)) : null),
+    () => 10,
+    (id) => (id === 'p' ? [{ id: 'm', at: 1, kind: 'ask' as const, question: '', options: [], links: [], commands: [], proposal: { kind: 'merge' as const, other: 'q' } }] : []),
+  );
+  assert.deepEqual(out.map((x) => x.id), ['a', 'p', 'q']);
+  assert.deepEqual(musts.sort(), ['a', 'p', 'q']);
+});
+
+test('cachedWorkInfo: a task’s chat is read again only after it changed (or after an hour)', () => {
+  const t = store.createTask({ prompt: 'p', cwd: repo, model: 'm' });
+  let made = 0;
+  const make = () => (made++, { id: t.id, title: t.title, edits: [] });
+  const now = Date.now();
+  s.cachedWorkInfo(t, now, make);
+  s.cachedWorkInfo(t, now + 1000, make);
+  assert.equal(made, 1);
+  const ev = store.addEvent(t.id, { kind: 'tool', name: 'Edit', summary: '', input: '{}' });
+  s.cachedWorkInfo(t, now + 2000, make);
+  assert.equal(made, 2, 'a new event');
+  store.patchEvent(t.id, ev.id, { result: 'ok' });
+  s.cachedWorkInfo(t, now + 3000, make);
+  assert.equal(made, 3, 'a patch');
+  s.cachedWorkInfo(t, now + 3000 + 3600_000, make);
+  assert.equal(made, 4, 'after an hour');
+});

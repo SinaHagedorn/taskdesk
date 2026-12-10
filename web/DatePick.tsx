@@ -3,7 +3,7 @@
 // Labels and placeholders come in English (the callers' keys) and are translated here.
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { I } from "./icons.tsx";
-import { Select } from "./ui.tsx";
+import { Button, Chip, IconButton, Select } from "./ui.tsx";
 import { langLocale, useLang, useT } from "./i18n.ts";
 import { dayKey, dayLabel, monthGrid, parseDay as parse, plusDays as plus, timeOptions } from "./calendar.ts";
 
@@ -99,6 +99,7 @@ export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "S
   ];
   return (
     <span ref={box} className={`select date-pick ${open ? "open" : ""} ${className}`}>
+      {/* design-lint: allow Select's own trigger (the same .select-btn as Select in web/ui.tsx), opening a calendar */}
       <button type="button" className="select-btn" aria-haspopup="dialog" aria-expanded={open} aria-labelledby={`${uid}n ${uid}v`} onClick={() => (open ? setOpen(false) : show())} onKeyDown={(e) => !open && e.key === "ArrowDown" && (e.preventDefault(), show())}>
         <I.calendar />
         <span id={`${uid}n`} hidden>
@@ -109,13 +110,13 @@ export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "S
       {open && (
         <div className="date-pop" role="dialog" aria-label={tr(ariaLabel)} style={{ left: at.left, top: at.top }}>
           <div className="date-head">
-            <button type="button" className="date-nav" aria-label={tr("Previous month")} onClick={() => shiftMonth(-1)}>
+            <IconButton size="sm" className="date-nav" label={tr("Previous month")} onClick={() => shiftMonth(-1)}>
               <span className="flip"><I.chevron /></span>
-            </button>
+            </IconButton>
             <b>{month.toLocaleDateString(loc, { month: "long", year: "numeric" })}</b>
-            <button type="button" className="date-nav" aria-label={tr("Next month")} onClick={() => shiftMonth(1)}>
+            <IconButton size="sm" className="date-nav" label={tr("Next month")} onClick={() => shiftMonth(1)}>
               <I.chevron />
-            </button>
+            </IconButton>
           </div>
           <div ref={grid} className="date-grid" role="grid" tabIndex={0} onKeyDown={onKey} aria-activedescendant={`d-${dayKey(hi)}`}>
             {weekdays.map((w, i) => (
@@ -125,6 +126,7 @@ export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "S
               const k = dayKey(d);
               const cls = [d.getMonth() !== month.getMonth() && "out", k === tk && "today", value === k && "on", k === dayKey(hi) && "hi"].filter(Boolean).join(" ");
               return (
+                // design-lint: allow a day cell of the calendar grid (role gridcell, roving focus)
                 <button type="button" key={k} id={`d-${k}`} tabIndex={-1} role="gridcell" aria-selected={value === k} className={`date-day ${cls}`} onMouseEnter={() => setHi(d)} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(d)}>
                   {d.getDate()}
                 </button>
@@ -133,10 +135,10 @@ export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "S
           </div>
           <div className="date-quick">
             {quick.map(([l, d]) => (
-              <button type="button" key={l} className={value === dayKey(d) ? "on" : ""} onClick={() => pick(d)}>{tr(l)}</button>
+              <Chip key={l} on={value === dayKey(d)} onClick={() => pick(d)}>{tr(l)}</Chip>
             ))}
             {value && (
-              <button type="button" className="clear" onClick={() => pick(null)}>{tr("Clear")}</button>
+              <Button variant="ghost" size="sm" className="date-clear" onClick={() => pick(null)}>{tr("Clear")}</Button>
             )}
           </div>
         </div>

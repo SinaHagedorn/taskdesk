@@ -10,9 +10,10 @@
 //   inline-style    a React style={{…}} with a fixed color, size, radius or layer (dynamic values are fine)
 //   svg-inline      an <svg> outside web/icons.tsx and the brand logo files
 //   dialog-raw      role="dialog" outside the shared parts (web/ui.tsx, web/ui/)
+//   menu-raw        role="menu" outside the shared parts: a popover menu of its own instead of <Menu>
 //   btn-class       a hand-written className="btn …" or "icon-btn" instead of <Button>/<IconButton> (web/ui.tsx)
 //   button-raw      a <button> with a class of its own (not btn/icon-btn): a one-off button beside the shared ones
-//   part-class      a hand-written class of a shared part that has a component ("badge" → <Badge>, "notice"/"field-error" → <Notice>, "dot" → <Dot>, "progress" → <Progress>, "empty" → <Empty>, "seg" → <Segmented>)
+//   part-class      a hand-written class of a shared part that has a component ("badge" → <Badge>, "notice"/"field-error" → <Notice>, "dot" → <Dot>, "progress" → <Progress>, "empty" → <Empty>, "seg" → <Segmented>, "chip-btn" → <Chip>, "menu"/"menu-sep" → <Menu>/<MenuSep>)
 //   css-unset       `all: unset` in CSS: a control rebuilt from nothing instead of a shared part
 //   selector-dup    a CSS selector given a rule again in another place (outside @media/@supports): one definition each
 //   styles-rule     a rule in web/styles.css: new CSS goes into its own file in web/css/ (the count only falls)
@@ -38,6 +39,7 @@ export const EXEMPT = {
   'color-raw': [/^web\/icons\.tsx$/, /^web\/Logo\.tsx$/, /^web\/pwapps\.tsx$/, /^web\/tokens\.css$/, /\/Theme\.swift$/, /\/Tokens\.swift$/, /\/Theme\.kt$/, /\/Tokens\.kt$/],
   'svg-inline': [/^web\/icons\.tsx$/, /^web\/Logo\.tsx$/, /^web\/pwapps\.tsx$/],
   'dialog-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/],
+  'menu-raw': [/^web\/ui\.tsx$/, /^web\/ui\//],
   'btn-class': [/^web\/ui\.tsx$/, /^web\/ui\//],
   'button-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/],
   'part-class': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/DesignGallery\.tsx$/],
@@ -136,6 +138,7 @@ export function lintText(file, text, defined = null) {
       if (/style=\{\{/.test(l) && INLINE_STYLE.test(l.slice(l.indexOf('style={{')))) hit('inline-style', i)
       if (/<svg[\s>]/.test(l)) hit('svg-inline', i)
       if (/role=["']dialog["']/.test(l)) hit('dialog-raw', i)
+      if (/role=["']menu["']/.test(l)) hit('menu-raw', i)
       if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?(?:btn|icon-btn)(?=[\s"'`$])/.test(l)) hit('btn-class', i)
       if (/<button\b/.test(l)) {
         // The tag may run over several lines: read up to its end (a `>` that is not part of `=>`).
@@ -144,7 +147,7 @@ export function lintText(file, text, defined = null) {
         const cls = /className=(\{[^}]*\}|["'][^"']*["'])/.exec(tag)
         if (cls && !/(?:^|[\s"'`{])(?:btn|icon-btn)(?=[\s"'`$}])/.test(cls[1])) hit('button-raw', i)
       }
-      if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?(badge|notice|field-error|dot|progress|empty|seg)(?=[\s"'`$])/.test(l)) hit('part-class', i)
+      if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?(badge|notice|field-error|dot|progress|empty|seg|chip-btn|menu|menu-sep)(?=[\s"'`$])/.test(l)) hit('part-class', i)
     } else if (kind === 'swift') {
       if (SWIFT_COLOR.test(l)) hit('color-raw', i)
     } else if (kind === 'kt') {

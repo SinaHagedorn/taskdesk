@@ -48,3 +48,6 @@
 .dg-stack { display: flex; flex-direction: column; gap: var(--space-2); }
 .dg-progress .progress { width: 160px; }
 .dg-empty-page { display: flex; min-height: 240px; }
+.dg-menu .menu { position: static; width: 240px; }
+.dg-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.dg-media { padding: 12px; border-radius: var(--radius-md); background: var(--code-bg); }

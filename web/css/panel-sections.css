@@ -20,8 +20,3 @@
 .panel .env-git { display: block; color: var(--ink-muted); font-size: var(--fs-2xs); }
 .ctx-line { margin-top: 6px; font-size: var(--fs-xs); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .ctx-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: var(--fs-xs); color: var(--ink-muted); }
-.ctx-pick { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--surface-strong); }
-.ctx-pick button { height: 22px; padding: 0 10px; border: 0; border-radius: 5px; background: none; color: var(--ink-muted); font-size: var(--fs-xs); font-weight: 500; }
-.ctx-pick button:hover:not(:disabled) { color: var(--ink); }
-.ctx-pick button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(var(--ink-rgb) / 0.08); }
-.ctx-pick button:disabled { cursor: default; }

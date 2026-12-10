@@ -46,7 +46,7 @@ import SwiftUI
         let ctx = LAContext()
         ctx.touchIDAuthenticationAllowableReuseDuration = 10
         do {
-            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Open your Taskdesk vaults")
+            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("Open your Taskdesk vaults"))
         } catch {
             // Cancelled by the person: nothing to say. Anything else (no passcode, biometry locked) must show, or the
             // button looks dead.
@@ -161,7 +161,7 @@ import SwiftUI
         if PwLevel.rank(level) < PwLevel.rank(v.level) {
             // Less protected needs the vault's key: open the vaults first instead of failing quietly.
             if opened[v.slug] == nil { await unlock() }
-            guard let token = opened[v.slug]?.token else { error = "Open the vaults with \(Biometry.name) first: only this phone can make a vault less protected."; return }
+            guard let token = opened[v.slug]?.token else { error = tr("Open the vaults with {biometry} first: only this phone can make a vault less protected.", ["biometry": Biometry.name]); return }
             body["token"] = token
         }
         do {
@@ -174,10 +174,10 @@ import SwiftUI
 enum PwLevel {
     static let all = ["free", "approval", "never"]
     static func rank(_ l: String) -> Int { all.firstIndex(of: l) ?? 0 }
-    static func name(_ l: String) -> String { l == "free" ? "Free for agents" : l == "approval" ? "Agents ask first" : "Never for agents" }
+    static func name(_ l: String) -> String { l == "free" ? tr("Free for agents") : l == "approval" ? tr("Agents ask first") : tr("Never for agents") }
     static func icon(_ l: String) -> String { l == "free" ? "lock.open" : l == "approval" ? "faceid" : "hand.raised" }
     static func detail(_ l: String) -> String {
-        l == "free" ? "Agents fill its logins at once." : l == "approval" ? "Agents ask, you approve here with \(Biometry.name)." : "Only you, here and in Taskdesk; agents never get them."
+        l == "free" ? tr("Agents fill its logins at once.") : l == "approval" ? tr("Agents ask, you approve here with {biometry}.", ["biometry": Biometry.name]) : tr("Only you, here and in Taskdesk; agents never get them.")
     }
 }
 
@@ -185,9 +185,9 @@ enum PwLevel {
 struct PasswordVaultsLink: View {
     var body: some View {
         Section {
-            NavigationLink { PasswordVaultsView() } label: { Label("Passwords", systemImage: "key.horizontal") }
+            NavigationLink { PasswordVaultsView() } label: { Label(tr("Passwords"), systemImage: "key.horizontal") }
         } footer: {
-            Text("Your vaults in Taskdesk: open, change, and set how much agents may use them.")
+            Text(tr("Your vaults in Taskdesk: open, change, and set how much agents may use them."))
         }
     }
 }
@@ -202,33 +202,33 @@ struct PasswordVaultsView: View {
             if let e = s.error { Section { Text(e).foregroundStyle(.red).font(.subheadline) } }
             if let page = s.page {
                 Section {
-                    if page.vaults.isEmpty { Text("No vaults yet. Make one in Taskdesk: Settings › Passwords.").foregroundStyle(.secondary) }
+                    if page.vaults.isEmpty { Text(tr("No vaults yet. Make one in Taskdesk: Settings › Passwords.")).foregroundStyle(.secondary) }
                     ForEach(page.vaults) { v in
                         NavigationLink { PwVaultView(s: s, slug: v.slug) } label: {
                             HStack {
                                 Image(systemName: PwLevel.icon(v.level)).frame(width: 24).foregroundStyle(v.level == "free" ? Color.secondary : Color.green)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(v.name).font(.subheadline.weight(.medium))
-                                    Text("\(PwLevel.name(v.level)) · \(v.items.filter { !$0.archived }.count) items\(v.from?.sync == true ? " · synced" : "")").font(.caption).foregroundStyle(.secondary)
+                                    Text("\(PwLevel.name(v.level)) · " + tr("{n} items", ["n": v.items.filter { !$0.archived }.count]) + (v.from?.sync == true ? " · " + tr("synced") : "")).font(.caption).foregroundStyle(.secondary) // i18n-ignore
                                 }
                             }
                         }
                     }
                 } footer: {
-                    Text(s.unlocked ? "Open until you leave this page." : "To fill passwords in Safari and other apps: iOS Settings › General › AutoFill & Passwords › turn on Taskdesk.")
+                    Text(s.unlocked ? tr("Open until you leave this page.") : tr("To fill passwords in Safari and other apps: iOS Settings › General › AutoFill & Passwords › turn on Taskdesk."))
                 }
                 Section {
                     if s.unlocked {
-                        Button("Lock") { s.lock() }
+                        Button(tr("Lock")) { s.lock() }
                     } else {
-                        Button { Task { await s.unlock() } } label: { Label("Open with \(Biometry.name)", systemImage: "faceid") }
+                        Button { Task { await s.unlock() } } label: { Label(tr("Open with {biometry}", ["biometry": Biometry.name]), systemImage: "faceid") }
                     }
                 }
             } else if s.error == nil {
                 ProgressView()
             }
         }
-        .navigationTitle("Passwords")
+        .navigationTitle(tr("Passwords"))
         .task { await s.load(store.api) }
         .refreshable { await s.load(store.api) }
         .onAppear { s.appeared() }
@@ -255,8 +255,8 @@ struct PwVaultView: View {
                 Section {
                     Picker(selection: Binding(get: { v.level }, set: { l in Task { await s.setLevel(store.api, vault: v, level: l) } })) {
                         ForEach(PwLevel.all, id: \.self) { l in Label(PwLevel.name(l), systemImage: PwLevel.icon(l)).tag(l) }
-                    } label: { Text("Agents") }
-                } footer: { Text(PwLevel.detail(v.level) + (s.unlocked ? "" : " Making it less protected needs the vault open.")) }
+                    } label: { Text(tr("Agents")) }
+                } footer: { Text(PwLevel.detail(v.level) + (s.unlocked ? "" : " " + tr("Making it less protected needs the vault open."))) }
                 let items = v.items.filter { !$0.archived && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || (s.user(v, $0)?.localizedCaseInsensitiveContains(query) ?? false) || $0.hosts.contains { $0.localizedCaseInsensitiveContains(query) }) }.sorted {
                     let t = $0.title.localizedCaseInsensitiveCompare($1.title)
                     return t != .orderedSame ? t == .orderedAscending : (s.user(v, $0) ?? "").localizedCaseInsensitiveCompare(s.user(v, $1) ?? "") == .orderedAscending
@@ -268,13 +268,13 @@ struct PwVaultView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(it.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
                                     if let u = s.user(v, it) { Text(u).font(.subheadline).foregroundStyle(.primary).lineLimit(1).truncationMode(.middle) }
-                                    Text((it.kind == "passkey" ? "Passkey · " : "") + (it.kind == "card" ? "•••• \(it.last4 ?? "")" : it.hosts.first ?? it.kind)).font(.caption).foregroundStyle(.secondary)
+                                    Text((it.kind == "passkey" ? "Passkey · " : "") + (it.kind == "card" ? "•••• \(it.last4 ?? "")" : it.hosts.first ?? it.kind)).font(.caption).foregroundStyle(.secondary) // i18n-ignore
                                 }
                                 Spacer()
                                 if it.fields["otp"] != nil { PwCodeChip(s: s, vault: v, item: it) }
                             }
                         }
-                        .swipeActions { Button("Delete", role: .destructive) { Task { await s.delete(store.api, vault: v, item: it) } } }
+                        .swipeActions { Button(tr("Delete"), role: .destructive) { Task { await s.delete(store.api, vault: v, item: it) } } }
                     }
                 }
             }
@@ -286,10 +286,10 @@ struct PwVaultView: View {
         .toolbar {
             // Shut: a Face ID button instead of nothing, so opening (and then adding) is one tap here.
             if s.unlocked {
-                Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("New login")
+                Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel(tr("New login"))
             } else {
                 Button { Task { await s.unlock() } } label: { Image(systemName: Biometry.name == "Touch ID" ? "touchid" : "faceid") }
-                    .accessibilityLabel("Open with \(Biometry.name)")
+                    .accessibilityLabel(tr("Open with {biometry}", ["biometry": Biometry.name]))
             }
         }
         .sheet(item: $editing) { it in if let v = vault { PwItemEditor(s: s, vault: v, item: it).environmentObject(store) } }
@@ -321,49 +321,49 @@ struct PwItemEditor: View {
                 // Save and Face ID errors show here too: the vault page's error line is under this sheet.
                 if let e = s.error { Section { Text(e).foregroundStyle(.red).font(.subheadline) } }
                 Section {
-                    TextField("Title", text: $title)
-                    if item?.kind == "passkey" { LabeledContent("Website", value: url) } else {
-                        TextField("Website", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField(tr("Title"), text: $title)
+                    if item?.kind == "passkey" { LabeledContent(tr("Website"), value: url) } else {
+                        TextField(tr("Website"), text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
                 }
                 if item?.kind == "passkey" {
                     Section {
-                        LabeledContent("Account", value: canRead ? (s.value(vault, item!, "username") ?? "") : "••••")
-                    } footer: { Text("A passkey for \(item?.hosts.first ?? "this site"). Taskdesk signs in with it when the site asks (Settings › General › AutoFill & Passwords › Taskdesk). Agents never use it.") }
+                        LabeledContent(tr("Account"), value: canRead ? (s.value(vault, item!, "username") ?? "") : "••••")
+                    } footer: { Text(tr("A passkey for {site}. Taskdesk signs in with it when the site asks (Settings › General › AutoFill & Passwords › Taskdesk). Agents never use it.", ["site": item?.hosts.first ?? tr("this site")])) }
                 } else if item?.kind == "card" {
-                    Section { Text("Cards: •••• \(item?.last4 ?? "")\(item?.exp.map { " · \($0)" } ?? ""). Change cards in Taskdesk.").font(.caption).foregroundStyle(.secondary) }
+                    Section { Text(tr("Cards: •••• {card}. Change cards in Taskdesk.", ["card": (item?.last4 ?? "") + (item?.exp.map { " · \($0)" } ?? "")])).font(.caption).foregroundStyle(.secondary) }
                 } else if canRead {
                     Section {
-                        TextField("Username", text: $username).textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username)
+                        TextField(tr("Username"), text: $username).textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username)
                         HStack {
-                            if show { TextField("Password", text: $password).textInputAutocapitalization(.never).autocorrectionDisabled().font(.body.monospaced()) } else { SecureField("Password", text: $password) }
+                            if show { TextField(tr("Password"), text: $password).textInputAutocapitalization(.never).autocorrectionDisabled().font(.body.monospaced()) } else { SecureField(tr("Password"), text: $password) }
                             Button { show.toggle() } label: { Image(systemName: show ? "eye.slash" : "eye") }.buttonStyle(.borderless)
                             Button { PwCopy.copy(password) { copied = $0 } } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
-                                .buttonStyle(.borderless).accessibilityLabel(copied ? "Copied" : "Copy password")
+                                .buttonStyle(.borderless).accessibilityLabel(copied ? tr("Copied") : tr("Copy password"))
                         }
-                        Button("Generate a strong password") { password = PwCrypto.generate(); show = true }
+                        Button(tr("Generate a strong password")) { password = PwCrypto.generate(); show = true }
                         if let sp = try? PwTotp.spec(otp) { PwLiveCode(spec: sp) }
-                        TextField("One-time code secret", text: $otp).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        TextField(tr("One-time code secret"), text: $otp).textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
-                    Section("Notes") { TextField("Notes", text: $notes, axis: .vertical).lineLimit(3 ... 10) }
+                    Section(tr("Notes")) { TextField(tr("Notes"), text: $notes, axis: .vertical).lineLimit(3 ... 10) }
                 } else if let item {
                     // Shut: what is saved shows as dots, so nothing looks empty; Face ID opens it.
                     Section {
-                        if let u = s.user(vault, item) { LabeledContent("Username", value: u) } else if item.fields["username"] != nil { LabeledContent("Username", value: "••••••••") }
-                        if item.fields["password"] != nil { LabeledContent("Password", value: "••••••••••") }
-                        if item.fields["otp"] != nil { LabeledContent("One-time code", value: "••• •••").font(.body.monospaced()) }
-                        if item.fields["notes"] != nil { LabeledContent("Notes", value: "••••••") }
-                        Button { Task { await s.unlock() } } label: { Label("Show with \(Biometry.name)", systemImage: Biometry.name == "Touch ID" ? "touchid" : "faceid") }
-                    } footer: { Text("Saved and sealed. Open the vaults to see and change them.") }
+                        if let u = s.user(vault, item) { LabeledContent(tr("Username"), value: u) } else if item.fields["username"] != nil { LabeledContent(tr("Username"), value: "••••••••") }
+                        if item.fields["password"] != nil { LabeledContent(tr("Password"), value: "••••••••••") }
+                        if item.fields["otp"] != nil { LabeledContent(tr("One-time code"), value: "••• •••").font(.body.monospaced()) }
+                        if item.fields["notes"] != nil { LabeledContent(tr("Notes"), value: "••••••") }
+                        Button { Task { await s.unlock() } } label: { Label(tr("Show with {biometry}", ["biometry": Biometry.name]), systemImage: Biometry.name == "Touch ID" ? "touchid" : "faceid") }
+                    } footer: { Text(tr("Saved and sealed. Open the vaults to see and change them.")) }
                 }
-                if let n = item?.versions, n > 0 { Section { Text("\(n) earlier version\(n == 1 ? "" : "s") kept in Taskdesk.").font(.caption).foregroundStyle(.secondary) } }
+                if let n = item?.versions, n > 0 { Section { Text(n == 1 ? tr("1 earlier version kept in Taskdesk.") : tr("{n} earlier versions kept in Taskdesk.", ["n": n])).font(.caption).foregroundStyle(.secondary) } }
             }
-            .navigationTitle(item == nil ? "New login" : item!.title)
+            .navigationTitle(item == nil ? tr("New login") : item!.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    Button(tr("Save")) {
                         Task {
                             let values = canRead && item?.kind != "card" && item?.kind != "passkey" ? ["username": username, "password": password, "otp": otp, "notes": notes] : [:]
                             if await s.save(store.api, vault: vault, item: item, title: title, url: url, values: values) { dismiss() }
@@ -406,14 +406,14 @@ struct PwLiveCode: View {
             Button {
                 PwCopy.copy(code) { copied = $0 }
             } label: {
-                LabeledContent(copied ? "Copied" : "Code now") {
+                LabeledContent(copied ? tr("Copied") : tr("Code now")) {
                     HStack(spacing: 8) {
                         Text(PwLiveCode.spaced(code)).font(.title3.monospaced().weight(.semibold)).foregroundStyle(.primary)
                         Text("\(left)s").font(.caption.monospacedDigit()).foregroundStyle(left <= 5 ? .red : .secondary)
                     }
                 }
             }
-            .accessibilityLabel("One-time code \(code), \(left) seconds left. Tap to copy.")
+            .accessibilityLabel(tr("One-time code {code}, {n} seconds left. Tap to copy.", ["code": code, "n": left]))
         }
     }
     static func spaced(_ c: String) -> String { let h = (c.count + 1) / 2; return "\(c.prefix(h)) \(c.dropFirst(h))" }

@@ -10,6 +10,7 @@ const netcheck = require('./netcheck.cjs');
 const serverVersion = require('./serverversion.cjs');
 const computerAgent = require('./computeragent.cjs');
 const { setupPage } = require('./setuppage.cjs');
+const install = require('./install.cjs');
 
 const marks = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
@@ -95,6 +96,10 @@ test('the start page, the network check and the dialogs come out in German', () 
   for (const url of ['http://127.0.0.1:5270', 'https://example.com']) {
     const { en, de } = both(() => serverVersion.oldServiceNotice(url, 404, null));
     translated({ message: en.message, detail: en.detail }, { message: de.message, detail: de.detail }, url);
+  }
+  for (const phase of ['ask', 'installing', 'failed']) {
+    const { en, de } = both(() => install.installState({ phase }));
+    translated({ title: en.title, body: en.body }, { title: de.title, body: de.body }, `install.${phase}`);
   }
   for (const [command, kind] of [['claude -p', 'spawn'], ['cua-driver mcp', 'spawn'], ['x', 'spawn'], ['f', 'action'], ['ls', 'run']]) {
     const { en, de } = both(() => computerAgent.confirmText({ task: { id: 't1' }, command, kind }));

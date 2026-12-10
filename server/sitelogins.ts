@@ -71,7 +71,22 @@ export type PhoneKey = { publicKey: string; text?: string; signature?: string; a
 /** The Mac's logins key (native/loginskey.swift: Secure Enclave, Touch ID for every use). The iPhone adds it right
  *  after the pairing whose one code covered it (macguardsig.ts pairCode): it signs {"key":…,"kind":"logins-mac-key",
  *  "v":1} with its Mac guard key and seals the on-request tokens to it itself. The server cannot add a Mac on its own. */
-export type MacKey = { publicKey: string; host: string; requestedAt: number; at?: number; text?: string; signature?: string };
+export type MacKey = {
+  publicKey: string;
+  host: string;
+  requestedAt: number;
+  at?: number;
+  text?: string;
+  signature?: string;
+  /** `computer`: the computer set itself up (Settings › Passwords › This computer, the person's own click): it holds its
+   *  own vaults and approves them with Touch ID without a phone. A paired phone signs the same key later (`text`,
+   *  `signature`) and seals its own vaults to it too (linking). Missing: added by the phone after the pairing. */
+  by?: 'computer';
+  /** The key lives in the keychain group of Taskdesk's signed helper (native/loginskey.swift, docs/logins.md "Bound to
+   *  the signed helper"): no other program on the computer can use it, so its Touch ID approvals count without the
+   *  Computer guard (loginsonmac.ts). Missing: a key in the key file (a helper built on the computer). */
+  bound?: true;
+};
 /** The vaults the person's Mac holds a read+write token for (macitemlogins.ts reports them by slug: item vaults and
  *  free vaults set up since login_change). Only used to refuse a change the Mac could not make, before anyone is asked. */
 export type MacVaults = { slugs: string[]; at: number };
@@ -79,7 +94,9 @@ export type MacVaults = { slugs: string[]; at: number };
 export type MacPairing = { phoneKey: string; loginsKey: string | null; host: string; at: number };
 /** `paused`: vault slug → until when 1Password limits its reads (a rate limit the iPhone or the Mac hit): no device is
  *  asked to read it before then, the agent is told at once (vaulterrors.ts). */
-type PersonCfg = { key?: PhoneKey; mac?: MacKey; paired?: MacPairing; vaults: VaultCfg[]; minutes?: number; macVaults?: MacVaults; paused?: Record<string, number> };
+/** `removed`: 1Password vault slug → when the person removed it (Settings › Passwords). The computer forgets its token
+ *  for it (items-forget) and its lists no longer bring the vault back, unless it was set up there again since. */
+type PersonCfg = { key?: PhoneKey; mac?: MacKey; paired?: MacPairing; vaults: VaultCfg[]; minutes?: number; macVaults?: MacVaults; paused?: Record<string, number>; removed?: Record<string, number> };
 
 export type Fill = { at: number; item: string; site: string; kind: 'login' | 'otp' | 'card'; status: 'ok' | 'refused' | 'error'; detail?: string };
 export type LoginGrant = {
@@ -330,16 +347,73 @@ export function setMacKey(person: string, input: { publicKey: unknown; text: unk
   const next = new Map<VaultCfg, Sealed | undefined>();
   for (const v of c.vaults.filter((x) => x.tier === 'request')) {
     const s = given[v.slug];
-    if (s === undefined || s === null) next.set(v, undefined);
+    // No copy from the phone: a copy the computer holds already for this key stays (a vault made on the computer, which
+    // the phone has no copy of to give).
+    if (s === undefined || s === null) next.set(v, v.sealedMac && isSealed(v.sealedMac, p.loginsKey) ? v.sealedMac : undefined);
     else if (!isSealed(s, p.loginsKey)) throw new Error(`The token of ${v.name} is not sealed to this Mac key.`);
     else next.set(v, s as Sealed);
   }
   for (const [v, s] of next) if (s) v.sealedMac = s;
   else delete v.sealedMac;
-  c.mac = { publicKey: p.loginsKey, host: p.host, requestedAt: p.at, at: now, text: input.text, signature: input.signature };
+  const same = c.mac?.publicKey === p.loginsKey ? c.mac : undefined;
+  c.mac = { publicKey: p.loginsKey, host: p.host, requestedAt: p.at, at: now, text: input.text, signature: input.signature, ...(same?.by ? { by: same.by } : {}), ...(same?.bound ? { bound: true as const } : {}) };
   save();
   return c.mac;
 }
+
+/**
+ * The computer sets itself up as a device of its own (the person's click in the app, never an agent: the route is the
+ * person's only; the computer's helper made the key in its Secure Enclave). From now on new vaults that need an
+ * approval are sealed to it too, and a computer without a phone can hold such vaults alone. A paired phone adds the
+ * same key's signature and its own vaults later (`setMacKey`). Another key than the one set up only with `replace`
+ * (its copies go: they open only with the old key).
+ */
+export function registerComputerKey(person: string, input: { publicKey: unknown; host: unknown; bound?: unknown }, replace = false, now = Date.now()): MacKey {
+  const publicKey = input.publicKey;
+  if (typeof publicKey !== 'string') throw new Error('No key.');
+  const raw = Buffer.from(publicKey, 'base64');
+  if (raw.length !== 65 || raw[0] !== 4) throw new Error('Not a P-256 public key.');
+  keyCode(publicKey);
+  const c = cfgOf(person);
+  const host = String(input.host ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, 80) || 'Computer';
+  const bound = input.bound === true ? { bound: true as const } : {};
+  if (c.mac?.publicKey === publicKey) {
+    if (!c.mac.at) c.mac.at = now;
+    c.mac.host = host;
+    // The helper says it again on each setup: a key is bound or not for its whole life (the same public key).
+    if (input.bound === true) c.mac.bound = true;
+    save();
+    return c.mac;
+  }
+  if (c.mac && !replace) throw new Error(`${c.mac.host} is set up for passwords already with another key. Remove it first (Settings › Passwords), then set up this computer.`);
+  if (c.mac) for (const v of c.vaults) delete v.sealedMac;
+  c.mac = { publicKey, host, requestedAt: now, at: now, by: 'computer', ...bound };
+  save();
+  return c.mac;
+}
+
+/** The computer key the phone has signed (the phone apps compare it with the key their pairing covered, and seal their
+ *  vaults to it when it differs): a key the computer set up alone counts as not signed yet. */
+export const macSignedKey = (person: string): string | null => {
+  const m = load().people[person]?.mac;
+  return m?.at && m.signature ? m.publicKey : null;
+};
+
+/** The phone's release copy of a Taskdesk vault the computer made (linking: the computer sealed it to the phone key). */
+export function setPhoneRelease(person: string, slug: string, box: Sealed) {
+  const c = load().people[person];
+  const v = c?.vaults.find((x) => x.slug === slug && x.manager === 'taskdesk' && x.tier === 'request');
+  if (!c?.key || !v) return;
+  if (!isSealed(box, c.key.publicKey)) throw new Error(`The approval copy of ${v.name} is not sealed to the phone key.`);
+  v.sealed = box;
+  save();
+}
+
+/** The computer key once a phone signed it (the pairing's code covered it): both devices trust each other's key. */
+export const macLinked = (person: string): boolean => {
+  const c = load().people[person];
+  return !!c?.mac?.at && !!c.mac.signature && !!c.paired && c.paired.loginsKey === c.mac.publicKey;
+};
 
 /** Removes the Mac (phone, the person in the app, or unpairing with `pairing`): its sealed copies go; approvals stay
  *  on the iPhone. */
@@ -386,6 +460,8 @@ export function putVault(person: string, input: { /** Taskdesk's own vaults (pws
   const slug = input.slug !== undefined && input.manager === 'taskdesk' ? input.slug : slugOf(name);
   if (!SLUG.test(slug)) throw new Error('Bad vault name.');
   const c = cfgOf(person);
+  // Set up again by the person: no longer removed.
+  if (c.removed?.[slug] !== undefined) delete c.removed[slug];
   const had = c.vaults.find((x) => x.slug === slug);
   if (had && had.tier !== tier) throw new Error(`${had.name} is ${had.tier === 'free' ? 'free' : 'on request'} now. To change its tier, remove it first (POST /api/site-logins/remove), then set it up again.`);
   if (input.manager !== undefined && !isManagerId(input.manager)) throw new Error('Unknown password manager.');
@@ -403,15 +479,21 @@ export function putVault(person: string, input: { /** Taskdesk's own vaults (pws
   if (tier === 'free') {
     writeLoginToken(person, slug, input.token as string);
   } else {
-    if (!c.key) throw new Error('No phone key yet: on the phone, Settings → Protected → Website logins → Set up.');
-    if (!isSealed(input.sealed, c.key.publicKey)) throw new Error('The sealed token does not fit the phone key the server has.');
     if (input.token !== undefined) throw new Error('An on-request token is never sent in the clear.');
-    v.sealed = input.sealed;
-    // The Mac's copy of the same token (the setup checked the Mac key itself); without it only the iPhone approves.
-    if (input.sealedMac !== undefined && input.sealedMac !== null) {
-      if (!c.mac) throw new Error('No Mac is added for website logins: the token cannot be sealed to one.');
-      if (!isSealed(input.sealedMac, c.mac.publicKey)) throw new Error('The Mac copy of the token does not fit the Mac key the server has.');
-      v.sealedMac = input.sealedMac;
+    const toPhone = input.sealed !== undefined && input.sealed !== null;
+    const toMac = input.sealedMac !== undefined && input.sealedMac !== null;
+    // Each device holds its own copy: the phone's, the computer's, or both. A vault needs at least one of them.
+    if (!toPhone && !toMac) throw new Error(c.key || c.mac ? 'An on-request vault needs its token sealed to your phone or your computer.' : 'No phone or computer key yet: set up the phone app (Settings → Protected → Website logins) or this computer (Settings › Passwords › This computer).');
+    if (toPhone) {
+      if (!c.key) throw new Error('No phone key yet: on the phone, Settings → Protected → Website logins → Set up.');
+      if (!isSealed(input.sealed, c.key.publicKey)) throw new Error('The sealed token does not fit the phone key the server has.');
+      v.sealed = input.sealed as Sealed;
+    }
+    // The computer's copy of the same token (the setup checked the computer key itself).
+    if (toMac) {
+      if (!c.mac?.at) throw new Error('No computer is set up for website logins: the token cannot be sealed to one.');
+      if (!isSealed(input.sealedMac, c.mac.publicKey)) throw new Error('The computer copy of the token does not fit the computer key the server has.');
+      v.sealedMac = input.sealedMac as Sealed;
     }
     if (typeof input.tokenHash !== 'string' || !/^[a-f0-9]{64}$/.test(input.tokenHash)) throw new Error('An on-request vault needs the hash of its token (tokenHash).');
     v.tokenHash = input.tokenHash;
@@ -487,11 +569,13 @@ export function syncItemVaults(person: string, input: unknown): { vaults: number
   const list = Array.isArray(input) ? input.slice(0, 20) : [];
   for (const raw of list) {
     // `name`: the vault as the Mac set it up (its id, the slug); `title`: its name in 1Password now (renamed there).
-    const r = raw as { name?: unknown; title?: unknown; account?: unknown; index?: unknown; cards?: unknown };
+    const r = raw as { name?: unknown; title?: unknown; account?: unknown; addedAt?: unknown; index?: unknown; cards?: unknown };
     const name = String(r.name ?? '').trim();
     const slug = slugOf(name);
     if (!name || name.length > 100 || !SLUG.test(slug)) continue;
     let v = c.vaults.find((x) => x.slug === slug);
+    // Removed by the person: the computer's list does not bring it back (it forgets the token, items-forget).
+    if (!v && stillRemoved(c, slug, r.addedAt)) continue;
     if (v && v.tier !== 'item') continue; // a free or token vault of the same name stays as it is
     if (!v && ownVaultFile(person, slug)) continue; // a Taskdesk vault (pwstore.ts) has that name: it stays the one agents change
     if (!v) {
@@ -516,11 +600,14 @@ export function syncItemVaults(person: string, input: unknown): { vaults: number
  *  (items-share: companion mode, the Mac seals its own tokens to the phone key the iPhone signed) or from the iPhone's
  *  own setup (no Mac). With it the iPhone reads, changes and lists the vault itself, also while the Mac is offline.
  *  An item vault is made if nobody listed it yet; a free vault must exist (its read-only token is the server's). */
-export function setPhoneToken(person: string, input: { name: unknown; account: unknown; sealed: unknown }): VaultCfg {
+export function setPhoneToken(person: string, input: { name: unknown; account: unknown; sealed: unknown; addedAt?: unknown }, fromComputer = false): VaultCfg {
   const c = cfgOf(person);
   const name = String(input.name ?? '').trim();
   const slug = slugOf(name);
   if (!name || name.length > 100 || !SLUG.test(slug)) throw new Error('A vault name is needed.');
+  // The computer's own share (items-share) of a vault the person removed: refused. A setup (the person) adds it again.
+  if (fromComputer && !c.vaults.some((x) => x.slug === slug) && stillRemoved(c, slug, input.addedAt)) throw new Error(`${name} was removed in Settings › Passwords.`);
+  if (!fromComputer && c.removed?.[slug] !== undefined) delete c.removed[slug];
   if (!c.key) throw new Error('No phone key yet: on the phone, Settings → Protected → Website logins → Set up.');
   if (!isSealed(input.sealed, c.key.publicKey)) throw new Error('The sealed token does not fit the phone key the server has.');
   let v = c.vaults.find((x) => x.slug === slug);
@@ -560,14 +647,35 @@ export function phoneNeeds(person: string): string[] {
   return c.vaults.filter((v) => (v.tier === 'item' || v.tier === 'free') && !isSealed(v.sealed, c.key!.publicKey)).map((v) => v.slug);
 }
 
-export function removeVault(person: string, slug: unknown): boolean {
+/** Removes a vault. A 1Password vault (item or free) is also marked removed, so the computer forgets its token there
+ *  and its next list does not add it back (itemsonmac.ts sends items-forget). `keepOnComputer`: the setup script
+ *  replaces a vault of the same name and keeps the computer's token. */
+export function removeVault(person: string, slug: unknown, opts: { keepOnComputer?: boolean; now?: number } = {}): boolean {
   const c = load().people[person];
   if (!c || typeof slug !== 'string') return false;
-  const had = c.vaults.some((v) => v.slug === slug);
-  c.vaults = c.vaults.filter((v) => v.slug !== slug);
+  const v = c.vaults.find((x) => x.slug === slug);
+  c.vaults = c.vaults.filter((x) => x.slug !== slug);
+  if (v && !opts.keepOnComputer && (v.tier === 'item' || v.tier === 'free') && (v.manager ?? 'onepassword') === 'onepassword') {
+    c.removed = { ...c.removed, [slug]: opts.now ?? Date.now() };
+  }
   deleteLoginToken(person, slug);
   save();
-  return had;
+  return !!v;
+}
+
+/** The 1Password vaults the person removed, by slug, with when: the computer forgets its tokens for these. */
+export const removedVaults = (person: string): Record<string, number> => ({ ...load().people[person]?.removed });
+
+/** Whether a computer's vault was removed by the person after it was set up there (`addedAt`, the computer's own
+ *  time; missing on computers from before: then it is older). A newer setup ends the mark. */
+function stillRemoved(c: PersonCfg, slug: string, addedAt: unknown): boolean {
+  const at = c.removed?.[slug];
+  if (at === undefined) return false;
+  if (typeof addedAt === 'number' && addedAt > at) {
+    delete c.removed![slug];
+    return false;
+  }
+  return true;
 }
 
 // ---------- grants ----------
@@ -1351,9 +1459,10 @@ export function overview(person: string) {
   return {
     minutes: minutesOf(person),
     key: c?.key ? { publicKey: c.key.publicKey, text: c.key.text ?? null, signature: c.key.signature ?? null, code: keyCode(c.key.publicKey), at: c.key.at } : null,
-    mac: c?.mac ? { publicKey: c.mac.publicKey, host: c.mac.host, text: c.mac.text ?? null, signature: c.mac.signature ?? null, code: keyCode(c.mac.publicKey), at: c.mac.at ?? null } : null,
-    // The pairing covered a logins key the iPhone has not added yet (it does so right after the pairing, Face ID).
-    macToAdd: c?.paired?.loginsKey && c.mac?.publicKey !== c.paired.loginsKey ? { host: c.paired.host } : null,
+    mac: c?.mac ? { publicKey: c.mac.publicKey, host: c.mac.host, text: c.mac.text ?? null, signature: c.mac.signature ?? null, code: keyCode(c.mac.publicKey), at: c.mac.at ?? null, by: c.mac.by ?? 'phone', linked: macLinked(person) } : null,
+    // The pairing covered a logins key the phone has not signed yet (it does so right after the pairing, Face ID): also
+    // when the computer set up that key itself before (the phone then seals its own vaults to it).
+    macToAdd: c?.paired?.loginsKey && (c.mac?.publicKey !== c.paired.loginsKey || !c.mac?.signature) ? { host: c.paired.host } : null,
     vaults: (c?.vaults ?? []).map((v) => ({ slug: v.slug, name: v.name, account: v.account, tier: v.tier, items: v.index?.length ?? null, indexedAt: v.indexedAt ?? null, sealed: !!v.sealed, sealedTo: v.sealed?.kid ?? null, sealedMac: !!v.sealedMac, cards: v.cards?.length ?? 0, addedAt: v.addedAt, manager: v.manager ?? 'onepassword' })),
   };
 }

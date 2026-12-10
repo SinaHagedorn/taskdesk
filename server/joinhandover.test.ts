@@ -54,10 +54,11 @@ const ctx = (p: string) => ({ person: p, actor: { kind: 'person' as const, perso
 const agent = (p: string, taskId: string) => ({ person: p, actor: { kind: 'agent' as const, taskId, person: p } });
 const nameIn = (id: string) => JSON.parse(fs.readFileSync(PEOPLE, 'utf8')).people.find((p: { id: string }) => p.id === id);
 
-test('Bug B: the tour\'s first step renames the person in people.json, /api/me follows at once', async () => {
+test('Bug B: a new name goes into people.json, /api/me follows at once', async () => {
   const before = await callApi(ctx('admin'), 'GET', '/api/me');
   assert.equal((before.body as { name: string }).name, 'Admin');
-  const r = await callApi(ctx('admin'), 'POST', '/api/onboarding', { step: 'hello', action: 'done', value: 'Sina' });
+  // The first start no longer asks for the name (the setup agent does, through Settings › name).
+  const r = await callApi(ctx('admin'), 'POST', '/api/settings', { name: 'Sina' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(nameIn('admin').name, 'Sina');
   assert.equal(nameIn('admin').git.name, 'Sina', 'a git name that was the old name follows');
@@ -77,7 +78,8 @@ test('Bug B: Settings › name works for a person who is not an admin too; a bad
   assert.equal((await callApi(ctx('kim'), 'POST', '/api/settings', { name: 'SI\u200bNA' })).status, 400);
   assert.equal((await callApi(ctx('kim'), 'POST', '/api/settings', { name: 'Admin' })).status, 400);
   assert.equal((await callApi(agent('kim', 'x1'), 'POST', '/api/settings', { name: 'Kim Agent' })).status, 403);
-  assert.equal((await callApi(agent('kim', 'x1'), 'POST', '/api/onboarding', { step: 'hello', action: 'done', value: 'Kim Agent' })).status, 403);
+  // The tour has no name step any more: refused either way (403 for an agent, 404 for the step).
+  assert.ok([403, 404].includes((await callApi(agent('kim', 'x1'), 'POST', '/api/onboarding', { step: 'hello', action: 'done', value: 'Kim Agent' })).status));
   assert.equal(nameIn('kim').name, 'Kimberly');
 });
 
@@ -124,7 +126,7 @@ test('the server takes the move: tour done, settings and checklist marks, the se
   const tour = loadTour('admin');
   assert.ok(tour.finishedAt);
   assert.equal(tour.marks.model?.note, 'on your computer');
-  assert.equal(tour.marks.hello?.note, undefined, 'the server\'s own mark stays');
+  assert.equal(tour.marks.hello?.note, 'on your computer', 'every mark of the computer says where it was made');
   assert.equal(tour.task, res.task);
   // The checklist: the computer's marks, not the place item (that is the server itself).
   const st = loadStored('admin');

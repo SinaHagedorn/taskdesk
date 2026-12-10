@@ -1,0 +1,56 @@
+{
+  "about": "The shared parts the web and the phone apps draw alike (docs/design-system.md, \"Phones\"): names, variants, sizes in points and the web token each colour comes from. web/ui/parts.test.ts checks it against web/ui/classes.ts and the CSS; ios/TaskdeskTests/PartsTests.swift and android PartsTest check Theme.swift and Theme.kt against it. scripts/tokens.mjs checks that the phones' palette colours are the tokens' values. Change them together.",
+  "dot": {
+    "sizes": { "md": 8, "sm": 6 },
+    "tones": {
+      "ok": { "token": "live" },
+      "wait": { "token": "ink-faint", "ring": true },
+      "bad": { "token": "danger" },
+      "info": { "token": "info" },
+      "warn": { "token": "warn" },
+      "prio": { "token": "prio" },
+      "muted": { "token": "ink-faint" },
+      "accent": { "token": "action" }
+    }
+  },
+  "progress": {
+    "track": "surface-strong",
+    "sizes": { "md": 6, "sm": 4, "xs": 3 },
+    "tones": {
+      "neutral": "ink",
+      "muted": "ink-muted",
+      "accent": "action",
+      "ok": "live",
+      "info": "info",
+      "warn": "warn",
+      "bad": "danger"
+    },
+    "clamp": [
+      { "in": -5, "out": 0 },
+      { "in": 0, "out": 0 },
+      { "in": 42.5, "out": 42.5 },
+      { "in": 100, "out": 100 },
+      { "in": 130, "out": 100 },
+      { "in": null, "out": 0, "why": "not a number (NaN on the web, nil on the phones) draws an empty bar" }
+    ]
+  },
+  "chip": {
+    "sizes": { "md": 26, "sm": 22 },
+    "on": { "fill": "ink", "text": "surface" },
+    "off": { "fill": "surface", "text": "ink-muted", "border": "line" }
+  },
+  "notice": {
+    "tones": {
+      "neutral": { "text": "ink", "fill": "surface-strong" },
+      "info": { "text": "ink-muted", "fill": "info", "fillPercent": 8 },
+      "warn": { "text": "warn", "fill": "warn", "fillPercent": 12 },
+      "danger": { "text": "danger", "fill": "danger-soft" }
+    },
+    "role": [
+      { "tone": "danger", "role": "alert" },
+      { "tone": "warn", "role": "status" },
+      { "tone": "info", "role": "status" },
+      { "tone": "neutral", "role": "status" }
+    ]
+  }
+}

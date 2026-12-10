@@ -23,7 +23,9 @@ export function sideChatsOf<T extends SideTask>(main: T, all: readonly T[]): T[]
 export function rollUp<T extends SideTask>(main: T, sides: readonly T[]): T {
   if (main.status === 'archived' || !sides.length) return main;
   if (!main.asking && sides.some(needsYou)) return { ...main, asking: true };
-  if (!needsYou(main) && !main.busy && sides.some((s) => s.busy)) return { ...main, busy: true };
+  // At work also between a side chat's own turns (status working: before its first turn, the orchestrator deciding).
+  const works = (s: T) => s.busy || (s.status === 'working' && !needsYou(s));
+  if (!needsYou(main) && !works(main) && sides.some(works)) return { ...main, busy: true };
   return main;
 }
 

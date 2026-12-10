@@ -1,4 +1,6 @@
 // Dictation like Wispr Flow: hold fn and speak, release and the text is typed where the cursor is.
+// Fast after the release: each piece up to a pause is transcribed while the person still speaks (dictsegments.cjs),
+// so the release only waits for the short tail, or for nothing when the live text already heard it.
 // A short tap on fn does nothing (hold to talk); the toggle key (⌃⌥D) starts hands-free mode and ends it. Esc cancels.
 // fn comes from a small Swift helper (taskdesk-fn); speech is turned into text by the Taskdesk service
 // (whisper.cpp on this Mac). In Taskdesk the live text streams straight into the text box at the cursor; for other
@@ -7,6 +9,7 @@ const { BrowserWindow, clipboard, globalShortcut, ipcMain, screen, shell, system
 const { execFile } = require('node:child_process');
 const { PASTE_SCRIPT, powershellArgs } = require('./platform.cjs');
 const { t: L } = require('./i18n.cjs');
+const { quietLevel, peakIn, findCut, wantPartial, joinText } = require('./dictsegments.cjs');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -14,8 +17,8 @@ const path = require('node:path');
 
 const RATE = 16000;
 const TAP_MS = 300; // a shorter fn press is a tap: nothing (hold to talk, like Wispr Flow; hands-free is the toggle key)
-const PARTIAL_MS = 650; // how often the live text updates
-const PARTIAL_WINDOW_S = 25; // live text uses at most the last 25 s; the final pass uses everything
+const PARTIAL_MS = 650; // how often the live text updates while the person speaks
+const TICK_MS = 100; // how often a finished piece or a pause is looked for (dictsegments.cjs)
 const SHOW_AFTER_MS = 200;
 const END_WAIT_MS = 250; // after release: wait at most this long for the last audio chunk // the bar shows after this; a shortcut (⌥ + L, fn + ←) cancels before it appears
 const CONFIG = path.join(os.homedir(), '.taskdesk', 'dictation.json');
@@ -105,7 +108,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   let starting = false;
   let helperState = 'starting'; // starting | ready | noperm | missing
   // One dictation at a time.
-  let rec = null; // { mode, downAt, chunks, samples, peak, target, busy, sentSamples, timer, text, ended }
+  let rec = null; // { mode, downAt, chunks, peaks, samples, peak, target, busy, sentChunks, pieces, cutChunk, done, timer, text, ended }
 
   function send(ch, ...args) {
     if (overlay && !overlay.isDestroyed()) overlay.webContents.send(ch, ...args);
@@ -212,38 +215,78 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     return body.text || '';
   }
 
-  function all(r, fromSample = 0) {
-    const out = new Int16Array(r.samples - fromSample);
+  // Audio sample where chunk `c` starts.
+  function sampleAt(r, c) {
+    let n = 0;
+    for (let i = 0; i < c && i < r.chunks.length; i++) n += r.chunks[i].length;
+    return n;
+  }
+
+  // The audio of chunks [from, to).
+  function audio(r, from, to = r.chunks.length) {
+    const parts = r.chunks.slice(from, to);
+    const out = new Int16Array(parts.reduce((n, c) => n + c.length, 0));
     let at = 0;
-    let skip = fromSample;
-    for (const c of r.chunks) {
-      if (skip >= c.length) {
-        skip -= c.length;
-        continue;
-      }
-      const part = skip ? c.subarray(skip) : c;
-      skip = 0;
-      out.set(part, at);
-      at += part.length;
+    for (const c of parts) {
+      out.set(c, at);
+      at += c.length;
     }
     return out;
   }
 
-  async function partial(r) {
-    if (r.busy || r.ended || r.samples < RATE * 0.4 || r.samples === r.sentSamples) return;
+  // The live text: the finished pieces and the newest text of the tail.
+  function showLive(r, tail = '') {
+    const text = joinText([...r.pieces, tail]);
+    // Right after a piece ends the tail has no text yet: keep the longer live text until it has.
+    if (r.ended || !text || (!tail && text.length < r.text.length)) return;
+    r.text = text;
+    send('dict:text', { text, cut: false });
+    if (r.target === 'taskdesk') pageLive('text', text);
+  }
+
+  // Every TICK_MS while recording: one request at a time (whisper runs them one after the other anyway). A piece
+  // that ended at a pause goes first (its text is final), else the tail is transcribed for the live text.
+  async function tick(r) {
+    if (r.busy || r.ended) return;
+    const level = quietLevel(r.peak);
+    const cut = findCut(r.peaks, r.cutChunk, r.chunks.length, level);
+    if (cut < 0) return wantPartial(r.peaks, r.sentChunks, level, Date.now() - r.sentAt, PARTIAL_MS) && partial(r);
     r.busy = true;
-    r.sentSamples = r.samples;
-    const from = Math.max(0, r.samples - PARTIAL_WINDOW_S * RATE);
-    const upTo = r.samples;
     try {
-      const text = await post(all(r, from), r);
-      // A partial of the whole recording can stand in for the final pass (see deliverText).
-      r.done = { upTo, text, cut: from > 0 };
-      if (!r.ended && text) {
-        r.text = text;
-        send('dict:text', { text, cut: from > 0 });
-        if (r.target === 'taskdesk' && !from) pageLive('text', text);
-      }
+      await commit(r, cut, level);
+      showLive(r);
+    } catch (err) {
+      if (!r.ended) send('dict:state', { state: 'error', message: String(err.message || err) });
+    } finally {
+      r.busy = false;
+    }
+  }
+
+  // Ends the piece [cutChunk, cut): its text is final. The last live text stands in when it heard exactly this piece
+  // plus only quiet after the cut (the pause): no request at all.
+  async function commit(r, cut, level) {
+    const d = r.done;
+    let text;
+    if (peakIn(r.peaks, r.cutChunk, cut) < level) text = '';
+    else if (d && d.from === r.cutChunk && d.upTo >= cut && peakIn(r.peaks, cut, d.upTo) < level) text = d.text;
+    else text = await post(audio(r, r.cutChunk, cut), r);
+    r.pieces.push(text);
+    r.cutChunk = cut;
+    r.done = null;
+  }
+
+  async function partial(r) {
+    const n = r.chunks.length;
+    if (r.busy || r.ended || n === r.sentChunks || sampleAt(r, n) - sampleAt(r, r.cutChunk) < RATE * 0.4) return;
+    r.busy = true;
+    r.sentChunks = n;
+    r.sentAt = Date.now();
+    const from = r.cutChunk;
+    try {
+      const text = await post(audio(r, from, n), r);
+      // The release and the next piece can use it instead of asking again.
+      r.done = { from, upTo: n, text };
+      showLive(r, text);
     } catch (err) {
       if (!r.ended) send('dict:state', { state: 'error', message: String(err.message || err) });
     } finally {
@@ -262,8 +305,8 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     const main = getMainWindow();
     // Where the text goes: the Taskdesk page when it has focus, else the app in front (paste).
     const target = forceTarget || (main && !main.isDestroyed() && main.isFocused() ? 'taskdesk' : 'front');
-    rec = { mode, downAt: mode === 'hold' && key.held ? key.downAt : Date.now(), chunks: [], peaks: [], samples: 0, peak: 0, target, busy: false, sentSamples: 0, text: '', ended: false };
-    rec.timer = setInterval(() => rec && partial(rec), PARTIAL_MS);
+    rec = { mode, downAt: mode === 'hold' && key.held ? key.downAt : Date.now(), chunks: [], peaks: [], samples: 0, peak: 0, target, busy: false, sentChunks: 0, sentAt: 0, pieces: [], cutChunk: 0, text: '', ended: false };
+    rec.timer = setInterval(() => rec && tick(rec), TICK_MS);
     place();
     send('dict:start', { mode });
     const r = rec;
@@ -316,17 +359,6 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       .catch((e) => String(e));
   }
 
-  // Loudest level in the audio after sample `from` (the part a partial did not hear).
-  function tailPeak(r, from) {
-    let at = 0;
-    let peak = 0;
-    r.chunks.forEach((c, i) => {
-      if (at + c.length > from) peak = Math.max(peak, r.peaks[i] ?? 1);
-      at += c.length;
-    });
-    return peak;
-  }
-
   function finish(r) {
     clearInterval(r.timer);
     r.ended = true;
@@ -377,14 +409,19 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     let reused = false;
     // Nothing above a whisper: no request, so a stray fn tap types nothing.
     if (r.samples > RATE * 0.25 && r.peak > 0.015) {
-      // The last partial heard everything but a quiet tail (the pause before release): use it, no second pass.
+      // The pieces up to the last pause are done; only the tail after it is left.
+      const level = quietLevel(r.peak);
       const d = r.done;
-      if (d && !d.cut && d.text && tailPeak(r, d.upTo) < Math.max(0.02, r.peak * 0.12)) {
-        text = d.text;
+      let tail = '';
+      // Only quiet after the last piece: nothing left to transcribe.
+      if (r.cutChunk > 0 && peakIn(r.peaks, r.cutChunk, r.chunks.length) < level) reused = true;
+      // The last live text heard the whole tail but a quiet end (the pause before release): use it, no second pass.
+      else if (d && d.from === r.cutChunk && d.text && peakIn(r.peaks, d.upTo, r.chunks.length) < level) {
+        tail = d.text;
         reused = true;
       } else {
         try {
-          text = await post(all(r), r);
+          tail = await post(audio(r, r.cutChunk), r);
         } catch (err) {
           log('dictation error', String(err.message || err));
           if (inTaskdesk) pageLive('cancel');
@@ -394,6 +431,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
           return;
         }
       }
+      text = joinText([...r.pieces, tail]);
     }
     const tText = Date.now();
     log('dictation heard', `audio ${(r.samples / RATE).toFixed(1)} s`, `peak ${r.peak.toFixed(3)}`, text ? `${text.length} chars` : 'nothing');
@@ -411,7 +449,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     }
     say('dict:text', { text, final: true });
     (deliver || insert)(text, r.target);
-    log(`dictation timing: text ${tText - t0} ms${reused ? ' (partial reused)' : ''}, total ${Date.now() - t0} ms, audio ${(r.samples / RATE).toFixed(1)} s`);
+    log(`dictation timing: text ${tText - t0} ms${reused ? ' (partial reused)' : ''}, ${r.pieces.length} pieces before, tail ${((r.samples - sampleAt(r, r.cutChunk)) / RATE).toFixed(1)} s, total ${Date.now() - t0} ms, audio ${(r.samples / RATE).toFixed(1)} s`);
     say('dict:state', { state: 'done' });
     setTimeout(() => {
       if (!rec) overlay?.hide();

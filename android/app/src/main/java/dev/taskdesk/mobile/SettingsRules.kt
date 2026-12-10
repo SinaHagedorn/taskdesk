@@ -13,13 +13,13 @@ object SettingsRules {
     /** The Behavior row's hint: what differs from the defaults, else "Default". */
     fun behaviorSummary(autoNext: Boolean, workingChip: Boolean, voiceOff: Boolean, linksInApp: Boolean, chatFullWidth: Boolean = false): String {
         val on = buildList {
-            if (autoNext) add("Next task")
-            if (chatFullWidth) add("Chat full width")
-            if (workingChip) add("Working chip")
-            if (voiceOff) add("Voice off")
-            if (linksInApp) add("Links in app")
+            if (autoNext) add(tr("Next task"))
+            if (chatFullWidth) add(tr("Chat full width"))
+            if (workingChip) add(tr("Working chip"))
+            if (voiceOff) add(tr("Voice off"))
+            if (linksInApp) add(tr("Links in app"))
         }
-        return if (on.isEmpty()) "Default" else on.joinToString(" · ")
+        return if (on.isEmpty()) tr("Default") else on.joinToString(" · ")
     }
 
     /** The Quick link as a web address (https:// added when it has no scheme); null: no button. */
@@ -69,32 +69,36 @@ object SettingsRules {
 
     /** The badge of an account card. Second: whether it is bad (red). */
     fun accountBadge(a: AccountUsage, now: Double = System.currentTimeMillis().toDouble()): Pair<String, Boolean> = when (accountState(a, now)) {
-        "limited" -> "Limited" to true
-        "problem" -> "Skipped" to true
-        "rejected" -> "Token rejected" to true
-        "no-token" -> "No token" to true
-        else -> (if (a.active == true) "In use" else "OK") to false
+        "limited" -> tr("Limited") to true
+        "problem" -> tr("Skipped") to true
+        "rejected" -> tr("Token rejected") to true
+        "no-token" -> tr("No token") to true
+        else -> (if (a.active == true) tr("In use") else "OK") to false
     }
 
     /** The red line under an account: its problem, or the token-rejected hint. */
     fun accountProblem(a: AccountUsage, now: Double = System.currentTimeMillis().toDouble()): String? {
         val s = accountState(a, now)
         if (a.problem != null && (s == "problem" || s == "rejected")) return a.problem
-        if (s == "rejected") return "Claude rejected its token. Sign it in again on your computer."
+        if (s == "rejected") return tr("Claude rejected its token. Sign it in again on your computer.")
         return null
     }
 
-    fun tasksRunning(n: Int): String = if (n <= 0) "No task running" else "$n ${if (n == 1) "task" else "tasks"} running"
+    fun tasksRunning(n: Int): String = when {
+        n <= 0 -> tr("No task running")
+        n == 1 -> tr("1 task running")
+        else -> tr("{n} tasks running", "n" to n)
+    }
 
     /** "checked 5 min ago"; null when the numbers were never read. */
     fun checkedAgo(at: Double?, now: Double = System.currentTimeMillis().toDouble()): String {
-        at ?: return "not checked yet"
+        at ?: return tr("not checked yet")
         val m = ((now - at) / 60_000).toLong()
         return when {
-            m < 1 -> "checked just now"
-            m < 60 -> "checked $m min ago"
-            m < 48 * 60 -> "checked ${m / 60} h ago"
-            else -> "checked ${m / 1440} days ago"
+            m < 1 -> tr("checked just now")
+            m < 60 -> tr("checked {n} min ago", "n" to m)
+            m < 48 * 60 -> tr("checked {n} h ago", "n" to m / 60)
+            else -> tr("checked {n} days ago", "n" to m / 1440)
         }
     }
 
@@ -103,11 +107,11 @@ object SettingsRules {
         val ready: Boolean get() = providers.any { it.ready }
     }
 
-    /** The order of the sections (web/vendors.ts `vendorOrder`): no provider comes first by itself. Sections with
-     *  something ready to use first, then the rest, each part by name. Empty sections are left out by the caller. */
+    /** The order of the sections (web/vendors.ts `vendorOrder`): Claude always first (ready or not), then sections
+     *  with something ready to use, then the rest, each part by name. Empty sections are left out by the caller. */
     fun <S> vendorOrder(sections: List<S>, label: (S) -> String, ready: (S) -> Boolean): List<S> =
         // The same name key as web/vendors.ts `nameKey`: lower case, no spaces ("OpenAI" before "Open source").
-        sections.sortedWith(compareBy<S> { if (ready(it)) 0 else 1 }.thenBy { label(it).lowercase().filterNot { c -> c.isWhitespace() } })
+        sections.sortedWith(compareBy<S> { if (label(it) == "Claude") 0 else if (ready(it)) 1 else 2 }.thenBy { label(it).lowercase().filterNot { c -> c.isWhitespace() } })
 
     /** The text a list shows while no AI provider is set up (web/vendors.ts `NO_PROVIDER`): every provider named, none first. */
     const val NO_PROVIDER = "No AI provider yet. Add one: Claude, Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio or any endpoint."
@@ -130,12 +134,12 @@ object SettingsRules {
     /** Providers other than the Claude accounts (which have a list of their own) by vendor (Google, OpenAI, Open source), in their order; empty sections left out. */
     fun byVendor(list: List<ProviderUsage>): List<VendorSection> {
         val others = list.filter { it.id != "claude" && it.kind != "claude" }
-        return listOf("google" to "Google", "openai" to "OpenAI", "open" to "Open source").mapNotNull { (id, label) ->
+        return listOf("google" to "Google", "openai" to "OpenAI", "open" to tr("Open source")).mapNotNull { (id, label) ->
             others.filter { vendorOf(it.kind) == id }.takeIf { it.isNotEmpty() }?.let { VendorSection(id, label, it) }
         }
     }
 
-    fun windowLabel(w: String) = when (w) { "5h" -> "5 hours"; "day", "daily" -> "Day"; "week", "weekly" -> "Week"; "month", "monthly" -> "Month"; else -> w }
+    fun windowLabel(w: String) = when (w) { "5h" -> tr("5 hours"); "day", "daily" -> tr("Day"); "week", "weekly" -> tr("Week"); "month", "monthly" -> tr("Month"); else -> w }
 
     data class NamedWindow(val label: String, val pct: Double, val resetsAt: Double?)
     data class Group(val name: String, val windows: List<NamedWindow>, val limited: Boolean, val limitedUntil: Double?)

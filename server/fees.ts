@@ -6,8 +6,9 @@
 // every 12 h (US prices in USD): Claude from claude.com/pricing (its `data-plan="<plan>_monthly"` marks,
 // `parsePricingPage`), OpenAI from the JSON ChatGPT's pricing page loads (`checkout_pricing_config/configs/US`,
 // `parseOpenAIPricing`), Google from the feed Google One's plans page loads (`about/feeds/pricing_<date>.json`, its
-// name read from the page's script, `parseGoogleFeed`). A source that cannot be read (or a list older than 3 days)
-// shows as broken and that vendor counts no subscription until an update fixes it.
+// name read from the page's script, `parseGoogleFeed`). A source never read (or whose page
+// changed before any read) shows as broken and that vendor counts no subscription until an update fixes it. A list older
+// than 3 days (every refresh failed) is kept and flagged stale: its last prices still count, with a warning.
 //
 // The plan of each subscription comes from the vendor where it says it: Claude from /api/oauth/profile (a token with
 // the profile scope; `claude setup-token` tokens are refused, so those stay unknown until someone picks the plan on
@@ -15,6 +16,7 @@
 // date), OpenAI from Codex's own rate-limit answer (`planType`, `codexPlan` in providers.ts), Google from the
 // person's Antigravity sign-in (`taskdesk plans`, kit/lib/plans.mjs). Discounts and vouchers are not known: the fee
 // is the list price. Pure parts tested in fees.test.ts.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -23,8 +25,10 @@ export const PRICING_URL = 'https://claude.com/pricing';
 export const OPENAI_PRICING_URL = 'https://chatgpt.com/backend-anon/checkout_pricing_config/configs/US';
 export const GOOGLE_PLANS_URL = 'https://one.google.com/about/google-ai-plans/';
 const REFRESH_MS = 12 * 3_600_000;
-/** A list older than this (every refresh failed) counts as broken. */
+/** A list older than this (every refresh failed) is kept and flagged stale. */
 const STALE_MS = 3 * 86_400_000;
+/** The most a price page may be, in bytes; a bigger answer counts as a failed refresh (the Claude page is about 1.5 MB). */
+export const MAX_PAGE_BYTES = 5_000_000;
 
 /** One plan as the pricing page lists it: `id` from its data-plan mark (`max_5x`, `team_premium`), USD a month. */
 export type Plan = { id: string; name: string; monthly: number };
@@ -223,19 +227,37 @@ function loadLists(): Partial<Record<Vendor, PlanList>> {
   return lists;
 }
 
-/** One vendor's plan prices now: `plans` null when they are unavailable (never fetched, the source changed, or every
- *  refresh failed for days); `error` says why. */
-export function planPrices(vendor: Vendor = 'claude', now = Date.now()): { plans: Plan[] | null; fetched: number | null; error: string | null } {
+/** One vendor's plan prices now: `plans` null when they are unavailable (never fetched); `error` says why. A list
+ *  older than 3 days is still returned, flagged `stale` (its `fetched` date says how old), with no error. */
+export function planPrices(vendor: Vendor = 'claude', now = Date.now()): { plans: Plan[] | null; fetched: number | null; error: string | null; stale?: true } {
   const l = loadLists()[vendor];
   if (!l) return { plans: null, fetched: null, error: lastError[vendor] ?? 'Not fetched yet.' };
-  if (now - l.fetched > STALE_MS) return { plans: null, fetched: l.fetched, error: lastError[vendor] ?? 'The prices are out of date.' };
+  if (now - l.fetched > STALE_MS) return { plans: l.plans, fetched: l.fetched, error: null, stale: true };
   return { plans: l.plans, fetched: l.fetched, error: null };
 }
 
 async function getText(fetcher: typeof fetch, url: string): Promise<string> {
+  const host = new URL(url).host;
   const r = await fetcher(url, { headers: UA, signal: AbortSignal.timeout(20_000) });
-  if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}.`);
-  return r.text();
+  if (!r.ok) throw new Error(`${host} answered ${r.status}.`);
+  const tooBig = () => new Error(`${host} sent more than ${MAX_PAGE_BYTES / 1_000_000} MB.`);
+  if (Number(r.headers.get('content-length')) > MAX_PAGE_BYTES) throw tooBig();
+  const reader = r.body?.getReader();
+  if (!reader) return r.text();
+  const decoder = new TextDecoder();
+  let text = '';
+  let bytes = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.length;
+    if (bytes > MAX_PAGE_BYTES) {
+      void reader.cancel().catch(() => {});
+      throw tooBig();
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return text + decoder.decode();
 }
 
 /** Each vendor's own way to its price list. */
@@ -307,22 +329,25 @@ export async function googlePlanOf(key: string, read: () => Promise<{ id: string
 // ---- Plans Anthropic tells: the profile of a token that may read it ----
 
 const PROFILE_URL = 'https://api.anthropic.com/api/oauth/profile';
-const detectedCache = new Map<string, { plan: string | null; at: number; ok: boolean }>();
+const detectedCache = new Map<string, { plan: string | null; at: number; ok: boolean; h: string | null }>();
+const hashOf = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 
 /** The plan of the account behind `token`, from its OAuth profile; null when the token may not read it. Cached a day
- *  per account (an hour after a network error). Never logs the token. */
+ *  per account and token (an hour after a network error): a new token reads the profile again. Never logs the token. */
 export async function detectPlan(id: string, token: string | null, fetcher: typeof fetch = fetch, now = Date.now()): Promise<string | null> {
   const c = detectedCache.get(id);
-  if (c && now - c.at < (c.ok ? 86_400_000 : 3_600_000)) return c.plan;
+  const h = token ? hashOf(token) : null;
+  if (c && (!h || c.h === h) && now - c.at < (c.ok ? 86_400_000 : 3_600_000)) return c.plan;
   if (!token) return null;
+  const kept = c && c.h === h ? c.plan : null;
   try {
     const r = await fetcher(PROFILE_URL, { headers: { Authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20' }, signal: AbortSignal.timeout(5_000) });
     const plan = r.ok ? planFromProfile(await r.json()) : null;
-    detectedCache.set(id, { plan, at: now, ok: r.ok || r.status === 401 || r.status === 403 });
+    detectedCache.set(id, { plan, at: now, ok: r.ok || r.status === 401 || r.status === 403, h });
     return plan;
   } catch {
-    detectedCache.set(id, { plan: c?.plan ?? null, at: now, ok: false });
-    return c?.plan ?? null;
+    detectedCache.set(id, { plan: kept, at: now, ok: false, h });
+    return kept;
   }
 }
 

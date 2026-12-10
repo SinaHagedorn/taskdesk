@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,17 +50,17 @@ fun PriorityBanner(t: TaskItem, modifier: Modifier = Modifier, onOpen: () -> Uni
         Box(Modifier.width(4.dp).fillMaxHeight().background(p.amber))
         Column(Modifier.weight(1f).padding(start = 12.dp, top = 10.dp, end = 4.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                Icon(Glyphs.Bolt, "Priority", tint = p.amber, modifier = Modifier.padding(top = 1.dp).size(18.dp))
+                Icon(Glyphs.Bolt, tr("Priority"), tint = p.amber, modifier = Modifier.padding(top = 1.dp).size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(t.title.ifBlank { "New task" }, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val line = t.preview ?: t.pendingLabel
+                    Text(t.title.ifBlank { tr("New task") }, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val line = t.preview ?: t.pendingLabel?.let { tr(it) }
                     if (line != null) Text(line, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onLater) { Text("Later", color = p.inkMuted) }
-                TextButton(onClick = onOpen) { Text("Open", color = p.ink, fontWeight = FontWeight.SemiBold) }
+                TextButton(onClick = onLater) { Text(tr("Later"), color = p.inkMuted) }
+                TextButton(onClick = onOpen) { Text(tr("Open"), color = p.ink, fontWeight = FontWeight.SemiBold) }
             }
         }
     }

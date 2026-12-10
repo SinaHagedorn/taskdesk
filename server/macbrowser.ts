@@ -41,6 +41,7 @@ export function safeProfileDir(dir: string, home = os.homedir()): boolean {
   return !real.some((r) => d === r || d.startsWith(r + path.sep));
 }
 
+/** Chrome on purpose: the Taskdesk Chrome profile is driven over CDP (browser_mac) and shares cookies by Chrome's format. */
 export function chromeApp(): string {
   return process.env.TASKDESK_MAC_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 }

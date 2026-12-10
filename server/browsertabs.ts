@@ -184,6 +184,10 @@ export async function watchTabs(opts: {
   taskOf: (targetId: string) => string | undefined;
   /** A page opened a new tab (window.open, a target=_blank link): its target and its opener's (absent: none). */
   onOpened?: (targetId: string, openerId: string | undefined) => void;
+  /** A tab is at a (new) address, also each tab found at the start (the sensitive sites' SiteTrail). */
+  onUrl?: (targetId: string, url: string) => void;
+  /** A tab closed. */
+  onClosed?: (targetId: string) => void;
   taskDone: (task: string) => boolean;
   keep: () => string[];
   idleMs?: number;
@@ -196,22 +200,30 @@ export async function watchTabs(opts: {
     if (method === 'Target.targetCreated' && t?.type === 'page') {
       pages.set(t.targetId, t.url);
       activity.seen(t.targetId);
+      opts.onUrl?.(t.targetId, t.url);
       opts.onOpened?.(t.targetId, typeof t.openerId === 'string' ? t.openerId : undefined);
     } else if (method === 'Target.targetInfoChanged' && t?.type === 'page') {
       const was = pages.get(t.targetId);
       pages.set(t.targetId, t.url);
       // A new address is use; a title or load-state change alone is not (a page that counts its unread mails).
-      if (was !== t.url) activity.touch(t.targetId);
+      if (was !== t.url) {
+        activity.touch(t.targetId);
+        opts.onUrl?.(t.targetId, t.url);
+      }
     } else if (method === 'Target.targetDestroyed') {
       pages.delete(params.targetId);
       activity.forget(params.targetId);
+      opts.onClosed?.(params.targetId);
     }
   });
   await cdp.call('Target.setDiscoverTargets', { discover: true });
   const { targetInfos } = await cdp.call<{ targetInfos: Page[] }>('Target.getTargets');
   for (const t of targetInfos) if (t.type === 'page') pages.set(t.targetId, t.url);
   activity.keepOnly(new Set(pages.keys()));
-  for (const id of pages.keys()) activity.seen(id);
+  for (const [id, url] of pages) {
+    activity.seen(id);
+    opts.onUrl?.(id, url);
+  }
   let running: Promise<number> | null = null;
   const sweep = () =>
     (running ??= (async () => {

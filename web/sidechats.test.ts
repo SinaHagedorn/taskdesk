@@ -23,6 +23,11 @@ test('a working side chat shows its idle main task as working, but never hides t
   assert.equal(rollUp(t('m', { pending: 'done' }), [t('s', { busy: true })]).busy, false);
 });
 
+test('a side chat between its own turns (before its first turn, the orchestrator deciding) counts as working', () => {
+  assert.equal(rollUp(t('m'), [t('s', { status: 'working' })]).busy, true);
+  assert.equal(rollUp(t('m'), [t('s', { status: 'working', asking: true })]).asking, true);
+});
+
 test('archived side chats roll nothing up and are no tabs of an open main task', () => {
   const all = [t('m'), t('s1', { sideOf: 'm', status: 'archived', pending: 'done' })];
   assert.equal(forLists(all)[0].asking, undefined);

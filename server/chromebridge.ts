@@ -17,6 +17,8 @@ import type { Ctx } from './ctx.ts';
 import { DATA_DIR, broadcast } from './store.ts';
 import { macFocusFilter } from './macfocus.ts';
 import { TabClaims } from './tabclaims.ts';
+import { CdpCaller, Redactor, USES_TAB } from './cdpmux.ts';
+import { fillTab, type FillRequest, type FillResult } from './loginfill.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const EXT_SRC_DIR = path.join(ROOT, 'chrome-extension', 'extension');
@@ -262,6 +264,8 @@ type ClientEntry = {
   pending: Map<number | string, { method: string; targetId?: string }>;
   /** Session id -> targetId of its tab (child sessions map to their tab's target too). Only these sessions may be used. */
   sessions: Map<string, string>;
+  /** targetId -> the tab's own (top) session id, without the child sessions: Taskdesk's login fill runs in it. */
+  tops: Map<string, string>;
   /** Targets this client may see and use besides its task's shares: the tabs it created and their popups. */
   own: Set<string>;
   /** Popups of a shared tab: popup targetId -> the shared tab's targetId. Usable only while that share lasts. */
@@ -287,9 +291,19 @@ type PersonBridge = {
    *  clients. A tab is shared with one task at a time (`shareOwner`). */
   shares: Map<string, Map<number, string>>;
   shareOwner: Map<number, string>;
+  /** Tabs a task's agent opened: task id -> targetIds. A later client of the same task (the agent's browser tool
+   *  reconnects between calls) still sees and uses them; without this they stay open but are invisible. */
+  created: Map<string, Set<string>>;
   nextCtl: number;
   /** Control requests to the extension waiting for its {ctlReply}. */
   ctl: Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>;
+  /** Values Taskdesk filled into this Chrome (website logins): scrubbed from every frame to an agent client. */
+  redactor: Redactor;
+  /** When a task's agent last really used each of its tabs (USES_TAB): task id -> (targetId -> time). login_fill's
+   *  default tab. */
+  used: Map<string, Map<string, number>>;
+  /** Taskdesk's own calls in flight (the login fill): string id -> its answer. Their answers never reach a client. */
+  internal: Map<string, (m: Record<string, unknown>) => void>;
 };
 
 const bridges = new Map<string, PersonBridge>();
@@ -313,8 +327,12 @@ function bridgeOf(person: string | null | undefined): PersonBridge {
       extClaims: [],
       shares: new Map(),
       shareOwner: new Map(),
+      created: new Map(),
       nextCtl: 1,
       ctl: new Map(),
+      redactor: new Redactor(),
+      used: new Map(),
+      internal: new Map(),
     };
     bridges.set(k, b);
   }
@@ -352,6 +370,7 @@ setInterval(() => {
 function mayUse(b: PersonBridge, c: ClientEntry, targetId: string | undefined): boolean {
   if (!targetId) return false;
   if (c.own.has(targetId)) return true;
+  if (c.taskId && b.created.get(c.taskId)?.has(targetId)) return true;
   return sharedWith(b, c, targetId) || sharedWith(b, c, c.via.get(targetId));
 }
 
@@ -368,7 +387,8 @@ type Info = { targetId?: string; openerId?: string; type?: string };
  *  announces every tab), then sent. Session ids and claims are tracked here for the checks on the client's requests. */
 function toClient(b: PersonBridge, c: ClientEntry, m: Frame) {
   const send = (f: Frame) => {
-    if (c.ws.readyState === WebSocket.OPEN) c.ws.send(JSON.stringify(strip(f)));
+    // Every frame to an agent goes through the scrub: a password Taskdesk filled never comes back (bridgeFill).
+    if (c.ws.readyState === WebSocket.OPEN) c.ws.send(b.redactor.scrub(JSON.stringify(strip(f))));
   };
   if (m.id !== undefined && (typeof m.id === 'number' || typeof m.id === 'string')) {
     const pend = c.pending.get(m.id);
@@ -376,12 +396,17 @@ function toClient(b: PersonBridge, c: ClientEntry, m: Frame) {
     c.pending.delete(m.id);
     const res = (m.error ? undefined : m.result) as Record<string, unknown> | undefined;
     if (pend.method === 'Target.attachToTarget') {
-      if (res && typeof res.sessionId === 'string' && pend.targetId) c.sessions.set(res.sessionId, pend.targetId);
+      if (res && typeof res.sessionId === 'string' && pend.targetId) {
+        c.sessions.set(res.sessionId, pend.targetId);
+        c.tops.set(pend.targetId, res.sessionId);
+      }
       else if (pend.targetId) b.claims.release(pend.targetId, c.cid);
     } else if (pend.method === 'Target.createTarget') {
       c.creating = Math.max(0, c.creating - 1);
       if (res && typeof res.targetId === 'string') {
         c.own.add(res.targetId);
+        if (c.taskId) (b.created.get(c.taskId) ?? b.created.set(c.taskId, new Set()).get(c.taskId)!).add(res.targetId);
+        touchTab(b, c, res.targetId);
         b.claims.acquire(res.targetId, c.cid, c.label, { targetId: res.targetId });
       }
       send(m);
@@ -419,20 +444,26 @@ function toClient(b: PersonBridge, c: ClientEntry, m: Frame) {
       else if (c.creating && method !== 'Target.targetInfoChanged') return void c.held.push(m);
       else return;
     }
-    if (method === 'Target.attachedToTarget' && params.sessionId && t.targetId) c.sessions.set(params.sessionId, t.targetId);
+    if (method === 'Target.attachedToTarget' && params.sessionId && t.targetId) {
+      c.sessions.set(params.sessionId, t.targetId);
+      c.tops.set(t.targetId, params.sessionId);
+    }
     return send(m);
   }
   if (method === 'Target.detachedFromTarget') {
     const tid = params.sessionId ? c.sessions.get(params.sessionId) : undefined;
     if (!tid) return;
     c.sessions.delete(params.sessionId!);
+    if (c.tops.get(tid) === params.sessionId) c.tops.delete(tid);
     b.claims.release(tid, c.cid);
     return send(m);
   }
   if (method === 'Target.targetDestroyed') {
     if (params.targetId) b.claims.release(params.targetId);
     if (!mayUse(b, c, params.targetId)) return;
+    c.tops.delete(params.targetId!);
     c.own.delete(params.targetId!);
+    if (c.taskId) b.created.get(c.taskId)?.delete(params.targetId!);
     c.via.delete(params.targetId!);
     return send(m);
   }
@@ -459,6 +490,7 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
   b.connectedAt = Date.now();
   b.extClaims = [];
   b.claims.clear();
+  forgetSessions(b);
   failCtl(b, 'The Chrome extension reconnected.');
   // Re-announce currently connected clients so the extension knows their labels, and the tabs shared with them.
   for (const c of b.clients.values()) {
@@ -510,6 +542,12 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
       notify(person);
       return;
     }
+    // The answer to one of Taskdesk's own calls (bridgeFill) goes to Taskdesk only, never to the client it ran as.
+    // A late one (the fill gave up on it already) is dropped too: it never reaches an agent.
+    if (typeof m.id === 'string' && m.id.startsWith(INTERNAL_ID)) {
+      b.internal.get(m.id)?.(m);
+      return;
+    }
     if (typeof m.cid === 'number') {
       const client = b.clients.get(m.cid);
       if (client) toClient(b, client, m);
@@ -520,6 +558,7 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
   ws.on('close', () => {
     if (b.ext !== ws) return;
     failCtl(b, 'Your Chrome extension disconnected.');
+    forgetSessions(b);
     b.ext = null;
     b.connectedAt = null;
     b.tabCount = null;
@@ -529,6 +568,21 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
   });
   ws.on('error', () => {});
   notify(person);
+}
+
+/** The extension went away or was replaced: no client keeps a session of the old one (the sessions, the tab each top
+ *  session stands for, calls waiting for an answer). Each client is told its tab sessions ended, so it attaches again. */
+function forgetSessions(b: PersonBridge) {
+  for (const c of b.clients.values()) {
+    for (const sessionId of c.tops.values()) if (c.ws.readyState === WebSocket.OPEN) c.ws.send(JSON.stringify({ method: 'Target.detachedFromTarget', params: { sessionId, reason: 'extension_reconnected' } }));
+    c.sessions.clear();
+    c.tops.clear();
+    c.pending.clear();
+    c.creating = 0;
+    c.held = [];
+  }
+  for (const f of b.internal.values()) f({ error: { code: -32000, message: 'Your Chrome extension disconnected.' } });
+  b.internal.clear();
 }
 
 /** Upgrades a /chromebridge WebSocket from the person's Chrome extension. */
@@ -557,7 +611,7 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
   const b = bridgeOf(person);
   const cid = b.nextCid++;
   const label = (opts.label || opts.taskId || `agent #${cid}`).slice(0, 80);
-  const entry: ClientEntry = { cid, ws, label, taskId: opts.taskId, pending: new Map(), sessions: new Map(), own: new Set(), via: new Map(), creating: 0, held: [] };
+  const entry: ClientEntry = { cid, ws, label, taskId: opts.taskId, pending: new Map(), sessions: new Map(), tops: new Map(), own: new Set(), via: new Map(), creating: 0, held: [] };
   b.clients.set(cid, entry);
   if (b.ext?.readyState === WebSocket.OPEN) {
     b.ext.send(JSON.stringify({ cid, helloClient: { label } }));
@@ -565,7 +619,7 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
   }
 
   const fail = (id: unknown, message: string) => {
-    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id, error: { code: -32000, message } }));
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id, error: { code: -32000, message: b.redactor.scrubValue(message) } }));
   };
 
   ws.on('message', (raw) => {
@@ -589,6 +643,11 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
     const method = typeof m.method === 'string' ? m.method : '';
     const params = (m.params && typeof m.params === 'object' ? m.params : {}) as Record<string, unknown>;
     const sessionId = typeof m.sessionId === 'string' ? m.sessionId : '';
+    // String ids starting with "td-" are Taskdesk's own calls (bridgeFill): a client may not use them.
+    if (typeof m.id === 'string' && m.id.startsWith(INTERNAL_ID)) return fail(m.id, 'This id is reserved.');
+    // While Taskdesk's filled values are scrubbed: no debugger (it could pause the fill's function and read its
+    // argument) and no request interception (it could read or change the sent form).
+    if (/^(Debugger|Fetch)\./.test(method) && b.redactor.active()) return fail(m.id, `${method} is not available for a while after Taskdesk filled a login in this browser.`);
 
     // Server-side checks (mirror background.js, so older extensions are covered too): a client uses only its own
     // sessions and the targets it may use (its tabs and the ones shared with its task), and claims each tab it drives.
@@ -598,6 +657,7 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
       if (!targetId || !mayUse(b, entry, targetId)) return fail(m.id, `Unknown session ${sessionId}.`);
       const res = b.claims.acquire(targetId, cid, label, { targetId });
       if (!res.ok) return fail(m.id, res.message);
+      if (USES_TAB.test(method)) touchTab(b, entry, targetId);
     } else if (method === 'Target.sendMessageToTarget' || method === 'Target.attachToBrowserTarget' || method === 'Target.exposeDevToolsProtocol') {
       return fail(m.id, `${method} is not available here.`);
     } else if (method === 'Target.attachToTarget' || method === 'Target.closeTarget' || method === 'Target.activateTarget' || (method === 'Target.getTargetInfo' && params.targetId)) {
@@ -620,6 +680,7 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
       const sid = typeof params.sessionId === 'string' ? params.sessionId : '';
       const targetId = sid ? entry.sessions.get(sid) : undefined;
       if (sid) entry.sessions.delete(sid);
+      if (targetId && entry.tops.get(targetId) === sid) entry.tops.delete(targetId);
       if (targetId) b.claims.release(targetId, cid);
     }
 
@@ -708,7 +769,7 @@ const view = (b: PersonBridge, taskId: string, t: ExtTab): ChromeTabView => {
   const holder = t.claimedBy ? b.clients.get(t.claimedBy.cid) : undefined;
   const claimedBy = t.claimedBy ? (holder?.taskId === taskId ? 'this task' : t.claimedBy.label || holder?.label || 'another agent') : undefined;
   const owner = b.shareOwner.get(t.id);
-  return { id: t.id, title: t.title, url: t.url, active: t.active, ...(t.asleep ? { asleep: true } : {}), shared: owner === taskId, ...(owner && owner !== taskId ? { sharedWithOtherTask: true } : {}), ...(claimedBy ? { claimedBy } : {}) };
+  return { id: t.id, title: b.redactor.scrubValue(t.title), url: b.redactor.scrubValue(t.url), active: t.active, ...(t.asleep ? { asleep: true } : {}), shared: owner === taskId, ...(owner && owner !== taskId ? { sharedWithOtherTask: true } : {}), ...(claimedBy ? { claimedBy } : {}) };
 };
 
 /** `person`'s open Chrome tabs as `taskId`'s agent sees them: which are shared with it, which another agent uses. */
@@ -744,7 +805,7 @@ export async function shareChromeTab(person: string | null | undefined, taskId: 
     for (const c of b.clients.values()) if (c.taskId === taskId) await ctlRequest(b, { cid: c.cid, shareTab: tabId });
   } catch (e) {
     if (!had) dropShare(b, tabId);
-    throw status((e as Error).message, /in use/i.test((e as Error).message) ? 409 : 400);
+    throw status(b.redactor.scrubValue((e as Error).message), /in use/i.test((e as Error).message) ? 409 : 400);
   }
   return { ok: true, tab: { ...tab, shared: true } };
 }
@@ -771,10 +832,125 @@ export async function unshareChromeTab(person: string | null | undefined, taskId
       c.via.delete(t);
       if (c.own.has(t)) continue;
       for (const [sid, tid] of [...c.sessions]) if (tid === t) c.sessions.delete(sid);
+      c.tops.delete(t);
       b.claims.release(t, c.cid);
     }
   }
   return { ok: true, wasShared };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Website logins in the person's own Chrome (login_fill, login_otp; loginflow.ts). Taskdesk types the login itself,
+// over the extension, into a tab of the task's own browser_mac connection: only a tab a live client of that task has
+// an open session on (a tab it opened, or one the person's tab shared with it), never another tab of the person. The
+// calls run as that client (the extension lets one client drive a tab at a time), with ids of Taskdesk's own whose
+// answers never reach the client, and from then on every frame to an agent client of this person is scrubbed of the
+// filled values (`redactor`, the same rules as the server browser's mux).
+
+const INTERNAL_ID = 'td-';
+/** The only calls Taskdesk sends into a tab for a fill (loginfill.ts fillTarget). */
+const FILL_METHODS = new Set(['Page.getFrameTree', 'Page.createIsolatedWorld', 'Runtime.callFunctionOn']);
+
+function touchTab(b: PersonBridge, c: ClientEntry, targetId: string, now = Date.now()) {
+  if (!c.taskId) return;
+  let m = b.used.get(c.taskId);
+  if (!m) b.used.set(c.taskId, (m = new Map()));
+  m.set(targetId, now);
+}
+
+/** The task's live clients with an open session on `targetId`, the one that used it last first. */
+function taskClients(b: PersonBridge, taskId: string, targetId: string): ClientEntry[] {
+  return [...b.clients.values()].filter((c) => c.taskId === taskId && c.ws.readyState === WebSocket.OPEN && c.tops.has(targetId) && mayUse(b, c, targetId)).reverse();
+}
+
+export type BridgeTab = { targetId: string; url: string; title: string; at: number };
+
+/** The task's tabs in `person`'s own Chrome that Taskdesk may fill: the ones a live browser_mac client of this task has
+ *  a session on, newest use first. Pure, tested. */
+export function rankBridgeTabs(tabs: { targetId?: string; url: string; title: string }[], mine: Map<string, number>, hint?: string): BridgeTab[] {
+  const h = hint?.trim().toLowerCase();
+  return tabs
+    .filter((t) => !!t.targetId && mine.has(t.targetId) && (!h || t.url.toLowerCase().includes(h)))
+    .map((t) => ({ targetId: t.targetId!, url: t.url, title: t.title, at: mine.get(t.targetId!) ?? 0 }))
+    .sort((x, y) => y.at - x.at);
+}
+
+/** The task's tab in `person`'s own Chrome for a login fill: the one its agent used last, or the newest whose address
+ *  contains `hint`. Null when the extension is not connected or the task has no such tab. */
+export async function bridgeTaskTab(person: string | null | undefined, taskId: string, hint?: string): Promise<BridgeTab | null> {
+  const b = bridges.get(keyOf(person));
+  if (!b?.ext || b.ext.readyState !== WebSocket.OPEN) return null;
+  const mine = new Map<string, number>();
+  for (const c of b.clients.values()) {
+    if (c.taskId !== taskId || c.ws.readyState !== WebSocket.OPEN) continue;
+    for (const t of c.tops.keys()) if (mayUse(b, c, t)) mine.set(t, Math.max(mine.get(t) ?? 0, b.used.get(taskId)?.get(t) ?? 0));
+  }
+  if (!mine.size) return null;
+  return rankBridgeTabs(await extTabs(b), mine, hint)[0] ?? null;
+}
+
+/** A CDP caller that runs as client `c` in its session on `targetId` (loginfill.ts fillTab): attaching answers with
+ *  that session, detaching keeps it (it is the agent's), Target.getTargets finds nothing (the extension shows no frame
+ *  targets), and only FILL_METHODS go to the extension. */
+function callerAs(b: PersonBridge, c: ClientEntry, targetId: string): { cdp: CdpCaller; done: () => void } {
+  const tag = `${INTERNAL_ID}${crypto.randomBytes(8).toString('hex')}-`;
+  const mine = new Set<string>();
+  let cdp: CdpCaller;
+  const answer = (id: unknown, body: Record<string, unknown>) => queueMicrotask(() => cdp.receive(JSON.stringify({ id, ...body })));
+  cdp = new CdpCaller((text) => {
+    const m = JSON.parse(text) as { id: number; method: string; params?: Record<string, unknown>; sessionId?: string };
+    const sid = c.tops.get(targetId);
+    if (m.method === 'Target.attachToTarget') return sid && m.params?.targetId === targetId ? answer(m.id, { result: { sessionId: sid } }) : answer(m.id, { error: { code: -32000, message: 'The tab is gone.' } });
+    if (m.method === 'Target.detachFromTarget') return answer(m.id, { result: {} });
+    if (m.method === 'Target.getTargets') return answer(m.id, { result: { targetInfos: [] } });
+    if (!FILL_METHODS.has(m.method) || !sid || m.sessionId !== sid) return answer(m.id, { error: { code: -32000, message: `${m.method} is not allowed here.` } });
+    const ext = b.ext;
+    if (!ext || ext.readyState !== WebSocket.OPEN) return answer(m.id, { error: { code: -32000, message: NOT_CONNECTED } });
+    const id = `${tag}${m.id}`;
+    mine.add(id);
+    b.internal.set(id, (f) => {
+      b.internal.delete(id);
+      mine.delete(id);
+      cdp.receive(JSON.stringify({ id: m.id, ...(f.error ? { error: f.error } : { result: f.result ?? {} }) }));
+    });
+    ext.send(JSON.stringify({ id, method: m.method, params: m.params ?? {}, sessionId: sid, cid: c.cid, label: c.label }));
+  });
+  return {
+    cdp,
+    done: () => {
+      for (const id of mine) b.internal.delete(id);
+      cdp.failAll('done');
+    },
+  };
+}
+
+/** Values filled for 30 min (password) and 10 min (one-time code, and no request bodies), as the server browser. */
+const FILL_REDACT_MS = 30 * 60_000;
+const OTP_REDACT_MS = 10 * 60_000;
+
+/** Types a login into the task's tab `targetId` of `person`'s own Chrome (loginfill.ts: the page checks its own address
+ *  again). The values are scrubbed from every frame to this person's agent clients before the first one is typed. */
+export async function bridgeFill(person: string | null | undefined, taskId: string, targetId: string, req: FillRequest): Promise<FillResult> {
+  const b = bridges.get(keyOf(person));
+  if (!b?.ext || b.ext.readyState !== WebSocket.OPEN) throw new Error(NOT_CONNECTED);
+  const c = taskClients(b, taskId, targetId)[0];
+  if (!c) throw new Error('This tab is no longer open in your browser_mac connection. Use the tab there again (e.g. take a snapshot), then call again.');
+  const claim = b.claims.acquire(targetId, c.cid, c.label, { targetId });
+  if (!claim.ok) throw new Error(claim.message);
+  b.redactor.redact([req.password], FILL_REDACT_MS);
+  b.redactor.redactShort([req.otp], OTP_REDACT_MS);
+  touchTab(b, c, targetId);
+  const { cdp, done } = callerAs(b, c, targetId);
+  try {
+    return await fillTab(cdp, targetId, req);
+  } finally {
+    done();
+  }
+}
+
+/** Tests: the scrub of `person`'s bridge. */
+export function _bridgeRedactor(person: string | null | undefined): Redactor {
+  return bridgeOf(person).redactor;
 }
 
 /** Tests: every claim of `person`'s bridge has run out (as after CLAIM_IDLE_MS without use). */
@@ -801,11 +977,13 @@ export function chromeBridgeOnline(person: string | null | undefined): { online:
 export function chromeBridgeStatus(person: string | null | undefined): BridgeStatus {
   const b = bridges.get(keyOf(person));
   const connected = !!b?.ext && b.ext.readyState === WebSocket.OPEN;
-  const claims = connected
+  const raw = connected
     ? b!.extClaims.length
       ? b!.extClaims
       : b!.claims.list().map((c) => ({ targetId: c.targetId ?? c.tabKey, title: c.title, url: c.url, cid: c.cid, label: c.label, since: c.since }))
     : [];
+  // A title or address could carry a filled value (an agent can set them): scrubbed like everything else.
+  const claims = raw.map((c) => ({ ...c, ...(c.title != null ? { title: b!.redactor.scrubValue(c.title) } : {}), ...(c.url != null ? { url: b!.redactor.scrubValue(c.url) } : {}) }));
   return {
     connected,
     version: connected ? b!.version || 'Chrome' : '',

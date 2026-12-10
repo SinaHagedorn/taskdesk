@@ -155,17 +155,27 @@ export function parseMacProgress(text: string | null, since = 0): UpdateFeed | n
   return f;
 }
 
-/** A server's update state (GET /api/server-update) since the admin asked at `askedAt`, as a feed. */
-export function serverFeed(
-  s: { state?: string; message?: string; pending?: boolean; checkedAt?: number; updatedAt?: number; working?: number; waitUntil?: number } | null,
-  askedAt: number,
-  unreachable = false,
-): UpdateFeed {
+type ServerFacts = { state?: string; message?: string; pending?: boolean; running?: string; checkedAt?: number; updatedAt?: number; working?: number; waitUntil?: number };
+/** The server's own state when the admin asked (the answer of POST /api/server-update): its times are the server's clock. */
+export type ServerBefore = Pick<ServerFacts, 'running' | 'checkedAt' | 'updatedAt'>;
+/** Undefined when the answer has none of them (an older server): then the ask's own time applies (`serverFeed`). */
+export const serverBefore = (s: ServerFacts | null | undefined): ServerBefore | undefined =>
+  s && (s.running || s.checkedAt || s.updatedAt) ? { running: s.running, checkedAt: s.checkedAt, updatedAt: s.updatedAt } : undefined;
+
+/**
+ * A server's update state (GET /api/server-update) since the admin asked at `askedAt`, as a feed. With `before` (the
+ * server's state when the admin asked), a result counts as new when the server's own times moved past it or another
+ * commit runs: never this device's clock against the server's, which can be seconds apart (an update that had
+ * installed then stayed at "Starting" until the panel gave up).
+ */
+export function serverFeed(s: ServerFacts | null, askedAt: number, unreachable = false, before?: ServerBefore): UpdateFeed {
   const base = { where: 'server' as const, at: Date.now() };
   // The service restarts during an install: the app cannot reach it for a moment.
   if (unreachable) return { ...base, phase: 'restarting' };
   if (!s || s.pending) return { ...base, phase: 'starting' };
-  const fresh = (t?: number) => !!t && t >= askedAt - 2000;
+  const fresh = (t: number | undefined, was: number | undefined) => !!t && (before ? t > (was ?? 0) : t >= askedAt - 2000);
+  // Another commit runs than when the admin asked: it installed (the status file names the deployed commit).
+  if (before?.running && s.running && s.running !== before.running && (s.state === 'updated' || s.state === 'current')) return { ...base, phase: 'ready', message: s.message };
   if (s.state === 'waiting') {
     // "2 tasks working · by 14:32 at the latest"
     const parts: string[] = [];
@@ -174,8 +184,8 @@ export function serverFeed(
     return { ...base, phase: 'waiting', message: parts.length ? parts.join(' · ') : s.message };
   }
   if (s.state === 'updating') return { ...base, phase: 'installing', message: s.message };
-  if (s.state === 'failed' && fresh(s.checkedAt)) return { ...base, phase: 'failed', message: s.message };
-  if (s.state === 'updated' && fresh(s.updatedAt)) return { ...base, phase: 'ready', message: s.message };
-  if ((s.state === 'current' || s.state === 'updated') && fresh(s.checkedAt)) return { ...base, phase: 'latest' };
+  if (s.state === 'failed' && fresh(s.checkedAt, before?.checkedAt)) return { ...base, phase: 'failed', message: s.message };
+  if (s.state === 'updated' && fresh(s.updatedAt, before?.updatedAt)) return { ...base, phase: 'ready', message: s.message };
+  if ((s.state === 'current' || s.state === 'updated') && fresh(s.checkedAt, before?.checkedAt)) return { ...base, phase: 'latest' };
   return { ...base, phase: 'starting' };
 }

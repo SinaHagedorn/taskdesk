@@ -14,5 +14,5 @@ export const here = () => (server ? 'this server' : 'this computer');
 export const theHub = () => (server ? 'the server' : 'the computer');
 /** "This Mac" / the server's name */
 export const hubLabel = () => hub;
-/** Where links open: Chrome next to the Mac app, the server browser on a server (links.ts). */
-export const linkTarget = () => (server ? 'the server browser' : 'Chrome');
+/** Where links open: the person's default browser on a computer, the server browser on a server (links.ts). */
+export const linkTarget = () => (server ? 'the server browser' : 'your browser');

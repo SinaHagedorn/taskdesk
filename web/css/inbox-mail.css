@@ -1,0 +1,55 @@
+/* Mail like Superhuman (web/MailBody.tsx, docs/inbox.md "Reading"): "Jakob to Reiner, Stefanie & Me", reply / reply all /
+   forward on hover, the body as the sender made it, its tail (signature, quotes, footer) behind "···". */
+.ib-body a { color: var(--info); text-decoration: none; }
+.ib-body a:hover { text-decoration: underline; }
+.ib-body-rest { color: var(--ink-muted); margin-top: 6px; }
+.ib-mail .ib-msg-main { min-width: 0; }
+.ib-mh { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; min-height: 28px; }
+.ib-mh-who { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; overflow: hidden; }
+.ib-mh-who b { font-weight: 600; white-space: nowrap; flex: none; }
+.ib-mh-to { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ib-mh-who:hover .ib-mh-to { color: var(--ink-muted); }
+.ib-macts { display: flex; gap: 2px; opacity: 0; transition: opacity 0.12s; flex: none; color: var(--ink-faint); }
+.ib-mail:hover .ib-macts, .ib-macts:focus-within { opacity: 1; }
+@media (hover: none) { .ib-macts { opacity: 1; } }
+.ib-mh .ib-at { flex: none; margin-left: 6px; }
+.ib-mdetails { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: -4px 0 12px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-hover); font-size: var(--fs-xs); color: var(--ink-muted); }
+.ib-mdetails dt { color: var(--ink-faint); }
+.ib-mdetails dd { margin: 0; overflow-wrap: anywhere; color: var(--ink); }
+.ib-html iframe { display: block; width: 100%; border: 0; background: transparent; color-scheme: normal; }
+.ib-html.styled iframe { border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); }
+.ib-trim { display: inline-flex; align-items: center; justify-content: center; height: 16px; min-width: 26px; margin-top: 6px; padding: 0 6px; border: 0; border-radius: var(--radius-2xs); background: var(--surface-hover); color: var(--ink-faint); font: inherit; font-size: var(--fs-sm); line-height: 1; letter-spacing: 1px; cursor: pointer; }
+.ib-trim:hover, .ib-trim.open { background: var(--surface-strong); color: var(--ink); }
+.ib-compose { display: flex; flex-direction: column; gap: 2px; margin: -2px 0 6px; }
+.ib-compose-modes { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; margin-bottom: 4px; }
+.ib-mode { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink-muted); cursor: pointer; }
+.ib-mode:hover { background: var(--surface-hover); color: var(--ink); }
+.ib-mode.on { background: var(--surface-strong); color: var(--ink); font-weight: 550; }
+.ib-mode svg { width: 14px; height: 14px; }
+.ib-compose-of { font-size: var(--fs-xs); margin-left: 6px; }
+.ib-rcpt-row { display: flex; align-items: center; gap: 8px; min-height: 30px; border-bottom: 1px solid var(--line-soft, var(--line)); font-size: var(--fs-sm); }
+.ib-rcpt-row > span { width: 26px; flex: none; color: var(--ink-faint); }
+.ib-rcpt-row input { flex: 1; min-width: 0; height: 28px; border: 0; background: none; font: inherit; color: var(--ink); outline: none; }
+.ib-fwd-of { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); margin-top: 6px; }
+.ib-fwd-of svg { width: 13px; height: 13px; }
+/* Forward: the original attachments go along; × leaves one out. */
+.ib-fwd-files { margin-top: 8px; }
+.ib-fwd-files .ib-file.out { opacity: 0.5; text-decoration: line-through; }
+.ib-file-x { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: -4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-muted); cursor: pointer; }
+.ib-file-x:hover { background: var(--surface-hover); color: var(--ink); }
+.ib-file-x svg { width: 11px; height: 11px; }
+/* Star, labels (L) and their chips under the subject. */
+.ib-star.on svg { fill: var(--warn); color: var(--warn); }
+.ib-labels-anchor { position: relative; display: inline-flex; }
+.ib-labels-wrap .ib-labels { right: 0; width: 260px; max-height: 360px; }
+.ib-labels-q { height: 30px; margin: 2px 2px 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-xs); background: var(--bg); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
+.ib-labels-list { display: flex; flex-direction: column; overflow-y: auto; }
+.ib-labels-list button.at { background: var(--surface-hover); }
+.ib-labels-note { padding: 6px 8px; font-size: var(--fs-xs); }
+.ib-label-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ib-label-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-muted); }
+.ib-label-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ib-label-chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-card); font-size: var(--fs-xs); color: var(--ink-muted); }
+/* The thread's top bar holds more actions now (star, labels, trash): keys and words give way earlier. */
+@container (max-width: 640px) { .ib-thread-head .btn kbd { display: none; } .ib-thread-head { gap: 4px; } }
+@container (max-width: 520px) { .ib-thread-head .btn .ib-btn-label { display: none; } }

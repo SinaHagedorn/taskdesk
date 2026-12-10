@@ -7,6 +7,7 @@
 // vX.Y.Z tag, on beta the newest vX.Y.Z-beta.N or vX.Y.Z tag. GitHub's public API, at most twice an hour, without any name or host in the request.
 // `TASKDESK_VERSION_CHECK=off` turns it off. GET /api/version and GET /api/server-update carry the result.
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STAR_REPO } from './githubstar.ts';
@@ -26,7 +27,11 @@ export type Behind = {
   stale: boolean;
   checkedAt: number;
 };
-export type VersionInfo = { commit?: string; at?: number; behind?: Behind };
+/**
+ * `version`: the Taskdesk version this code is (package.json, X.Y.Z), the same name the desktop app, the iPhone and
+ * Android show (docs/RELEASING.md, "Version names"); `commit` is the server's build, shown next to it.
+ */
+export type VersionInfo = { version?: string; commit?: string; at?: number; behind?: Behind };
 
 const DAY = 86_400_000;
 
@@ -81,6 +86,19 @@ function git(...args: string[]): string | null {
   } catch {
     return null;
   }
+}
+
+let pkgCache: string | null | undefined;
+/** package.json's version of the running checkout (read once: a new version restarts the service). */
+export function pkgVersion(): string | null {
+  if (pkgCache !== undefined) return pkgCache;
+  try {
+    const v = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+    pkgCache = typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v) ? v : null;
+  } catch {
+    pkgCache = null;
+  }
+  return pkgCache;
 }
 
 let runningCache: Running | null | undefined;
@@ -149,8 +167,9 @@ let inFlight: Promise<void> | null = null;
  */
 export function versionInfo(channel?: Channel): VersionInfo {
   const run = running();
-  if (!run) return {};
-  const out: VersionInfo = { commit: run.commit.slice(0, 12), at: run.at };
+  const version = pkgVersion();
+  if (!run) return version ? { version } : {};
+  const out: VersionInfo = { ...(version ? { version } : {}), commit: run.commit.slice(0, 12), at: run.at };
   if (process.env.TASKDESK_VERSION_CHECK === 'off') return out;
   const key = `${run.commit}:${channel ?? ''}`;
   if (last?.key === key && last.behind) out.behind = last.behind;

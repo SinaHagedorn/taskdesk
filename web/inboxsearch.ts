@@ -1,0 +1,202 @@
+// The Inbox's search (docs/inbox.md "Search"), like Superhuman's: `/` in the list, every conversation the Inbox knows
+// (Inbox, Archive, Later), filtered while the person types. Pure, shared by the page (web/InboxPage.tsx) and the service
+// (server/routes/inbox.ts: the same match over whole threads, and the query the channels' own search gets).
+//
+// The query: plain words and "quoted phrases" (all must match, any order, upper/lower case and accents do not count),
+// -word (must not match), from:, to:, cc: (as to:), subject:, is:unread, is:read, is:starred, has:attachment,
+// in:inbox, in:done (in:archive), in:later (in:snoozed), in:anywhere. A value may be quoted: from:"Jane Weber".
+// Gmail's other operators (after:, label:, …) are left to Gmail's own search of the whole mailbox.
+import type { InboxMessage, InboxThread } from "./inbox-rules.ts";
+
+export type InboxSearch = {
+  /** Plain words and phrases, normalized (norm). */
+  terms: string[];
+  /** -word: none may match. */
+  not: string[];
+  from: string[];
+  to: string[];
+  subject: string[];
+  unread?: boolean;
+  starred?: boolean;
+  attachment?: boolean;
+  in?: "inbox" | "done" | "snoozed";
+  /** The tokens as typed (the channels' own search gets them). */
+  tokens: Token[];
+};
+
+type Token = { raw: string; neg: boolean; key: string | null; value: string };
+
+/** Lower case, no accents (é → e, ü → u), ß → ss. */
+export const norm = (s: string) =>
+  s
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/ß/g, "ss");
+
+const TOKEN = /(-?)(?:([a-z_]+):)?(?:"([^"]*)"?|(\S+))/gi;
+/** Operators: the Inbox's own and Gmail's. "re:" or "Note:" is a plain word. */
+const OPERATORS = new Set(["from", "to", "cc", "bcc", "subject", "is", "has", "in", "label", "after", "before", "older", "newer", "older_than", "newer_than", "category", "filename", "larger", "smaller", "size", "list", "deliveredto", "rfc822msgid", "around"]);
+
+function tokens(q: string): Token[] {
+  const out: Token[] = [];
+  for (const m of q.matchAll(TOKEN)) {
+    const key = m[2] ? m[2].toLowerCase() : null;
+    const value = m[3] ?? m[4] ?? "";
+    if (key && !OPERATORS.has(key)) {
+      out.push({ raw: m[0], neg: m[1] === "-", key: null, value: m[0].slice(m[1].length).replace(/"/g, "") });
+      continue;
+    }
+    if (!value.trim()) continue;
+    out.push({ raw: m[0], neg: m[1] === "-", key, value });
+  }
+  return out;
+}
+
+/** Reads what the person typed. Pure. */
+export function parseSearch(q: string): InboxSearch {
+  const s: InboxSearch = { terms: [], not: [], from: [], to: [], subject: [], tokens: tokens(q) };
+  for (const t of s.tokens) {
+    const v = norm(t.value.trim());
+    if (!t.key) {
+      if (!/[\p{L}\p{N}]/u.test(v)) continue;
+      (t.neg ? s.not : s.terms).push(v);
+      continue;
+    }
+    if (!v) continue;
+    if (t.key === "from") s.from.push(v);
+    else if (t.key === "to" || t.key === "cc") s.to.push(v);
+    else if (t.key === "subject") s.subject.push(v);
+    else if (t.key === "is" && (v === "unread" || v === "read")) s.unread = (v === "unread") !== t.neg;
+    else if (t.key === "is" && v === "starred") s.starred = !t.neg;
+    else if (t.key === "has" && (v === "attachment" || v === "attachments")) s.attachment = !t.neg;
+    else if (t.key === "in" && v === "inbox") s.in = t.neg ? "done" : "inbox";
+    else if (t.key === "in" && (v === "done" || v === "archive" || v === "archived")) s.in = t.neg ? "inbox" : "done";
+    else if (t.key === "in" && (v === "later" || v === "snoozed")) s.in = "snoozed";
+    // Anything else (after:, label:, in:anywhere, …) only Gmail's own search reads.
+  }
+  return s;
+}
+
+/** Whether the query asks for anything the Inbox can check itself. */
+export const searchesLocally = (s: InboxSearch) =>
+  !!(s.terms.length || s.not.length || s.from.length || s.to.length || s.subject.length || s.unread !== undefined || s.starred !== undefined || s.attachment !== undefined || s.in);
+
+const has = (hay: string, v: string) => norm(hay).includes(v);
+const textOf = (m: InboxMessage) => [m.from, m.text, m.to ?? "", ...(m.files ?? [])].join("\n");
+
+/** Whether one conversation matches. `t.starred` counts where the caller knows it (the Inbox does not keep it). Pure. */
+export function matchThread(t: InboxThread & { starred?: boolean }, s: InboxSearch, now: number): boolean {
+  if (!searchesLocally(s)) return false;
+  const snoozed = !!t.snoozeUntil && t.snoozeUntil > now;
+  if (s.in === "snoozed" && !snoozed) return false;
+  if (s.in === "done" && (t.state !== "done" || snoozed)) return false;
+  if (s.in === "inbox" && (t.state === "done" || snoozed)) return false;
+  if (s.unread !== undefined && !!t.unread !== s.unread) return false;
+  if (s.starred !== undefined && !!t.starred !== s.starred) return false;
+  if (s.attachment !== undefined && t.messages.some((m) => m.files?.length) !== s.attachment) return false;
+  const subject = t.subject ?? "";
+  if (!s.subject.every((v) => has(subject, v))) return false;
+  if (s.from.length) {
+    const senders = [...t.people, ...t.messages.filter((m) => !m.fromMe).map((m) => m.from)].join("\n");
+    const mine = t.messages.some((m) => m.fromMe);
+    if (!s.from.every((v) => (v === "me" ? mine : has(senders, v)))) return false;
+  }
+  if (s.to.length) {
+    const to = t.messages.map((m) => m.to ?? "").join("\n");
+    const toMe = t.messages.some((m) => !m.fromMe);
+    if (!s.to.every((v) => (v === "me" ? toMe : has(to, v)))) return false;
+  }
+  if (s.terms.length || s.not.length) {
+    const hay = norm([subject, t.people.join("\n"), t.summary ?? "", ...t.messages.map(textOf)].join("\n"));
+    if (!s.terms.every((v) => hay.includes(v))) return false;
+    if (s.not.some((v) => hay.includes(v))) return false;
+  }
+  return true;
+}
+
+/** The conversations that match, newest first. Pure. */
+export function searchThreads<T extends InboxThread>(threads: T[], q: string | InboxSearch, now: number): T[] {
+  const s = typeof q === "string" ? parseSearch(q) : q;
+  if (!searchesLocally(s)) return [];
+  return threads.filter((t) => matchThread(t, s, now)).sort((a, b) => (b.lastAt ?? b.updatedAt) - (a.lastAt ?? a.updatedAt));
+}
+
+/** The words a row marks: every plain word and phrase, and the values of from:, to: and subject:. */
+export const marksOf = (s: InboxSearch) => [...new Set([...s.terms, ...s.from, ...s.to, ...s.subject].filter((v) => v && v !== "me"))];
+
+/** `text` in parts, the found words marked (`hit`), matched without case and accents. Pure. */
+export function highlight(text: string, words: string[]): { text: string; hit: boolean }[] {
+  if (!text || !words.length) return [{ text, hit: false }];
+  // The normalized text and, for each of its characters, where it came from in `text`.
+  let flat = "";
+  const from: number[] = [];
+  for (let i = 0; i < text.length; ) {
+    const cp = text.codePointAt(i)!;
+    const ch = String.fromCodePoint(cp);
+    for (const c of norm(ch)) {
+      flat += c;
+      from.push(i);
+    }
+    i += ch.length;
+  }
+  from.push(text.length);
+  const hit = new Array<boolean>(text.length).fill(false);
+  for (const w of words) {
+    for (let at = flat.indexOf(w); at >= 0; at = flat.indexOf(w, at + w.length)) {
+      const a = from[at];
+      const b = from[at + w.length];
+      for (let i = a; i < b; i++) hit[i] = true;
+    }
+  }
+  const out: { text: string; hit: boolean }[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const last = out.at(-1);
+    if (last && last.hit === hit[i]) last.text += text[i];
+    else out.push({ text: text[i], hit: hit[i] });
+  }
+  return out;
+}
+
+/** The row's gray line for a search: the newest message that has a searched word, cut around it ("…around the word"),
+ *  or null when none has one (the row shows its usual line). Pure. */
+export function snippetOf(t: Pick<InboxThread, "messages">, words: string[], width = 160): string | null {
+  if (!words.length) return null;
+  for (const m of [...t.messages].reverse()) {
+    const text = m.text.replace(/\s+/g, " ").trim();
+    const flat = norm(text);
+    const at = Math.min(...words.map((w) => flat.indexOf(w)).filter((i) => i >= 0));
+    if (!Number.isFinite(at)) continue;
+    // Accents can make the normalized text a little longer; the cut only needs to be near the word.
+    const start = at > 40 ? text.lastIndexOf(" ", at - 30) + 1 || at - 30 : 0;
+    return (start > 0 ? "…" : "") + text.slice(start, start + width);
+  }
+  return null;
+}
+
+/** The query Gmail's own search gets: as typed (Gmail knows from:, to:, subject:, is:, has:, quotes, -word, after:, …),
+ *  with the Inbox's own words in its terms: in:done → -in:inbox; in:later has no Gmail meaning (its snooze archives).
+ *  Pure. */
+export function gmailQuery(q: string): string {
+  return tokens(q)
+    .map((t) => {
+      if (t.key !== "in") return t.raw;
+      const v = norm(t.value);
+      if (v === "done" || v === "archive" || v === "archived") return t.neg ? "in:inbox" : "-in:inbox";
+      if (v === "later" || v === "snoozed") return "";
+      return t.raw;
+    })
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+}
+
+/** The query Slack's search gets: the plain words, phrases and -words only (Slack's from: wants a member id, and the
+ *  Inbox's other operators mean nothing there). Empty: Slack is not asked. Pure. */
+export function slackQuery(q: string): string {
+  return tokens(q)
+    .filter((t) => !t.key && t.value.trim())
+    .map((t) => (t.raw.includes('"') ? `${t.neg ? "-" : ""}"${t.value.replace(/"/g, "")}"` : t.raw))
+    .join(" ")
+    .trim();
+}

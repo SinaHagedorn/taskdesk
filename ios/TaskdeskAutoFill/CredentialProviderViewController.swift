@@ -106,9 +106,9 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
 
     @MainActor private func register(vault slug: String, rpId: String, user: String, userHandle: Data, clientDataHash: Data) async -> String? {
-        guard let page = PwShared.page(), let v = page.vaults.first(where: { $0.slug == slug }) else { return "This vault is not on this phone yet. Open Taskdesk once." }
+        guard let page = PwShared.page(), let v = page.vaults.first(where: { $0.slug == slug }) else { return tr("This vault is not on this phone yet. Open Taskdesk once.") }
         let ctx = LAContext()
-        do { try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Save a passkey for \(rpId) to \(v.name)") } catch { return nil }
+        do { try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("Save a passkey for {site} to {vault}", ["site": rpId, "vault": v.name])) } catch { return nil }
         do {
             let pk = PwPasskey.make(rpId: rpId, userName: user, userHandle: userHandle)
             let reg = try PwWebAuthn.register(pk)
@@ -145,9 +145,9 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     /// Face ID, then the sealed save: a login already in that vault for the site and username gets the new password.
     @available(iOS 26.2, *)
     @MainActor private func save(vault slug: String, site: String, title: String, user: String, password: String) async -> String? {
-        guard let page = PwShared.page(), let v = page.vaults.first(where: { $0.slug == slug }) else { return "This vault is not on this phone yet. Open Taskdesk once." }
+        guard let page = PwShared.page(), let v = page.vaults.first(where: { $0.slug == slug }) else { return tr("This vault is not on this phone yet. Open Taskdesk once.") }
         let ctx = LAContext()
-        do { try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Save \(title.isEmpty ? user : title) to \(v.name)") } catch { return nil }
+        do { try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: tr("Save {name} to {vault}", ["name": title.isEmpty ? user : title, "vault": v.name])) } catch { return nil }
         do {
             var existing: PwItem?
             if v.keep != nil, let blob = PwShared.keyBlob(), let token = try? PwCrypto.openKeep(v, person: page.person, blob: blob, context: ctx),
@@ -208,14 +208,14 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         guard !model.busy else { return }
         guard let page = PwShared.page(), let blob = PwShared.keyBlob(),
               let v = page.vaults.first(where: { $0.slug == slug }), let it = v.items.first(where: { $0.id == id }) else {
-            model.error = "This login is not on this phone yet. Open Taskdesk › Settings › Protected › Passwords once."
+            model.error = tr("This login is not on this phone yet. Open Taskdesk › Settings › Protected › Passwords once.")
             return
         }
         model.busy = true
         defer { model.busy = false }
         let ctx = LAContext()
         do {
-            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: it.kind == "passkey" ? "Sign in to \(it.hosts.first ?? it.title)" : "Fill \(it.title)")
+            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: it.kind == "passkey" ? tr("Sign in to {site}", ["site": it.hosts.first ?? it.title]) : tr("Fill {name}", ["name": it.title]))
         } catch let e as LAError where [.userCancel, .systemCancel, .appCancel].contains(e.code) {
             return // the list stays; pick again or Cancel
         } catch {
@@ -227,7 +227,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             let key = try PwCrypto.key(fromToken: token, person: page.person, vault: v)
             let open = { (f: String) throws -> String? in try it.fields[f].map { try PwCrypto.open($0, key: key, person: page.person, vault: v.slug, item: it.id, field: f) } }
             if it.kind == "passkey" {
-                guard let ask = passkeyAsk, let raw = try open("passkey") else { model.error = "This site did not ask for a passkey."; return }
+                guard let ask = passkeyAsk, let raw = try open("passkey") else { model.error = tr("This site did not ask for a passkey."); return }
                 let pk = try PwPasskey.parse(raw)
                 let a = try PwWebAuthn.assert(pk, rpId: ask.rpId, clientDataHash: ask.clientDataHash, allowed: ask.allowed)
                 extensionContext.completeAssertionRequest(using: ASPasskeyAssertionCredential(userHandle: pk.userHandleData, relyingParty: pk.rpId, signature: a.signature, clientDataHash: ask.clientDataHash, authenticatorData: a.authenticatorData, credentialID: pk.credentialIdData), completionHandler: nil)
@@ -235,18 +235,18 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             }
             switch mode {
             case .password, .passkey:
-                guard let password = try open("password") else { model.error = "“\(it.title)” has no password."; return }
+                guard let password = try open("password") else { model.error = tr("“{name}” has no password.", ["name": it.title]); return }
                 extensionContext.completeRequest(withSelectedCredential: ASPasswordCredential(user: try open("username") ?? "", password: password), completionHandler: nil)
             case .code:
-                guard let otp = try open("otp") else { model.error = "“\(it.title)” has no one-time code."; return }
+                guard let otp = try open("otp") else { model.error = tr("“{name}” has no one-time code.", ["name": it.title]); return }
                 let code = try PwTotp.code(otp)
                 if #available(iOS 18.0, *) { extensionContext.completeOneTimeCodeRequest(using: ASOneTimeCodeCredential(code: code), completionHandler: nil) }
             case .text:
                 var choices: [FillModel.Choice] = []
-                if let u = try open("username"), !u.isEmpty { choices.append(.init(label: "Username", text: u, shown: u)) }
-                if let p = try open("password"), !p.isEmpty { choices.append(.init(label: "Password", text: p, shown: String(repeating: "•", count: min(p.count, 12)))) }
-                if let o = try open("otp"), let c = try? PwTotp.code(o) { choices.append(.init(label: "One-time code", text: c, shown: c)) }
-                if choices.isEmpty { model.error = "“\(it.title)” has nothing to insert." } else { model.error = nil; model.choices = (it.title, choices) }
+                if let u = try open("username"), !u.isEmpty { choices.append(.init(label: tr("Username"), text: u, shown: u)) }
+                if let p = try open("password"), !p.isEmpty { choices.append(.init(label: tr("Password"), text: p, shown: String(repeating: "•", count: min(p.count, 12)))) }
+                if let o = try open("otp"), let c = try? PwTotp.code(o) { choices.append(.init(label: tr("One-time code"), text: c, shown: c)) }
+                if choices.isEmpty { model.error = tr("“{name}” has nothing to insert.", ["name": it.title]) } else { model.error = nil; model.choices = (it.title, choices) }
             case .configure:
                 break
             }
@@ -299,10 +299,10 @@ struct PickView: View {
             Group {
                 if let c = model.choices { choose(c.title, c.list) } else { list }
             }
-            .navigationTitle(mode == .code ? "Verification code" : "Taskdesk")
+            .navigationTitle(mode == .code ? tr("Verification code") : "Taskdesk")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(mode == .configure ? "Done" : "Cancel", action: cancel) }
+                ToolbarItem(placement: .cancellationAction) { Button(mode == .configure ? tr("Done") : tr("Cancel"), action: cancel) }
                 if model.busy { ToolbarItem(placement: .confirmationAction) { ProgressView() } }
             }
         }
@@ -312,21 +312,21 @@ struct PickView: View {
         List {
             if let e = model.error { Section { Label(e, systemImage: "exclamationmark.triangle").foregroundStyle(.red) } }
             if mode == .configure {
-                Section { Text("Taskdesk fills your passwords and verification codes. Open Taskdesk › Settings › Protected › Passwords once with Face ID so iOS knows your logins.") }
+                Section { Text(tr("Taskdesk fills your passwords and verification codes. Open Taskdesk › Settings › Protected › Passwords once with Face ID so iOS knows your logins.")) }
             } else if page == nil {
-                Section { Text("Open Taskdesk › Settings › Protected › Passwords once, then try again.").foregroundStyle(.secondary) }
+                Section { Text(tr("Open Taskdesk › Settings › Protected › Passwords once, then try again.")).foregroundStyle(.secondary) }
             } else if rows.isEmpty {
-                Section { Text(mode == .code ? "No login in your vaults has a one-time code yet. Add one in Taskdesk › Settings › Protected › Passwords." : "No logins on this phone yet. Open Taskdesk › Settings › Protected › Passwords once.").foregroundStyle(.secondary) }
+                Section { Text(mode == .code ? tr("No login in your vaults has a one-time code yet. Add one in Taskdesk › Settings › Protected › Passwords.") : tr("No logins on this phone yet. Open Taskdesk › Settings › Protected › Passwords once.")).foregroundStyle(.secondary) }
             } else {
                 let fit = rows.filter { r in sites.contains { PwShared.fits(r.item.hosts, $0) } }
                 if !fit.isEmpty, query.isEmpty {
-                    Section("For this site") { ForEach(fit.sorted(by: inOrder)) { row($0) } }
+                    Section(tr("For this site")) { ForEach(fit.sorted(by: inOrder)) { row($0) } }
                 }
                 let all = rows.filter { query.isEmpty || $0.item.title.localizedCaseInsensitiveContains(query) || ($0.user?.localizedCaseInsensitiveContains(query) ?? false) || $0.item.hosts.contains { $0.localizedCaseInsensitiveContains(query) } }
                 Section {
                     ForEach(all.sorted(by: inOrder)) { row($0) }
-                } header: { Text(query.isEmpty ? "All logins" : "Found") } footer: {
-                    if rows.contains(where: { $0.user == nil }) { Text("Open Taskdesk › Settings › Protected › Passwords once with Face ID to show every username here.") }
+                } header: { Text(query.isEmpty ? tr("All logins") : tr("Found")) } footer: {
+                    if rows.contains(where: { $0.user == nil }) { Text(tr("Open Taskdesk › Settings › Protected › Passwords once with Face ID to show every username here.")) }
                 }
             }
         }
@@ -342,7 +342,7 @@ struct PickView: View {
                     }
                 }
             }
-            Section { Button("Back to the list") { model.choices = nil } }
+            Section { Button(tr("Back to the list")) { model.choices = nil } }
         }
     }
 
@@ -367,7 +367,7 @@ struct PickView: View {
     private func place(_ r: Row) -> String {
         let host = r.item.hosts.first ?? ""
         let site = host.isEmpty || host.caseInsensitiveCompare(r.item.title) == .orderedSame ? r.vault.name : "\(host) · \(r.vault.name)"
-        return r.item.kind == "passkey" ? "Passkey · \(site)" : site
+        return r.item.kind == "passkey" ? "Passkey · \(site)" : site // i18n-ignore
     }
 }
 
@@ -401,34 +401,34 @@ struct SaveView: View {
             Form {
                 if let page, !page.vaults.isEmpty {
                     Section {
-                        LabeledContent("Website", value: PwShared.hostOf(site))
-                        TextField("Title", text: $title)
-                        TextField("Username", text: $user).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        LabeledContent(tr("Website"), value: PwShared.hostOf(site))
+                        TextField(tr("Title"), text: $title)
+                        TextField(tr("Username"), text: $user).textInputAutocapitalization(.never).autocorrectionDisabled()
                         HStack {
-                            Text("Password")
+                            Text(tr("Password"))
                             Spacer()
                             Text(show ? password : String(repeating: "•", count: min(password.count, 12))).foregroundStyle(.secondary).font(.body.monospaced())
-                            Button(show ? "Hide" : "Show") { show.toggle() }.buttonStyle(.borderless)
+                            Button(show ? tr("Hide") : tr("Show")) { show.toggle() }.buttonStyle(.borderless)
                         }
                     }
                     Section {
-                        Picker("Vault", selection: $vault) { ForEach(page.vaults) { Text($0.name).tag($0.slug) } }
+                        Picker(tr("Vault"), selection: $vault) { ForEach(page.vaults) { Text($0.name).tag($0.slug) } }
                     } footer: {
-                        if page.vaults.first(where: { $0.slug == vault })?.keep == nil { Text("This vault does not open on this phone, so the login is added as a new one.") }
-                        else { Text("Sealed on this phone to the vault's key. A login already there for this site and username gets the new password.") }
+                        if page.vaults.first(where: { $0.slug == vault })?.keep == nil { Text(tr("This vault does not open on this phone, so the login is added as a new one.")) }
+                        else { Text(tr("Sealed on this phone to the vault's key. A login already there for this site and username gets the new password.")) }
                     }
                     if let error { Section { Text(error).foregroundStyle(.red) } }
                 } else {
-                    Section { Text("Open Taskdesk › Settings › Protected › Passwords once, then save again.").foregroundStyle(.secondary) }
+                    Section { Text(tr("Open Taskdesk › Settings › Protected › Passwords once, then save again.")).foregroundStyle(.secondary) }
                 }
             }
-            .navigationTitle("Save to Taskdesk")
+            .navigationTitle(tr("Save to Taskdesk"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Not now", action: cancel) }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Not now"), action: cancel) }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy { ProgressView() } else {
-                        Button("Save") {
+                        Button(tr("Save")) {
                             busy = true
                             Task { error = await save(vault, title, user); busy = false }
                         }.disabled(vault.isEmpty || page == nil)
@@ -465,24 +465,24 @@ struct RegisterView: View {
             Form {
                 if let page, !PwPasskeySave.vaults(page).isEmpty {
                     Section {
-                        LabeledContent("Website", value: rpId)
-                        LabeledContent("Account", value: user)
+                        LabeledContent(tr("Website"), value: rpId)
+                        LabeledContent(tr("Account"), value: user)
                     }
                     Section {
-                        Picker("Vault", selection: $vault) { ForEach(PwPasskeySave.vaults(page)) { Text($0.name).tag($0.slug) } }
-                    } footer: { Text("The passkey is made and sealed on this phone to the vault's key. Signing in with it asks for Face ID each time. Agents never use it.") }
+                        Picker(tr("Vault"), selection: $vault) { ForEach(PwPasskeySave.vaults(page)) { Text($0.name).tag($0.slug) } }
+                    } footer: { Text(tr("The passkey is made and sealed on this phone to the vault's key. Signing in with it asks for Face ID each time. Agents never use it.")) }
                     if let error { Section { Text(error).foregroundStyle(.red) } }
                 } else {
-                    Section { Text("Open Taskdesk › Settings › Protected › Passwords once with Face ID, then try again.").foregroundStyle(.secondary) }
+                    Section { Text(tr("Open Taskdesk › Settings › Protected › Passwords once with Face ID, then try again.")).foregroundStyle(.secondary) }
                 }
             }
-            .navigationTitle("Save passkey")
+            .navigationTitle(tr("Save passkey"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancel) }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel"), action: cancel) }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy { ProgressView() } else {
-                        Button("Save") {
+                        Button(tr("Save")) {
                             busy = true
                             Task { error = await save(vault); busy = false }
                         }.disabled(vault.isEmpty)

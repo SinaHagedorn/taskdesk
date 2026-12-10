@@ -7,8 +7,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 
-export type StepId = 'hello' | 'use' | 'model' | 'github' | 'computer' | 'access' | 'practice';
-export const ALL_STEPS: StepId[] = ['hello', 'use', 'model', 'github', 'computer', 'access', 'practice'];
+export type StepId = 'hello' | 'use' | 'install' | 'model' | 'github' | 'computer' | 'access' | 'intro';
+/** Every step the tour knows, in its order. The first start begins with the person's name and how they use Taskdesk
+ *  (one screen in the app: hello + use; the setup session picks its items by that), then the AI setup. (The shortcut
+ *  practice is gone; a tour file that still names it reads without it, `loadTour`.) */
+export const ALL_STEPS: StepId[] = ['hello', 'use', 'install', 'model', 'github', 'computer', 'access', 'intro'];
+/** The first start on a computer (agents run on it): name and use, install what Taskdesk needs, the model sign-in, computer use (Mac). */
+export const TOUR_STEPS: StepId[] = ['hello', 'use', 'install', 'model', 'computer', 'access'];
+/** The first start on a server (after the desktop app joined it): name and use, the model (required), GitHub (skippable), computer
+ *  use on the person's Mac, then the short tour of three cards (tasks; cards and Needs you; the phone). No install:
+ *  the server's admin installs what it needs. */
+export const SERVER_STEPS: StepId[] = ['hello', 'use', 'model', 'github', 'computer', 'access', 'intro'];
 /** Computer use: only where the Mac app can show its permissions (the desktop app on macOS). */
 export const MAC_APP_STEPS: StepId[] = ['computer', 'access'];
 export type StepState = 'open' | 'done' | 'skipped';
@@ -27,13 +36,14 @@ export type Tour = {
 
 export const isStepId = (s: unknown): s is StepId => typeof s === 'string' && (ALL_STEPS as string[]).includes(s);
 
-/** The steps when no app registered its list: computer use only on a Mac (that is where Cua Driver runs). */
-export const defaultSteps = (mac: boolean): StepId[] => (mac ? ALL_STEPS : ALL_STEPS.filter((s) => !MAC_APP_STEPS.includes(s)));
+/** The steps when no app registered its list: computer use only on a Mac (that is where Cua Driver runs), the install
+ *  step only on a computer (a server's admin installs what it needs). */
+export const defaultSteps = (mac: boolean, server = false): StepId[] => (server ? SERVER_STEPS : TOUR_STEPS).filter((s) => (mac || !MAC_APP_STEPS.includes(s)) && !(server && s === 'install'));
 
 /** A list an app sent: known steps only, in the tour's order, the Mac-app pair only together and only on a Mac. */
-export function cleanSteps(v: unknown, mac: boolean): StepId[] | null {
+export function cleanSteps(v: unknown, mac: boolean, server = false): StepId[] | null {
   if (!Array.isArray(v)) return null;
-  let want = ALL_STEPS.filter((s) => v.includes(s));
+  let want = ALL_STEPS.filter((s) => v.includes(s) && !(server && s === 'install'));
   if (!mac || !MAC_APP_STEPS.every((s) => want.includes(s))) want = want.filter((s) => !MAC_APP_STEPS.includes(s));
   return want.length ? want : null;
 }
@@ -41,23 +51,26 @@ export function cleanSteps(v: unknown, mac: boolean): StepId[] | null {
 export const TITLES: Record<StepId, string> = {
   hello: 'Your name',
   use: 'How you use Taskdesk',
+  install: 'Install what Taskdesk needs (Claude Code, GitHub CLI, on a Mac Cua Driver)',
   model: 'Agent connection (a model account)',
   github: 'GitHub (optional)',
   computer: 'Computer use on this computer (optional)',
   access: 'Computer use permissions (macOS)',
-  practice: 'Shortcut practice',
+  intro: 'How Taskdesk works (three short cards)',
 };
 
 /** For agents: which calls do a step (besides `POST /api/onboarding`). */
 export const HOW: Record<StepId, string> = {
   hello: 'POST /api/onboarding {step: "hello", action: "done", value: "<first name>"} saves the name (as POST /api/settings {name}). Skip keeps the name Taskdesk has.',
   use: 'POST /api/onboarding {step: "use", action: "done", value: {everyday: true, dev: true}}: dev sets Settings › Features › Developer (POST /api/settings {features: {developer}}). Skip leaves it automatic.',
+  install:
+    'GET /api/install lists Claude Code, the GitHub CLI and (Mac) Cua Driver with their state; POST /api/install installs what is missing (no admin rights, no Homebrew; the pinned GitHub CLI is checksum-checked). {step: "install", action: "done"} is refused until every item is there. Skip leaves them out (the model step then offers Claude Code alone).',
   model:
     'Connect a model first: Claude (`claude auth login` in a terminal, or on a server POST /api/accounts/add), or another provider (GET /api/providers, POST /api/providers {kind, key?, baseUrl?}). GET /api/setup says models.ready. Then {step: "model", action: "done"}; it is refused while no model is ready. Skip marks the setup item "model" as Later.',
   github: 'The person signs in (POST /api/github/login is the person\'s own; an agent puts `taskdesk github login` on a card). {step: "github", action: "done"} is refused until `gh` is signed in. Skip marks the setup item "github" as Later.',
-  computer: 'value "on" or "off": Settings › Features › Computer use (POST /api/settings {features: {computerUse}}) and the setup item "cua" (on: back on the list, off: declined). Off or skip also skips "access".',
+  computer: 'Recommended: "on". value "on" or "off": Settings › Features › Computer use (POST /api/settings {features: {computerUse}}) and the setup item "cua" (on: back on the list, off: declined). Off or skip also skips "access".',
   access: 'The two macOS permissions for Cua Driver: GET /api/mac-permissions, POST /api/mac-permissions/cua opens the guide. Then done, or skip.',
-  practice: 'The keyboard practice is for the person; an agent marks it done or skips it.',
+  intro: 'Three short cards for the person (tasks; cards and Needs you; the phone app); an agent marks it done or skips it.',
 };
 
 export function stepState(t: Tour, id: StepId): StepState {

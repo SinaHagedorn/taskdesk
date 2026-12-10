@@ -116,7 +116,7 @@ export function register(router: Router) {
       daily: summary.daily.map((d) => ({ ...d, paid: d.paid + perDay })),
       fees,
       feesEditable: !isMultiplayer() || all,
-      plans: Object.fromEntries(VENDORS.map((v) => [v, { list: prices[v].plans ?? [], fetched: prices[v].fetched, error: prices[v].error, source: SOURCES[v] }])),
+      plans: Object.fromEntries(VENDORS.map((v) => [v, { list: prices[v].plans ?? [], fetched: prices[v].fetched, error: prices[v].error, source: SOURCES[v], ...(prices[v].stale ? { stale: true } : {}) }])),
       scope: all ? 'all' : 'mine',
     });
   });

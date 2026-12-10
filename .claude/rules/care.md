@@ -1,0 +1,19 @@
+---
+paths:
+  - "web/care.ts"
+  - "ios/Taskdesk/CareView.swift"
+  - "android/app/src/main/java/dev/taskdesk/mobile/ui/CarePage.kt"
+  - "web/care.cases.json"
+  - "server/care.ts"
+  - "server/bugreport.ts"
+  - "web/bugreport.ts"
+  - "server/routes/care.ts"
+  - "server/care.test.ts"
+  - "server/schedgate.test.ts"
+  - "server/retro.test.ts"
+  - "web/care.test.ts"
+---
+
+Care (docs/care.md is the spec): every install keeps itself healthy, one process per person, Settings › Care (`web/care.ts` + the `care` section in `App.tsx`, ⌘K "Care"; the phone apps have the same page, `ios/Taskdesk/CareView.swift` and Android's `ui/CarePage.kt`, with bug reports in it as on the web; all three run `web/care.cases.json`: change them together). `server/care.ts`: the person's failure log `<data>/care/<person>.json` (failed scheduled runs, gate errors and timeouts (`gateFailure` in schedgate.ts), jobs Taskdesk paused, stuck Bots (`careSweep`, hourly), turn errors; the same one within 6 h counts up; a good run of the job marks it fixed) and its pure rules; `careFailure`/`startRepairs` in `runner.ts`: the first failure of a scheduled job per day starts a repair turn in that task (`careRepairPrompt`, no card, ends like a scheduled run; waits while the task is busy, dropped after 2 h; `careRepair`, on by default, `TASKDESK_CARE_REPAIR=off`); the nightly retro job is the nightly care run (`careNightlyNote` added in `startRun`: updates through the existing update paths, the failure log, upstream reports); upstream reports of failures whose cause is in Taskdesk: a GitHub issue in `reportRepo()` without a click (`careReports`: `issue` default, `issue+pr`, `off`), the private endpoint without a GitHub login; the masked report of `bugreport.ts`. API `server/routes/care.ts` (`GET /api/care` the one status, `POST /api/care/settings` for the person or their own sessions, failures, nightly). Tests `server/care.test.ts`, `server/schedgate.test.ts`, `server/retro.test.ts`, `web/care.test.ts`.
+
+See also (notes that name the same files; read them before you change shared rules): `nightly-care-retro`, `bug-reports`.

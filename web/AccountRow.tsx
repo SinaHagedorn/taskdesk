@@ -6,6 +6,7 @@ import { I } from './icons.tsx';
 import { LANGUAGES, useT, type Lang } from './i18n.ts';
 import { Avatar } from './Team.tsx';
 import { personColor } from './team.ts';
+import { Menu, MenuSep } from './ui.tsx';
 
 /** How long the open side menu stays while the pointer is on its way to it. */
 const SUB_DELAY = 300;
@@ -63,7 +64,7 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
   return (
     <div className="acct-row-wrap" ref={ref}>
       {open && (
-        <div className="acct-menu" role="menu">
+        <Menu className="acct-menu">
           {item(<I.gear />, t('Settings'), onSettings, '⌘,')}
           {item(<I.gauge />, t('Usage'), onUsage, '⇧A')}
           <button type="button" role="menuitem" onClick={go(onShortcuts)} onMouseEnter={() => hover(null)} data-hint="help">
@@ -78,7 +79,7 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
               <span className="acct-menu-more"><I.chevron /></span>
             </button>
             {sub === 'language' && (
-              <div className="acct-menu acct-menu-flyout" role="menu">
+              <Menu className="acct-menu acct-menu-flyout">
                 {LANGUAGES.map((l) => (
                   <button
                     type="button"
@@ -91,7 +92,7 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
                     {lang === l.code && <span className="acct-menu-check"><I.check /></span>}
                   </button>
                 ))}
-              </div>
+              </Menu>
             )}
           </div>
           <div className="acct-menu-sub" onMouseEnter={() => hover('help')} onMouseLeave={() => hover(null)}>
@@ -101,7 +102,7 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
               <span className="acct-menu-more"><I.chevron /></span>
             </button>
             {sub === 'help' && (
-              <div className="acct-menu acct-menu-flyout" role="menu">
+              <Menu className="acct-menu acct-menu-flyout">
                 <button type="button" role="menuitem" onClick={go(() => window.open(DOCS_URL, '_blank', 'noopener'))}>
                   <span className="acct-menu-label">{t('Docs')}</span>
                   <span className="acct-menu-more"><I.external /></span>
@@ -113,16 +114,16 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
                   <span className="acct-menu-label">{t('Report a bug')}</span>
                   <kbd>⇧Q</kbd>
                 </button>
-              </div>
+              </Menu>
             )}
           </div>
           {onSignOut && (
             <>
-              <div className="rowmenu-sep" />
+              <MenuSep />
               {item(<I.signOut />, t('Sign out'), onSignOut)}
             </>
           )}
-        </div>
+        </Menu>
       )}
       <button
         type="button"

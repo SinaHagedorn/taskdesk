@@ -13,7 +13,9 @@ type Item = { key: string; name: string; size: number; preview?: string; upload?
 const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 /** What the composer does when images come and go: put "[image #n]" into its text, take it out again (imagerefs.ts). */
-type RefHooks = { onImage?: (n: number) => void; onImageRemoved?: (n: number) => void };
+/** `onDrop`: files were dropped on the zone; called before they are added, so the composer can take the focus first
+ *  (the "[image #n]" labels then go in at its cursor, and the person can type at once). */
+type RefHooks = { onImage?: (n: number) => void; onImageRemoved?: (n: number) => void; onDrop?: () => void };
 
 /** What the reply box keeps of its uploaded files (local storage, per task), so a reload or another task in between
  *  does not lose them while the draft's "[image #n]" still names them. Files still uploading are not kept. */
@@ -200,6 +202,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
       e.preventDefault();
       depth.current = 0;
       setDragging(false);
+      hooksRef.current.onDrop?.();
       add(e.dataTransfer.files);
     },
   };

@@ -77,7 +77,7 @@ export class SocketTransport extends EventEmitter {
  * only Taskdesk loads extensions (its live video, livevideo.ts), and an agent may not read their storage. */
 const AGENT_BLOCKED = new Set(['Browser.close', 'Browser.crash', 'Browser.crashGpuProcess', 'Target.exposeDevToolsProtocol']);
 /** Agent calls that use a tab (navigate, input, look at it, bring it to the front), not the setup on attach. */
-const USES_TAB = /^(Page\.(navigate|reload|navigateToHistoryEntry|captureScreenshot|bringToFront|printToPDF)|Input\.\w+|Accessibility\.getFullAXTree|Target\.activateTarget|Emulation\.setDeviceMetricsOverride)$/;
+export const USES_TAB = /^(Page\.(navigate|reload|navigateToHistoryEntry|captureScreenshot|bringToFront|printToPDF)|Input\.\w+|Accessibility\.getFullAXTree|Target\.activateTarget|Emulation\.setDeviceMetricsOverride)$/;
 /** An agent message within this window counts as "the agent is using this tab". */
 export const ACTIVE_MS = 8_000;
 /** A new tab an agent's auto-attach holds runs anyway after this long (the agent normally lets it run at once). */
@@ -165,6 +165,94 @@ export class CdpCaller extends EventEmitter {
   }
 }
 
+/**
+ * Values Taskdesk filled into pages (website logins, loginfill.ts; cards, cardfill.ts), scrubbed from every message on
+ * its way to an agent until their time runs out. One per browser: the server browser's mux (CdpMux) and the person's
+ * own Chrome through the extension bridge (chromebridge.ts) each keep one. Pure, tested.
+ */
+export class Redactor {
+  private redactions: { variants: string[]; until: number; quoted?: boolean }[] = [];
+  /** A card's digits with any separators between them (4-4-4-4, Amex 4-6-5, …), and until when. */
+  private digitRedactions: { re: RegExp; until: number }[] = [];
+  /** While a card or a one-time code was filled lately: request bodies (postData) are not given to agents at all (the
+   *  code goes form-encoded to the processor: card[cvc]=123). */
+  private dropBodiesUntil = 0;
+
+  /**
+   * A password Taskdesk fills into a page: for `ms` every message to an agent has it replaced (raw, JSON- and
+   * URL-encoded), and posted form bodies as bytes (postDataEntries) are left out. So neither reading the field
+   * (evaluate) nor the network panel (the sent form) hands it to the agent. Values under 6 characters are not scrubbed.
+   */
+  redact(values: (string | undefined)[], ms: number) {
+    const now = Date.now();
+    this.redactions = this.redactions.filter((r) => r.until > now);
+    for (const v of values) {
+      if (!v || v.length < 6) continue;
+      const json = JSON.stringify(v).slice(1, -1);
+      const uri = encodeURIComponent(v);
+      const variants = [...new Set([json, JSON.stringify(json).slice(1, -1), uri, uri.replace(/%20/g, '+'), JSON.stringify(uri).slice(1, -1)])].filter((x) => x.length >= 6);
+      this.redactions.push({ variants, until: now + ms });
+    }
+  }
+
+  /**
+   * Short values (a card's security code, a one-time code): scrubbed only where they are a whole JSON string ("123" →
+   * "[filled by Taskdesk]"), so other numbers in a message stay. The card's number goes through `redact` (long enough).
+   */
+  redactShort(values: (string | undefined)[], ms: number) {
+    const now = Date.now();
+    this.dropBodiesUntil = Math.max(this.dropBodiesUntil, now + ms);
+    for (const v of values) {
+      if (!v || v.length < 3) continue;
+      this.redactions.push({ variants: [JSON.stringify(v), JSON.stringify(JSON.stringify(v)).slice(1, -1)], until: now + ms, quoted: true });
+    }
+  }
+
+  /** A card number: its digits are scrubbed whatever stands between them (spaces, dashes, dots), for `ms`. */
+  redactDigits(number: string | undefined, ms: number) {
+    const d = String(number ?? '').replace(/\D/g, '');
+    if (d.length < 12) return;
+    this.digitRedactions.push({ re: new RegExp(d.split('').join('[\\s.\\-\\u00a0\\u2009\\u202f]{0,3}'), 'g'), until: Date.now() + ms });
+  }
+
+  /** Whether any filled value is still being scrubbed (or request bodies dropped). */
+  active(now = Date.now()): boolean {
+    return this.dropBodiesUntil > now || this.redactions.some((r) => r.until > now) || this.digitRedactions.some((r) => r.until > now);
+  }
+
+  /** One string (a tab's title or address) as an agent may see it. */
+  scrubValue(v: string): string {
+    if (!this.active()) return v;
+    try {
+      return String(JSON.parse(this.scrub(JSON.stringify(v))));
+    } catch {
+      return '[filled by Taskdesk]';
+    }
+  }
+
+  /** A message on its way to an agent, with filled values scrubbed. */
+  scrub(text: string): string {
+    if (!this.redactions.length && !this.digitRedactions.length) return text;
+    const now = Date.now();
+    this.redactions = this.redactions.filter((r) => r.until > now);
+    this.digitRedactions = this.digitRedactions.filter((r) => r.until > now);
+    if (!this.redactions.length && !this.digitRedactions.length) return text;
+    let out = text;
+    const bodies = this.dropBodiesUntil > now;
+    if (out.includes('"postDataEntries"') || (bodies && out.includes('"postData"'))) {
+      try {
+        out = JSON.stringify(JSON.parse(out, (k, v) => (k === 'postDataEntries' || (bodies && k === 'postData') ? undefined : v)));
+      } catch {
+        // not JSON: left as it is, the string scrub below still runs
+      }
+    }
+    for (const r of this.digitRedactions) out = out.replace(r.re, '[filled by Taskdesk]');
+    for (const r of this.redactions)
+      for (const [i, v] of r.variants.entries()) if (out.includes(v)) out = out.split(v).join(r.quoted ? (i === 0 ? '"[filled by Taskdesk]"' : '\\"[filled by Taskdesk]\\"') : '[filled by Taskdesk]');
+    return out;
+  }
+}
+
 export class CdpMux extends EventEmitter {
   private nextId = 1;
   private nextClient = 1;
@@ -177,13 +265,8 @@ export class CdpMux extends EventEmitter {
   readonly targets = new Map<string, string>();
   paused = false;
   dead = false;
-  /** Values Taskdesk filled into pages (website logins, loginfill.ts): scrubbed from everything agents get, until then. */
-  private redactions: { variants: string[]; until: number; quoted?: boolean }[] = [];
-  /** A card's digits with any separators between them (4-4-4-4, Amex 4-6-5, …), and until when. */
-  private digitRedactions: { re: RegExp; until: number }[] = [];
-  /** While a card was filled lately: request bodies (postData) are not given to agents at all (the code goes
-   *  form-encoded to the processor: card[cvc]=123). */
-  private dropBodiesUntil = 0;
+  /** Values Taskdesk filled into pages (website logins, loginfill.ts, cardfill.ts): scrubbed from everything agents get. */
+  readonly redactor = new Redactor();
   /**
    * Real mouse input (realinput.ts): a mouse event of an agent or the live view on a tab, done as a real X11 event.
    * Resolves true when it was done that way (the client gets an empty result), false to send it over DevTools.
@@ -213,68 +296,24 @@ export class CdpMux extends EventEmitter {
     });
   }
 
-  /**
-   * A password Taskdesk fills into a page: for `ms` every message to an agent client has it replaced (raw, JSON- and
-   * URL-encoded), and posted form bodies as bytes (postDataEntries) are left out. So neither reading the field
-   * (evaluate) nor the network panel (the sent form) hands it to the agent. Values under 6 characters are not scrubbed.
-   */
+  /** See Redactor.redact. */
   redact(values: (string | undefined)[], ms: number) {
-    const now = Date.now();
-    this.redactions = this.redactions.filter((r) => r.until > now);
-    for (const v of values) {
-      if (!v || v.length < 6) continue;
-      const json = JSON.stringify(v).slice(1, -1);
-      const uri = encodeURIComponent(v);
-      const variants = [...new Set([json, JSON.stringify(json).slice(1, -1), uri, uri.replace(/%20/g, '+'), JSON.stringify(uri).slice(1, -1)])].filter((x) => x.length >= 6);
-      this.redactions.push({ variants, until: now + ms });
-    }
+    this.redactor.redact(values, ms);
   }
 
-  /**
-   * Short values (a card's security code): scrubbed only where they are a whole JSON string ("123" → "[filled by
-   * Taskdesk]"), so other numbers in a message stay. The card's number goes through `redact` (long enough).
-   */
+  /** See Redactor.redactShort. */
   redactShort(values: (string | undefined)[], ms: number) {
-    const now = Date.now();
-    this.dropBodiesUntil = Math.max(this.dropBodiesUntil, now + ms);
-    for (const v of values) {
-      if (!v || v.length < 3) continue;
-      this.redactions.push({ variants: [JSON.stringify(v), JSON.stringify(JSON.stringify(v)).slice(1, -1)], until: now + ms, quoted: true });
-    }
+    this.redactor.redactShort(values, ms);
   }
 
-  /** A card number: its digits are scrubbed whatever stands between them (spaces, dashes, dots), for `ms`. */
+  /** See Redactor.redactDigits. */
   redactDigits(number: string | undefined, ms: number) {
-    const d = String(number ?? '').replace(/\D/g, '');
-    if (d.length < 12) return;
-    this.digitRedactions.push({ re: new RegExp(d.split('').join('[\\s.\\-\\u00a0\\u2009\\u202f]{0,3}'), 'g'), until: Date.now() + ms });
-  }
-
-  /** A message on its way to an agent client, with filled values scrubbed. */
-  private scrub(text: string): string {
-    if (!this.redactions.length && !this.digitRedactions.length) return text;
-    const now = Date.now();
-    this.redactions = this.redactions.filter((r) => r.until > now);
-    this.digitRedactions = this.digitRedactions.filter((r) => r.until > now);
-    if (!this.redactions.length && !this.digitRedactions.length) return text;
-    let out = text;
-    const bodies = this.dropBodiesUntil > now;
-    if (out.includes('"postDataEntries"') || (bodies && out.includes('"postData"'))) {
-      try {
-        out = JSON.stringify(JSON.parse(out, (k, v) => (k === 'postDataEntries' || (bodies && k === 'postData') ? undefined : v)));
-      } catch {
-        // not JSON: left as it is, the string scrub below still runs
-      }
-    }
-    for (const r of this.digitRedactions) out = out.replace(r.re, '[filled by Taskdesk]');
-    for (const r of this.redactions)
-      for (const [i, v] of r.variants.entries()) if (out.includes(v)) out = out.split(v).join(r.quoted ? (i === 0 ? '"[filled by Taskdesk]"' : '\\"[filled by Taskdesk]\\"') : '[filled by Taskdesk]');
-    return out;
+    this.redactor.redactDigits(number, ms);
   }
 
   /** Sends to a client; agents get the scrubbed text. */
   private deliver(c: MuxClient, text: string) {
-    c.sink(c.kind === 'agent' ? this.scrub(text) : text);
+    c.sink(c.kind === 'agent' ? this.redactor.scrub(text) : text);
   }
 
   /** A new client with its own browser session. `sink` gets every message for it (JSON text). */

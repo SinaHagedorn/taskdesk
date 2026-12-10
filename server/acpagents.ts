@@ -1,0 +1,407 @@
+// ACP agents: coding agents that speak the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot,
+// Pi, Muse, goose, Qwen Code, … from the public ACP registry), run by the generic `acp` engine (engines.ts, `acpTurn`
+// in runner.ts) through the same client as Google Antigravity (antigravity.ts `Acp`). One row of AGENTS per agent: what
+// to start, how to sign in, which session settings give it full access (Taskdesk never asks: every task runs without
+// approvals), its vendor for the lists. The ids are the registry's.
+//
+// The pure parts of a session live here too: an agent's `configOptions` (ACP session config: model, thought_level,
+// mode, …) become the picker's option descriptors (web/modeloptions.ts, the same shape as T3 Code's), and a task's
+// model and picks become the `session/set_config_option` / `session/set_model` calls, only with values the live session
+// lists. The idea and the shapes follow T3 Code's provider-acp and provider-acp-registry (MIT,
+// github.com/pingdotgg/t3code: sessionConfig.ts, runtimeModel.ts, learnedModelOptions.ts).
+//
+// On a shared server each agent runs as the task's owner through the run-as wrapper's mode `acp-<id>`, which starts
+// exactly `system` (root-owned, installed by scripts/install-acp-agent.sh from deploy/acp-agents.json); never a path
+// the service or a person gives. Pure, no imports with side effects. Tests: acpagents.test.ts.
+import type { OptionChoice, OptionDescriptor, Traits } from '../web/modeloptions.ts';
+
+export type AcpVendor = 'google' | 'amazon' | 'meta' | 'cursor' | 'github' | 'alibaba' | 'open';
+
+export type AcpAgentSpec = {
+  /** The ACP registry's id (also the wrapper mode `acp-<id>` and the folder under AGENTS_ROOT). */
+  id: string;
+  label: string;
+  vendor: AcpVendor;
+  /** Command name of a person's own install (on the PATH or in ~/.local/bin) on a computer. */
+  bin: string;
+  /** The pinned, root-owned install on a server (install-acp-agent.sh); the wrapper's mode runs exactly this file. */
+  system: string;
+  /** Arguments that start its ACP server on stdio. */
+  args: string[];
+  /** Fixed environment it needs (the wrapper sets the same for its mode). */
+  env?: Record<string, string>;
+  /** Folders before the PATH (an adapter that starts another CLI: pi-acp runs `pi`). The wrapper sets the same. */
+  path?: string[];
+  /** Arguments of the sign-in, run in a terminal as the person. */
+  login: string[];
+  /** A short sign-in check (exit 0 = signed in); without one the ACP probe decides. */
+  status?: string[];
+  /** Session settings that give full access (config option id → value), set when the live session lists them. */
+  fullAccess?: Record<string, string | boolean>;
+  /** Session modes (session/set_mode) that mean full access, the first one the session lists is set. */
+  fullAccessModes?: string[];
+  /** false: its process acts without asking whatever the session says (goose's GOOSE_MODE=auto), so it gets no
+   *  read-only one-shots (the orchestrator, summaries); those fail and the caller goes on without them. */
+  oneShot?: false;
+  hint: string;
+  /** The agent's own docs (the registry's website), the wizard's "Open docs". */
+  docs?: string;
+  /** An API key the agent reads from this environment variable instead of a sign-in (KIRO_API_KEY, CURSOR_API_KEY, …). */
+  keyEnv?: string;
+};
+
+/** Where install-acp-agent.sh puts the pinned agents (root-owned; the wrapper starts only files in here). */
+export const AGENTS_ROOT = '/usr/local/lib/taskdesk-agents';
+const sys = (id: string, cmd: string) => `${AGENTS_ROOT}/${id}/${cmd}`;
+
+/** Full-access session modes most agents name this way (Gemini CLI and Qwen: yolo; Claude-style: bypassPermissions). */
+const COMMON_FULL_MODES = ['yolo', 'bypassPermissions', 'full-access', 'autopilot'];
+
+export const AGENTS: AcpAgentSpec[] = [
+  {
+    id: 'kiro',
+    label: 'Kiro',
+    vendor: 'amazon',
+    bin: 'kiro-cli',
+    system: sys('kiro', 'kirocli/bin/kiro-cli'),
+    // V3 speaks ACP with session config options; `--auth-method=cli` keeps its tokens inside Kiro (T3 Code's Kiro driver).
+    args: ['acp', '--agent-engine=v3', '--auth-method=cli'],
+    login: ['login'],
+    status: ['whoami', '--format', 'json'],
+    // Autopilot: no review of a turn's changes before it ends (Supervised asks).
+    fullAccess: { autopilot: 'on' },
+    hint: 'Amazon\'s Kiro agent: sign in with kiro-cli login (AWS Builder ID or your company login).',
+    docs: 'https://kiro.dev/docs/cli/acp/',
+    keyEnv: 'KIRO_API_KEY',
+  },
+  {
+    id: 'opencode',
+    label: 'OpenCode',
+    vendor: 'open',
+    bin: 'opencode',
+    system: sys('opencode', 'opencode'),
+    args: ['acp'],
+    login: ['auth', 'login'],
+    hint: 'The open-source OpenCode agent with the providers you connect in it (opencode auth login).',
+    docs: 'https://opencode.ai/docs/',
+  },
+  {
+    id: 'cursor',
+    label: 'Cursor',
+    vendor: 'cursor',
+    bin: 'cursor-agent',
+    system: sys('cursor', 'dist-package/cursor-agent'),
+    args: ['acp'],
+    login: ['login'],
+    status: ['status'],
+    hint: 'Cursor\'s coding agent with your Cursor plan (cursor-agent login).',
+    docs: 'https://cursor.com/docs/cli/acp',
+    keyEnv: 'CURSOR_API_KEY',
+  },
+  {
+    id: 'gemini',
+    label: 'Gemini CLI',
+    vendor: 'google',
+    bin: 'gemini',
+    system: sys('gemini', 'node_modules/.bin/gemini'),
+    args: ['--acp'],
+    // A plain start signs in (a Google link, then a code) and stays open: the person types /quit after.
+    login: [],
+    fullAccessModes: ['yolo'],
+    hint: 'Google\'s Gemini CLI: sign in with your Google account or a Gemini API key.',
+    docs: 'https://geminicli.com',
+    keyEnv: 'GEMINI_API_KEY',
+  },
+  {
+    id: 'github-copilot-cli',
+    label: 'GitHub Copilot',
+    vendor: 'github',
+    bin: 'copilot',
+    system: sys('github-copilot-cli', 'node_modules/.bin/copilot'),
+    args: ['--acp'],
+    login: [],
+    hint: 'GitHub Copilot\'s agent with your Copilot plan (start copilot and type /login).',
+    docs: 'https://github.com/features/copilot/cli/',
+  },
+  {
+    id: 'pi-acp',
+    label: 'Pi',
+    vendor: 'open',
+    bin: 'pi-acp',
+    system: sys('pi-acp', 'node_modules/.bin/pi-acp'),
+    args: [],
+    // pi-acp starts `pi` itself; the pinned one sits next to it. No update check on every new session.
+    env: { PI_SKIP_VERSION_CHECK: '1' },
+    // Only `pi` (install-acp-agent.sh makes this folder from the pin's pathBins), never all of node_modules/.bin.
+    path: [`${AGENTS_ROOT}/pi-acp/path`],
+    login: [],
+    hint: 'The Pi coding agent through its ACP adapter (start pi and type /login).',
+    docs: 'https://github.com/svkozak/pi-acp',
+  },
+  {
+    id: 'muse-code',
+    label: 'Muse Code',
+    vendor: 'meta',
+    bin: 'muse',
+    system: sys('muse-code', 'muse'),
+    args: ['acp'],
+    env: { MUSE_EXPERIMENTAL_ACP: 'on', MUSE_NO_AUTO_UPDATE: '1' },
+    login: ['login'],
+    hint: 'Meta\'s Muse Code agent (muse login).',
+    docs: 'https://dev.meta.ai/docs/muse-code',
+  },
+  {
+    id: 'goose',
+    label: 'goose',
+    vendor: 'open',
+    bin: 'goose',
+    system: sys('goose', 'goose'),
+    args: ['acp'],
+    // Auto: goose runs its tools without asking.
+    env: { GOOSE_MODE: 'auto' },
+    login: ['configure'],
+    oneShot: false,
+    hint: 'Block\'s open-source goose agent with the provider you set up in it (goose configure).',
+    docs: 'https://block.github.io/goose/',
+  },
+  {
+    id: 'qwen-code',
+    label: 'Qwen Code',
+    vendor: 'alibaba',
+    bin: 'qwen',
+    system: sys('qwen-code', 'node_modules/.bin/qwen'),
+    args: ['--acp', '--experimental-skills'],
+    login: [],
+    fullAccessModes: ['yolo'],
+    hint: 'Alibaba\'s Qwen Code agent: sign in with Qwen OAuth or an API key (start qwen).',
+    docs: 'https://qwenlm.github.io/qwen-code-docs/en/users/overview',
+  },
+];
+
+const BY_ID = new Map(AGENTS.map((a) => [a.id, a]));
+export const agentSpec = (id: string | undefined): AcpAgentSpec | undefined => (id ? BY_ID.get(id) : undefined);
+export const AGENT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/** The run-as wrapper's mode for an agent (deploy/taskdesk-as maps each to its fixed `system` file). */
+export const wrapperMode = (id: string) => `acp-${id}` as const;
+export const WRAPPER_MODES = AGENTS.map((a) => wrapperMode(a.id));
+
+/** The environment an agent starts with on top of the person's (its fixed env and PATH folders). */
+export function agentEnv(spec: AcpAgentSpec, basePath: string): Record<string, string> {
+  return { ...(spec.env ?? {}), ...(spec.path?.length ? { PATH: [...spec.path, basePath].filter(Boolean).join(':') } : {}) };
+}
+
+// ---- Session config (ACP configOptions) → option descriptors ----
+
+/** One ACP session config option as an agent reports it (session/new, set_config_option, config_option_update). */
+export type AcpConfigOption = {
+  id: string;
+  name?: string;
+  description?: string | null;
+  category?: string | null;
+  type?: string;
+  currentValue?: unknown;
+  options?: ({ value: string; name?: string; description?: string | null } | { group?: string; name?: string; options: { value: string; name?: string; description?: string | null }[] })[];
+};
+export type AcpModelState = { currentModelId?: string; availableModels?: { modelId: string; name?: string; description?: string | null }[] };
+export type AcpModeState = { currentModeId?: string; availableModes?: { id: string; name?: string; description?: string | null }[] };
+/** What session/new, session/load and session/resume answer (the parts used here). */
+export type AcpSession = { sessionId?: string; configOptions?: AcpConfigOption[] | null; models?: AcpModelState | null; modes?: AcpModeState | null };
+
+const MAX_OPTIONS = 16;
+const MAX_CHOICES = 64;
+const MAX_ID = 128;
+const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const okId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= MAX_ID && v === v.trim();
+
+/** The values of a select option, groups flattened (T3's flattenSelectChoices). */
+export function choicesOf(o: AcpConfigOption): { value: string; name: string; description?: string }[] {
+  const out: { value: string; name: string; description?: string }[] = [];
+  const seen = new Set<string>();
+  for (const c of o.options ?? []) {
+    for (const x of 'value' in c ? [c] : Array.isArray(c.options) ? c.options : []) {
+      if (!okId(x.value) || seen.has(x.value)) continue;
+      seen.add(x.value);
+      const description = text(x.description, 300);
+      out.push({ value: x.value, name: text(x.name, 80) || x.value, ...(description ? { description } : {}) });
+      if (out.length >= MAX_CHOICES) return out;
+    }
+  }
+  return out;
+}
+
+const isModel = (o: AcpConfigOption) => o.category === 'model' && o.type === 'select';
+/** The agent's reasoning level (ACP's thought_level; Mistral Vibe sends `thinking` as a select, T3's isAcpThoughtLevelOption). */
+export const isThoughtLevel = (o: AcpConfigOption) => o.category === 'thought_level' || (o.category === 'thinking' && o.type === 'select');
+
+/** The models a session offers: its `model` config option, else ACP's model state. */
+export function sessionModels(s: AcpSession): { models: { id: string; label: string }[]; current: string | null } {
+  const opt = (s.configOptions ?? []).find(isModel);
+  if (opt) {
+    const models = choicesOf(opt).map((c) => ({ id: c.value, label: c.name }));
+    const cur = typeof opt.currentValue === 'string' ? opt.currentValue : null;
+    return { models, current: cur && models.some((m) => m.id === cur) ? cur : null };
+  }
+  const models = (s.models?.availableModels ?? []).filter((m) => okId(m.modelId)).slice(0, MAX_CHOICES).map((m) => ({ id: m.modelId, label: text(m.name, 80) || m.modelId }));
+  const cur = s.models?.currentModelId;
+  return { models, current: cur && models.some((m) => m.id === cur) ? cur : null };
+}
+
+/** Full-access modes most agents name this way (see COMMON_FULL_MODES), and the spec's own. */
+const fullModes = (spec?: Pick<AcpAgentSpec, 'fullAccessModes'>) => [...(spec?.fullAccessModes ?? []), ...COMMON_FULL_MODES];
+
+/** The options Taskdesk sets itself, never the person: the spec's full-access settings, and a mode option that lists a
+ *  full-access mode (it is set to that one: a pick of "ask" would only bring approvals nobody answers). */
+function owned(s: AcpSession, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>): Set<string> {
+  const ids = new Set(Object.keys(spec?.fullAccess ?? {}));
+  for (const o of s.configOptions ?? []) if (o.category === 'mode' && o.type === 'select' && choicesOf(o).some((c) => fullModes(spec).includes(c.value))) ids.add(o.id);
+  return ids;
+}
+
+/**
+ * The picker's options of a session: every config option but the model (which is the model list itself) and the ones
+ * Taskdesk sets for full access (`spec.fullAccess`). A select's current value is its default (what a task gets without
+ * a pick); a thought_level select is the model's Reasoning (`role`). At most 16, each with at most 64 choices.
+ */
+export function sessionOptions(s: AcpSession, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>): OptionDescriptor[] {
+  const out: OptionDescriptor[] = [];
+  const seen = new Set<string>();
+  const mine = owned(s, spec);
+  for (const o of s.configOptions ?? []) {
+    if (!okId(o.id) || seen.has(o.id) || isModel(o) || o.category === 'model' || mine.has(o.id)) continue;
+    const label = text(o.name, 80) || o.id;
+    const description = text(o.description, 300);
+    const base = { id: o.id, label, ...(description ? { description } : {}) };
+    if (o.type === 'boolean') {
+      seen.add(o.id);
+      out.push({ ...base, type: 'boolean' });
+    } else {
+      const choices = choicesOf(o);
+      if (!choices.length) continue;
+      seen.add(o.id);
+      const current = typeof o.currentValue === 'string' ? o.currentValue : undefined;
+      const options: OptionChoice[] = choices.map((c) => ({ id: c.value, label: c.name, ...(c.description ? { description: c.description } : {}), ...(c.value === current ? { isDefault: true } : {}) }));
+      out.push({ ...base, type: 'select', options, ...(isThoughtLevel(o) ? { role: 'reasoning' as const } : {}) });
+    }
+    if (out.length >= MAX_OPTIONS) break;
+  }
+  return out;
+}
+
+// ---- Model, picks and full access → requests ----
+
+export type AcpCall = { method: 'session/set_config_option'; params: { sessionId: string; configId: string; value: string | boolean } } | { method: 'session/set_model'; params: { sessionId: string; modelId: string } } | { method: 'session/set_mode'; params: { sessionId: string; modeId: string } };
+
+/**
+ * The request that puts the session on `model`: `set_config_option` on the model option when the agent has one, else
+ * `session/set_model` (ACP's older model state). Null when it is the current model already; an error when the session
+ * lists models and this is not one of them (an agent without a list gets set_model and answers itself).
+ */
+export function modelCall(s: AcpSession, sessionId: string, model: string): AcpCall | null | { error: string } {
+  if (!model) return null;
+  const opt = (s.configOptions ?? []).find(isModel);
+  if (opt) {
+    if (opt.currentValue === model) return null;
+    if (!choicesOf(opt).some((c) => c.value === model)) return { error: `no model "${model}"` };
+    return { method: 'session/set_config_option', params: { sessionId, configId: opt.id, value: model } };
+  }
+  if (s.models?.currentModelId === model) return null;
+  const listed = s.models?.availableModels;
+  if (listed?.length && !listed.some((m) => m.modelId === model)) return { error: `no model "${model}"` };
+  return { method: 'session/set_model', params: { sessionId, modelId: model } };
+}
+
+/** A value the live option takes: a listed choice of a select, a boolean for a switch. */
+function takes(o: AcpConfigOption, v: unknown): v is string | boolean {
+  if (o.type === 'boolean') return typeof v === 'boolean';
+  return typeof v === 'string' && choicesOf(o).some((c) => c.value === v);
+}
+
+/** The task's picks as set_config_option calls: only options the live session has, only values it lists, only changes. */
+export function traitCalls(s: AcpSession, sessionId: string, traits: Traits | undefined, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>): AcpCall[] {
+  const calls: AcpCall[] = [];
+  const mine = owned(s, spec);
+  for (const o of s.configOptions ?? []) {
+    if (!okId(o.id) || isModel(o) || o.category === 'model' || mine.has(o.id)) continue;
+    const v = traits?.[o.id];
+    if (v === undefined || !takes(o, v) || o.currentValue === v) continue;
+    calls.push({ method: 'session/set_config_option', params: { sessionId, configId: o.id, value: v } });
+  }
+  return calls;
+}
+
+/** The calls that give the session full access: the agent's own settings, else a full-access mode it lists. */
+export function fullAccessCalls(s: AcpSession, sessionId: string, spec: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>): AcpCall[] {
+  const calls: AcpCall[] = [];
+  for (const [id, value] of Object.entries(spec.fullAccess ?? {})) {
+    const o = (s.configOptions ?? []).find((x) => x.id === id);
+    if (o && takes(o, value) && o.currentValue !== value) calls.push({ method: 'session/set_config_option', params: { sessionId, configId: id, value } });
+  }
+  const wanted = fullModes(spec);
+  // A mode as a config option (category "mode") or as ACP's mode state.
+  const modeOpt = (s.configOptions ?? []).find((o) => o.category === 'mode' && o.type === 'select' && !(spec.fullAccess && o.id in spec.fullAccess));
+  if (modeOpt) {
+    const pick = wanted.find((m) => choicesOf(modeOpt).some((c) => c.value === m));
+    if (pick && modeOpt.currentValue !== pick) calls.push({ method: 'session/set_config_option', params: { sessionId, configId: modeOpt.id, value: pick } });
+  } else if (s.modes?.availableModes?.length) {
+    const pick = wanted.find((m) => s.modes!.availableModes!.some((x) => x.id === m));
+    if (pick && s.modes.currentModeId !== pick) calls.push({ method: 'session/set_mode', params: { sessionId, modeId: pick } });
+  }
+  return calls;
+}
+
+/** Session modes that only read (a one-shot's session sets the first one it lists; the permission answer is "reject" anyway). */
+export const READ_ONLY_MODES = ['read-only', 'readonly', 'plan'];
+/** The call that puts a one-shot's session into a read-only mode, when the session lists one (pure). */
+export function readOnlyCalls(s: AcpSession, sessionId: string): AcpCall[] {
+  const modeOpt = (s.configOptions ?? []).find((o) => o.category === 'mode' && o.type === 'select');
+  if (modeOpt) {
+    const pick = READ_ONLY_MODES.find((m) => choicesOf(modeOpt).some((c) => c.value === m));
+    return pick && modeOpt.currentValue !== pick ? [{ method: 'session/set_config_option', params: { sessionId, configId: modeOpt.id, value: pick } }] : [];
+  }
+  const pick = READ_ONLY_MODES.find((m) => s.modes?.availableModes?.some((x) => x.id === m));
+  return pick && s.modes?.currentModeId !== pick ? [{ method: 'session/set_mode', params: { sessionId, modeId: pick } }] : [];
+}
+
+/** A session after a set_config_option answer (ACP answers with the whole new list) or a config_option_update. */
+export function withConfig(s: AcpSession, configOptions: unknown): AcpSession {
+  return Array.isArray(configOptions) ? { ...s, configOptions: configOptions as AcpConfigOption[] } : s;
+}
+
+/** What the agent can do with an earlier session (initialize's agentCapabilities): resume it, load it, or neither. */
+export function resumeWay(init: unknown): 'resume' | 'load' | null {
+  const caps = (init as { agentCapabilities?: { loadSession?: unknown; sessionCapabilities?: { resume?: unknown } } } | null)?.agentCapabilities;
+  if (caps?.sessionCapabilities?.resume) return 'resume';
+  if (caps?.loadSession === true) return 'load';
+  return null;
+}
+
+/** An agent's answer that means it has no sign-in (initialize/session/new errors, its status command). */
+export const ACP_SIGNED_OUT = /auth(entication)? required|not (logged|signed) in|sign in|log ?in (first|required|to)|unauthori[sz]ed|no credentials|-32000/i;
+
+/** The instructions for an agent without a system prompt of its own: the first message of a new session carries them. */
+export const withInstructions = (instructions: string, message: string) => `<taskdesk_instructions>\n${instructions.trim()}\n</taskdesk_instructions>\n\n${message}`;
+
+// ---- Options learned per agent and model (the picker shows them before a task runs) ----
+
+/** agent id → model id → its options (T3's learnedModelOptions): filled by the status probe and every turn. */
+export type Learned = Record<string, { models: { id: string; label: string }[]; current?: string; options: Record<string, OptionDescriptor[]> }>;
+
+/** `learned` with what one session reported for `model` (its default model when ''); the model list when it has one. */
+export function learn(learned: Learned, agent: string, s: AcpSession, model: string, spec?: Pick<AcpAgentSpec, 'fullAccess' | 'fullAccessModes'>): Learned {
+  const prev = learned[agent] ?? { models: [], options: {} };
+  const { models, current } = sessionModels(s);
+  const key = model || current || '';
+  // The newest last; at most MAX_CHOICES models' options per agent (the oldest go).
+  const { [key]: _, ...rest } = prev.options;
+  const options = Object.fromEntries([...Object.entries(rest), [key, sessionOptions(s, spec)] as const].slice(-MAX_CHOICES));
+  return { ...learned, [agent]: { models: models.length ? models : prev.models, ...(current ?? prev.current ? { current: current ?? prev.current } : {}), options } };
+}
+
+/** The options learned for a model; '' is the agent's default model. A model no session reported yet shows the default
+ *  model's (most agents offer the same options for every model; a turn sets only values its session lists). */
+export function learnedOptions(learned: Learned, agent: string, model: string): OptionDescriptor[] | undefined {
+  const a = learned[agent];
+  if (!a) return undefined;
+  return a.options[model] ?? (a.current ? a.options[a.current] : undefined) ?? a.options[''];
+}

@@ -70,4 +70,18 @@ class ServerInfoTest {
             assertEquals(str(o["name"]), str(o["out"]), ServerInfo.connectionWord(o["in"]!!.jsonPrimitive.booleanOrNull!!))
         }
     }
+
+    @Test
+    fun versionCases() {
+        for (c in cases["appVersion"]!!.jsonArray) {
+            val o = c.jsonObject
+            val i = o["in"]!!.jsonObject
+            assertEquals(str(o["name"]), str(o["out"]), ServerInfo.appVersion(str(i["version"]), str(i["build"])))
+        }
+        for (c in cases["serverVersion"]!!.jsonArray) {
+            val o = c.jsonObject
+            val i = o["in"]!!.jsonObject
+            assertEquals(str(o["name"]), str(o["out"]), ServerInfo.serverVersion(str(i["version"]), str(i["commit"])))
+        }
+    }
 }

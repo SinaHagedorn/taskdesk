@@ -3,10 +3,13 @@
 // (to stable) for the newest build whose tag ios-b<build> is on or before the released commit.
 // While the app has never been on the App Store (no version was ever released there), it says so and skips: the first
 // App Store release (screenshots, review notes, pricing) is made by hand in App Store Connect. After that, each
-// stable release: the App Store version of the build's version (CFBundleShortVersionString, MARKETING_VERSION in
-// ios/project.yml) is made or reused, gets the build and "What's New" and is submitted to Apple's review.
+// stable release: the App Store version of the build's version (CFBundleShortVersionString: package.json's version
+// when the build was made, testflight.yml) is made or reused, gets the build and "What's New" and is submitted to
+// Apple's review. Apple needs the App Store version string to be the build's own version, so the App Store version is
+// named after package.json's version through the build: with RELEASE_VERSION (the stable release's X.Y.Z) a build
+// of another version is refused before anything changes (docs/RELEASING.md, "Version names").
 // Env: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_FILE (the .p8), ASC_BUNDLE_ID, BUILD (or the first argument),
-//      WHATS_NEW (the release notes; default: a short line).
+//      WHATS_NEW (the release notes; default: a short line), RELEASE_VERSION (optional).
 import { createPrivateKey, sign } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
@@ -50,8 +53,12 @@ const build = found.data[0]
 if (build?.attributes.processingState !== 'VALID') throw new Error(`Build ${BUILD} is not a processed build in App Store Connect.`)
 const versionString = found.included?.find((i) => i.type === 'preReleaseVersions')?.attributes.version
 if (!versionString) throw new Error(`Build ${BUILD} has no version.`)
+const RELEASE_VERSION = process.env.RELEASE_VERSION
+if (RELEASE_VERSION && versionString !== RELEASE_VERSION) {
+  throw new Error(`Build ${BUILD} is version ${versionString}, the release is ${RELEASE_VERSION}: every platform shows the same version, so the App Store gets a build of ${RELEASE_VERSION}. Promote a beta whose commit has an iPhone build of ${RELEASE_VERSION} (a change of package.json's version starts one: it touches ios/project.yml), or run testflight.yml on master while package.json is ${RELEASE_VERSION} and make a beta of that commit.`)
+}
 if (versions.some((v) => v.attributes.versionString === versionString && RELEASED.includes(stateOf(v)))) {
-  throw new Error(`Version ${versionString} is already on the App Store: raise MARKETING_VERSION in ios/project.yml, let a new build reach TestFlight and promote again.`)
+  throw new Error(`Version ${versionString} is already on the App Store: the build was made before package.json got the next version. Let a build of the new version reach TestFlight and promote again.`)
 }
 if (versions.some((v) => ['WAITING_FOR_REVIEW', 'IN_REVIEW', 'READY_FOR_REVIEW', 'WAITING_FOR_EXPORT_COMPLIANCE'].includes(stateOf(v)))) {
   throw new Error('Another App Store version is in review: wait for it (or withdraw it in App Store Connect) and promote again.')

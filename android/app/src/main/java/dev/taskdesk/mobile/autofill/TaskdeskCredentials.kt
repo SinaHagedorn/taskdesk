@@ -21,6 +21,7 @@ import androidx.credentials.provider.CredentialEntry
 import androidx.credentials.provider.CredentialProviderService
 import androidx.credentials.provider.PasswordCredentialEntry
 import androidx.credentials.provider.ProviderClearCredentialStateRequest
+import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.vault.Passwords
 import dev.taskdesk.mobile.vault.PwLevel
 import dev.taskdesk.mobile.vault.PwSave
@@ -63,7 +64,7 @@ class TaskdeskCredentials : CredentialProviderService() {
                     .build()
             }
         }
-        callback.onResult(BeginGetCredentialResponse(entries, listOf(Action("Taskdesk", FillActivity.credential(this, pkg, target, null, 99), "Pick a login"))))
+        callback.onResult(BeginGetCredentialResponse(entries, listOf(Action("Taskdesk", FillActivity.credential(this, pkg, target, null, 99), tr("Pick a login")))))
     }
 
     /**
@@ -80,13 +81,13 @@ class TaskdeskCredentials : CredentialProviderService() {
             val open = vaults.filter { it.keep != null }
             if (pkg == packageName || !Passwords.usable() || open.isEmpty()) return callback.onResult(BeginCreateCredentialResponse())
             return callback.onResult(BeginCreateCredentialResponse(open.take(5).mapIndexed { n, v ->
-                CreateEntry.Builder(v.name, PasskeyActivity.create(this, v.slug, n)).setDescription("Save passkey to Taskdesk · ${PwLevel.label(v.level)}").build()
+                CreateEntry.Builder(v.name, PasskeyActivity.create(this, v.slug, n)).setDescription(tr("Save passkey to Taskdesk · {level}", "level" to PwLevel.label(v.level))).build()
             }))
         }
         if (request !is BeginCreatePasswordCredentialRequest || pkg == packageName || !Passwords.usable() || vaults.isEmpty()) return callback.onResult(BeginCreateCredentialResponse())
         val first = PwSave.suggestedVault(vaults, Passwords.items.value, pkg, null)
         val entries = (listOfNotNull(first) + vaults.filter { it != first }).take(5).mapIndexed { n, v ->
-            CreateEntry.Builder(v.name, SaveActivity.credential(this, v.slug, n)).setDescription("Save to Taskdesk · ${PwLevel.label(v.level)}").build()
+            CreateEntry.Builder(v.name, SaveActivity.credential(this, v.slug, n)).setDescription(tr("Save to Taskdesk · {level}", "level" to PwLevel.label(v.level))).build()
         }
         callback.onResult(BeginCreateCredentialResponse(entries))
     }

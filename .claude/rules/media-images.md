@@ -1,0 +1,12 @@
+---
+paths:
+  - "ios/Taskdesk/MediaViewer.swift"
+  - "web/Lightbox.tsx"
+  - "web/Attach.tsx"
+  - "web/imagerefs.ts"
+  - "android/app/src/main/java/dev/taskdesk/mobile/ui/MediaViews.kt"
+---
+
+Images and videos in a task open full screen: `ios/Taskdesk/MediaViewer.swift` (swipe between a message's media, pinch / double-tap zoom, swipe down to close, share or save) and `web/Lightbox.tsx` (over the blurred chat: zoom, ← → or the strip of previews below, Esc). The person's own images show as tiles, in a sent message (`MediaList tiles` in `Chat.tsx`) and in the composer before sending (`web/Attach.tsx`: numbered, × on hover, a click opens the lightbox on the local previews). Like Conductor, an image added puts `[image #n]` into the text at the cursor (a chip with the image's thumbnail, like Conductor's: `RefChips` keeps the plain textarea for typing, turns its text transparent while a label names an attached image and draws the text on an overlay with a chip exactly over each label; Backspace/Delete next to a label removes it whole, `deleteRef`; a chip dragged with the mouse moves its label to another place in the text, on a word edge, with a line where it lands and Esc to cancel, `moveRef`/`useChipDrag`), removing it takes the label out and renumbers the rest, the uploaded files stay with the task's draft across a reload or a switch to another task (`files:<id>` in local storage, `keptKey`), a selection shows (the transparent text's `::selection` keeps a background; a chip in it gets a ring), the cursor treats a chip as one unit (arrow keys, Shift+arrows, word jumps and Up/Down jump over it, a click or drag never leaves the cursor inside a label, `snapSelection`), and the file list names each image's number (`- /path (image #n)`), so the agent knows which file the text means; in a sent message each label is a chip with its thumbnail that opens that image (`withRefChips`). The rules are in `web/imagerefs.ts` (tested); the iPhone and Android apps read the numbers back too (`Attachments.split` refs / `imageRefs`) and show each label of a sent message as a chip with its thumbnail that opens that image (`RefText` in `TaskDetailView.swift`, real chip views in a flowing line of words, `WordFlow`, since a SwiftUI `Text` cannot hold a view; `RefText` in `ui/MediaViews.kt`, inline content).
+
+See also (notes that name the same files; read them before you change shared rules): `web-misc`.

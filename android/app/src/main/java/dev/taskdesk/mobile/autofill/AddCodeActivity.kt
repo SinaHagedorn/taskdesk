@@ -36,7 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.I18n
 import dev.taskdesk.mobile.secure.Auth
+import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.secure.Cancelled
 import dev.taskdesk.mobile.ui.LocalPalette
 import dev.taskdesk.mobile.ui.TaskdeskTheme
@@ -61,12 +63,14 @@ class AddCodeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Runs outside MainActivity (autofill, Credential Manager): the language is loaded by TaskdeskApp, this only covers a miss.
+        if (I18n.german.isEmpty()) I18n.init(this)
         window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
         Auth.attach(this)
         Passwords.load(this)
         code = intent?.dataString?.let(PwCode::parse)
         if (code == null) {
-            Toast.makeText(this, "Not a code Taskdesk can keep: only time-based one-time codes (TOTP) work.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, tr("Not a code Taskdesk can keep: only time-based one-time codes (TOTP) work."), Toast.LENGTH_LONG).show()
             return finish()
         }
         setContent { TaskdeskTheme { Screen(code!!) } }
@@ -100,29 +104,29 @@ class AddCodeActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().background(p.bg).safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Verification code", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
-                    Text(listOf(c.issuer, c.account).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { "Unknown site" }, style = MaterialTheme.typography.bodyMedium, color = p.inkMuted)
+                    Text(tr("Verification code"), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
+                    Text(listOf(c.issuer, c.account).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { tr("Unknown site") }, style = MaterialTheme.typography.bodyMedium, color = p.inkMuted)
                 }
-                TextButton(onClick = ::finish) { Text("Cancel") }
+                TextButton(onClick = ::finish) { Text(tr("Cancel")) }
             }
-            Text("Code now: ${runCatching { Totp.code(c.uri, now) }.getOrDefault("—")}", fontFamily = FontFamily.Monospace)
-            Text("Saved into your vault, sealed on this phone. Taskdesk fills it like a password.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            Text(tr("Code now: {code}", "code" to runCatching { Totp.code(c.uri, now) }.getOrDefault("—")), fontFamily = FontFamily.Monospace)
+            Text(tr("Saved into your vault, sealed on this phone. Taskdesk fills it like a password."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodyMedium) }
-            if (!Passwords.usable()) { Text("Open Taskdesk › Settings › Protected and set up website logins first.", color = p.inkMuted); return@Column }
-            if (vaults.isEmpty()) { Text("No Taskdesk vault opens on this phone yet. Open Taskdesk › Settings › Protected once while your server is reachable.", color = p.inkMuted); return@Column }
+            if (!Passwords.usable()) { Text(tr("Open Taskdesk › Settings › Protected and set up website logins first."), color = p.inkMuted); return@Column }
+            if (vaults.isEmpty()) { Text(tr("No Taskdesk vault opens on this phone yet. Open Taskdesk › Settings › Protected once while your server is reachable."), color = p.inkMuted); return@Column }
             if (keys.isEmpty()) {
                 Button(onClick = {
                     scope.launch {
                         try {
-                            keys = Passwords.unlock(vaults.map { it.slug }, "Add a verification code", c.issuer.ifEmpty { c.account }, holdMs = 0)
+                            keys = Passwords.unlock(vaults.map { it.slug }, tr("Add a verification code"), c.issuer.ifEmpty { c.account }, holdMs = 0)
                             error = null
-                        } catch (_: Cancelled) {} catch (e: Exception) { error = e.message ?: "Failed." }
+                        } catch (_: Cancelled) {} catch (e: Exception) { error = e.message ?: tr("Failed.") }
                     }
-                }, modifier = Modifier.fillMaxWidth()) { Text("Open vaults") }
+                }, modifier = Modifier.fillMaxWidth()) { Text(tr("Open vaults")) }
                 return@Column
             }
             if (chosen.isEmpty()) chosen = ranked.firstOrNull()?.let { "${it.first.slug}/${it.second.id}" } ?: "new:${vaults.first().slug}"
-            Text("Add to", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+            Text(tr("Add to"), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
             @Composable fun option(tag: String, head: String, sub: String) {
                 Row(Modifier.fillMaxWidth().clickable { chosen = tag }, verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = chosen == tag, onClick = { chosen = tag })
@@ -130,11 +134,11 @@ class AddCodeActivity : ComponentActivity() {
                 }
             }
             ranked.forEach { r -> option("${r.first.slug}/${r.second.id}", r.second.title, listOfNotNull(r.third?.takeIf { it.isNotBlank() }, r.first.name).joinToString(" · ")) }
-            vaults.filter { keys.containsKey(it.slug) }.forEach { v -> option("new:${v.slug}", "New login", "in ${v.name}") }
-            if (chosen.startsWith("new:")) OutlinedTextField(title, { title = it }, singleLine = true, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
+            vaults.filter { keys.containsKey(it.slug) }.forEach { v -> option("new:${v.slug}", tr("New login"), tr("in {vault}", "vault" to v.name)) }
+            if (chosen.startsWith("new:")) OutlinedTextField(title, { title = it }, singleLine = true, label = { Text(tr("Title")) }, modifier = Modifier.fillMaxWidth())
             rest.forEach { r -> option("${r.first.slug}/${r.second.id}", r.second.title, listOfNotNull(r.third?.takeIf { it.isNotBlank() }, r.first.name).joinToString(" · ")) }
             val target = rows.firstOrNull { "${it.first.slug}/${it.second.id}" == chosen }
-            if (target?.second?.fields?.containsKey("otp") == true) Text("This login has a code already; it is replaced.", style = MaterialTheme.typography.bodySmall, color = p.danger)
+            if (target?.second?.fields?.containsKey("otp") == true) Text(tr("This login has a code already; it is replaced."), style = MaterialTheme.typography.bodySmall, color = p.danger)
             if (busy) CircularProgressIndicator(Modifier.size(28.dp))
             else Button(onClick = {
                 val person = list?.person ?: return@Button
@@ -144,11 +148,11 @@ class AddCodeActivity : ComponentActivity() {
                 scope.launch {
                     try {
                         val waits = Passwords.sendSave(this@AddCodeActivity, Passwords.api(this@AddCodeActivity), c.body(person, v, title, target?.second))
-                        Toast.makeText(this@AddCodeActivity, if (waits) "Saved on this phone. It goes to ${v.name} when your Taskdesk answers." else "Code saved to ${v.name}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@AddCodeActivity, if (waits) tr("Saved on this phone. It goes to {vault} when your Taskdesk answers.", "vault" to v.name) else tr("Code saved to {vault}", "vault" to v.name), Toast.LENGTH_SHORT).show()
                         finish()
-                    } catch (e: Exception) { error = e.message ?: "Failed."; busy = false }
+                    } catch (e: Exception) { error = e.message ?: tr("Failed."); busy = false }
                 }
-            }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
+            }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save")) }
         }
     }
 }

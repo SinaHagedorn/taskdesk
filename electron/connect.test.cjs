@@ -174,3 +174,50 @@ test('the app\'s own service starting: a calm start screen first, help and the s
   const page = decodeURIComponent(c.offlinePage(early).split(',')[1]);
   assert.match(page, /Starting…/);
 });
+
+test('a load that hangs gives the start page back after 10 s, later tries wait longer, at most 30 s', () => {
+  assert.deepEqual([0, 1, 2, 3, 5, 9].map(c.loadTimeout), [10_000, 10_000, 15_000, 20_000, 30_000, 30_000]);
+  assert.equal(c.MESH_WAIT_MS, 10_000);
+});
+
+test('after the page loaded: blank → load again, never reached the server → start page, live → done', () => {
+  // Still starting: wait.
+  assert.equal(c.afterLoad({ drawn: 0, live: false, elapsed: 2000 }), 'wait');
+  assert.equal(c.afterLoad({ drawn: 1, live: false, elapsed: 5000 }), 'wait');
+  // Drew nothing for 10 s (a script that failed to load): load again.
+  assert.equal(c.afterLoad({ drawn: 0, live: false, elapsed: c.DRAW_MS }), 'reload');
+  // Drew its frame but the live connection never opened (no internet at start): the start page full screen.
+  assert.equal(c.afterLoad({ drawn: 1, live: false, elapsed: c.LIVE_MS }), 'offline');
+  // Reached the server once: a later outage is the bottom bar's, never the full-screen page.
+  assert.equal(c.afterLoad({ drawn: 1, live: true, elapsed: 30_000 }), 'done');
+  assert.equal(c.afterLoad({ drawn: 0, live: true, elapsed: 30_000 }), 'done');
+  // The watch ends after a minute.
+  assert.equal(c.afterLoad({ drawn: 1, live: false, elapsed: c.WATCH_MS }), 'done');
+  // The page did not answer at all (executeJavaScript failed): treat as not drawn.
+  assert.equal(c.afterLoad({ elapsed: c.DRAW_MS }), 'reload');
+});
+
+test('the network check runs for a server elsewhere, and for the Taskdesk network proxy’s gateway errors', () => {
+  assert.equal(c.wantsNetCheck({ kind: 'offline' }), true);
+  assert.equal(c.wantsNetCheck({ kind: 'unreachable' }), true);
+  assert.equal(c.wantsNetCheck({ kind: 'starting' }), false);
+  assert.equal(c.wantsNetCheck({ kind: 'error', status: 502 }), false);
+  assert.equal(c.wantsNetCheck({ kind: 'error', status: 502 }, true), true);
+  assert.equal(c.wantsNetCheck({ kind: 'error', status: 500 }, true), false);
+});
+
+test('a 502 of the Taskdesk network proxy with no internet says offline, not "the server has a problem"', () => {
+  const mesh = { target: 'taskdesk.mesh.internal:80' };
+  const url = 'http://127.0.0.1:41234';
+  const offline = { verdict: 'nointernet', title: 'No internet', hint: 'You are on a network, but it does not reach the internet.', checks: [] };
+  const s = c.pageState({ url, reason: { kind: 'error', status: 502, net: offline }, mesh });
+  assert.equal(s.kind, 'offline');
+  assert.equal(s.title, 'No internet');
+  assert.match(s.body, /connects again by itself/);
+  const server = { verdict: 'server', title: 'The server does not answer', hint: 'There is no route to it.', checks: [] };
+  const down = c.pageState({ url, reason: { kind: 'error', status: 502, net: server }, mesh });
+  assert.equal(down.kind, 'meshdown');
+  assert.equal(down.title, 'The server does not answer');
+  // A real server error (not the proxy's gateway error) stays one.
+  assert.equal(c.pageState({ url: 'https://myserver.tailxxxx.ts.net', reason: { kind: 'error', status: 500 } }).kind, 'error');
+});

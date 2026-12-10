@@ -14,7 +14,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const store = await import('./store.ts');
 const voice = await import('./voice.ts');
-const { send } = await import('./runner.ts');
+const { send, retryVoiceMessage } = await import('./runner.ts');
 
 /** A 16 kHz mono 16-bit WAV of `seconds` silence. */
 function wav(seconds: number): Buffer {
@@ -207,4 +207,52 @@ test('a failed transcription names a recording the agent gets a copy of: only on
   const other = voice.saveVoice(wav(1), 'bob');
   assert.deepEqual(voice.taskVoiceFiles(`see ${voice.voiceFile(other.id)}`, 'task-a'), [], 'a recording not sent anywhere');
   assert.deepEqual(voice.taskVoiceFiles(`see ${voice.voiceFile(v.id).replace('.wav', '.json')}`, 'task-a'), [], 'only the audio');
+});
+
+test('"Transcribe again": a voice message that failed or heard nothing is transcribed again, once at a time', async () => {
+  voice._resetVoice(async () => '');
+  const task = store.createTask({ prompt: 'x', cwd: dir, model: 'sonnet' });
+  store.updateTask(task.id, { status: 'input', pending: 'done' });
+  const v = voice.saveVoice(wav(2), null);
+  await send(task.id, '', 'continue', 'person', undefined, { voice: v });
+  const ev = () => store.getEvents(task.id).find((e) => e.kind === 'user')!;
+  assert.equal(ev().kind === 'user' && ev().voice?.state, 'empty');
+  let release!: () => void;
+  const slow = new Promise<void>((r) => (release = r));
+  voice._resetVoice(async () => {
+    await slow;
+    return 'Jetzt mit Ton.';
+  });
+  assert.equal(retryVoiceMessage(task.id, ev().id), null);
+  // The bubble shows "Transcribing…" again; a second click while it runs does nothing.
+  assert.equal(ev().kind === 'user' && ev().voice?.state, 'pending');
+  assert.match(retryVoiceMessage(task.id, ev().id) ?? '', /already/);
+  // A message sent meanwhile waits for the transcript, as after a new voice message.
+  assert.notEqual(voice.voiceGate(task.id).before, undefined);
+  release();
+  await until(() => {
+    const e = ev();
+    return e.kind === 'user' && e.voice?.state === 'done';
+  });
+  assert.equal(ev().kind === 'user' && ev().text, 'Jetzt mit Ton.');
+  assert.match(retryVoiceMessage(task.id, ev().id) ?? '', /transcribed already/);
+  assert.match(retryVoiceMessage(task.id, 'nope') ?? '', /No such voice message/);
+});
+
+test('the recording itself decides whether it can be transcribed again', async () => {
+  voice._resetVoice(async () => 'fine');
+  const v = voice.saveVoice(wav(1), null);
+  await voice.voiceResult(v.id);
+  assert.equal(voice.retryVoice(v.id), false); // done
+  assert.equal(voice.retryVoice('../../etc/passwd'), false);
+  assert.equal(voice.retryVoice('00000000-0000-0000-0000-000000000000'), false);
+});
+
+test('what the agent reads after "Transcribe again"', () => {
+  const done = { state: 'done' as const, text: 'Bitte deployen.' };
+  // It read the failure note before: the transcript comes as a follow-up.
+  assert.match(voice.retriedForAgent('', done, 'x', true), /^\[Taskdesk: the voice message whose transcription failed was transcribed again\. It says:\]\n\nBitte deployen\./);
+  // It read nothing of it (silence, no typed text): the message as if it had worked the first time.
+  assert.match(voice.retriedForAgent('', done, 'x', false), /^Bitte deployen\.\n\n\[Taskdesk: this came as a voice message/);
+  assert.equal(voice.retriedForAgent('Hi', { state: 'failed', text: '', error: 'down' }, 'x', true), '');
 });

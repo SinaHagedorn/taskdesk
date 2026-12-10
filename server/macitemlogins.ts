@@ -56,13 +56,15 @@ const pausedNote = (name: string, slug: string) => `${name}: 1Password rate limi
  *  this Mac only makes the changes the person approves. */
 /** `name`: as it was set up (its slug and Keychain entry come from it, so it never changes); `title`: the vault's name
  *  in 1Password now, when it was renamed there (read by the sync, sent to the server, accepted in signed texts). */
-type VaultRef = { name: string; account: string; role?: 'item' | 'free'; title?: string };
+/** `addedAt`: when the setup put its token here (this computer's time; missing on setups from before): a vault the
+ *  person removed afterwards is forgotten here (items-forget), one set up again since stays. */
+type VaultRef = { name: string; account: string; role?: 'item' | 'free'; title?: string; addedAt?: number };
 type VaultToken = VaultRef & { token: string };
 type Saved = { vaults: VaultRef[] };
 function loadVaults(): Saved {
   try {
     const v = JSON.parse(fs.readFileSync(tokensFile(), 'utf8')) as Saved;
-    return { vaults: Array.isArray(v.vaults) ? v.vaults.filter((x) => typeof x?.name === 'string').map((x) => ({ name: x.name, account: String(x.account ?? ''), role: x.role === 'free' ? ('free' as const) : ('item' as const), ...(typeof x.title === 'string' && x.title && x.title !== x.name ? { title: x.title.slice(0, 100) } : {}) })) : [] };
+    return { vaults: Array.isArray(v.vaults) ? v.vaults.filter((x) => typeof x?.name === 'string').map((x) => ({ name: x.name, account: String(x.account ?? ''), role: x.role === 'free' ? ('free' as const) : ('item' as const), ...(typeof x.title === 'string' && x.title && x.title !== x.name ? { title: x.title.slice(0, 100) } : {}), ...(typeof x.addedAt === 'number' ? { addedAt: x.addedAt } : {}) })) : [] };
   } catch {
     return { vaults: [] };
   }
@@ -108,9 +110,34 @@ export async function putToken(v: VaultToken): Promise<void> {
   const r = await helperCall('token-put', { name: keychainName(v), token: v.token });
   if (r.ok !== true) throw new Error(String(r.error ?? 'The Keychain refused the token.'));
   const s = loadVaults();
-  s.vaults = [...s.vaults.filter((x) => !(slugOf(x.name) === slug && x.account === v.account)), { name: v.name, account: v.account, role: v.role ?? 'item' }];
+  s.vaults = [...s.vaults.filter((x) => !(slugOf(x.name) === slug && x.account === v.account)), { name: v.name, account: v.account, role: v.role ?? 'item', addedAt: Date.now() }];
   saveVaults(s);
   tokens.delete(keychainName(v));
+}
+/** The person removed this vault (Settings › Passwords; the server's items-forget, `before` = when): its token leaves
+ *  this computer's Keychain and nothing reads it any more. A setup here after `before` keeps it (set up again). Deleting
+ *  a Keychain item asks nothing. Returns whether one was forgotten. */
+export async function forgetVault(slug: string, before: number): Promise<boolean> {
+  const drop = sameSlug(slug).filter((v) => !(typeof v.addedAt === 'number' && v.addedAt > before));
+  if (!drop.length) return false;
+  for (const v of drop) {
+    await helperCall('token-del', { name: keychainName(v) });
+    await helperCall('token-del', { name: slugOf(v.name) }); // older setups
+    tokens.delete(keychainName(v));
+  }
+  const s = loadVaults();
+  s.vaults = s.vaults.filter((x) => !drop.some((d) => d.name === x.name && d.account === x.account));
+  saveVaults(s);
+  seen.delete(slug);
+  lastSync.delete(slug);
+  pausedUntil.delete(slug);
+  try {
+    saveSeen();
+  } catch {
+    // only the record
+  }
+  console.log(`[items] ${drop.map((v) => v.name).join(', ')}: removed in Settings › Passwords, its token is gone from this computer`);
+  return true;
 }
 export const hasItemVaults = () => loadVaults().vaults.length > 0;
 /** The setup's `--phone`: this Mac's token for a vault (to seal it to the iPhone). */
@@ -159,9 +186,12 @@ function keepTitle(v: VaultRef, title: string) {
   saveVaults(s);
 }
 
-async function allTokens(): Promise<VaultToken[]> {
+/** `role`: only the vaults of that role. Each token read is a Keychain read (a prompt when the helper changed), so
+ *  the sync reads only the item vaults' tokens, never the free ones it does not list. */
+async function allTokens(role?: 'item' | 'free'): Promise<VaultToken[]> {
   const out: VaultToken[] = [];
   for (const v of loadVaults().vaults) {
+    if (role && (v.role ?? 'item') !== role) continue;
     const slug = slugOf(v.name);
     if (sameSlug(slug).length > 1) {
       console.log(`[items] ${v.name} (${v.account}) shares its name with a vault of another account: not synced (rename one in 1Password)`);
@@ -220,7 +250,7 @@ export async function shareWithPhone(m: Record<string, unknown>, send: Send, now
   const key = trustedLoginsKey(m.key);
   const needs = Array.isArray(m.phoneNeeds) ? m.phoneNeeds.filter((x): x is string => typeof x === 'string') : [];
   if (!key || !config || !needs.length) return 0;
-  const out: { name: string; account: string; sealed: unknown }[] = [];
+  const out: { name: string; account: string; sealed: unknown; addedAt?: number }[] = [];
   for (const slug of needs) {
     // One try per vault and key an hour (a refused copy is not sent again with every round).
     const k = `${slug}|${key}`;
@@ -228,7 +258,7 @@ export async function shareWithPhone(m: Record<string, unknown>, send: Send, now
     const { v } = await vaultOf(slug);
     if (!v) continue;
     shared.set(k, now);
-    out.push({ name: v.name, account: v.account, sealed: seal(key, v.token, aadFor('keep', config.person, slug)) });
+    out.push({ name: v.name, account: v.account, sealed: seal(key, v.token, aadFor('keep', config.person, slug)), ...(v.addedAt ? { addedAt: v.addedAt } : {}) });
   }
   if (out.length) send({ t: 'items-share', vaults: out });
   return out.length;
@@ -275,7 +305,7 @@ export async function syncNow(send: Send, only?: string): Promise<void> {
   if (syncing) return void (only && again.add(only));
   syncing = true;
   try {
-    for (const v of (await allTokens()).filter((x) => x.role !== 'free')) {
+    for (const v of await allTokens('item')) {
       const slug = slugOf(v.name);
       if (only && only !== slug) continue;
       const t = Date.now();
@@ -289,7 +319,7 @@ export async function syncNow(send: Send, only?: string): Promise<void> {
         if (r.failed && limited(new Error(r.failed))) pause(slug);
         const title = typeof r.title === 'string' && r.title.trim() ? r.title.trim().slice(0, 100) : undefined;
         if (title) keepTitle(v, title);
-        send({ t: 'items-sync', vaults: [{ name: v.name, account: v.account, ...(title ? { title } : {}), index: r.index, cards: r.cards, full: true }] });
+        send({ t: 'items-sync', vaults: [{ name: v.name, account: v.account, ...(v.addedAt ? { addedAt: v.addedAt } : {}), ...(title ? { title } : {}), index: r.index, cards: r.cards, full: true }] });
         seen.set(slug, new Map(Object.entries(r.known)));
         try {
           saveSeen();

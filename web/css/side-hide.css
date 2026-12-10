@@ -1,0 +1,10 @@
+/* side-hide: the eye button that hides a sidebar row on this device (web/SideHide.tsx, web/sidehide.ts). Like the
+   rows' other buttons it shows only on the hovered row and covers the count meanwhile. Next to a row's + (To-dos) or
+   fold (Bots) it sits left of them. */
+.side-row { position: relative; display: flex; flex-direction: column; }
+.side-hide { width: 26px; height: 26px; color: var(--ink-faint); opacity: 0; transition: opacity .12s; position: absolute; right: 2px; top: 50%; transform: translateY(-50%); z-index: calc(var(--z-menu) + 1); }
+.side-hide.beside-add { right: 30px; }
+.side-hide.beside-fold { right: 56px; }
+.side-hide svg { width: 14px; height: 14px; color: inherit; }
+.side-row:hover .side-hide, .todos-head-row:hover .side-hide, .bots-head:hover .side-hide, .side-hide:focus-visible { opacity: 1; }
+.side-row:hover .count, .side-row:has(.side-hide:focus-visible) .count, .todos-head-row:has(.side-hide:focus-visible) .count, .bots-head:has(.side-hide:focus-visible) .count { visibility: hidden; }

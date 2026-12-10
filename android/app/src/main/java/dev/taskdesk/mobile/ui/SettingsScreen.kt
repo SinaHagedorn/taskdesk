@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -153,71 +154,71 @@ fun SettingsScreen(
     val isServer = me?.multiplayer == true
     Scaffold(
         containerColor = p.bg,
-        topBar = { TopAppBar(title = { Text("Settings", fontWeight = FontWeight.SemiBold) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg)) },
+        topBar = { TopAppBar(title = { Text(tr("Settings"), fontWeight = FontWeight.SemiBold) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg)) },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             // The web's groups (and the iPhone's): App, AI, Access, Devices, then the paired Taskdesk.
-            item { Head("App") }
-            item { SettingsRow("Behavior", value = SettingsRules.behaviorSummary(autoNext, me?.workingChip == true, me?.voice == false, linksInApp, chatFullWidth), onClick = { SettingsNav.page = "behavior" }) }
-            item { SettingsRow("Notifications", value = dev.taskdesk.mobile.push.NotifyKinds.summary(TaskdeskApp.pushBuilt, systemOn, pushOn, pushOff), enabled = actions.notifications != null, onClick = { actions.notifications?.invoke() }) }
-            item { SetFoot("How Taskdesk acts for you (cards, the list, voice, links), and which notifications reach this phone.") }
+            item { Head(tr("App")) }
+            item { SettingsRow(tr("Behavior"), value = SettingsRules.behaviorSummary(autoNext, me?.workingChip == true, me?.voice == false, linksInApp, chatFullWidth), onClick = { SettingsNav.page = "behavior" }) }
+            item { SettingsRow(tr("Notifications"), value = notifySummaryText(dev.taskdesk.mobile.push.NotifyKinds.summary(TaskdeskApp.pushBuilt, systemOn, pushOn, pushOff)), enabled = actions.notifications != null, onClick = { actions.notifications?.invoke() }) }
+            item { SetFoot(tr("How Taskdesk acts for you (cards, the list, voice, links), and which notifications reach this phone.")) }
 
             if (actions.loadCare != null && !demo) {
                 // Settings › Care, as on the web: updates, repairs, the nightly care run, bug reports and what failed lately.
                 item { Spacer8() }
-                item { SettingsRow("Care", onClick = { SettingsNav.page = "care" }) }
-                item { SetFoot("How Taskdesk keeps itself healthy: updates, repairs at once, the nightly care run, bug reports and what failed lately.") }
+                item { SettingsRow(tr("Care"), onClick = { SettingsNav.page = "care" }) }
+                item { SetFoot(tr("How Taskdesk keeps itself healthy: updates, repairs at once, the nightly care run, bug reports and what failed lately.")) }
             } else {
-                item { Head("Bug reports") }
-                item { SettingsRow("Report a bug", onClick = actions.reportBug) }
-                if (bugReports != null) item { InfoRow("GitHub", BugReports.githubLine(bugReports.github)) }
-                if (bugReports?.sending == false) item { InfoRow("Sending", "Off on your Taskdesk: reports stay there") }
+                item { Head(tr("Bug reports")) }
+                item { SettingsRow(tr("Report a bug"), onClick = actions.reportBug) }
+                if (bugReports != null) item { InfoRow("GitHub", githubLineText(bugReports.github)) }
+                if (bugReports?.sending == false) item { InfoRow(tr("Sending"), tr("Off on your Taskdesk: reports stay there")) }
                 val reports = bugReports?.reports.orEmpty()
-                if (reports.isNotEmpty()) item { SettingsRow("Show all reported bugs", value = "${reports.size}", onClick = { SettingsNav.page = "bugs" }) }
-                item { SetFoot("A bug or an idea: best taken to GitHub, where an agent opens the issue and, when it can, the fix. Or sent privately to the Taskdesk team. You see what leaves before it does.") }
+                if (reports.isNotEmpty()) item { SettingsRow(tr("Show all reported bugs"), value = "${reports.size}", onClick = { SettingsNav.page = "bugs" }) }
+                item { SetFoot(tr("A bug or an idea: best taken to GitHub, where an agent opens the issue and, when it can, the fix. Or sent privately to the Taskdesk team. You see what leaves before it does.")) }
             }
 
-            item { Head("AI") }
-            item { SettingsRow("Usage", onClick = { SettingsNav.page = "usage" }) }
-            item { SetFoot("Your AI accounts and providers: how much of each limit is used, and what the work cost.") }
+            item { Head(tr("AI")) }
+            item { SettingsRow(tr("Usage"), onClick = { SettingsNav.page = "usage" }) }
+            item { SetFoot(tr("Your AI accounts and providers: how much of each limit is used, and what the work cost.")) }
 
             if (actions.connectors != null || actions.protected != null) {
-                item { Head("Access") }
+                item { Head(tr("Access")) }
                 actions.connectors?.let { c ->
-                    item { SettingsRow("Connectors", value = actions.brokenLogins.takeIf { it > 0 }?.let { if (it == 1) "1 needs you" else "$it need you" }, onClick = c) }
+                    item { SettingsRow(tr("Connectors"), value = actions.brokenLogins.takeIf { it > 0 }?.let { if (it == 1) tr("1 needs you") else tr("{n} need you", "n" to it) }, onClick = c) }
                 }
-                actions.protected?.let { v -> item { SettingsRow("Protected", onClick = v) } }
+                actions.protected?.let { v -> item { SettingsRow(tr("Protected"), onClick = v) } }
                 item {
                     SetFoot(listOfNotNull(
-                        "Connectors: everything your agents use on the server (mail, payments, code), by how it signs in. Fix a login or replace a key there.".takeIf { actions.connectors != null },
-                        "Protected: your private accounts, website logins and SMS codes. Nothing reaches them without your fingerprint or face.".takeIf { actions.protected != null },
+                        tr("Connectors: everything your agents use on the server (mail, payments, code), by how it signs in. Fix a login or replace a key there.").takeIf { actions.connectors != null },
+                        tr("Protected: your private accounts, website logins and SMS codes. Nothing reaches them without your fingerprint or face.").takeIf { actions.protected != null },
                     ).joinToString(" "))
                 }
             }
 
             if (actions.computer != null || actions.devices != null) {
-                item { Head("Devices") }
-                actions.computer?.let { c -> item { SettingsRow("Your computer", value = computerOnline?.let { if (it) "Connected" else "Offline" }, onClick = c) } }
-                actions.devices?.let { d -> item { SettingsRow("Places", onClick = d) } }
-                item { SetFoot("Your computer: Run on my computer without asking and the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network.") }
+                item { Head(tr("Devices")) }
+                actions.computer?.let { c -> item { SettingsRow(tr("Your computer"), value = computerOnline?.let { if (it) tr("Connected") else tr("Offline") }, onClick = c) } }
+                actions.devices?.let { d -> item { SettingsRow(tr("Places"), onClick = d) } }
+                item { SetFoot(tr("Your computer: Run on my computer without asking and the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network.")) }
             }
 
             if (demo) {
                 item { Head("Demo") }
-                item { Plain("The demo: sample tasks, nothing runs.") }
-                item { SettingsRow("Leave the demo", danger = true, chevron = false, onClick = actions.unpair) }
-                item { SetFoot("To use your own Taskdesk, leave the demo and connect to it: press ⇧I in Taskdesk on your computer and scan the code.") }
+                item { Plain(tr("The demo: sample tasks, nothing runs.")) }
+                item { SettingsRow(tr("Leave the demo"), danger = true, chevron = false, onClick = actions.unpair) }
+                item { SetFoot(tr("To use your own Taskdesk, leave the demo and connect to it: press ⇧I in Taskdesk on your computer and scan the code.")) }
             } else if (actions.server != null) {
                 // One row for the server (or the computer) this phone is connected to; ServerPage has the rest (the
                 // iPhone's ServerView is the same page).
                 val server = serverState
                 val named = server?.isServer ?: isServer
-                item { Head("Server") }
-                item { SettingsRow(if (named) "Server" else "Taskdesk", value = ServerInfo.summary(offline, server?.update, server?.behind), onClick = actions.server) }
-                item { SetFoot("The ${if (named) "server" else "Taskdesk"} this phone is connected to: how it is reached, its version and updates. Disconnect there, also to switch to another server.") }
+                item { Head(tr("Server")) }
+                item { SettingsRow(if (named) tr("Server") else "Taskdesk", value = if (server?.track?.mismatch == true) tr("Not on the server's channel") else ServerInfo.summary(offline, server?.update, server?.behind), onClick = actions.server) }
+                item { SetFoot(if (named) tr("The server this phone is connected to: how it is reached, its version and updates. Disconnect there, also to switch to another server.") else tr("The Taskdesk this phone is connected to: how it is reached, its version and updates. Disconnect there, also to switch to another server.")) }
             }
             item { Spacer8() }
-            item { SettingsRow("Privacy policy", chevron = false, onClick = { openPrivacy(ctx) }) }
+            item { SettingsRow(tr("Privacy policy"), chevron = false, onClick = { openPrivacy(ctx) }) }
             item { Spacer8() }
         }
     }
@@ -228,11 +229,11 @@ fun SettingsScreen(
 internal fun LanguageRow(current: String, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        SettingsRow("Live text", value = LiveText.name(current), onClick = { open = true }, chevron = false)
+        SettingsRow(tr("Live text"), value = tr(LiveText.name(current)), onClick = { open = true }, chevron = false)
         DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.align(Alignment.TopEnd)) {
             LiveText.languages.forEach { (id, name) ->
                 DropdownMenuItem(
-                    text = { Text(name, fontWeight = if (id == current) FontWeight.SemiBold else null) },
+                    text = { Text(tr(name), fontWeight = if (id == current) FontWeight.SemiBold else null) },
                     onClick = { open = false; onPick(id) },
                 )
             }
@@ -321,7 +322,7 @@ internal fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composabl
         topBar = {
             TopAppBar(
                 title = { Text(title, fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { androidx.compose.material3.IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = { androidx.compose.material3.IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
                 actions = { actions() },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
@@ -332,3 +333,14 @@ internal fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composabl
         }
     }
 }
+
+// Words of the tested rule files (NotifyKinds, BugReports), which stay English, shown in the app's
+// language. The numbers are read back out of the English, so the rules need no change.
+
+/** NotifyKinds.summary: "Off", "All", "3 of 7", … */
+internal fun notifySummaryText(s: String): String =
+    Regex("""^(\d+) of (\d+)$""").find(s)?.let { m -> tr("{n} of {total}", "n" to m.groupValues[1], "total" to m.groupValues[2]) } ?: tr(s)
+
+/** BugReports.githubLine: "Signed in as <login>" or not signed in. */
+internal fun githubLineText(github: String?): String =
+    github?.takeIf { it.isNotBlank() }?.let { tr("Signed in as {name}", "name" to it) } ?: tr("Not signed in (the agent asks when needed)")

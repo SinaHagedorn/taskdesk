@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -75,14 +76,51 @@ object ChatMenu {
             else -> "none"
         }
         return listOf(
-            Tile("Outcome", outcome),
-            Tile("Shipped", shipped),
-            Tile("Spend", spend, warn = b.budgetState != "ok" && budget > 0),
-            Tile("Next", next),
+            Tile("Outcome", outcome), // i18n-ignore
+            Tile("Shipped", shipped), // i18n-ignore
+            Tile("Spend", spend, warn = b.budgetState != "ok" && budget > 0), // i18n-ignore
+            Tile("Next", next), // i18n-ignore
         )
     }
 
     private fun money(v: Double): String = if (v == Math.floor(v)) "$" + v.toLong() else "$" + String.format(java.util.Locale.ENGLISH, "%.2f", v)
+}
+
+/** A tile's value in the app's language (ChatMenu.tiles stays English: its tests run on it). */
+private fun shownTile(t: ChatMenu.Tile, b: BotStats): String = when (t.label) {
+    "Outcome" -> b.bot.metric?.text?.takeIf { it.isNotBlank() } ?: botState(b) // i18n-ignore
+    "Shipped" -> if (b.shipped == 1) tr("{n} PR", "n" to 1) else tr("{n} PRs", "n" to b.shipped) // i18n-ignore
+    "Next" -> when { // i18n-ignore
+        b.working -> tr("now")
+        b.nextWake != null && b.nextWake > 0 -> shownWhen(b.nextWake.toLong())
+        else -> tr("none")
+    }
+    else -> t.value
+}
+
+/** Bots.state in the app's language. */
+private fun botState(b: BotStats, now: Double = System.currentTimeMillis().toDouble()): String = when {
+    b.needsYou -> tr("Needs you")
+    b.stuck != null -> tr("Stuck: {why}", "why" to b.stuck.why)
+    b.working -> tr("Working")
+    b.nextWake != null && b.nextWake > now -> tr("Next wake {when}", "when" to shownWhen(b.nextWake.toLong()))
+    else -> tr("Idle")
+}
+
+/** RemindTimes.text in the app's language: the same English, else "morgen 9:00", "Mo. 9:00", "12. Dez. 9:00". */
+private fun shownWhen(at: Long, now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+    if (dev.taskdesk.mobile.I18n.lang == dev.taskdesk.mobile.Lang.EN) return RemindTimes.text(at, now, zone)
+    val loc = dev.taskdesk.mobile.I18n.locale
+    val t = ZonedDateTime.ofInstant(Instant.ofEpochMilli(at), zone)
+    val n = ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zone)
+    val days = java.time.temporal.ChronoUnit.DAYS.between(n.toLocalDate(), t.toLocalDate())
+    val time = t.format(java.time.format.DateTimeFormatter.ofPattern("H:mm", loc))
+    return when {
+        days == 0L -> time
+        days == 1L -> tr("tomorrow {time}", "time" to time)
+        days in 2..6 -> t.format(java.time.format.DateTimeFormatter.ofPattern("EEE", loc)) + " $time"
+        else -> t.format(java.time.format.DateTimeFormatter.ofPattern("d. MMM", loc)) + " $time"
+    }
 }
 
 /** A Bot's tiles at the top of its chat; a tap opens its work list. */
@@ -95,9 +133,9 @@ fun BotTiles(b: BotStats, onOpen: () -> Unit) {
                 Modifier.weight(1f).fillMaxHeight().background(p.surface, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(t.label, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1)
+                Text(tr(t.label), style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1)
                 Text(
-                    t.value, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                    shownTile(t, b), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
                     color = if (t.warn) p.danger else p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -111,13 +149,13 @@ fun QueuedBar(sendingNow: Boolean, enabled: Boolean, onSendNow: () -> Unit, onCa
     val p = LocalPalette.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            "Queued", style = MaterialTheme.typography.labelSmall, color = p.inkMuted,
+            tr("Queued"), style = MaterialTheme.typography.labelSmall, color = p.inkMuted,
             modifier = Modifier.background(p.surfaceStrong, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
         )
-        if (sendingNow) Text("Sending now…", style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
+        if (sendingNow) Text(tr("Sending now…"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
         else {
-            TextButton(onClick = onSendNow, enabled = enabled) { Text("Send now", style = MaterialTheme.typography.labelMedium) }
-            TextButton(onClick = onCancel, enabled = enabled) { Text("Cancel", style = MaterialTheme.typography.labelMedium) }
+            TextButton(onClick = onSendNow, enabled = enabled) { Text(tr("Send now"), style = MaterialTheme.typography.labelMedium) }
+            TextButton(onClick = onCancel, enabled = enabled) { Text(tr("Cancel"), style = MaterialTheme.typography.labelMedium) }
         }
     }
 }
@@ -129,16 +167,16 @@ fun OutboxBubble(item: VoiceOutbox.Item, onRetry: () -> Unit, onDelete: () -> Un
     val secs = item.seconds.toInt()
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Column(Modifier.widthIn(max = 320.dp).background(p.bubble, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text("Voice message · ${secs / 60}:${"%02d".format(secs % 60)}", color = p.ink)
+            Text(tr("Voice message · {time}", "time" to "${secs / 60}:${"%02d".format(secs % 60)}"), color = p.ink)
             if (item.typed.isNotBlank()) Text(item.typed, color = p.ink, maxLines = 4, overflow = TextOverflow.Ellipsis)
             if (item.failed == null) Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(10.dp), color = p.inkFaint, strokeWidth = 1.5.dp)
-                Text("  Sending…", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
-            } else Text("Not sent: ${item.failed}", style = MaterialTheme.typography.labelSmall, color = p.danger)
+                Text("  " + tr("Sending…"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+            } else Text(tr("Not sent: {error}", "error" to item.failed), style = MaterialTheme.typography.labelSmall, color = p.danger)
         }
         if (item.failed != null) Row {
-            TextButton(onClick = onRetry) { Text("Retry") }
-            TextButton(onClick = onDelete) { Text("Delete") }
+            TextButton(onClick = onRetry) { Text(tr("Retry")) }
+            TextButton(onClick = onDelete) { Text(tr("Delete")) }
         }
     }
 }
@@ -162,27 +200,27 @@ fun RemindAtDialog(onPick: (Long) -> Unit, onDismiss: () -> Unit) {
     val p = LocalPalette.current
     if (day == null) DatePickerDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = { day = dates.selectedDateMillis ?: todayUtc }) { Text("Next") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { day = dates.selectedDateMillis ?: todayUtc }) { Text(tr("Next##step")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     ) { DatePicker(dates, showModeToggle = false) }
     else {
         val at = RemindTimes.at(day!!, time.hour, time.minute, zone)
         val past = at <= Instant.now().toEpochMilli()
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("Back at") },
+            title = { Text(tr("Back at")) },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     TimePicker(time)
                     Text(
-                        if (past) "That time has passed." else "Back ${RemindTimes.text(at)}",
+                        if (past) tr("That time has passed.") else tr("Back {when}", "when" to shownWhen(at)),
                         style = MaterialTheme.typography.bodySmall, color = if (past) p.danger else p.inkMuted,
                         modifier = Modifier.padding(top = 4.dp).height(20.dp),
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = { onPick(at) }, enabled = !past) { Text("Set reminder") } },
-            dismissButton = { TextButton(onClick = { day = null }) { Text("Back") } },
+            confirmButton = { TextButton(onClick = { onPick(at) }, enabled = !past) { Text(tr("Set reminder")) } },
+            dismissButton = { TextButton(onClick = { day = null }) { Text(tr("Back")) } },
         )
     }
 }

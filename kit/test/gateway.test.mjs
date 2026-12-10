@@ -551,6 +551,23 @@ test('gateway login: an OAuth app of your own (no registration; its secret from 
   assert.doesNotMatch(JSON.stringify(st), /shh/)
 })
 
+test('gateway login: a service that takes a client metadata document (CIMD) names it; the document address is the client id', async () => {
+  fs.mkdirSync(process.env.TASKDESK_KIT_HOME, { recursive: true })
+  const doc = 'https://you.github.io/taskdesk-oauth/cimd.json'
+  fs.writeFileSync(path.join(process.env.TASKDESK_KIT_HOME, 'connectors.json'), JSON.stringify({ connectors: { cimd: { type: 'http', url: 'https://cimd.example.com/mcp' }, cimdown: { type: 'http', url: 'https://cimd.example.com/mcp', oauthClient: { id: doc } } } }))
+  const calls = []
+  const f = async (u) => {
+    const p = new URL(u).pathname
+    calls.push(p)
+    if (p.startsWith('/.well-known/oauth-authorization-server')) return Response.json({ issuer: 'https://cimd.example.com', authorization_endpoint: 'https://cimd.example.com/authorize', token_endpoint: 'https://cimd.example.com/token', client_id_metadata_document_supported: true })
+    return new Response('', { status: 404 })
+  }
+  await assert.rejects(gw.startLogin('cimd', { redirect: 'https://x.example.com/oauth/cb/alice/cimd', f }), /cimd: the service takes a client metadata document \(CIMD\).*names https:\/\/x\.example\.com\/oauth\/cb\/alice\/cimd.*--client-id/)
+  const st = await gw.startLogin('cimdown', { redirect: 'https://x.example.com/oauth/cb/alice/cimdown', f })
+  assert.equal(new URL(st.url).searchParams.get('client_id'), doc)
+  assert.ok(!calls.includes('/register'), 'no client registration')
+})
+
 import { spawn as require_spawn } from 'node:child_process'
 
 // Protected connectors (lib/protected.mjs): only initialize and tools/list without an approval; with one, a server

@@ -101,8 +101,19 @@ export async function jsonGz(req: http.IncomingMessage, res: http.ServerResponse
  * browser asking every time (it revalidates with If-None-Match by itself); `private`: never a shared cache.
  */
 export async function jsonCached(req: http.IncomingMessage, res: http.ServerResponse, body: unknown): Promise<true> {
-  const text = JSON.stringify(body);
-  const etag = `W/"${crypto.createHash('sha1').update(text).digest('base64url')}"`;
+  return sendCached(req, res, cachedText(JSON.stringify(body)));
+}
+
+/** A body ready to send: its text, ETag and (made once, when a client first takes gzip) its gzipped bytes. */
+type CachedBody = { text: string; etag: string; gz?: Promise<Buffer> };
+const cachedText = (text: string): CachedBody => ({ text, etag: `W/"${crypto.createHash('sha1').update(text).digest('base64url')}"` });
+
+/** gzip level of these lists: level 6 took ~25 ms for a list of 600 tasks and every phone poll paid it while agents
+ *  work (the list changes every few seconds then); level 3 takes ~10 ms for a body ~15% bigger. */
+const LIST_GZIP_LEVEL = 3;
+
+async function sendCached(req: http.IncomingMessage, res: http.ServerResponse, body: CachedBody): Promise<true> {
+  const { text, etag } = body;
   const head = { 'content-type': 'application/json', etag, 'cache-control': 'private, no-cache', vary: 'accept-encoding' };
   const seen = String(req.headers['if-none-match'] ?? '');
   if (seen && seen.split(/\s*,\s*/).some((t) => t === etag || t === etag.slice(2))) {
@@ -115,10 +126,35 @@ export async function jsonCached(req: http.IncomingMessage, res: http.ServerResp
     res.end(text);
     return true;
   }
-  const out = await gzip(text, { level: 6 });
+  body.gz ??= gzip(text, { level: LIST_GZIP_LEVEL }).catch((e) => {
+    body.gz = undefined; // a failed gzip is not kept: the next request tries again
+    throw e;
+  });
+  const out = await body.gz;
   res.writeHead(200, { ...head, 'content-encoding': 'gzip' });
   res.end(out);
   return true;
+}
+
+/** Bodies of jsonCachedBy, by key. */
+const bodies = new Map<string, CachedBody & { version: unknown; at: number }>();
+/** How long a body is reused while `version` stays the same: a safety net for a change that bumped no version. */
+export const CACHED_BODY_MS = 15_000;
+
+/**
+ * jsonCached for a list many clients poll (every phone every 4 s): `make` runs, and the text, ETag and gzip are made,
+ * only when `version` changed since the last request with the same `key` (or after CACHED_BODY_MS), so the phones of a
+ * server share one build of the list and an unchanged one costs nothing but the 304. `key` must name everything the
+ * body depends on besides `version` (the person, the query).
+ */
+export function jsonCachedBy(req: http.IncomingMessage, res: http.ServerResponse, key: string, version: unknown, make: () => unknown, now = Date.now()): Promise<true> {
+  let body = bodies.get(key);
+  if (!body || body.version !== version || now - body.at > CACHED_BODY_MS) {
+    if (bodies.size >= 500) bodies.clear();
+    body = { ...cachedText(JSON.stringify(make())), version, at: now };
+    bodies.set(key, body);
+  }
+  return sendCached(req, res, body);
 }
 
 const BODY_LIMIT = 1024 * 1024;

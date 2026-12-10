@@ -1,0 +1,26 @@
+/* settings-beside: loaded after styles.css (main.tsx imports every file in web/css). */
+/* Settings beside the chat (⇧⌘,): the column right of the chat, the sections one strip above the open one. */
+.settings.beside { position: relative; inset: auto; z-index: auto; background: var(--bg); border-left: 1px solid var(--line); }
+.settings.beside .settings-top { -webkit-app-region: drag; }
+.settings.beside .settings-top button { -webkit-app-region: no-drag; }
+.settings.beside .settings-body { flex-direction: column; }
+.settings.beside .settings-nav { width: auto; flex: none; display: flex; align-items: center; gap: 4px; overflow-x: auto; overflow-y: hidden; padding: 8px 10px; border-right: 0; border-bottom: 1px solid var(--line); scrollbar-width: none; scroll-padding-left: 190px; scroll-padding-right: 10px; }
+/* The search stays at the strip's start while the sections scroll under it. */
+.settings.beside .settings-search { flex: none; width: 170px; margin: 0; position: sticky; left: 0; z-index: 1; box-shadow: -10px 0 0 var(--sidebar), 6px 0 0 var(--sidebar), 22px 0 12px -6px var(--sidebar); }
+.settings.beside .settings-search:focus-within, .settings.beside .settings-search.on { width: 240px; }
+/* While searching, the strip opens into a list of the rows found. */
+.settings.beside .settings-nav:has(.settings-hits) { flex-direction: column; align-items: stretch; max-height: 55%; overflow-x: hidden; overflow-y: auto; }
+.settings.beside .settings-nav:has(.settings-hits) .settings-search { width: auto; }
+.settings.beside .settings-group { display: contents; }
+.settings.beside .settings-group + .settings-group { margin-top: 0; }
+.settings.beside .settings-group-name { display: none; }
+.settings.beside .settings-item { width: auto; flex: none; height: 30px; white-space: nowrap; }
+.settings.beside .settings-item-label { flex: none; overflow: visible; }
+.settings.beside .settings-item-keys, .settings.beside .settings-item-state { display: none; }
+.settings.beside .settings-pane-inner { padding: 16px 18px 40px; }
+
+/* A phone: the same sticky search in the strip above the open section. */
+@media (max-width: 700px) {
+  .settings-nav { scroll-padding-left: 190px; scroll-padding-right: 10px; }
+  .settings-nav:not(:has(.settings-hits)) .settings-search { flex: none; width: 170px; margin: 0; position: sticky; left: 0; z-index: 1; box-shadow: -10px 0 0 var(--sidebar), 6px 0 0 var(--sidebar), 22px 0 12px -6px var(--sidebar); }
+}

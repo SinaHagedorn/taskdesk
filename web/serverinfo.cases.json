@@ -31,5 +31,16 @@
   "connection": [
     { "name": "Taskdesk network", "in": true, "out": "Taskdesk network" },
     { "name": "Tailscale", "in": false, "out": "Tailscale" }
+  ],
+  "appVersion": [
+    { "name": "version and build", "in": { "version": "0.3.3", "build": "195" }, "out": "0.3.3 (build 195)" },
+    { "name": "no build", "in": { "version": "0.3.3", "build": null }, "out": "0.3.3" },
+    { "name": "no version", "in": { "version": null, "build": "195" }, "out": null }
+  ],
+  "serverVersion": [
+    { "name": "version and commit", "in": { "version": "0.3.3", "commit": "abcdef123456" }, "out": "0.3.3 · abcdef1" },
+    { "name": "an older server without the version", "in": { "version": null, "commit": "abcdef123456" }, "out": "abcdef1" },
+    { "name": "no commit", "in": { "version": "0.3.3", "commit": null }, "out": "0.3.3" },
+    { "name": "nothing", "in": { "version": null, "commit": null }, "out": null }
   ]
 }

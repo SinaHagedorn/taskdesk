@@ -1,4 +1,5 @@
-// Provider logos (monochrome, from @lobehub/icons, MIT). They take the text colour; brand tints are in styles.css (.logo-<kind>).
+// Provider logos (monochrome; Claude, Codex, OpenRouter, Ollama and LM Studio from @lobehub/icons, MIT; the ACP agents'
+// marks drawn here). They take the text colour; brand tints are in styles.css (.logo-<kind>).
 import type { ReactNode } from 'react';
 
 const PATHS: Record<string, ReactNode> = {
@@ -9,6 +10,26 @@ const PATHS: Record<string, ReactNode> = {
   lmstudio: <><path d="M2.84 2a1.273 1.273 0 100 2.547h14.107a1.273 1.273 0 100-2.547H2.84zM7.935 5.33a1.273 1.273 0 000 2.548H22.04a1.274 1.274 0 000-2.547H7.935zM3.624 9.935c0-.704.57-1.274 1.274-1.274h14.106a1.274 1.274 0 010 2.547H4.898c-.703 0-1.274-.57-1.274-1.273zM1.273 12.188a1.273 1.273 0 100 2.547H15.38a1.274 1.274 0 000-2.547H1.273zM3.624 16.792c0-.704.57-1.274 1.274-1.274h14.106a1.273 1.273 0 110 2.547H4.898c-.703 0-1.274-.57-1.274-1.273zM13.029 18.849a1.273 1.273 0 100 2.547h9.698a1.273 1.273 0 100-2.547h-9.698z" fillOpacity=".3"></path><path d="M2.84 2a1.273 1.273 0 100 2.547h10.287a1.274 1.274 0 000-2.547H2.84zM7.935 5.33a1.273 1.273 0 000 2.548H18.22a1.274 1.274 0 000-2.547H7.935zM3.624 9.935c0-.704.57-1.274 1.274-1.274h10.286a1.273 1.273 0 010 2.547H4.898c-.703 0-1.274-.57-1.274-1.273zM1.273 12.188a1.273 1.273 0 100 2.547H11.56a1.274 1.274 0 000-2.547H1.273zM3.624 16.792c0-.704.57-1.274 1.274-1.274h10.286a1.273 1.273 0 110 2.547H4.898c-.703 0-1.274-.57-1.274-1.273zM13.029 18.849a1.273 1.273 0 100 2.547h5.78a1.273 1.273 0 100-2.547h-5.78z"></path></>,
   // Google Antigravity (Gemini): the four-point spark.
   antigravity: <path d="M12 0C12 6.627 6.627 12 0 12c6.627 0 12 5.373 12 12 0-6.627 5.373-12 12-12-6.627 0-12-5.373-12-12z"></path>,
+  // ACP agents (kind acp, keyed by the agent: api.ts logoKey). Simple marks drawn here, each a shape of its own so the
+  // picker's provider bar tells them apart.
+  // Kiro: its ghost, with two eyes.
+  kiro: <path d="M12 2a8 8 0 00-8 8v11.2c0 .7.8 1 1.3.6L7.5 20l2.2 1.8c.4.3.9.3 1.3 0L12 21l1 .8c.4.3.9.3 1.3 0l2.2-1.8 2.2 1.8c.5.4 1.3.1 1.3-.6V10a8 8 0 00-8-8zM9 8.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm6 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3z"></path>,
+  // OpenCode: a square frame with a block inside.
+  opencode: <path d="M3 3h18v18H3V3zm3 3v12h12V6H6zm3 3h6v6H9V9z"></path>,
+  // Cursor: a cube seen from a corner, one face cut out.
+  cursor: <path d="M12 1.5l9.5 5.5v10L12 22.5 2.5 17V7L12 1.5zm0 2.3L4.5 8.1 12 12.4l7.5-4.3L12 3.8zM4.5 9.8v6l6.5 3.8v-6L4.5 9.8z"></path>,
+  // Gemini CLI: a shell prompt and a small spark (not the Antigravity spark).
+  gemini: <><path d="M3 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /><path d="M11 19h5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /><path d="M18 2c0 2.2-1.8 4-4 4 2.2 0 4 1.8 4 4 0-2.2 1.8-4 4-4-2.2 0-4-1.8-4-4z"></path></>,
+  // GitHub Copilot: the goggles face.
+  'github-copilot-cli': <path d="M12 3c-2.4 0-4.4.7-5.6 2C4.7 5.2 3 6.6 3 9.2V12l-1 1.3v3.2c0 .5.3.9.7 1.1C5.3 19.1 8.5 21 12 21s6.7-1.9 9.3-3.4c.4-.2.7-.6.7-1.1v-3.2L21 12V9.2c0-2.6-1.7-4-3.4-4.2C16.4 3.7 14.4 3 12 3zM7.5 7c1.7 0 2.8.5 3 2.2.2 1.6-.6 3.3-2.6 3.3S5.2 11.6 5.4 9.6C5.5 7.9 6.3 7 7.5 7zm9 0c1.2 0 2 .9 2.1 2.6.2 2-.5 2.9-2.5 2.9s-2.8-1.7-2.6-3.3c.2-1.7 1.3-2.2 3-2.2zM9.5 15a1 1 0 011 1v1.5a1 1 0 01-2 0V16a1 1 0 011-1zm5 0a1 1 0 011 1v1.5a1 1 0 01-2 0V16a1 1 0 011-1z"></path>,
+  // Pi: the letter π.
+  'pi-acp': <path d="M3 6.5c0-1.4 1.1-2.5 2.5-2.5H21v3h-3.5v9.5c0 .8.5 1.3 1.2 1.3.4 0 .8-.1 1.3-.3v2.8c-.7.4-1.6.6-2.6.6-2 0-3.1-1.3-3.1-3.6V7h-4v6.3c0 3.3-1.1 5.7-3.3 6.9l-1.6-2.5c1.2-.8 1.7-2.2 1.7-4.4V7H6c-.6 0-1 .4-1 1v.5H3v-2z"></path>,
+  // Muse Code: an open loop (infinity).
+  'muse-code': <path d="M6.5 7.5C3.9 7.5 2 9.5 2 12s1.9 4.5 4.5 4.5c3.4 0 7.6-9 11-9 2.6 0 4.5 2 4.5 4.5s-1.9 4.5-4.5 4.5c-3.4 0-7.6-9-11-9z" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />,
+  // goose: a goose's head and long neck.
+  goose: <path d="M14.5 2a3.5 3.5 0 00-3.5 3.5V13c-3.3.3-6 2.6-6 5.5V22h12v-3.5c0-1.7-.8-3.2-2-4.2V7h3.5L21 5.5 18 4c-.6-1.2-2-2-3.5-2zm0 2.2a1 1 0 110 2 1 1 0 010-2z"></path>,
+  // Qwen Code: a six-pointed star of three crossing bars.
+  'qwen-code': <path d="M12 2l1.8 5.9 6-1.4-4.2 4.5 4.2 4.5-6-1.4L12 20l-1.8-5.9-6 1.4 4.2-4.5-4.2-4.5 6 1.4L12 2zm0 7.2a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6z"></path>,
   // Custom endpoint: a plug.
   anthropic: <path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 01-12 0V7zM12 17v5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />,
 };
@@ -18,6 +39,27 @@ export function Logo({ kind, size = 16 }: { kind: string; size?: number }) {
   return (
     <svg className={`logo logo-${kind}`} width={size} height={size} viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true">
       {p}
+    </svg>
+  );
+}
+
+/**
+ * The mascot: the ring-head Bot of the website's launch film (taskdeskdev/website, film/bots-data.js, set "a-ring"),
+ * without the tool it holds there: a round face, the Taskdesk arc as its ring and the green live dot. The ring takes
+ * the text colour (`.mascot-ring`); the eyes blink and the face bobs in CSS (`.mascot` in styles.css).
+ */
+export function MascotFace({ size = 56 }: { size?: number }) {
+  return (
+    <svg className="mascot-face" width={size} height={size} viewBox="20 24 140 140" aria-hidden="true">
+      <circle cx="90" cy="94" r="58" fill="#a7f3d0" />
+      <circle cx="90" cy="94" r="58" fill="none" className="mascot-ring" strokeWidth="13" strokeLinecap="round" strokeDasharray="252.48 111.95" transform="rotate(-112 90 94)" />
+      <g className="mascot-eyes">
+        <rect x="75.6" y="80.25" width="10.8" height="19.5" rx="5.4" fill="#1c1917" />
+        <rect x="109.6" y="80.25" width="10.8" height="19.5" rx="5.4" fill="#1c1917" />
+      </g>
+      <path d="M86 114q6.5 7 13 0" stroke="#1c1917" fill="none" strokeWidth="4" strokeLinecap="round" />
+      <circle cx="36.61" cy="71.34" r="12.5" className="mascot-halo" fill="none" stroke="#4ade80" strokeWidth="3" />
+      <circle cx="36.61" cy="71.34" r="12.5" fill="#4ade80" />
     </svg>
   );
 }

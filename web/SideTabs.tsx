@@ -1,25 +1,40 @@
 // Side chats (web/sidechats.ts): the tab strip above the chat of a task that has them. The first tab is the main chat;
 // a click opens a chat, + opens a new side chat (N), × archives one (E on its chat). ⇧← / ⇧→ move between the tabs.
+// Each tab shows its chat's state with the sidebar's row mark (working, needs you, done, error).
 import type { Task } from "./api.ts";
-import { needsYou } from "./view.ts";
-import { CloseX, Dot } from "./ui.tsx";
+import { needsYou, viewOf } from "./view.ts";
+import { rowMark, type RowMark as RowMarkKind } from "./rowstatus.ts";
+import { RowMark } from "./icons.tsx";
+import { CloseX } from "./ui.tsx";
 import { serverText, useT } from "./i18n.ts";
+
+/** A tab's mark, the sidebar rows' rule (rowMark): a check once the chat is done, also a side chat that only ended with
+ *  a plain reply. A fresh chat with nothing in it yet (idle, no result) shows none: a check there would read as done. */
+const tabMark = (t: Task): RowMarkKind | null => {
+  if (!t.busy && !t.pending && !t.asking && t.status === "input") return null;
+  const mark = rowMark(t, viewOf(t), needsYou(t));
+  // The sidebar reads a plain reply as "your turn" (?); in a tab it means the chat finished its turn: done.
+  return mark === "question" && !t.asking && t.pending === "reply" ? "done" : mark;
+};
 
 type Props = { main: Task; sides: Task[]; current: string; onOpen: (id: string) => void; onNew?: () => void; onClose: (t: Task) => void };
 
 export function SideTabs({ main, sides, current, onOpen, onNew, onClose }: Props) {
   const tr = useT();
-  const tab = (t: Task, side: boolean) => (
+  const tab = (t: Task, side: boolean) => {
+    const mark = tabMark(t);
+    return (
     <div key={t.id} role="tab" aria-selected={t.id === current} className={`side-tab${t.id === current ? " on" : ""}`}>
       <button type="button" className="side-tab-open" onClick={() => onOpen(t.id)} data-tip={`${serverText(t.title)} · ⇧← / ⇧→`}>
-        {t.busy ? <span className="spin sm" aria-label={tr("working")} /> : needsYou(t) ? <Dot tone="prio" label={tr("needs you")} /> : null}
+        {mark && <RowMark mark={mark} />}
         <span className="side-tab-title">{serverText(t.title)}</span>
       </button>
       {side && t.status !== "archived" && (
         <CloseX label={tr("Archive {title}", { title: t.title })} tip={tr("Archive this side chat · E")} className="side-tab-x" onClick={() => onClose(t)} />
       )}
     </div>
-  );
+    );
+  };
   return (
     <div className="side-tabs" role="tablist" aria-label={tr("Chats of this task")}>
       {tab(main, false)}

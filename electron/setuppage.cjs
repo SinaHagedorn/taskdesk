@@ -59,8 +59,9 @@ function setupPage(model) {
 <main role="main" aria-live="polite">
   <section id="start" hidden>
     <h1>${h('Set up a new server')}</h1>
-    <p>${h('Taskdesk installs itself on a new Ubuntu 24.04 machine with any cloud provider (4 vCPU and 8 GB recommended). You paste a few lines into the machine’s user data, and this page shows the install and joins your computer when it is done. No SSH needed.')}</p>
-    <div class="row"><button id="new" type="button">${h('Make a setup token')}<kbd>N</kbd></button></div>
+    <p>${h('Taskdesk installs itself on a new Ubuntu 24.04 machine with any cloud provider (4 vCPU and 8 GB recommended). This page shows the install and joins your computer when it is done. No SSH needed.')}</p>
+    <div class="row"><button id="create" type="button" title="${h('Create the machine at Hetzner, DigitalOcean, Vultr or Akamai, or set up a Hostinger VPS, with an API token (C)')}">${h('Create my server')}<kbd>C</kbd></button><span class="fine">${h('with an API token of your cloud provider')}</span></div>
+    <div class="row"><button id="new" type="button" class="alt" title="${h('Make a setup token and paste the user data into your provider yourself (N)')}">${h('Make a setup token')}<kbd>N</kbd></button><span class="fine">${h('any provider: you paste a few lines into the machine’s user data')}</span></div>
     <p>${h('Made one already, on the website or another computer? Paste it:')}</p>
     <form class="row" id="pf"><input id="tok" placeholder="${h('tdc1_… or https://taskdesk.dev/setup/#tdc1_…')}" spellcheck="false" aria-label="${h('Setup token')}"><button type="submit" class="alt">${h('Watch')}</button></form>
     <p class="err" id="serr" hidden></p>
@@ -68,6 +69,7 @@ function setupPage(model) {
   </section>
   <section id="watch" hidden>
     <h1 id="t"></h1><p id="b"></p>
+    <p class="fine" id="made" hidden></p>
     <p class="err" id="werr" hidden></p>
     <div class="box" id="joinbox" hidden>
       <h2>${h('Your join code')}</h2>
@@ -134,10 +136,13 @@ function setupPage(model) {
     }
     $('udt').value = tab === 'cloud' ? m.cloud || '' : m.bash || '';
     $('tcloud').setAttribute('aria-pressed', String(tab === 'cloud')); $('tbash').setAttribute('aria-pressed', String(tab === 'bash'));
-    $('ud').hidden = !m.cloud;
+    $('ud').hidden = !m.cloud || !!m.made;
+    $('made').hidden = !m.made;
+    if (m.made) $('made').textContent = 'Created at ' + m.made.providerName + (m.made.name ? ' as ' + m.made.name : '') + (m.made.ip ? ' · ' + m.made.ip : '') + (m.made.price ? ' · ' + m.made.price + ' a month' : '') + '. To delete it later: Delete This Server in the app’s menu.';
   }
   window.tdSetup = (next) => { const first = m.mode !== next.mode; m = next; render(); if (first && m.mode === 'watch') $('ud').open = !!m.fresh; };
   $('new').onclick = () => go('new');
+  $('create').onclick = () => go('create');
   $('pf').onsubmit = (e) => { e.preventDefault(); const v = $('tok').value.trim(); if (v) go('watch?t=' + encodeURIComponent(v)); };
   $('back').onclick = () => go('cancel');
   $('stop').onclick = () => go('cancel');
@@ -151,11 +156,12 @@ function setupPage(model) {
     if (e.key === 'Escape') return go('cancel');
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
     if (m.mode === 'start' && e.key === 'n') go('new');
+    if (m.mode === 'start' && e.key === 'c') go('create');
     if (m.mode === 'watch' && e.key === 'Enter' && m.view && m.view.join && !m.joining) go('join');
   });
   render();
   if (m.mode === 'watch') $('ud').open = !!m.fresh;
-  if (m.mode === 'start') $('tok').focus();
+  if (m.mode === 'start') $('create').focus();
 </script></body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }

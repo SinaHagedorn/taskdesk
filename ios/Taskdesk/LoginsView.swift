@@ -19,10 +19,10 @@ struct LoginsView: View {
     /// The groups in their order, with a title and one line of what they are.
     struct LoginGroup: Identifiable { let id: String; let title: String; let about: String }
     static let groups: [LoginGroup] = [
-        LoginGroup(id: "login", title: "Browser logins", about: "You signed in once in the browser; the server renews the login by itself. When one breaks: Sign in again."),
-        LoginGroup(id: "key", title: "API keys", about: "Sign in with a key you made at the service. When it expires or was revoked: Replace key, with a new one from the service."),
-        LoginGroup(id: "account", title: "Google and Microsoft accounts", about: "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link."),
-        LoginGroup(id: "server", title: "Without sign-in", about: "Run on the server and need no login."),
+        LoginGroup(id: "login", title: "Browser logins", about: "You signed in once in the browser; the server renews the login by itself. When one breaks: Sign in again."), // i18n-ignore: translated where shown
+        LoginGroup(id: "key", title: "API keys", about: "Sign in with a key you made at the service. When it expires or was revoked: Replace key, with a new one from the service."), // i18n-ignore: translated where shown
+        LoginGroup(id: "account", title: "Google and Microsoft accounts", about: "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link."), // i18n-ignore: translated where shown
+        LoginGroup(id: "server", title: "Without sign-in", about: "Run on the server and need no login."), // i18n-ignore: translated where shown
     ]
 
     var body: some View {
@@ -34,7 +34,7 @@ struct LoginsView: View {
                 Section { Text(error).foregroundStyle(.red).font(.subheadline) }
             }
             if let page, !page.available {
-                Section { Text("Connectors are per person on a shared server. This Taskdesk uses the computer's own sign-ins.").foregroundStyle(.secondary) }
+                Section { Text(tr("Connectors are per person on a shared server. This Taskdesk uses the computer's own sign-ins.")).foregroundStyle(.secondary) }
             } else if let page {
                 statusSection(page)
                 ForEach(Self.groups) { g in
@@ -42,22 +42,22 @@ struct LoginsView: View {
                     if !rows.isEmpty {
                         Section {
                             ForEach(rows) { c in connectorRow(c, page) }
-                        } header: { Text(g.title) } footer: { Text(g.about) }
+                        } header: { Text(tr(g.title)) } footer: { Text(tr(g.about)) }
                     }
                 }
                 let other = otherKeys(page)
                 if !other.isEmpty {
                     Section {
                         ForEach(other) { s in secretRow(s, page) }
-                    } header: { Text("Other keys") } footer: {
-                        Text("Keys your agents use in scripts and deploys, not through a connector. Only names show; a new value goes straight into your key store on the server.")
+                    } header: { Text(tr("Other keys")) } footer: {
+                        Text(tr("Keys your agents use in scripts and deploys, not through a connector. Only names show; a new value goes straight into your key store on the server."))
                     }
                 }
             } else {
                 Section { ProgressView() }
             }
         }
-        .navigationTitle("Connectors")
+        .navigationTitle(tr("Connectors"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task { await load() }
@@ -69,7 +69,7 @@ struct LoginsView: View {
     @ViewBuilder private func statusSection(_ page: LoginsPage) -> some View {
         Section {
             if page.broken.isEmpty {
-                Label("Everything works", systemImage: "checkmark.seal").foregroundStyle(.green)
+                Label(tr("Everything works"), systemImage: "checkmark.seal").foregroundStyle(.green)
             } else {
                 ForEach(page.broken, id: \.id) { b in
                     HStack(spacing: 10) {
@@ -82,8 +82,8 @@ struct LoginsView: View {
                     }
                 }
             }
-        } header: { Text(page.broken.isEmpty ? "Status" : "Needs you") } footer: {
-            Text("Connectors give your agents access to services: mail, payments, code, files. Each signs in one of the ways below.")
+        } header: { Text(page.broken.isEmpty ? tr("Status") : tr("Needs you")) } footer: {
+            Text(tr("Connectors give your agents access to services: mail, payments, code, files. Each signs in one of the ways below."))
         }
     }
 
@@ -92,14 +92,14 @@ struct LoginsView: View {
         if busy == b.id || busy == b.name {
             ProgressView()
         } else if b.kind == "secret", let s = page.secrets.first(where: { "secret:\($0.id)" == b.id }) {
-            Button("Replace") { value = ""; replacing = s }.buttonStyle(InkButtonStyle(small: true))
+            Button(tr("Replace")) { value = ""; replacing = s }.buttonStyle(InkButtonStyle(small: true))
         } else if let c = page.connectors.first(where: { "connector:\($0.name)" == b.id }) {
             if c.canLogin {
-                Button("Sign in again") { Task { await loginAgain(c.name) } }.buttonStyle(InkButtonStyle(small: true))
+                Button(tr("Sign in again")) { Task { await loginAgain(c.name) } }.buttonStyle(InkButtonStyle(small: true))
             } else if let k = keysOf(c, page).first(where: { stored($0, page) == nil }) {
-                Button("Add key") { value = ""; replacing = missingSecret(k) }.buttonStyle(InkButtonStyle(small: true))
+                Button(tr("Add key")) { value = ""; replacing = missingSecret(k) }.buttonStyle(InkButtonStyle(small: true))
             } else if let s = keysOf(c, page).compactMap({ stored($0, page) }).first {
-                Button("Replace") { value = ""; replacing = s }.buttonStyle(InkButtonStyle(small: true))
+                Button(tr("Replace")) { value = ""; replacing = s }.buttonStyle(InkButtonStyle(small: true))
             }
         }
     }
@@ -107,7 +107,7 @@ struct LoginsView: View {
     @ViewBuilder private func connectorRow(_ c: LoginConnector, _ page: LoginsPage) -> some View {
         let bad = !c.ok || page.broken.contains { $0.id == "connector:\(c.name)" } || keysOf(c, page).contains { stored($0, page)?.check?.ok == false }
         HStack(spacing: 10) {
-            Circle().fill(bad ? Color.red : Color.green).frame(width: 8, height: 8)
+            Dot(tone: bad ? .bad : .ok)
             VStack(alignment: .leading, spacing: 2) {
                 Text(c.name).font(.subheadline.weight(.medium))
                 Text(sub(c, page)).font(.caption).foregroundStyle(bad ? Color.red : Color.secondary).lineLimit(2)
@@ -120,19 +120,19 @@ struct LoginsView: View {
                 // One action: the button itself, no menu with one row. "Sign in again" on a broken connector signs in
                 // on the first tap; its other actions (keys) are a long press away.
                 if keys.isEmpty {
-                    Button("Sign in again") { Task { await loginAgain(c.name) } }
+                    Button(tr("Sign in again")) { Task { await loginAgain(c.name) } }
                         .font(.caption.weight(.semibold)).buttonStyle(.borderless).tint(bad ? .accentColor : .secondary)
                 } else if !c.canLogin && keys.count == 1 {
-                    Button("Replace key") { value = ""; replacing = stored(keys[0], page) ?? missingSecret(keys[0]) }
+                    Button(tr("Replace key")) { value = ""; replacing = stored(keys[0], page) ?? missingSecret(keys[0]) }
                         .font(.caption.weight(.semibold)).buttonStyle(.borderless).tint(bad ? .accentColor : .secondary)
                 } else if bad && c.canLogin {
-                    Menu { keyButtons(keys, page) } label: { Text("Sign in again").font(.caption.weight(.semibold)) } primaryAction: {
+                    Menu { keyButtons(keys, page) } label: { Text(tr("Sign in again")).font(.caption.weight(.semibold)) } primaryAction: {
                         Task { await loginAgain(c.name) }
                     }
                     .buttonStyle(.borderless).tint(.accentColor)
                 } else {
                     Menu {
-                        if c.canLogin { Button("Sign in again", systemImage: "person.badge.key") { Task { await loginAgain(c.name) } } }
+                        if c.canLogin { Button(tr("Sign in again"), systemImage: "person.badge.key") { Task { await loginAgain(c.name) } } }
                         keyButtons(keys, page)
                     } label: { Image(systemName: "ellipsis.circle").font(.title3) }
                     .buttonStyle(.borderless).tint(.secondary)
@@ -143,7 +143,7 @@ struct LoginsView: View {
 
     @ViewBuilder private func keyButtons(_ keys: [String], _ page: LoginsPage) -> some View {
         ForEach(keys, id: \.self) { k in
-            Button(keys.count > 1 ? "Replace \(keyName(k))" : "Replace key", systemImage: "key") {
+            Button(keys.count > 1 ? tr("Replace {name}", ["name": keyName(k)]) : tr("Replace key"), systemImage: "key") {
                 value = ""
                 replacing = stored(k, page) ?? missingSecret(k)
             }
@@ -154,17 +154,17 @@ struct LoginsView: View {
         let bad = page.broken.contains { $0.id == "secret:\(s.id)" }
         let gateway = s.service == "taskdesk" && s.name == "TASKDESK_KIT_GATEWAY_TOKEN"
         HStack(spacing: 10) {
-            Circle().fill(bad ? Color.red : s.check?.ok == true ? Color.green : Color.secondary.opacity(0.4)).frame(width: 8, height: 8)
+            Dot(tone: bad ? .bad : s.check?.ok == true ? .ok : .muted)
             VStack(alignment: .leading, spacing: 2) {
                 Text(s.label).font(.footnote.monospaced())
-                Text(gateway ? "Taskdesk's own key to your connectors" : sub(s)).font(.caption).foregroundStyle(bad ? Color.red : Color.secondary).lineLimit(2)
+                Text(gateway ? tr("Taskdesk's own key to your connectors") : sub(s)).font(.caption).foregroundStyle(bad ? Color.red : Color.secondary).lineLimit(2)
             }
             Spacer()
             if busy == s.id {
                 ProgressView()
             } else if !gateway {
                 // One action: the button itself, not a menu with one row.
-                Button("Replace key") { value = ""; replacing = s }
+                Button(tr("Replace key")) { value = ""; replacing = s }
                     .font(.caption.weight(.semibold))
                     .buttonStyle(.borderless)
             }
@@ -175,16 +175,16 @@ struct LoginsView: View {
         NavigationStack {
             Form {
                 Section {
-                    SecureField("New value", text: $value).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    SecureField(tr("New value"), text: $value).textInputAutocapitalization(.never).autocorrectionDisabled()
                 } header: { Text(s.label) } footer: {
-                    Text("Paste the new key from the service. It is stored on the server and checked; it never shows again. Agents use it from their next step.")
+                    Text(tr("Paste the new key from the service. It is stored on the server and checked; it never shows again. Agents use it from their next step."))
                 }
             }
-            .navigationTitle(s.updatedAt == nil && s.check == nil ? "Add key" : "Replace key")
+            .navigationTitle(s.updatedAt == nil && s.check == nil ? tr("Add key") : tr("Replace key"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { replacing = nil } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { Task { await replace(s) } }.disabled(value.isEmpty) }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { replacing = nil } }
+                ToolbarItem(placement: .confirmationAction) { Button(tr("Save")) { Task { await replace(s) } }.disabled(value.isEmpty) }
             }
         }
         .presentationDetents([.medium])
@@ -212,38 +212,40 @@ struct LoginsView: View {
     private func sub(_ c: LoginConnector, _ page: LoginsPage) -> String {
         if let b = page.broken.first(where: { $0.id == "connector:\(c.name)" }), c.ok { return b.reason }
         switch c.state {
-        case "error": return "Sign-in broken: " + (c.error.map { $0.replacingOccurrences(of: #"^[^:]*: "#, with: "", options: .regularExpression) } ?? "the last renewal failed")
-        case "expired": return "Sign-in expired"
-        case "needs-login": return "Not signed in on the server"
+        case "error": return tr("Sign-in broken: {error}", ["error": c.error.map { $0.replacingOccurrences(of: #"^[^:]*: "#, with: "", options: .regularExpression) } ?? tr("the last renewal failed")])
+        case "expired": return tr("Sign-in expired")
+        case "needs-login": return tr("Not signed in on the server")
         default: break
         }
         switch c.how {
-        case "login": return c.refreshedAt.map { "Renews itself · renewed \(ago($0))" } ?? "Logged in · renews itself"
+        case "login": return c.refreshedAt.map { tr("Renews itself · renewed {when}", ["when": ago($0)]) } ?? tr("Logged in · renews itself")
         case "key":
             let keys = keysOf(c, page)
-            if keys.isEmpty { return "Uses a key" }
+            if keys.isEmpty { return tr("Uses a key") }
             return keys.map { k in
-                guard let s = stored(k, page) else { return "\(keyName(k)): missing" }
+                guard let s = stored(k, page) else { return "\(keyName(k)): " + tr("missing") }
                 guard let ch = s.check, let ok = ch.ok else { return keyName(k) }
-                return "\(keyName(k)) · \(ok ? "works" : "failed") \(ago(ch.at))"
+                return "\(keyName(k)) · " + (ok ? tr("works {when}", ["when": ago(ch.at)]) : tr("failed {when}", ["when": ago(ch.at)]))
             }.joined(separator: ", ")
-        case "account": return c.email ?? "Account on the server"
-        default: return "Runs on the server"
+        case "account": return c.email ?? tr("Account on the server")
+        default: return tr("Runs on the server")
         }
     }
 
     private func sub(_ s: LoginSecret) -> String {
-        let stored = s.updatedAt.map { "Stored \(ago($0))" } ?? "Stored"
+        let stored = s.updatedAt.map { tr("Stored {when}", ["when": ago($0)]) } ?? tr("Stored")
         guard let c = s.check else { return stored }
-        let r = c.ok == true ? "works" : c.ok == false ? "failed" + (c.detail.map { " (\($0))" } ?? "") : "not checked"
-        return "\(stored) · checked \(ago(c.at)): \(r)"
+        let r = c.ok == true ? tr("works") : c.ok == false ? tr("failed") + (c.detail.map { " (\($0))" } ?? "") : tr("not checked")
+        return "\(stored) · " + tr("checked {when}: {result}", ["when": ago(c.at), "result": r])
     }
 
     private func ago(_ iso: String) -> String {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         guard let d = f.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else { return "" }
-        return RelativeDateTimeFormatter().localizedString(for: d, relativeTo: Date())
+        let rf = RelativeDateTimeFormatter()
+        rf.locale = L10n.shared.locale
+        return rf.localizedString(for: d, relativeTo: Date())
     }
 
     // MARK: - Actions
@@ -264,13 +266,13 @@ struct LoginsView: View {
         defer { busy = nil }
         do {
             let start = try await api.loginAgain(name)
-            guard let url = URL(string: start.url) else { throw APIError.http(0, "No sign-in address") }
+            guard let url = URL(string: start.url) else { throw APIError.http(0, tr("No sign-in address")) }
             let back = try await webAuth.authenticate(using: url, callbackURLScheme: start.callbackScheme ?? "taskdesk", preferredBrowserSession: .shared)
             let q = URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems ?? []
             if q.first(where: { $0.name == "ok" })?.value == "1" {
-                note = (true, "\(name): signed in again. Your sessions use it from their next turn.")
+                note = (true, "\(name): " + tr("signed in again. Your sessions use it from their next turn."))
             } else {
-                note = (false, "\(name): \(q.first(where: { $0.name == "error" })?.value ?? "the sign-in did not finish")")
+                note = (false, "\(name): \(q.first(where: { $0.name == "error" })?.value ?? tr("the sign-in did not finish"))")
             }
         } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
             return
@@ -291,7 +293,7 @@ struct LoginsView: View {
             let (r, p) = try await api.replaceSecret(service: s.service, name: s.name, value: v)
             page = p
             store.brokenLogins = p.broken.count
-            note = (r?.ok != false, "\(s.label) replaced" + (r?.ok == true ? " and checked: works." : r?.ok == false ? ", but the check failed: \(r?.detail ?? "")" : "."))
+            note = (r?.ok != false, r?.ok == true ? tr("{name} replaced and checked: works.", ["name": s.label]) : r?.ok == false ? tr("{name} replaced, but the check failed: {error}", ["name": s.label, "error": r?.detail ?? ""]) : tr("{name} replaced.", ["name": s.label]))
         } catch { note = (false, "\(s.label): \(error.localizedDescription)") }
     }
 }

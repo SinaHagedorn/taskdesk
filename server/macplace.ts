@@ -78,6 +78,17 @@ function serverOrigin(person: string | null, cwd: string): Promise<string> {
 }
 
 /**
+ * The clone on the Mac: with its own git login first. When that fails (a stale token in the Keychain is common) and the
+ * GitHub CLI there is signed in, once more with the CLI's login for github.com only (the Mac's git config stays as it is).
+ */
+export function macCloneScript(origin: string, dir: string): string {
+  const clone = `GIT_TERMINAL_PROMPT=0 git clone -q -- ${sq(origin)} ${sq(dir)}`;
+  const viaGh = `GIT_TERMINAL_PROMPT=0 git -c credential.https://github.com.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' clone -q -- ${sq(origin)} ${sq(dir)}`;
+  const retry = origin.startsWith('https://github.com/') ? ` || { command -v gh >/dev/null 2>&1 && gh auth token >/dev/null 2>&1 && ${viaGh}; }` : '';
+  return `mkdir -p ${sq(path.posix.dirname(dir))} && { ${clone}${retry}; }`;
+}
+
+/**
  * Makes sure the task's folder is on the Mac. Missing: a git folder is cloned from its origin there with the Mac's
  * own git login, anything else starts as an empty folder. Returns the folder on the Mac.
  */
@@ -94,7 +105,7 @@ export async function prepareMacFolder(person: string | null, taskId: string, se
     return dir;
   }
   log(`Cloning ${origin} into ${dir} on the Mac…`);
-  const r = await execOnMac(person, { script: `mkdir -p ${sq(path.posix.dirname(dir))} && GIT_TERMINAL_PROMPT=0 git clone -q -- ${sq(origin)} ${sq(dir)}`, cwd: '~', taskId, label: `git clone ${origin}`, timeoutMs: 300_000 });
+  const r = await execOnMac(person, { script: macCloneScript(origin, dir), cwd: '~', taskId, label: `git clone ${origin}`, timeoutMs: 300_000 });
   if (r.code !== 0) throw new Error(`Could not clone ${origin} on the Mac: ${r.err.trim().slice(0, 300)}${/authentication|token|password/i.test(r.err) ? ' (sign in again to git on that computer: run `gh auth login` there, or remove the old github.com entry from its git credential store)' : ''}`);
   return dir;
 }

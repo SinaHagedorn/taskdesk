@@ -39,6 +39,15 @@ export const UNDO_TABLE: Record<string, Entry> = {
     what: (a) => (a[1] === "full" ? t("Context window 1M") : t("Context window 400k")),
     inverse: (api, a) => () => api.setContext(...([a[0], a[1] === "full" ? "default" : "full"] as never[])),
   },
+  setTraits: {
+    what: () => t("Changed the model options"),
+    inverse: (api, a) => () => api.setTraits(...([a[0], a[2] ?? {}, a[1]] as never[])),
+  },
+  setFavorites: {
+    what: () => t("Changed the favorite models"),
+    inverse: (api, a) => (Array.isArray(a[1]) ? () => api.setFavorites(...([a[1], a[0]] as never[])) : null),
+    why: () => t("Star the models again in the model picker."),
+  },
   todo: {
     what: (a) => (a[2] ? t("Ticked a to-do") : t("Unticked a to-do")),
     inverse: (api, a) => () => api.todo(...([a[0], a[1], !a[2]] as never[])),
@@ -125,6 +134,8 @@ export const UNDO_TABLE: Record<string, Entry> = {
   siteLoginsAddFreeOther: { what: () => t("Added a password vault"), why: SECRET },
   siteLoginsRemove: { what: () => t("Removed a password vault"), why: SECRET },
   siteLoginsRemoveMac: { what: () => t("Removed a vault of your computer"), why: SECRET },
+  computerSetUp: { what: () => t("Set up this computer for your vaults"), why: SECRET },
+  computerShare: { what: () => t("Gave your phone the vaults of this computer"), why: SECRET },
   passwordVault: { what: () => t("Made a password vault"), why: SECRET },
   passwordLevel: { what: () => t("Changed a vault's level"), why: SECURITY },
   passwordDeleteVault: { what: () => t("Deleted a password vault"), why: SECRET },
@@ -158,6 +169,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   kitAdd: { what: () => t("Added a connector"), why: () => t("Remove it in Connectors.") },
   kitRemove: { what: () => t("Removed a connector"), why: () => t("Add it again in Connectors.") },
   kitLogin: { what: () => t("Signed in a connector"), why: SECRET },
+  install: { what: () => t("Installed what Taskdesk needs"), why: () => t("Installed programs stay on this computer: agents need them.") },
   setKey: { what: () => t("Saved a key"), why: SECRET },
   deleteKey: { what: () => t("Deleted a key"), why: SECRET },
   replaceSecret: { what: () => t("Replaced a key"), why: SECRET },
@@ -171,6 +183,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   // The Inbox. Done, snooze, drafts, channels added, levels, styles, rules and drafts' settings record a real inverse at
   // the click (InboxPage.tsx).
   inboxSend: { what: () => t("Sent a message"), why: () => t("It went out already.") },
+  inboxCompose: { what: () => t("Sent a new mail"), why: () => t("It went out already.") },
   inboxResearch: { what: () => t("Asked the agent for research and a draft"), why: MESSAGE },
   inboxStudyStyle: { what: () => t("Started a study of your writing style"), why: () => t("The agent already works on it.") },
   inboxRemoveSource: { what: () => t("Removed a channel"), why: () => t("Its conversations went with it; add the channel again to read them.") },
@@ -210,13 +223,15 @@ export const AT_CLICK = [
   "remind", "fork", "setBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder",
   "addTodo", "editTodo", "deleteTodo", "addTodoGroup", "editTodoGroup", "deleteTodoGroup",
   "addIssue", "editIssue", "deleteIssue", "restoreIssue", "addIssueGroup", "editIssueGroup", "deleteIssueGroup",
-  "inboxSetRules", "inboxSetAuto", "inboxAddSource", "inboxEditSource", "inboxEditThread",
+  "inboxSetRules", "inboxSetAuto", "inboxAddSource", "inboxEditSource", "inboxEditThread", "inboxGmail", "inboxSlackReact",
 ];
 /** Calls that change nothing a person would take back: they read, check, open or preview something, or keep an edit
  *  that has its own undo (the file editor's ⌘Z). */
 export const NO_STEP = [
-  "saveFile", "rewindPreview", "inboxSession", "inboxSync", "passwordPreview", "passwordGenerate", "terminal", "openTerminal",
-  "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus",
+  "saveFile", "rewindPreview", "inboxSession", "inboxSync", "inboxSearch", "inboxOpen", "inboxContacts", "passwordPreview", "passwordGenerate", "terminal", "openTerminal",
+  "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice",
+  // The tour's answers: each step has its own Back in the tour.
+  "onboardingStep",
 ];
 
 /** Wraps every listed call of the api so that it records its step at the click (dropped again when the call fails). */

@@ -5,7 +5,7 @@ import SwiftUI
 /// web and Android). Change them together.
 enum RowStatus {
     enum Kind: String { case work, need, bad, limit, done, later, flow, idle }
-    enum Word: String { case room, now, passkey, back, later, nextRun, workflow, loginExpired, limit, error, done, yourTurn, none = "" }
+    enum Word: String { case room, now, passkey, back, later, nextRun, workflow, loginExpired, noModel, limit, error, done, yourTurn, none = "" }
 
     /// What the rule reads of a task, plus its list ("input", "working", "reminders", "workflows", "archived").
     struct Input {
@@ -15,6 +15,7 @@ enum RowStatus {
         var approval = false
         var placeWait = false
         var limitLogin = false
+        var limitNoModel = false
         var remindAt = false
         var view: String
         var needsYou: Bool
@@ -22,14 +23,16 @@ enum RowStatus {
     }
 
     static func kind(_ t: Input) -> Kind {
-        if t.busy { return .work }
+        // At work also between the agent's own turns (a new task before its first turn, the orchestrator deciding)
+        // and while its turn waits for room: never a "Done" check before the task really stopped.
+        if t.busy || t.placeWait || (t.status == "working" && !t.needsYou) { return .work }
         if t.view == "reminders" { return .later }
         if t.view == "workflows" && !t.needsYou { return .flow }
         if t.status == "input" && t.pending == "error" { return .bad }
         if t.status == "input" && t.pending == "limit" { return .limit }
         if t.status == "input" && t.pending == "done" { return .done }
         if t.needsYou { return .need }
-        if t.view == "input" && t.pending == "reply" && !t.placeWait { return .need }
+        if t.view == "input" && t.pending == "reply" { return .need }
         return .idle
     }
 
@@ -40,7 +43,7 @@ enum RowStatus {
         case _ where t.approval: return .passkey
         case .later: return t.remindAt ? .back : .later
         case .flow: return t.hasRun ? .nextRun : .workflow
-        case .limit: return t.limitLogin ? .loginExpired : .limit
+        case .limit: return t.limitNoModel ? .noModel : t.limitLogin ? .loginExpired : .limit
         case .bad: return .error
         case .done: return .done
         case .need: return .yourTurn
@@ -95,7 +98,7 @@ extension TaskItem {
     var rowInput: RowStatus.Input {
         RowStatus.Input(
             busy: busy, status: status, pending: pending, approval: approval != nil, placeWait: placeWait != nil,
-            limitLogin: limitLogin == true, remindAt: remindAt != nil, view: rowView, needsYou: needsYou, hasRun: nextRunAt != nil)
+            limitLogin: limitLogin == true, limitNoModel: limitNoModel == true, remindAt: remindAt != nil, view: rowView, needsYou: needsYou, hasRun: nextRunAt != nil)
     }
 
     /// The row's title: a Bot's row always carries the Bot's name.
@@ -107,18 +110,19 @@ extension TaskItem {
     /// The status line's text.
     var rowText: String {
         switch RowStatus.word(rowInput) {
-        case .room: return "Waiting for room"
-        case .now: return now?.text ?? "Working"
-        case .passkey: return "Passkey"
-        case .back: return remindAt.map { "Back \(RemindTime.text($0))" } ?? "Later"
-        case .later: return "Later"
-        case .nextRun: return nextRunAt.map { "Next run \(RemindTime.text($0))" } ?? "Workflow"
-        case .workflow: return "Workflow"
-        case .loginExpired: return "Login expired"
-        case .limit: return "Limit"
-        case .error: return "Error"
-        case .done: return "Done"
-        case .yourTurn: return "Your turn"
+        case .room: return tr("Waiting for room")
+        case .now: return now?.text ?? tr("Working")
+        case .passkey: return tr("Passkey")
+        case .back: return remindAt.map { tr("Back {when}", ["when": RemindTime.text($0)]) } ?? tr("Later")
+        case .later: return tr("Later")
+        case .nextRun: return nextRunAt.map { tr("Next run {when}", ["when": RemindTime.text($0)]) } ?? tr("Workflow")
+        case .workflow: return tr("Workflow")
+        case .loginExpired: return tr("Login expired")
+        case .noModel: return tr("No model")
+        case .limit: return tr("Limit")
+        case .error: return tr("Error")
+        case .done: return tr("Done")
+        case .yourTurn: return tr("Your turn")
         case .none: return ""
         }
     }

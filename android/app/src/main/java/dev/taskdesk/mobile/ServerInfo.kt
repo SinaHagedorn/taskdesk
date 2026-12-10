@@ -11,34 +11,53 @@ object ServerInfo {
     /** `tone`: ok | now | warn. */
     data class Label(val text: String, val tone: String)
 
-    fun updateLabel(s: ServerUpdate?): Label? {
+    /** The update state as a badge, in the app's language. */
+    fun updateLabel(s: ServerUpdate?): Label? = updateLabelEn(s)?.let { it.copy(text = tr(it.text)) }
+
+    /** The same in English (the words the rules compare; updateLabel translates). */
+    private fun updateLabelEn(s: ServerUpdate?): Label? {
         if (s == null) return null
-        if (!s.installed) return Label("Not set up", "warn")
-        if (s.pending == true) return Label("Starting…", "now")
+        if (!s.installed) return Label("Not set up", "warn") // i18n-ignore
+        if (s.pending == true) return Label("Starting…", "now") // i18n-ignore
         return when (s.state) {
-            "updating" -> Label("Updating…", "now")
-            "waiting" -> Label("New version waits", "now")
-            "failed" -> Label("Last update failed", "warn")
-            "off" -> Label("Paused", "warn")
-            else -> Label("Up to date", "ok")
+            "updating" -> Label("Updating…", "now") // i18n-ignore
+            "waiting" -> Label("New version waits", "now") // i18n-ignore
+            "failed" -> Label("Last update failed", "warn") // i18n-ignore
+            "off" -> Label("Paused", "warn") // i18n-ignore
+            else -> Label("Up to date", "ok") // i18n-ignore
         }
     }
 
     fun behindLabel(commits: Int?): String? {
         val n = commits ?: 0
         if (n <= 0) return null
-        return "$n ${if (n == 1) "change" else "changes"} behind"
+        return if (n == 1) tr("{n} change behind", "n" to n) else tr("{n} changes behind", "n" to n)
     }
 
     fun summary(offline: Boolean, update: ServerUpdate?, behind: VersionInfo.Behind?): String {
-        if (offline) return "Offline"
-        val u = updateLabel(update)
-        if (u != null && u.text !in setOf("Up to date", "Not set up", "Paused")) return u.text
-        if (behind?.stale == true) return behindLabel(behind.commits) ?: "Connected"
-        return "Connected"
+        if (offline) return tr("Offline")
+        val u = updateLabelEn(update)
+        if (u != null && u.text !in setOf("Up to date", "Not set up", "Paused")) return tr(u.text)
+        if (behind?.stale == true) return behindLabel(behind.commits) ?: tr("Connected")
+        return tr("Connected")
     }
 
-    fun connectionWord(mesh: Boolean): String = if (mesh) "Taskdesk network" else "Tailscale"
+    fun connectionWord(mesh: Boolean): String = if (mesh) tr("Taskdesk network") else "Tailscale"
+
+    /** An app's version as every app shows it (web/serverinfo.ts appVersionLabel): the Taskdesk version, the same on
+     *  every platform, and the build that counts up: "0.3.3 (build 195)". */
+    fun appVersion(version: String?, build: String?): String? {
+        if (version.isNullOrEmpty()) return null
+        if (build.isNullOrEmpty()) return version
+        return tr("{version} (build {build})", "version" to version, "build" to build)
+    }
+
+    /** The server's version (web/serverinfo.ts serverVersionLabel): the Taskdesk version and the commit it runs. */
+    fun serverVersion(version: String?, commit: String?): String? {
+        val c = commit?.take(7) ?: ""
+        if (version.isNullOrEmpty()) return c.ifEmpty { null }
+        return if (c.isEmpty()) version else "$version · $c"
+    }
 
     /** The channel's name, as the web's channelName (web/care.ts); `trunk` is edge's old name. */
     fun channelName(c: String?): String = when (c) {
@@ -47,10 +66,11 @@ object ServerInfo {
         else -> "Stable"
     }
 
-    /** The channels with their help, as the web's CHANNEL_CHOICES (web/care.ts). */
-    val channels = listOf(
-        Triple("stable", "Stable", "Releases only, the safest choice"),
-        Triple("beta", "Beta", "Tested builds a few days before stable"),
-        Triple("edge", "Edge", "Every change as it is merged, for the people who build Taskdesk"),
+    /** The channels with their help, as the web's CHANNEL_CHOICES (web/care.ts); the names stay, the help in the app's
+     *  language (a getter: it follows a change). */
+    val channels get() = listOf(
+        Triple("stable", "Stable", tr("Releases only, the safest choice")),
+        Triple("beta", "Beta", tr("Tested builds a few days before stable")),
+        Triple("edge", "Edge", tr("Every change as it is merged, for the people who build Taskdesk")),
     )
 }

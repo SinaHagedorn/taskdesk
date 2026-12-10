@@ -45,6 +45,8 @@ permissions:
   contents: read
 
 concurrency:
+  # One at a time, never cancelled: two moves of one channel at once would race on its pointer release and package repositories. GitHub keeps at most one run waiting in a group, so a newer push
+  # replaces a run that has not started yet; the newer run moves the channel to the newer build.
   group: desktop-channel-${{ inputs.channel }}
   cancel-in-progress: false
 
@@ -78,10 +80,13 @@ jobs:
           echo "previous=$prev" >> "$GITHUB_OUTPUT"
           echo "version=$v" >> "$GITHUB_OUTPUT"
           label="$CHANNEL"; [ -n "$SERVICE" ] && label="$CHANNEL, $SERVICE"
+          # The name a person reads (desktop-release.yml's title "Taskdesk desktop 0.3.3 (build 195)"; docs/RELEASING.md,
+          # "Version names"); a build from before names only its technical version.
+          shown="$(gh release view "$TAG" -R "$R" --json name --jq .name 2>/dev/null | sed -n 's/^Taskdesk desktop //p' || true)"; [ -n "$shown" ] || shown="$v"
           files="Not a download: the files are on $TAG."
           [ "$CHANNEL" = beta ] && files="The beta downloads (Taskdesk-arm64.dmg, Taskdesk-x64.dmg, TaskdeskSetup.exe, Taskdesk-x86_64.AppImage, …) are attached here; an app installed from them starts on the beta channel."
-          notes="$(printf 'The desktop build on the %s channel: [%s](https://github.com/%s/releases/tag/%s)%s. Installed apps on %s update to it (Settings › Care › Channel). %s\n\n<!-- desktop: %s -->\n' \
-            "$CHANNEL" "$TAG" "$R" "$TAG" "${SERVICE:+ (Taskdesk $SERVICE)}" "$CHANNEL" "$files" "$TAG")"
+          notes="$(printf 'The desktop build on the %s channel: [%s, %s](https://github.com/%s/releases/tag/%s)%s. Installed apps on %s update to it (Settings › Care › Channel). %s\n\n<!-- desktop: %s -->\n' \
+            "$CHANNEL" "$shown" "$TAG" "$R" "$TAG" "${SERVICE:+ (Taskdesk $SERVICE)}" "$CHANNEL" "$files" "$TAG")"
           if gh release view "$pointer" -R "$R" >/dev/null 2>&1; then
             gh release edit "$pointer" -R "$R" --title "Taskdesk desktop ($CHANNEL)" --notes "$notes" --prerelease --latest=false
           else
@@ -175,8 +180,9 @@ jobs:
           tar -czf rpm-repodata.tar.gz -C rpm repodata
           cp ../src/deploy/linux/taskdesk.asc taskdesk.asc
           v="${TAG#desktop-v}"
+          shown="$(gh release view "$TAG" -R "$R" --json name --jq .name 2>/dev/null | sed -n 's/^Taskdesk desktop //p' || true)"; [ -n "$shown" ] || shown="$v"
           title="Taskdesk desktop (stable)"
-          dnotes="$(printf 'The Taskdesk desktop app on the stable channel: %s (%s). macOS: Taskdesk-arm64.dmg (Apple silicon) or Taskdesk-x64.dmg (Intel). Windows: TaskdeskSetup.exe. Linux: Taskdesk-x86_64.AppImage (or -aarch64), taskdesk_amd64.deb, taskdesk-x86_64.rpm (also arm64). The apps update themselves on the channel set in Settings › Care; every build: the releases desktop-v…' "$v" "$TAG")"
+          dnotes="$(printf 'The Taskdesk desktop app on the stable channel: %s (%s). macOS: Taskdesk-arm64.dmg (Apple silicon) or Taskdesk-x64.dmg (Intel). Windows: TaskdeskSetup.exe. Linux: Taskdesk-x86_64.AppImage (or -aarch64), taskdesk_amd64.deb, taskdesk-x86_64.rpm (also arm64). The apps update themselves on the channel set in Settings › Care; every build: the releases desktop-v…' "$shown" "$TAG")"
           if ! gh release view desktop -R "$R" >/dev/null 2>&1; then
             gh release create desktop -R "$R" --target "$(gh api "repos/$R/commits/$TAG" --jq .sha)" --latest=false --title "$title" --notes "$dnotes"
           else

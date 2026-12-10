@@ -1,0 +1,9 @@
+---
+paths:
+  - "web/quote.ts"
+  - "ios/Taskdesk/Quote.swift"
+  - "android/app/src/main/java/dev/taskdesk/mobile/Quote.kt"
+  - "web/quote.cases.json"
+---
+
+Reply to one message (like WhatsApp): the ↩ button on a message (hover), A (the agent's last message) or ⌘K "Reply to a message" puts a quote of it above the reply box (⌥↑ ⌥↓ another message, esc or × drops it; kept per task like the draft, `quote:<id>`). The quote travels inside the message text (`[Replying to the agent's message]` + `> ` lines, `withQuote`/`splitQuote` in `web/quote.ts`), so the agent reads it on every engine and the queue, rewind, fork and the WhatsApp log keep it without a field; the chat shows it as a quote block that jumps to that message (`QuoteBlock`, `data-ev` on rows). The phone apps do the same: a long press on a message › Reply puts the quote above the reply box, a sent reply shows it as a quote block that jumps to that message (iPhone `ios/Taskdesk/Quote.swift`, Android `Quote.kt`); both run `web/quote.cases.json` (`QuoteTests`, `QuoteTest`): change them together. Shots: `SHOTS_ONLY=quote scripts/ios-shots.sh`.

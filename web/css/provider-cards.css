@@ -1,0 +1,33 @@
+/* Settings › AI models (⇧A, AccountSwitch in dialogs.tsx): one card per provider like T3 Code's provider settings
+   (MIT; Taskdesk's look). The head has the page's actions on the right (Add provider · A); each card has a pick
+   area (a click or ↵ uses it) and a ⋯ menu in its corner with every action and its key. */
+.pcards-page .mpage-head { flex-wrap: wrap; row-gap: 12px; }
+.pcards-page .mpage-text { flex: 1 1 280px; }
+.pcards-head-acts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pcards-title { margin: 6px 2px -4px; font-size: var(--fs-md); font-weight: 600; color: var(--ink); }
+.acct-dialog .pick-list.pcards { max-height: none; overflow: visible; gap: 8px; }
+.pcards-vendor { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding: 8px 2px 0; }
+.pcard { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); transition: border-color 0.12s ease, background 0.12s ease; }
+.pcard.on { background: var(--surface-hover); }
+.pcard.current { border-color: color-mix(in srgb, var(--action) 45%, var(--line)); }
+.pcard-pick { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 6px 10px; min-width: 0; padding: 12px 14px; border: 0; border-radius: inherit; background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.pcard-pick:disabled { cursor: default; }
+.pcard-pick:disabled > * { opacity: 0.6; }
+.pcard.current .pcard-pick:disabled > * { opacity: 1; }
+.pcard-pick:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
+.pcard-pick > kbd, .pcard-pick > .kbd-space { align-self: start; margin-top: 1px; }
+.pcard-pick > :not(kbd):not(.kbd-space) { grid-column: 2; }
+/* A page without numbers (the shared server's): no number column. */
+.pcard-pick:not(:has(> kbd, > .kbd-space)) { grid-template-columns: minmax(0, 1fr); }
+.pcard-pick:not(:has(> kbd, > .kbd-space)) > :not(kbd):not(.kbd-space) { grid-column: 1; }
+.pcard-menu { position: absolute; top: 8px; right: 8px; }
+.pcard:has(.pcard-menu) .acct-head { padding-right: 30px; }
+.pcard-keys { display: flex; flex-wrap: wrap; gap: 4px 14px; padding-top: 6px; border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--ink-muted); }
+.pcard-form { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 46px; }
+.pcard-form input { flex: 1; min-width: 0; }
+.pcard-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; }
+.pcard-pick.static { cursor: default; }
+.pcard.faded > .pcard-pick { opacity: 0.55; }
+.pcard-more { padding: 0 14px 12px 46px; }
+.pcard-more .mrow-form { margin: 0; }
+.models-page .pcards { display: flex; flex-direction: column; gap: 8px; }

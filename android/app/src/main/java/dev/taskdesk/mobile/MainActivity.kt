@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        I18n.init(this) // the app's language before the first frame (I18n.kt)
         enableEdgeToEdge()
         handle(intent)
         Push.register(this)
@@ -109,6 +110,8 @@ class MainActivity : ComponentActivity() {
                 val models by store.models.collectAsState()
                 val offline by store.offline.collectAsState()
                 val me by store.me.collectAsState()
+                // The person's language from the server: the same setting the web uses.
+                LaunchedEffect(me?.language) { me?.language?.let { I18n.set(this@MainActivity, it); TaskdeskApp.createChannels(this@MainActivity) } }
                 val who by store.who.collectAsState()
                 val tab by store.tab.collectAsState()
                 val hasBrowser by store.hasBrowser.collectAsState()
@@ -127,6 +130,8 @@ class MainActivity : ComponentActivity() {
                 val providers by store.providers.collectAsState()
                 val usageRefreshing by store.usageRefreshing.collectAsState()
                 val shared by store.shared.collectAsState()
+                val sharePick by store.sharePick.collectAsState()
+                val sharedInto by store.sharedInto.collectAsState()
                 val autoNext by store.autoNext.collectAsState()
                 val sub by subpage.collectAsState()
                 val bugSheet by store.bugSheet.collectAsState()
@@ -168,17 +173,18 @@ class MainActivity : ComponentActivity() {
                 var usageReport by rememberSaveable { mutableStateOf(false) }
                 var addAccount by rememberSaveable { mutableStateOf(false) }
                 var notifications by rememberSaveable { mutableStateOf(false) }
-                // Something shared from another app starts a new task with it.
+                // Something shared from another app: "Share to…" first (below), then New task opens with it when picked.
                 LaunchedEffect(shared) { if (shared != null && pairing != null) { store.loadNewTask(); newTask = true } }
+                LaunchedEffect(sharePick) { if (sharePick != null && pairing != null) store.setTab(Store.Tab.TASKS) }
                 // A new task that did not start (like the iPhone): its text and files go back into New task on a tap.
                 val notStarted by store.notStarted.collectAsState()
                 notStarted?.let { ns ->
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { store.keptDraft = ns.draft; store.notStarted.value = null },
-                        title = { Text("Not started") },
+                        title = { Text(tr("Not started")) },
                         text = { Text(ns.why) },
-                        confirmButton = { TextButton(onClick = { store.notStarted.value = null; store.shared.value = ns.draft }) { Text("Open New task") } },
-                        dismissButton = { TextButton(onClick = { store.keptDraft = ns.draft; store.notStarted.value = null }) { Text("Later") } },
+                        confirmButton = { TextButton(onClick = { store.notStarted.value = null; store.shared.value = ns.draft }) { Text(tr("Open New task")) } },
+                        dismissButton = { TextButton(onClick = { store.keptDraft = ns.draft; store.notStarted.value = null }) { Text(tr("Later")) } },
                     )
                 }
                 // A wide window (a tablet, an opened foldable, a phone turned): rail, list and chat side by side (Wide.kt).
@@ -200,12 +206,12 @@ class MainActivity : ComponentActivity() {
                 // To-dos: the board (IssuesScreen) when this Taskdesk has it for the phone (GET /api/issues answers), else the plain list.
                 val todosTab = if (issues != null) Store.Tab.ISSUES else Store.Tab.TODOS
                 val navTabs = listOfNotNull(
-                    NavTab("Tasks", Icons.AutoMirrored.Filled.List, tab == Store.Tab.TASKS, needs) { store.setTab(Store.Tab.TASKS) },
+                    NavTab(tr("Tasks"), Icons.AutoMirrored.Filled.List, tab == Store.Tab.TASKS, needs) { store.setTab(Store.Tab.TASKS) },
                     // The plain list counts its open to-dos (the iPhone's badge); the board has none.
-                    NavTab("To-dos", Icons.Filled.CheckCircle, tab == Store.Tab.TODOS || tab == Store.Tab.ISSUES,
+                    NavTab(tr("To-dos"), Icons.Filled.CheckCircle, tab == Store.Tab.TODOS || tab == Store.Tab.ISSUES,
                         if (issues != null) 0 else TodoRules.entries(todos.todos, tasks, me?.person).size) { store.setTab(todosTab) },
-                    if (hasBrowser) NavTab("Browser", dev.taskdesk.mobile.ui.Glyphs.Globe, tab == Store.Tab.BROWSER) { store.setTab(Store.Tab.BROWSER) } else null,
-                    NavTab("Settings", Icons.Filled.Settings, tab == Store.Tab.SETTINGS, alert = brokenLogins > 0) { store.setTab(Store.Tab.SETTINGS) },
+                    if (hasBrowser) NavTab(tr("Browser"), dev.taskdesk.mobile.ui.Glyphs.Globe, tab == Store.Tab.BROWSER) { store.setTab(Store.Tab.BROWSER) } else null,
+                    NavTab(tr("Settings"), Icons.Filled.Settings, tab == Store.Tab.SETTINGS, alert = brokenLogins > 0) { store.setTab(Store.Tab.SETTINGS) },
                 )
                 // A hardware keyboard (Wide.kt `Shortcuts`; the iPad's keys with Ctrl for ⌘).
                 val onKey by androidx.compose.runtime.rememberUpdatedState<(Shortcuts.Key) -> Boolean> { k ->
@@ -308,6 +314,16 @@ class MainActivity : ComponentActivity() {
                             else if (sub == "connectors") dev.taskdesk.mobile.ui.ConnectorsScreen(Api(pairing!!), loginReturn, offline, onBroken = { store.brokenLogins.value = it }) { subpage.value = null }
                             else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault) { subpage.value = null }
                         }
+                        // "Share to…": what another app shared, for New task or one of my tasks (like WhatsApp's chat picker).
+                        sharePick != null && pairing != null -> {
+                            BackHandler { store.sharePick.value = null }
+                            dev.taskdesk.mobile.ui.SharePickerScreen(
+                                sharePick!!, tasks, Viewer.of(me),
+                                onNewTask = { store.shareToNew() },
+                                onInto = { tid -> newTask = false; store.shareInto(tid) },
+                                onCancel = { store.sharePick.value = null },
+                            )
+                        }
                         // On a wide window the new task and the chat take the right column, beside the list (Tasks only).
                         newTask && (!frame || tab == Store.Tab.TASKS) -> {
                             val close = { newTask = false; store.shared.value = null }
@@ -327,6 +343,8 @@ class MainActivity : ComponentActivity() {
                             val chat: @Composable () -> Unit = {
                                 ChatScreen(
                                     tasks.firstOrNull { it.id == id }, events, sending, error,
+                                    sharedIn = sharedInto?.takeIf { it.first == id }?.second,
+                                    onSharedTaken = { store.sharedInto.value = null },
                                     cards = cardActions(id) { u -> liveUrl = u.orEmpty() },
                                     openBrowser = if (hasBrowser) ({ liveUrl = "" }) else null,
                                     openPreview = { pv -> preview = pv },
@@ -455,7 +473,7 @@ class MainActivity : ComponentActivity() {
                                             switchAccount = if (accounts.isNotEmpty()) ({ accountSwitch = "settings" }) else null,
                                             computer = if (pairing?.isDemo != true && macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
                                             server = if (pairing?.isDemo == true) null else ({ subpage.value = "server" }),
-                                            loadServer = if (pairing?.isDemo == true) null else ({ dev.taskdesk.mobile.ui.loadServer(Api(pairing!!)) }),
+                                            loadServer = if (pairing?.isDemo == true) null else ({ dev.taskdesk.mobile.ui.loadServer(Api(pairing!!), dev.taskdesk.mobile.ui.appBuild(this@MainActivity)) }),
                                             loadCare = if (pairing?.isDemo == true) null else ({ Api(pairing!!).care() }),
                                             setCare = if (pairing?.isDemo == true) null else ({ body -> Api(pairing!!).setCare(body) }),
                                             openUrl = { url -> LinkOpening.open(this@MainActivity, url) },
@@ -549,7 +567,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (text.isNotBlank() || uris.isNotEmpty()) {
                     store.share(Store.Shared(text, uris))
-                    if (store.pairing.value == null) Toast.makeText(this, "Connect this phone to your Taskdesk first.", Toast.LENGTH_LONG).show()
+                    if (store.pairing.value == null) Toast.makeText(this, tr("Connect this phone to your Taskdesk first."), Toast.LENGTH_LONG).show()
                 }
                 return
             }
@@ -557,17 +575,17 @@ class MainActivity : ComponentActivity() {
         val data = intent?.dataString
         if (data != null && data.startsWith("taskdesk://pair")) {
             val ok = store.pair(data)
-            Toast.makeText(this, if (ok) "Connected." else "Not a connection link of a Taskdesk on your tailnet.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (ok) tr("Connected.") else tr("Not a connection link of a Taskdesk on your tailnet."), Toast.LENGTH_LONG).show()
         }
         // A Taskdesk network join code (Settings › Taskdesk network › Add a phone): the pairing screen shows the progress.
         if (data != null && data.startsWith("taskdesk://join")) {
-            if (!store.pair(data)) Toast.makeText(this, "Not a Taskdesk network join code.", Toast.LENGTH_LONG).show()
+            if (!store.pair(data)) Toast.makeText(this, tr("Not a Taskdesk network join code."), Toast.LENGTH_LONG).show()
         }
         // A connector's sign-in page is done (server googlesignin.ts / oauthcallback: taskdesk://logins?connectorLogin=…&ok=1
         // or &error=…): bringing the app back closed the in-app tab; the Connectors page says how it went.
         if (data != null && data.startsWith("taskdesk://logins")) {
             val u = Uri.parse(data)
-            store.loginReturn.value = Store.LoginReturn(u.getQueryParameter("connectorLogin") ?: "Connector", u.getQueryParameter("ok") == "1", u.getQueryParameter("error"))
+            store.loginReturn.value = Store.LoginReturn(u.getQueryParameter("connectorLogin") ?: tr("Connector"), u.getQueryParameter("ok") == "1", u.getQueryParameter("error"))
             subpage.value = "connectors"
             store.loadTeam()
         }
@@ -608,7 +626,7 @@ private fun ToastBar(t: Store.Toast, modifier: Modifier, onNext: (String) -> Uni
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(t.text, color = p.onInk, modifier = Modifier.weight(1f))
-        t.undo?.let { u -> TextButton(onClick = { u(); onDone() }) { Text("Undo", color = p.onInk) } }
-        t.next?.let { n -> TextButton(onClick = { onNext(n) }) { Text("Next task", color = p.onInk) } }
+        t.undo?.let { u -> TextButton(onClick = { u(); onDone() }) { Text(tr("Undo"), color = p.onInk) } }
+        t.next?.let { n -> TextButton(onClick = { onNext(n) }) { Text(tr("Next task"), color = p.onInk) } }
     }
 }

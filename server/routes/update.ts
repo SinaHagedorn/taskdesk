@@ -3,20 +3,37 @@
 // admin, or their agent through the `api` tool). Server mode only.
 // GET /api/version: the code this service runs and how far it is behind (both modes; the desktop app asks it to tell
 // an old server apart: a server without this route predates it), and its update channel.
+// GET /api/track?platform=ios|android&build=<n>&source=store|testflight: one track, SERVER = DESKTOP = MOBILE (track.ts):
+// the server's channel, whether that phone build can be on it, and what to do when it can not.
 // POST /api/update-channel {channel}: a computer's own channel (Mac mode; the file update-mac.sh follows). A server
 // switches through POST /api/server-update.
 // GET /api/server-security: the security hardening of this server (serversecurity.ts): firewall, updates, fail2ban,
-// how SSH is reached, the ports that listen. POST {action: check|apply|undo|confirm, closeSsh?}: an admin (or their
+// how SSH is reached, the ports that listen.
+// GET /api/server-dictation: local speech to text on this server (serverdictation.ts): whether whisper.cpp works here and
+// the last install. POST {action: install}: an admin asks root to build whisper.cpp, download its model and turn it on
+// (scripts/server/dictation.sh); an agent puts a card up instead (202), applied on an admin's click. Server mode only. POST {action: check|apply|undo|confirm, closeSsh?}: an admin (or their
 // agent, the setup session's `security` item, for check and apply) asks root to do it (scripts/server/secure.sh);
 // closing SSH, undo and confirm from an agent put a card up instead (202). Server mode only.
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
 import { publicPeople } from '../people.ts';
-import { isServer } from '../mode.ts';
+import { desktopService, isServer } from '../mode.ts';
 import { channelOf, computerChannel, readRequest, requestUpdate, serverUpdate, setComputerChannel } from '../serverupdate.ts';
 import { versionInfo } from '../serverversion.ts';
+import { dictationRequest, proposeDictation, requestDictation, serverDictation } from '../serverdictation.ts';
 import { PERSON_ONLY, SECURITY_ACTIONS, proposeSecurity, requestSecurity, securityRequest, serverSecurity, type SecurityAction } from '../serversecurity.ts';
+import { knownBuilds, trackReport, type Platform, type Source } from '../track.ts';
+import { execFileSync } from 'node:child_process';
+
+/** The origin of the running checkout (its own repository, so a fork compares against itself). */
+function originOf(): string | null {
+  try {
+    return execFileSync('git', ['-c', 'safe.directory=*', '-C', new URL('../..', import.meta.url).pathname, 'remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim() || null;
+  } catch {
+    return null;
+  }
+}
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
@@ -24,7 +41,17 @@ export function register(router: Router) {
     if (parts[1] === 'version' && parts.length === 2 && method === 'GET') {
       const channel = isServer() ? serverUpdate().channel : computerChannel();
       // A computer without a channel file (a checkout run by hand) follows the trunk, like edge.
-      return json(res, 200, { mode: isServer() ? 'server' : 'mac', ...(channel ? { channel } : {}), ...versionInfo(channel ?? (isServer() ? undefined : 'edge')) });
+      // `desktop`: the desktop app's own service (it keeps Cua Driver on a Mac, electron/cuadriver.cjs).
+      return json(res, 200, { mode: isServer() ? 'server' : 'mac', ...(desktopService() ? { desktop: true } : {}), ...(channel ? { channel } : {}), ...versionInfo(channel ?? (isServer() ? undefined : 'edge')) });
+    }
+    if (parts[1] === 'track' && parts.length === 2 && method === 'GET') {
+      const server = (isServer() ? serverUpdate().channel : computerChannel()) ?? 'edge';
+      const platform = url.searchParams.get('platform') === 'android' ? 'android' : url.searchParams.get('platform') === 'ios' ? 'ios' : null;
+      const build = Number(url.searchParams.get('build'));
+      const src = url.searchParams.get('source');
+      const source: Source = src === 'store' || src === 'testflight' ? src : 'unknown';
+      if (!platform) return json(res, 200, { server, state: 'unknown', phone: [], actions: [] });
+      return json(res, 200, trackReport(server, platform as Platform, build, knownBuilds(originOf()), source));
     }
     if (parts[1] === 'update-channel' && parts.length === 2 && method === 'POST') {
       if (isServer()) return json(res, 404, { error: 'A server switches its channel in Settings › General › Server updates (POST /api/server-update).' });
@@ -52,6 +79,25 @@ export function register(router: Router) {
       }
       requestSecurity(a as SecurityAction);
       return json(res, 200, serverSecurity());
+    }
+    if (parts[1] === 'server-dictation' && parts.length === 2) {
+      if (!isServer()) return json(res, 404, { error: 'Only a server installs speech to text this way. On a Mac: ./scripts/install.sh.' });
+      if (method === 'GET') return json(res, 200, { ...serverDictation(), admin: isAdmin(ctx) });
+      if (method !== 'POST') return false;
+      const a = dictationRequest(await readBody(req));
+      if (a !== 'install') return json(res, 400, { error: a });
+      // Root builds and installs software here: an admin's own click. An admin's agent gets a card up for it.
+      const agentTask = ctx.actor.kind === 'agent' ? ctx.actor.taskId : ctx.via;
+      if (agentTask) {
+        if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server installs speech to text, by their own click.' });
+        return json(res, 202, { asked: true, note: proposeDictation(agentTask) });
+      }
+      if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin of this server can install speech to text.' });
+      if (!serverDictation().installed) {
+        return json(res, 409, { error: 'Installing speech to text from the app is not set up on this server yet. It comes with the next update (Settings › Care › Server updates › Update now), or run once as root: sudo /opt/taskdesk-deploy/scripts/server/dictation.sh install' });
+      }
+      requestDictation();
+      return json(res, 200, { ...serverDictation(), admin: true });
     }
     if (parts[1] !== 'server-update' || parts.length !== 2) return false;
     if (!isServer()) return json(res, 404, { error: 'Only a server updates this way. On a Mac: Taskdesk › Update Now.' });

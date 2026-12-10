@@ -435,11 +435,31 @@ export function runServer(name) {
   const args = [...(c.args ?? []), ...launchArgs(name, c, env)].map(a => fill(a, lookup))
   // `npx -y pkg@1.2.3` keeps an npm process (~40-150 MB) alive next to the server; start the installed bin instead.
   const direct = c.command === 'npx' ? npxBin(args) : null
+  // With the exec helper (Linux, a server: scripts/install-server.sh) this process becomes the server: no Node process
+  // of ~55 MB stays in front of each connector. The helper first undoes what Node leaves (non-blocking stdio, ignored
+  // signals; native/go/cmd/taskdesk-exec). Without it, this process stays the parent as before.
+  const run = direct ?? { command: c.command, args }
+  const helper = execHelper(process.env) // never from a connector's own env
+  if (helper) process.execve(helper, [helper, run.command, ...run.args], env)
   const child = direct ? spawn(direct.command, direct.args, { env, stdio: 'inherit' }) : spawn(c.command, args, { env, stdio: 'inherit' })
   // A command that is not there (npx, uvx not installed): one clear line instead of a crash with a stack trace.
   child.on('error', e => fail(`taskdesk: ${name}: could not start ${direct?.command ?? c.command} (${e.code ?? e.message})`, 127))
   child.on('exit', code => process.exit(code ?? 1))
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig))
+}
+
+/** The exec helper to hand over to, or null: Linux only, Node with process.execve, the helper installed (an executable
+ *  file: a failed execve aborts Node instead of throwing), and not turned off with TASKDESK_RUN_EXEC=0. */
+export function execHelper(env, { platform = process.platform, can = typeof process.execve === 'function', paths = [env.TASKDESK_EXEC_HELPER, '/usr/local/libexec/taskdesk-exec'] } = {}) {
+  if (platform !== 'linux' || !can || env.TASKDESK_RUN_EXEC === '0') return null
+  for (const f of paths) {
+    if (!f || !path.isAbsolute(f)) continue
+    try {
+      fs.accessSync(f, fs.constants.X_OK)
+      if (fs.statSync(f).isFile()) return f
+    } catch {}
+  }
+  return null
 }
 
 /**
@@ -503,7 +523,11 @@ export function npxBin(args, root = path.join(HOME, '.npm', '_npx')) {
   }
   for (const d of dirs) {
     const dir = path.join(root, d)
-    if (!readJson(path.join(dir, 'package.json'), {})._npx?.packages?.includes(spec)) continue
+    // npm 9 names the spec in `_npx.packages`; npm 10 only writes `dependencies: { name: "^1.2.3" }`. The installed
+    // version below must still be exactly the pinned one.
+    const meta = readJson(path.join(dir, 'package.json'), {})
+    const dep = meta.dependencies?.[name]
+    if (!meta._npx?.packages?.includes(spec) && !['', '^', '~', '='].some(p => dep === `${p}${version}`)) continue
     const pkg = readJson(path.join(dir, 'node_modules', name, 'package.json'), null)
     if (pkg?.version !== version) continue
     const bins = typeof pkg.bin === 'string' ? { [name.split('/').pop()]: pkg.bin } : pkg.bin ?? {}

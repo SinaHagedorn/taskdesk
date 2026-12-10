@@ -53,6 +53,7 @@ test('gmailThread: the whole thread, own mail marked, the whole Gmail inbox mirr
 })
 
 test('slackText, slackHits, slackConversations', () => {
+  assert.equal(s.slackPlain('Plan *Friday* _x_ snake_case ~old~ 2*3*4'), 'Plan Friday x snake_case old 2*3*4')
   assert.equal(s.slackText('hi <@U2> see <https://example.com|this> in <#C1|general> &amp; more', { U2: 'Tim' }), 'hi @Tim see this (https://example.com) in #general & more')
   const im = { id: 'D1', is_im: true }
   const ch = { id: 'C1', name: 'eng' }
@@ -229,6 +230,43 @@ test('gmailReply: reply all to the newest message from someone else, never to me
   assert.match(Buffer.from(s.gmailReply({ messages: [{ id: 'u', labelIds: ['INBOX'], payload: { headers: [h('From', 'a@example.com'), h('Subject', 'Grüße aus Köln')] } }] }, 'me@example.com', 'x').raw, 'base64url').toString('utf8'), /^Subject: =\?UTF-8\?B\?/m)
 })
 
+test('gmailReply modes: Reply only to the sender, Forward with its block, typed Cc, a picked message', () => {
+  const h = (n, v) => ({ name: n, value: v })
+  const b = t => Buffer.from(t, 'utf8').toString('base64url')
+  const th = { messages: [
+    { id: 'a', labelIds: ['INBOX'], payload: { mimeType: 'text/plain', body: { data: b('Erste Mail') }, headers: [h('From', 'Jane <jane@example.com>'), h('To', 'me@example.com, max@example.com'), h('Subject', 'Pilot'), h('Date', 'Mon, 1 Dec 2026 10:00:00 +0100'), h('Message-ID', '<a@mail>')] } },
+    { id: 'c', labelIds: ['INBOX'], payload: { mimeType: 'text/plain', body: { data: b('Zweite') }, headers: [h('From', 'Max <max@example.com>'), h('To', 'me@example.com'), h('Cc', 'jane@example.com'), h('Subject', 'Re: Pilot'), h('Message-ID', '<c@mail>')] } },
+  ] }
+  const dec = r => Buffer.from(r.raw, 'base64url').toString('utf8')
+  const body = r => Buffer.from(dec(r).split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8')
+  const one = s.gmailReply(th, 'me@example.com', 'ok', undefined, { mode: 'reply' })
+  assert.deepEqual([one.to, one.cc], [['Max <max@example.com>'], []])
+  const picked = s.gmailReply(th, 'me@example.com', 'ok', undefined, { mode: 'all', msg: 'a' })
+  assert.deepEqual([picked.to, picked.cc], [['Jane <jane@example.com>'], ['max@example.com']])
+  assert.match(dec(picked), /^In-Reply-To: <a@mail>$/m)
+  const typed = s.gmailReply(th, 'me@example.com', 'ok', 'boss@example.com', { cc: 'x@example.com, me@example.com' })
+  assert.deepEqual([typed.to, typed.cc], [['boss@example.com'], ['x@example.com']])
+  assert.throws(() => s.gmailReply(th, 'me@example.com', 'fyi', undefined, { mode: 'forward' }), /forward it to/)
+  const fwd = s.gmailReply(th, 'me@example.com', 'FYI', 'boss@example.com', { mode: 'forward', msg: 'a' })
+  assert.match(dec(fwd), /^Subject: Fwd: Pilot$/m)
+  assert.deepEqual(fwd.cc, [])
+  assert.match(body(fwd), /^FYI\r\n\r\n---------- Forwarded message ---------\r\nFrom: Jane <jane@example.com>\r\nDate: Mon, 1 Dec 2026/)
+  assert.match(body(fwd), /Erste Mail$/)
+})
+
+test('mailParts: HTML, plain text, attachments and inline images apart', () => {
+  const b = t => Buffer.from(t, 'utf8').toString('base64url')
+  const p = s.mailParts({ mimeType: 'multipart/mixed', parts: [
+    { mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/plain', body: { data: b('hi') } }, { mimeType: 'text/html', body: { data: b('<p>hi<img src="cid:logo"></p>') } }] },
+    { mimeType: 'image/png', filename: 'logo.png', headers: [{ name: 'Content-ID', value: '<logo>' }, { name: 'Content-Disposition', value: 'inline' }], body: { attachmentId: 'A1', size: 900 } },
+    { mimeType: 'application/pdf', filename: 'Vertrag.pdf', headers: [{ name: 'Content-Disposition', value: 'attachment' }], body: { attachmentId: 'A2', size: 52000 } },
+  ] })
+  assert.equal(p.text, 'hi')
+  assert.match(p.html, /cid:logo/)
+  assert.deepEqual(p.inline.map(x => [x.cid, x.id]), [['logo', 'A1']])
+  assert.deepEqual(p.files, [{ name: 'Vertrag.pdf', size: 52000, mime: 'application/pdf', id: 'A2' }])
+})
+
 test('sendReply: Gmail into the same thread, Slack always as a thread reply, errors named', async () => {
   fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
     'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },
@@ -264,6 +302,54 @@ test('sendReply: Gmail into the same thread, Slack always as a thread reply, err
   assert.match((await s.sendReply({ channel: 'email', connector: 'google-work', ext: 't9', text: 'x' }, { fetcher: down, dir })).error, /^Not sure it went out .*Check the conversation/)
   const hang = async (url, init) => { if (new URL(url).pathname.endsWith('/chat.postMessage')) throw new Error('The operation was aborted due to timeout'); return fetcher(url, init) }
   assert.match((await s.sendReply({ channel: 'slack', connector: 'slack-acme', channelId: 'D1', threadTs: '100.5', text: 'x' }, { fetcher: hang, dir })).error, /^Not sure it went out/)
+})
+
+test('sendReply forward: the original attachments go along (the kept ones), through the upload address', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } } } }))
+  fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  const b = t => Buffer.from(t, 'utf8').toString('base64url')
+  const h = (n, v) => ({ name: n, value: v })
+  const big = s.MAX_FORWARD + 1
+  const msg = { id: 'm1', labelIds: ['INBOX'], payload: { mimeType: 'multipart/mixed', headers: [h('From', 'Jane <jane@example.com>'), h('Subject', 'Vertrag'), h('Message-ID', '<m1@x>')], parts: [
+    { mimeType: 'text/plain', body: { data: b('Anbei') } },
+    { mimeType: 'application/pdf', filename: 'Vertrag.pdf', headers: [h('Content-Disposition', 'attachment')], body: { attachmentId: 'A1', size: 9 } },
+    { mimeType: 'image/png', filename: 'Grüße.png', headers: [h('Content-Disposition', 'attachment')], body: { attachmentId: 'A2', size: 4 } },
+    { mimeType: 'video/mp4', filename: 'huge.mp4', headers: [h('Content-Disposition', 'attachment')], body: { attachmentId: 'A3', size: big } },
+  ] } }
+  const sent = []
+  const fetched = []
+  const fetcher = async (url, init = {}) => {
+    const u = new URL(url)
+    const ok = j => new Response(JSON.stringify(j), { status: 200 })
+    if (u.pathname.endsWith('/profile')) return ok({ emailAddress: 'me@example.com' })
+    if (u.pathname.endsWith('/threads/t1')) return ok({ messages: [msg] })
+    const att = u.pathname.match(/attachments\/(A\d)$/)
+    if (att) { fetched.push(att[1]); return ok({ data: b(att[1] === 'A1' ? '%PDF-1.4' : 'PNG!') }) }
+    if (u.pathname.endsWith('/messages/send')) { sent.push([u.pathname, u.search, init.headers['content-type'], String(init.body)]); return ok({ id: 's1', threadId: 't1' }) }
+    return new Response('{}', { status: 404 })
+  }
+  const r = await s.sendReply({ channel: 'email', connector: 'google-work', ext: 't1', text: 'FYI', mode: 'forward', to: 'boss@example.com' }, { fetcher, dir })
+  assert.deepEqual([r.ok, r.files, r.skipped], [true, 2, ['huge.mp4']])
+  assert.deepEqual(fetched, ['A1', 'A2'])
+  const [p, q, type, body] = sent[0]
+  assert.match(p, /^\/upload\/gmail\/v1\/users\/me\/messages\/send$/)
+  assert.equal(q, '?uploadType=multipart')
+  assert.match(type, /^multipart\/related/)
+  assert.match(body, /\{"threadId":"t1"\}/)
+  assert.match(body, /Content-Type: multipart\/mixed; boundary="td-/)
+  assert.match(body, /Content-Disposition: attachment; filename="Vertrag.pdf"/)
+  assert.match(body, /filename\*=UTF-8''Gr%C3%BC%C3%9Fe\.png/)
+  assert.ok(body.includes(Buffer.from('%PDF-1.4').toString('base64')))
+  // Only the kept ones: the person took the PDF out.
+  fetched.length = 0
+  sent.length = 0
+  const kept = await s.sendReply({ channel: 'email', connector: 'google-work', ext: 't1', text: '', mode: 'forward', to: 'boss@example.com', files: [1] }, { fetcher, dir })
+  assert.deepEqual([kept.files, kept.skipped, fetched], [1, undefined, ['A2']])
+  // None kept: a plain message again, no upload.
+  sent.length = 0
+  await s.sendReply({ channel: 'email', connector: 'google-work', ext: 't1', text: 'x', mode: 'forward', to: 'boss@example.com', files: [] }, { fetcher, dir })
+  assert.equal(sent[0][0], '/gmail/v1/users/me/messages/send')
 })
 
 test('gmailReply never addresses the person: on their own newest message it goes to its recipients', () => {
@@ -313,4 +399,305 @@ test('mirrorAction: Gmail labels for archive, inbox, read and unread; Slack mark
   assert.equal((await s.mirrorAction({ channel: 'slack', connector: 'slack-acme', ext: 'D1', action: 'archive' }, { fetcher, dir })).skipped, true)
   const refused = async () => new Response('{"error":"forbidden"}', { status: 403 })
   assert.equal((await s.mirrorAction({ channel: 'email', connector: 'google-work', ext: 't9', action: 'archive' }, { fetcher: refused, dir })).ok, false)
+})
+
+test('Gmail quota: which errors wait, Retry-After, the pacer spaces requests and keeps to its budget', async () => {
+  assert.equal(s.isQuotaError({ status: 429 }), true)
+  assert.equal(s.isQuotaError({ status: 403, reasons: ['rateLimitExceeded'] }), true)
+  assert.equal(s.isQuotaError({ status: 403, message: "gmail.googleapis.com 403: Quota exceeded for quota metric 'Queries' … Total Query Cost" }), true)
+  assert.equal(s.isQuotaError({ status: 403, reasons: ['forbidden'], message: 'forbidden' }), false, 'a refusal is not waited on')
+  assert.equal(s.isQuotaError({ status: 404 }), false)
+  assert.equal(s.retryAfterMs('7'), 7000)
+  assert.equal(s.retryAfterMs(new Date(1_000_000 + 5000).toUTCString(), 1_000_000), 5000)
+  assert.equal(s.retryAfterMs(null), null)
+  let t = 0
+  const slept = []
+  const p = s.gmailPacer({ perMinute: 600, burst: 20, budget: 50, clock: () => t, sleep: async ms => { slept.push(ms); t += ms } })
+  await p.take(10)
+  await p.take(10)
+  assert.deepEqual(slept, [], 'the burst goes at once')
+  await p.take(10)
+  assert.deepEqual(slept, [1000], '600 units a minute: 10 more units after 1 s')
+  await p.take(10)
+  await p.take(10)
+  await assert.rejects(p.take(10), e => e.limited && /budget/.test(e.message), 'never more than the run budget')
+  const late = s.gmailPacer({ perMinute: 60, burst: 0, clock: () => 0, deadline: 500, sleep: async () => {} })
+  await assert.rejects(late.take(10), e => e.limited, 'no wait past the deadline')
+})
+
+/** A fake Gmail with scripted quota answers: `limit(path)` returns a Response to answer instead, or null. `inbox`: the
+ *  whole inbox (the mirror's list); `recent`: the first run's 3-day list. */
+function quotaGmail({ recent = [], inbox = recent, limit = () => null } = {}) {
+  const asked = []
+  const fetcher = async url => {
+    const u = new URL(url)
+    const ok = j => new Response(JSON.stringify(j), { status: 200 })
+    if (u.hostname === 'oauth2.googleapis.com') return ok({ access_token: 'ya29.fresh', expires_in: 3600 })
+    asked.push(u.pathname.replace('/gmail/v1/users/me', '') + u.search)
+    const l = limit(u.pathname)
+    if (l) return l
+    if (u.pathname.endsWith('/profile')) return ok({ emailAddress: 'me@example.com', historyId: '900' })
+    if (u.pathname.endsWith('/history')) return ok({ history: [] })
+    if (u.pathname.endsWith('/threads')) return ok({ threads: (u.searchParams.get('q').includes('newer_than') ? recent : inbox).map(id => ({ id })) })
+    const m = u.pathname.match(/\/threads\/([^/]+)$/)
+    if (m) return ok({ id: m[1], messages: [{ ...msg(`${m[1]}m`, 'Jane <jane@example.com>', 'Hi'), threadId: m[1] }] })
+    return new Response('{}', { status: 404 })
+  }
+  return { fetcher, asked }
+}
+const quota403 = () => new Response(JSON.stringify({ error: { code: 403, message: "Quota exceeded for quota metric 'Queries' and limit 'Queries per minute per user'", errors: [{ reason: 'rateLimitExceeded' }] } }), { status: 403 })
+
+function gmailSetup() {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
+    'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },
+  } }))
+  fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  return { id: 'g', channel: 'email', connector: 'google-work', account: 'me@example.com' }
+}
+
+/** A fake clock: sleep moves it on and is recorded. */
+function fakeTime() {
+  const tm = { t: 0, slept: [] }
+  tm.clock = () => tm.t
+  tm.sleep = async ms => {
+    tm.slept.push(ms)
+    tm.t += ms
+  }
+  return tm
+}
+
+test('Gmail quota mid-run: waits and retries, then stops, keeps what it read, moves the cursor, and the next run goes on', async () => {
+  const src = gmailSetup()
+  const ids = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6']
+  const tm = fakeTime()
+  // From the third thread on, every threads.get is over quota.
+  const { fetcher, asked } = quotaGmail({ recent: ids, limit: p => (/\/threads\/a[3-6]$/.test(p) ? quota403() : null) })
+  const r = (await s.runSync({ sources: [src] }, { fetcher, dir, now: 1796690100_000, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.deepEqual([r.ok, r.limited, r.cursor, r.catchup], [true, true, '900', true], 'not an error: the cursor moves on')
+  assert.deepEqual(r.threads.map(x => [x.ext, x.history]), [['a1', true], ['a2', true]], 'the threads read are kept')
+  assert.deepEqual(r.pending, ['a3', 'a4', 'a5', 'a6'].map(id => ({ id, history: true })), 'the rest waits, still history')
+  assert.equal(r.inbox, undefined, 'no mirror in a limited run')
+  assert.deepEqual(tm.slept.filter(ms => ms >= 2000), [2000, 4000, 8000, 16000], 'exponential backoff, QUOTA_RETRIES times')
+  assert.equal(asked.filter(a => a === '/threads/a3?format=full').length, s.QUOTA_RETRIES + 1)
+  assert.ok(!asked.some(a => a.startsWith('/threads/a4')), 'stops at once, does not hammer the rest')
+
+  // The next run: the quota is back. The waiting threads come first, the cursor goes on by history.
+  const ok = quotaGmail({ recent: ids })
+  const r2 = (await s.runSync({ sources: [{ ...src, cursor: r.cursor, pending: r.pending, known: ['a1', 'a2'] }] }, { fetcher: ok.fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.deepEqual([r2.ok, r2.limited, r2.cursor, r2.pending, r2.catchup], [true, undefined, '900', undefined, undefined])
+  assert.deepEqual(r2.threads.map(x => [x.ext, x.history]), ['a3', 'a4', 'a5', 'a6'].map(id => [id, true]), 'no session for old catch-up mail')
+  assert.ok(ok.asked.some(a => a.startsWith('/history?startHistoryId=900')))
+  assert.ok(ok.asked.indexOf('/threads/a3?format=full') < ok.asked.findIndex(a => a.startsWith('/threads?')), 'the waiting threads before the mirror')
+  assert.deepEqual(r2.inbox, ids, 'the mirror again')
+})
+
+test('Gmail quota: Retry-After is waited for exactly, a limit before anything was read keeps the cursor, a run ends in time', async () => {
+  const src = gmailSetup()
+  const tm = fakeTime()
+  let once = true
+  const { fetcher } = quotaGmail({ limit: p => {
+    if (p.endsWith('/history')) return new Response(JSON.stringify({ history: [{ messagesAdded: [{ message: { id: 'x', threadId: 'b1' } }] }] }), { status: 200 })
+    if (p.endsWith('/threads/b1') && once) {
+      once = false
+      return new Response(JSON.stringify({ error: { code: 429, message: 'Too many requests' } }), { status: 429, headers: { 'retry-after': '7' } })
+    }
+    return null
+  } })
+  const r = (await s.runSync({ sources: [{ ...src, cursor: '800' }] }, { fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.ok(tm.slept.includes(7000), 'Retry-After: 7 s')
+  assert.ok(!tm.slept.includes(2000), 'not the backoff')
+  assert.deepEqual([r.ok, r.limited, r.catchup, r.threads.map(x => [x.ext, x.history])], [true, undefined, undefined, [['b1', undefined]]], 'new mail, not history: it gets its session')
+
+  // Over quota from the first request: nothing read, the cursor and the waiting threads stay as they were.
+  const down = quotaGmail({ limit: () => quota403() })
+  const waiting = [{ id: 'w1' }]
+  const r2 = (await s.runSync({ sources: [{ ...src, cursor: '800', pending: waiting }] }, { fetcher: down.fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.deepEqual([r2.ok, r2.limited, r2.cursor, r2.pending, r2.threads], [true, true, '800', waiting, []])
+
+  // A long Retry-After: the run ends instead of waiting past its time.
+  const slow = quotaGmail({ limit: () => new Response('{"error":{"code":429}}', { status: 429, headers: { 'retry-after': '120' } }) })
+  const t0 = tm.t
+  const r3 = (await s.runSync({ sources: [{ ...src, cursor: '800' }] }, { fetcher: slow.fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.equal(r3.limited, true)
+  assert.ok(tm.t - t0 <= s.RUN_MS, 'within the run time')
+})
+
+test('Gmail first run: only MIRROR_FETCH_FIRST unknown inbox threads; mirror label changes wait on a quota answer', async () => {
+  const src = gmailSetup()
+  const tm = fakeTime()
+  const inbox = Array.from({ length: 40 }, (_, i) => `m${i}`)
+  const { fetcher } = quotaGmail({ recent: [], inbox })
+  const r = (await s.runSync({ sources: [src] }, { fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.equal(r.threads.length, s.MIRROR_FETCH_FIRST)
+  assert.ok(r.threads.every(x => x.history))
+  let n = 0
+  const flaky = async (url, init) => (++n === 1 ? quota403() : new Response('{}', { status: 200 }))
+  assert.deepEqual(await s.mirrorAction({ channel: 'email', connector: 'google-work', ext: 't9', action: 'archive' }, { fetcher: flaky, dir, clock: tm.clock, sleep: tm.sleep }), { ok: true })
+  assert.equal(n, 2)
+})
+
+test('gmailChange / gmailAction: star, trash and labels on the thread; only the person\'s own labels', async () => {
+  assert.deepEqual(s.gmailChange({ op: 'star' }), { addLabelIds: ['STARRED'] })
+  assert.deepEqual(s.gmailChange({ op: 'unstar' }), { removeLabelIds: ['STARRED'] })
+  assert.deepEqual(s.gmailChange({ op: 'labels', add: ['Label_1', 'INBOX', 'TRASH', 'x y'], remove: ['Label_2', 'Label_1', 'SPAM'] }), { addLabelIds: ['Label_1'], removeLabelIds: ['Label_2'] })
+  assert.equal(s.gmailChange({ op: 'labels', add: ['INBOX'] }), null)
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } } } }))
+  fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  const calls = []
+  const fetcher = async (url, init = {}) => {
+    const u = new URL(url)
+    calls.push([init.method ?? 'GET', u.pathname, init.body ? JSON.parse(init.body) : null])
+    if (u.pathname.endsWith('/labels')) return new Response(JSON.stringify({ labels: [{ id: 'INBOX', name: 'INBOX', type: 'system' }, { id: 'Label_9', name: 'Zoo', type: 'user' }, { id: 'Label_3', name: 'Kunden', type: 'user', color: { backgroundColor: '#16a765' } }] }), { status: 200 })
+    return new Response('{}', { status: 200 })
+  }
+  const base = { connector: 'google-work', account: 'me@example.com' }
+  assert.deepEqual(await s.gmailAction({ ...base, op: 'list' }, { fetcher, dir }), { ok: true, labels: [{ id: 'Label_3', name: 'Kunden', color: '#16a765' }, { id: 'Label_9', name: 'Zoo' }] })
+  assert.deepEqual(await s.gmailAction({ ...base, ext: 't1', op: 'star' }, { fetcher, dir }), { ok: true })
+  assert.deepEqual(calls.at(-1), ['POST', '/gmail/v1/users/me/threads/t1/modify', { addLabelIds: ['STARRED'] }])
+  await s.gmailAction({ ...base, ext: 't1', op: 'trash' }, { fetcher, dir })
+  assert.deepEqual(calls.at(-1).slice(0, 2), ['POST', '/gmail/v1/users/me/threads/t1/trash'])
+  await s.gmailAction({ ...base, ext: 't1', op: 'untrash' }, { fetcher, dir })
+  assert.deepEqual(calls.at(-1).slice(0, 2), ['POST', '/gmail/v1/users/me/threads/t1/untrash'])
+  assert.equal((await s.gmailAction({ ...base, ext: 't1', op: 'labels', add: ['INBOX'] }, { fetcher, dir })).ok, false)
+  assert.equal((await s.gmailAction({ connector: 'gone', ext: 't1', op: 'star' }, { fetcher, dir })).unsupported, true)
+})
+
+test('searchMail: Gmail threads.list with the query as typed plus a metadata read per thread; Slack search.messages; fetchThread reads a thread outside the inbox', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
+    'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },
+    'slack-acme': { recipe: 'slack', type: 'stdio', env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } },
+  } }))
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  const asked = []
+  const meta = (id, from, labels, snippet) => ({ id, labelIds: labels, internalDate: '1700000000000', snippet, payload: { headers: [{ name: 'From', value: from }, { name: 'Subject', value: 'Old contract' }] } })
+  const fetcher = async (url, init = {}) => {
+    const u = new URL(url)
+    asked.push(u.pathname + u.search)
+    const ok = j => new Response(JSON.stringify(j), { status: 200 })
+    if (u.hostname === 'gmail.googleapis.com') {
+      if (u.pathname.endsWith('/profile')) return ok({ emailAddress: 'me@example.com', historyId: '1' })
+      if (u.pathname.endsWith('/threads')) return ok({ threads: [{ id: 'a1' }, { id: 'gone' }] })
+      if (u.pathname.endsWith('/threads/a1') && u.searchParams.get('format') === 'metadata') return ok({ id: 'a1', messages: [meta('x1', 'Jane Weber <jane@example.com>', ['UNREAD', 'STARRED'], 'the &amp; contract'), meta('x2', 'Me <me@example.com>', ['SENT'], 'signed')] })
+      if (u.pathname.endsWith('/threads/a1')) return ok({ id: 'a1', messages: [{ ...msg('x1', 'Jane Weber <jane@example.com>', 'Here is the contract', ['UNREAD']), payload: { mimeType: 'multipart/mixed', headers: [{ name: 'From', value: 'Jane Weber <jane@example.com>' }, { name: 'Subject', value: 'Old contract' }], parts: [{ mimeType: 'text/plain', body: { data: enc('Here is the contract') } }, { mimeType: 'application/pdf', filename: 'contract.pdf', body: { size: 10, attachmentId: 'att' } }] } }] })
+      return new Response('{}', { status: 404 })
+    }
+    if (u.hostname === 'slack.com') {
+      const m = u.pathname.slice('/api/'.length)
+      if (m === 'search.messages') {
+        assert.equal(u.searchParams.get('query'), 'contract')
+        return ok({ ok: true, messages: { matches: [
+          { ts: '1796690000.1', user: 'U1', username: 'jane', channel: { id: 'C1', name: 'deals' }, text: 'the <https://example.com|contract>', permalink: 'https://x.slack.com/archives/C1/p1' },
+          { ts: '1796680000.1', user: 'U1', username: 'jane', channel: { id: 'D1', is_im: true }, text: 'contract?', permalink: 'https://x.slack.com/archives/D1/p2' },
+          { ts: '1796670000.1', user: 'U1', username: 'jane', channel: { id: 'D1', is_im: true }, text: 'older contract', permalink: 'https://x.slack.com/archives/D1/p3' },
+        ] } })
+      }
+    }
+    return new Response('{}', { status: 404 })
+  }
+  const g = await s.runSync({ search: { channel: 'email', connector: 'google-work', account: 'me@example.com', q: 'from:jane "old contract"' } }, { fetcher, dir })
+  assert.equal(g.ok, true, g.error)
+  assert.ok(asked.some(a => a.includes('/threads?') && decodeURIComponent(a).includes('q=from:jane "old contract"')), 'the query goes to Gmail as typed')
+  assert.ok(asked.some(a => a.includes('/threads/a1?format=metadata') && a.includes('metadataHeaders=Subject')), 'a light read per thread')
+  assert.equal(g.hits.length, 1, 'a thread that is gone is left out')
+  assert.deepEqual([g.hits[0].ext, g.hits[0].subject, g.hits[0].from, g.hits[0].snippet, g.hits[0].unread, g.hits[0].starred, g.hits[0].inbox, g.hits[0].count], ['a1', 'Old contract', 'Jane Weber', 'signed', true, true, undefined, 2])
+  const sl = await s.searchMail({ channel: 'slack', connector: 'slack-acme', account: 'Acme', q: 'contract' }, { fetcher, dir })
+  assert.equal(sl.ok, true)
+  assert.deepEqual(sl.hits.map(h => [h.ext, h.subject, h.snippet, h.url]), [['C1:1796690000.1', '#deals', 'the contract (https://example.com)', 'https://x.slack.com/archives/C1/p1'], ['D1', 'jane (DM)', 'contract?', 'https://x.slack.com/archives/D1/p2']], 'one hit per conversation, the newest')
+  assert.deepEqual(await s.searchMail({ channel: 'email', connector: 'google-work', q: '  ' }, { fetcher, dir }), { ok: true, hits: [] })
+  assert.equal((await s.searchMail({ channel: 'email', connector: 'nope', q: 'x' }, { fetcher, dir })).unsupported, true)
+  // Opening a result: the whole thread, also when it is not in the inbox, with its attachment names.
+  const f = await s.runSync({ fetch: { channel: 'email', connector: 'google-work', account: 'me@example.com', ext: 'a1' } }, { fetcher, dir })
+  assert.equal(f.ok, true)
+  assert.deepEqual([f.thread.ext, f.thread.inbox, f.thread.unread, f.thread.messages[0].files], ['a1', false, true, ['contract.pdf']])
+  assert.equal(s.gmailThread({ id: 'a1', messages: [msg('x', 'Jane <jane@example.com>', 'x', [])] }, 'me@example.com'), null, 'the sync still reads only the inbox')
+})
+
+test('fetchThread opens a Slack search hit as a conversation: a channel thread by channel:ts, a DM by its channel', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'slack-acme': { recipe: 'slack', type: 'stdio', env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } } } }))
+  assert.deepEqual(s.slackExt('C1:1796690000.000100'), { channel: 'C1', ts: '1796690000.000100' })
+  assert.deepEqual(s.slackExt('D1'), { channel: 'D1', ts: null })
+  for (const bad of ['', 'C1:abc', 'x1', 'C1:1.2;rm', '../C1']) assert.equal(s.slackExt(bad), null, bad)
+  const asked = []
+  const fetcher = async url => {
+    const u = new URL(url)
+    const m = u.pathname.slice('/api/'.length)
+    asked.push(m)
+    const ok = j => new Response(JSON.stringify({ ok: true, ...j }), { status: 200 })
+    if (m === 'auth.test') return ok({ user_id: 'UME', team_id: 'T9', url: 'https://x.slack.com/' })
+    if (m === 'conversations.info') return ok({ channel: u.searchParams.get('channel') === 'D1' ? { id: 'D1', is_im: true, user: 'U1' } : { id: 'C1', name: 'deals' } })
+    if (m === 'conversations.replies') return ok({ messages: [{ ts: '1796690000.000100', user: 'U1', text: 'the *old* contract', reply_count: 1 }, { ts: '1796690100.000100', user: 'UME', text: 'found it', thread_ts: '1796690000.000100' }] })
+    if (m === 'conversations.history') return ok({ messages: [{ ts: '1796680000.000100', user: 'U1', text: 'contract?' }] })
+    if (m === 'users.info') return ok({ user: { id: u.searchParams.get('user'), profile: { real_name: u.searchParams.get('user') === 'U1' ? 'Jane Weber' : 'Me' } } })
+    return new Response('{}', { status: 404 })
+  }
+  const t = await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'C1:1796690000.000100' } }, { fetcher, dir })
+  assert.equal(t.ok, true, t.error)
+  assert.deepEqual([t.thread.ext, t.thread.subject, t.thread.inbox, t.thread.unread, t.thread.messages.length, t.thread.messages[1].fromMe, t.thread.url], ['C1:1796690000.000100', '#deals: the old contract', false, false, 2, true, 'https://x.slack.com/archives/C1'])
+  const d = await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'D1' } }, { fetcher, dir })
+  assert.deepEqual([d.ok, d.thread.subject, d.thread.messages[0].text], [true, 'Jane Weber (DM)', 'contract?'])
+  assert.ok(asked.includes('conversations.history'), 'a DM reads its history')
+  assert.equal((await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'C1' } }, { fetcher, dir })).ok, false, 'a channel needs its message')
+  assert.equal((await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'nope' } }, { fetcher, dir })).ok, false)
+})
+
+test('gmailNew: a new mail with To, Cc and Bcc, no address twice, names quoted or encoded, the exact text', () => {
+  const m = s.gmailNew({ to: 'Jane Doe <Jane@Example.com>, bob@example.com', cc: 'jane@example.com, "Weber, Max" <max@example.com>', bcc: 'Jörg <joerg@example.com>', subject: 'Plan\r\nBcc: evil@example.com', text: 'Hallo,\nbis morgen' })
+  assert.deepEqual(m.to, ['Jane Doe <jane@example.com>', 'bob@example.com'])
+  assert.deepEqual(m.cc, ['"Weber, Max" <max@example.com>'], 'jane once only')
+  assert.equal(m.bcc.length, 1)
+  assert.match(m.bcc[0], /^=\?UTF-8\?B\?.+\?= <joerg@example\.com>$/)
+  const head = m.mime.split('\r\n\r\n')[0]
+  assert.match(head, /^To: Jane Doe <jane@example\.com>, bob@example\.com\r\n/)
+  assert.match(head, /\r\nSubject: Plan Bcc: evil@example\.com\r\n/, 'a line break in the subject never makes a header')
+  assert.equal(head.split('\r\n').filter((l) => l.startsWith('Bcc:')).length, 1)
+  assert.doesNotMatch(head, /In-Reply-To|References/)
+  const body = Buffer.from(m.mime.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8')
+  assert.equal(body, 'Hallo,\r\nbis morgen')
+  assert.equal(Buffer.from(m.raw, 'base64url').toString('utf8'), m.mime)
+  assert.throws(() => s.gmailNew({ to: '', text: 'x' }), /name who it goes to/)
+  assert.throws(() => s.gmailNew({ to: 'jane', text: 'x' }), /not a mail address/)
+  assert.throws(() => s.gmailNew({ to: 'a@example.com\r\nBcc: b@example.com', text: 'x' }), /not a mail address/)
+  assert.throws(() => s.gmailNew({ to: Array.from({ length: 101 }, (_, i) => `p${i}@example.com`).join(','), text: 'x' }), /at most 100/)
+})
+
+test('composeMail: sends a new Gmail thread (no threadId), errors named, a lost answer is "not sure"', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
+    'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },
+    'slack-acme': { recipe: 'slack', type: 'stdio', env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } },
+  } }))
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  const posted = []
+  const fetcher = async (url, init = {}) => {
+    const u = new URL(url)
+    const ok = j => new Response(JSON.stringify(j), { status: 200 })
+    if (u.pathname.endsWith('/profile')) return ok({ emailAddress: 'me@example.com' })
+    if (u.pathname.endsWith('/messages/send')) { posted.push(JSON.parse(init.body)); return ok({ id: 'new1', threadId: 'nt1' }) }
+    return new Response('{}', { status: 404 })
+  }
+  const r = await s.composeMail({ connector: 'google-work', to: 'jane@example.com', bcc: 'boss@example.com', subject: 'Hi', text: 'Hallo' }, { fetcher, dir })
+  assert.deepEqual([r.ok, r.messageId, r.threadId, r.to], [true, 'new1', 'nt1', ['jane@example.com', 'boss@example.com']])
+  assert.match(r.url, /#all\/nt1$/)
+  assert.equal(posted.length, 1)
+  assert.equal(posted[0].threadId, undefined, 'a new thread')
+  assert.match(Buffer.from(posted[0].raw, 'base64url').toString('utf8'), /^To: jane@example\.com\r\nBcc: boss@example\.com\r\nSubject: Hi\r\n/)
+  // Through runSync too (the kit command a shared server runs as the person).
+  assert.equal((await s.runSync({ compose: { connector: 'google-work', to: 'jane@example.com', text: 'x' } }, { fetcher, dir })).ok, true)
+  // Errors: nothing to send, a bad address (nothing posted), Slack, a missing connector.
+  const before = posted.length
+  assert.match((await s.composeMail({ connector: 'google-work', to: 'jane@example.com', text: ' ' }, { fetcher, dir })).error, /nothing to send/)
+  assert.match((await s.composeMail({ connector: 'google-work', to: 'jane', text: 'x' }, { fetcher, dir })).error, /not a mail address/)
+  assert.equal(posted.length, before)
+  assert.equal((await s.composeMail({ connector: 'slack-acme', to: 'jane@example.com', text: 'x' }, { fetcher, dir })).unsupported, true)
+  assert.equal((await s.composeMail({ connector: 'gone', to: 'jane@example.com', text: 'x' }, { fetcher, dir })).ok, false)
+  const refused = async (url) => (new URL(url).pathname.endsWith('/profile') ? new Response(JSON.stringify({ emailAddress: 'me@example.com' })) : new Response(JSON.stringify({ error: { message: 'Invalid To header' } }), { status: 400 }))
+  assert.doesNotMatch((await s.composeMail({ connector: 'google-work', to: 'jane@example.com', text: 'x' }, { fetcher: refused, dir })).error, /Not sure/)
+  const down = async (url) => (new URL(url).pathname.endsWith('/profile') ? new Response(JSON.stringify({ emailAddress: 'me@example.com' })) : new Response('oops', { status: 502 }))
+  assert.match((await s.composeMail({ connector: 'google-work', to: 'jane@example.com', text: 'x' }, { fetcher: down, dir })).error, /^Not sure it went out/)
+})
+
+test('gmailThread: each message keeps its sender\'s address (New mail\'s recipients)', () => {
+  const t = s.gmailThread({ id: 't1', messages: [msg('m1', 'Jane <Jane@example.com>', 'x'), msg('m2', 'nobody', 'y')] }, 'me@example.com')
+  assert.deepEqual(t.messages.map((m) => m.addr ?? null), ['jane@example.com', null])
 })

@@ -8,18 +8,11 @@
 .ns-stack { width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 12px; }
 .ns-title { margin: 0 0 4px; text-align: center; font-size: var(--fs-xl, 22px); font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
 .ns-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-.ns-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 240px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-xs); cursor: pointer; white-space: nowrap; }
-.ns-chip > span { overflow: hidden; text-overflow: ellipsis; }
-.ns-chip b { font-weight: 600; }
-.ns-chip > svg { flex: none; width: 13px; height: 13px; color: var(--ink-muted); }
-.ns-chip:hover, .ns-chip:focus-visible { background: var(--sidebar-hover); }
-.ns-chip[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--surface); }
-.ns-chip[aria-pressed="true"] > svg { color: inherit; }
-.ns-quiet { color: var(--ink-muted); }
+.ns-chips .chip-btn b { font-weight: 600; }
 .ns-pop { position: relative; display: inline-flex; }
 .ns-pop > .pick { top: calc(100% + 4px); left: 50%; transform: translateX(-50%); width: 360px; z-index: 5; }
 .ns-bottom { margin: 0 auto; width: 100%; max-width: 760px; }
 .ns-bottom .composer.big textarea { max-height: 30vh; }
 
-.ns-chip.ns-chip-input { width: 160px; cursor: text; outline: none; }
-.ns-chip.ns-chip-input:focus { border-color: var(--action); }
+.chip-btn.ns-chip-input { width: 160px; cursor: text; outline: none; }
+.chip-btn.ns-chip-input:focus { border-color: var(--action); }

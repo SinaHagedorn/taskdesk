@@ -58,6 +58,13 @@ test('labels and buckets', () => {
   assert.deepEqual(rules.dueLabel('2026-11-28', now), { text: '3 days overdue', tone: 'overdue' });
   assert.equal(rules.dueLabel('2027-01-05', now).text, '5 Jan 2027');
   assert.equal(rules.bucketOf(null, now), 'No date');
+  // By priority (the list's other grouping): urgent first, none last; a saved value or the default.
+  assert.equal(rules.prioBucketOf(1), 'Urgent');
+  assert.equal(rules.prioBucketOf(4), 'Low');
+  assert.equal(rules.prioBucketOf(0), 'No priority');
+  assert.equal(rules.prioBucketOf(undefined), 'No priority');
+  assert.equal(rules.cleanGrouping('priority'), 'priority');
+  assert.equal(rules.cleanGrouping(null), 'due');
   assert.equal(rules.bucketOf('2026-12-05', now), 'Next 7 days');
   assert.equal(rules.bucketOf('2026-12-20', now), 'Later');
   const list = [{ due: null, at: 2 }, { due: '2026-12-05', at: 1 }, { due: '2026-11-30', at: 1 }, { due: null, at: 3 }];

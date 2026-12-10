@@ -12,7 +12,14 @@ import java.util.Locale
  */
 object TodoRules {
     enum class Tone { OVERDUE, TODAY, SOON, LATER }
+    /** The buckets (English: also the keys `bucket` returns; show them with `bucketName`). */
     val BUCKETS = listOf("Overdue", "Today", "Next 7 days", "Later", "No date")
+    /** The other grouping, by priority (web/todos.ts PRIO_BUCKETS): urgent first, none last. */
+    val PRIO_BUCKETS = listOf("Urgent", "High", "Medium", "Low", "No priority")
+    fun prioBucket(p: Int): String = if (p in 1..4) PRIO_BUCKETS[p - 1] else "No priority"
+
+    /** A bucket's name in the app's language. */
+    fun bucketName(b: String): String = tr(b)
     private val DUE = Regex("""^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$""")
 
     fun hasTime(due: String) = due.contains('T')
@@ -27,18 +34,20 @@ object TodoRules {
 
     fun label(due: String, now: LocalDateTime = LocalDateTime.now()): Pair<String, Tone> {
         val d = date(due) ?: return due to Tone.LATER
+        val de = I18n.lang == Lang.DE
+        val loc = if (de) Locale.GERMAN else Locale.ENGLISH
         val days = ChronoUnit.DAYS.between(now.toLocalDate(), d.toLocalDate()).toInt()
         val time = if (hasTime(due)) " " + d.format(DateTimeFormatter.ofPattern("HH:mm")) else ""
         val overdue = if (hasTime(due)) d.isBefore(now) else days < 0
         if (overdue) {
-            if (days < 0) return (if (days == -1) "Yesterday$time" else "${-days} days overdue") to Tone.OVERDUE
-            return "Today$time" to Tone.OVERDUE
+            if (days < 0) return (if (days == -1) tr("Yesterday") + time else tr("{n} days overdue", "n" to -days)) to Tone.OVERDUE
+            return tr("Today") + time to Tone.OVERDUE
         }
-        if (days == 0) return "Today$time" to Tone.TODAY
-        if (days == 1) return "Tomorrow$time" to Tone.SOON
-        if (days < 7) return d.format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)) + time to (if (days <= 3) Tone.SOON else Tone.LATER)
-        val pattern = if (d.year == now.year) "d MMM" else "d MMM yyyy"
-        return d.format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH)) + time to Tone.LATER
+        if (days == 0) return tr("Today") + time to Tone.TODAY
+        if (days == 1) return tr("Tomorrow") + time to Tone.SOON
+        if (days < 7) return d.format(DateTimeFormatter.ofPattern("EEE", loc)) + time to (if (days <= 3) Tone.SOON else Tone.LATER)
+        val pattern = if (d.year == now.year) (if (de) "d. MMM" else "d MMM") else (if (de) "d. MMM yyyy" else "d MMM yyyy")
+        return d.format(DateTimeFormatter.ofPattern(pattern, loc)) + time to Tone.LATER
     }
 
     fun bucket(due: String?, now: LocalDateTime = LocalDateTime.now()): String {
@@ -53,14 +62,14 @@ object TodoRules {
     fun dayString(d: LocalDate): String = d.toString()
 
     /** The reminder steps the editors offer, minutes before the due time (web/todos.ts `REMIND_STEPS`, the iPhone's `steps`). */
-    val STEPS: List<Pair<Int, String>> = listOf(15 to "15 min", 60 to "1 hour", 180 to "3 hours", 1440 to "1 day", 2880 to "2 days", 10080 to "1 week")
+    val STEPS: List<Pair<Int, String>> get() = listOf(15 to tr("15 min"), 60 to tr("1 hour"), 180 to tr("3 hours"), 1440 to tr("1 day"), 2880 to tr("2 days"), 10080 to tr("1 week"))
 
     /** A step's words, also for one the web set that is not in the list (web/todos.ts `remindLabel`). */
     fun remindLabel(min: Int): String = STEPS.firstOrNull { it.first == min }?.second ?: when {
-        min % 10080 == 0 -> "${min / 10080} weeks"
-        min % 1440 == 0 -> "${min / 1440} days"
-        min % 60 == 0 -> "${min / 60} hours"
-        else -> "$min min"
+        min % 10080 == 0 -> tr("{n} weeks", "n" to min / 10080)
+        min % 1440 == 0 -> tr("{n} days", "n" to min / 1440)
+        min % 60 == 0 -> tr("{n} hours", "n" to min / 60)
+        else -> tr("{n} min", "n" to min)
     }
 
     /** What the editors send: the picked steps, largest first (as the iPhone); none without a due date. */
@@ -73,12 +82,12 @@ object TodoRules {
     }
 
     /** One row: an own to-do (`ownId`) or an open to-do of a done card (`taskId` + `index`). */
-    data class Entry(val key: String, val text: String, val notes: String?, val due: String?, val group: String?, val at: Double, val ownId: String?, val taskId: String?, val index: Int?, val taskTitle: String?, val agentTask: String? = null, val remind: List<Int> = emptyList())
+    data class Entry(val key: String, val text: String, val notes: String?, val due: String?, val group: String?, val at: Double, val ownId: String?, val taskId: String?, val index: Int?, val taskTitle: String?, val agentTask: String? = null, val remind: List<Int> = emptyList(), val priority: Int = 0)
 
     /** Open to-dos, own and from done cards, earliest due first; the ones without a date after them, newest first. */
     fun entries(own: List<dev.taskdesk.mobile.api.OwnTodo>, tasks: List<dev.taskdesk.mobile.api.TaskItem>, me: String?): List<Entry> {
         val out = own.filter { it.done != true }.map { t ->
-            Entry("own:${t.id}", t.text, t.notes, t.due, t.group, t.at, t.id, t.taskId, null, t.taskId?.let { id -> tasks.firstOrNull { it.id == id }?.title }, t.agentTask, t.remind.orEmpty())
+            Entry("own:${t.id}", t.text, t.notes, t.due, t.group, t.at, t.id, t.taskId, null, t.taskId?.let { id -> tasks.firstOrNull { it.id == id }?.title }, t.agentTask, t.remind.orEmpty(), t.priority)
         }.toMutableList()
         for (t in tasks) {
             if (me != null && t.owner != null && t.owner != me) continue

@@ -114,6 +114,7 @@ const HELP_KEYS: Record<string, Feature> = {
   '⇧B': 'browser',
   '⇧V': 'browser',
   '⌃⌥R': 'voice',
+  '⌃⌥T': 'voice',
   '⇧U': 'update',
   '⇧J  (Memory, on a phone)': 'memory',
   'N  (Passwords)': 'passwords',

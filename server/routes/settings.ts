@@ -2,7 +2,7 @@
 import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { NAME_RULE, getSettings, languageOf, memoryModeOf, saveSettings, setOwnName, sidebarOf, useMacOf } from '../settings.ts';
+import { NAME_RULE, favoritesOf, getSettings, languageOf, memoryModeOf, saveSettings, setOwnName, sidebarOf, useMacOf } from '../settings.ts';
 import { broadcast } from '../store.ts';
 import { fallbackOf } from '../fallback.ts';
 import { awakeSettingChanged } from '../awake.ts';
@@ -27,6 +27,19 @@ export function register(router: Router) {
       const body = await readBody(req);
       if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
       return json(res, 200, { on: saveSettings({ voice: body.on }).voice });
+    }
+    // The UI language from the phone apps (mobile.ts allows it): each person's own, the same one the web uses.
+    if (parts[1] === 'settings' && parts[2] === 'language' && parts.length === 3 && method === 'POST') {
+      const body = await readBody(req);
+      if (body.language !== 'en' && body.language !== 'de') return json(res, 400, { error: 'language must be en or de' });
+      return json(res, 200, { language: saveSettings({ language: languageOf(body.language) }).language });
+    }
+    // The person's favorite models (the model picker's stars): the whole list in their order. The person and their own
+    // agents may set it.
+    if (parts[1] === 'settings' && parts[2] === 'favorites' && parts.length === 3 && method === 'POST') {
+      const body = await readBody(req);
+      if (!Array.isArray(body.favorites) || body.favorites.length > 50) return json(res, 400, { error: 'favorites: a list of at most 50 {provider, model}' });
+      return json(res, 200, { favorites: saveSettings({ favorites: favoritesOf(body.favorites) }).favorites });
     }
     // The GitHub star prompt (web/StarPrompt.tsx). Only the person's own click: an agent never stars or dismisses.
     if (parts[1] === 'github-star' && parts.length === 2) {

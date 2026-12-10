@@ -9,6 +9,7 @@ import android.service.autofill.FillResponse
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
+import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.vault.Passwords
 import dev.taskdesk.mobile.vault.PwMatch
 
@@ -46,7 +47,7 @@ class TaskdeskAutofill : AutofillService() {
             r.addDataset(d.build())
         }
         @Suppress("DEPRECATION")
-        val pick = Dataset.Builder(FillActivity.row(this, "Taskdesk", "Pick a login"))
+        val pick = Dataset.Builder(FillActivity.row(this, "Taskdesk", tr("Pick a login")))
         @Suppress("DEPRECATION") f.all.forEach { pick.setValue(it, null) }
         pick.setAuthentication(FillActivity.autofill(this, f, target, null, 99).intentSender)
         r.addDataset(pick.build())

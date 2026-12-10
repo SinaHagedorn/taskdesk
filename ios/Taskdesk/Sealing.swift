@@ -24,9 +24,9 @@ enum Sealing {
         case badField, oldBox, damaged
         var errorDescription: String? {
             switch self {
-            case .badField: return "A sealed token names a person or vault with a line break."
-            case .oldBox: return "A sealed token was made by an older Taskdesk. Set the vault up again."
-            case .damaged: return "A sealed token is damaged."
+            case .badField: return tr("A sealed token names a person or vault with a line break.")
+            case .oldBox: return tr("A sealed token was made by an older Taskdesk. Set the vault up again.")
+            case .damaged: return tr("A sealed token is damaged.")
             }
         }
     }

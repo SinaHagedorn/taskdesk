@@ -2,6 +2,7 @@ package dev.taskdesk.mobile.vault
 
 import dev.taskdesk.mobile.api.json
 import dev.taskdesk.mobile.secure.Sealed
+import dev.taskdesk.mobile.tr
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -18,7 +19,7 @@ data class VaultPage(
     val sms: List<SmsRequest> = emptyList(),
     val logins: LoginsPage? = null,
 ) {
-    fun name(account: String) = accounts.firstOrNull { it.id == account }?.let { it.connector ?: it.email } ?: "Removed connector"
+    fun name(account: String) = accounts.firstOrNull { it.id == account }?.let { it.connector ?: it.email } ?: tr("Removed connector")
 }
 
 /** A provider to sign in with (server/vault.ts ProviderConfig): a public client with PKCE, no secret anywhere. */
@@ -83,7 +84,7 @@ data class MacGrant(
     val allTasks: Boolean? = null,
     val once: Boolean? = null,
 ) {
-    val scopeText: String get() = scopes.joinToString(", ") { when (it) { "shell" -> "commands and files"; "session" -> "a whole task session"; "tools" -> "tools (Cua Driver)"; else -> it } }
+    val scopeText: String get() = scopes.joinToString(", ") { when (it) { "shell" -> tr("commands and files"); "session" -> tr("a whole task session"); "tools" -> tr("tools (Cua Driver)"); else -> it } }
 }
 
 /** The Mac part of /api/vault (ios VaultMac). */
@@ -116,7 +117,7 @@ data class MacPage(
     @Serializable data class Node(val name: String = "")
     @Serializable data class Switch(val on: Boolean = false)
     @Serializable data class Asking(val id: String = "", val name: String = "", val hostName: String? = null) {
-        val label: String get() = hostName?.takeIf { it.isNotBlank() } ?: name.ifBlank { "A computer" }
+        val label: String get() = hostName?.takeIf { it.isNotBlank() } ?: name.ifBlank { tr("A computer") }
     }
 }
 
@@ -221,6 +222,9 @@ data class LoginsPage(
     val mac: LoginMacInfo? = null,
     val macToAdd: LoginMacToAdd? = null,
     val macSeal: Map<String, Sealed?>? = null,
+    /** This phone's keep copy of each Taskdesk vault the linked computer has none of yet: sealed to the computer here,
+     *  so both devices show and open the same vaults (server/pwstore.ts macKeepNeeds). */
+    val macKeep: Map<String, Sealed?>? = null,
     val vaults: List<LoginVaultInfo> = emptyList(),
     val grants: List<LoginGrant> = emptyList(),
     val fills: List<LoginFill>? = null,

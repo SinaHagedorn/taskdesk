@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import zlib from 'node:zlib';
 import { ARCHIVED_TEXT, archivePage, matches, parseCursor, slimTask } from './tasklist.ts';
-import { jsonCached } from './routes/router.ts';
+import { CACHED_BODY_MS, jsonCached, jsonCachedBy } from './routes/router.ts';
 
 const task = (id: string, extra: Record<string, unknown> = {}) => ({ id, title: `Task ${id}`, prompt: 'p', cwd: '/w', status: 'input' as const, updatedAt: 1, createdAt: 1, ...extra });
 
@@ -106,4 +106,43 @@ test('inActiveList: open tasks, and archived ones still shown outside the Archiv
   const all = [{ id: 'a', status: 'input' as const, updatedAt: 1 }, { id: 'b', ...old }];
   assert.deepEqual(listOf(all, new URL('http://x/api/tasks?archived=none'), now).map((t) => t.id), ['a']);
   assert.deepEqual(listOf(all, new URL('http://x/api/tasks'), now).map((t) => t.id), ['a', 'b']);
+});
+
+test('jsonCachedBy: builds the body once per version (all phones share it), again after a change or CACHED_BODY_MS', async () => {
+  let builds = 0;
+  let version = 1;
+  let now = 1_000_000;
+  const make = () => {
+    builds++;
+    return Array.from({ length: 100 }, (_, i) => task(`t${i}-${version}`));
+  };
+  const srv = http.createServer((req, res) => void jsonCachedBy(req, res, 'k', version, make, now));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const port = (srv.address() as { port: number }).port;
+  const get = (headers: Record<string, string> = {}) =>
+    new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path: '/', headers: { 'accept-encoding': 'gzip', ...headers } }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) }));
+      }).on('error', reject);
+    });
+  try {
+    const first = await get();
+    const second = await get();
+    assert.equal(builds, 1);
+    assert.deepEqual(second.body, first.body);
+    assert.equal((await get({ 'if-none-match': String(first.headers.etag) })).status, 304);
+    assert.equal(builds, 1);
+    version = 2;
+    const changed = await get({ 'if-none-match': String(first.headers.etag) });
+    assert.equal(changed.status, 200);
+    assert.equal(builds, 2);
+    assert.equal(JSON.parse(zlib.gunzipSync(changed.body).toString())[0].id, 't0-2');
+    now += CACHED_BODY_MS + 1;
+    await get();
+    assert.equal(builds, 3, 'built again after the safety time, also without a new version');
+  } finally {
+    srv.close();
+  }
 });

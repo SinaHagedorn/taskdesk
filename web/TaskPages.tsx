@@ -14,7 +14,7 @@ import { rowMark } from "./rowstatus.ts";
 import { needsYou, viewOf } from "./view.ts";
 import { isTyping } from "./typing.ts";
 import { undoable } from "./undo.ts";
-import { Empty } from "./ui.tsx";
+import { Badge, Button, Empty, IconButton } from "./ui.tsx";
 
 /** A short name for a job: its title, else its prompt up to the first "run." or sentence end (like the panel's). */
 export function jobName(j: WorkflowJob) {
@@ -72,9 +72,9 @@ export function LaterPage({ tasks, onBackNow, ...c }: Common & { tasks: Task[]; 
               {...c}
               when={t.remindAt ? tr("back {when}", { when: whenAt(t.remindAt, c.now) }) : ""}
               action={
-                <button type="button" className="btn tp-act" onClick={() => onBackNow(t)} data-tip={tr("Bring it back to Needs you now")}>
+                <Button className="tp-act" onClick={() => onBackNow(t)} tip={tr("Bring it back to Needs you now")}>
                   {tr("Back now")}
-                </button>
+                </Button>
               }
             />
           ))}
@@ -109,7 +109,9 @@ const lastWords = (j: WorkflowJob, tr: Tr) => {
  */
 export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: Task[]; flash: (m: string) => void; onNew: () => void }) {
   const tr = useT();
-  const rank = (t: Task, j: WorkflowJob) => (t.busy ? 0 : t.status === "input" ? 1 : j.paused ? 3 : 2);
+  // Running also between its own turns (the orchestrator deciding after a run), never shown as idle meanwhile.
+  const running = (t: Task) => t.busy || (t.status === "working" && !needsYou(t));
+  const rank = (t: Task, j: WorkflowJob) => (running(t) ? 0 : needsYou(t) ? 1 : j.paused ? 3 : 2);
   const rows: JobRow[] = tasks
     .flatMap((t) => (t.workflow?.jobs ?? []).map((j) => ({ t, j })))
     .sort((a, b) => rank(a.t, a.j) - rank(b.t, b.j) || a.j.nextRunAt - b.j.nextRunAt);
@@ -171,10 +173,10 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
   return (
     <Page title={tr("Scheduled")} lede={tr("Tasks that run again on a schedule. Each row is one schedule.")} onBack={c.onBack} back={false} className="tp-pg sch-pg">
       <div className="sch-top">
-        <button type="button" className="btn primary sm" onClick={onNew} data-tip={tr("A new task with Repeat on · ⇧⌘E on New task")}>
+        <Button variant="primary" size="sm" onClick={onNew} tip={tr("A new task with Repeat on · ⇧⌘E on New task")}>
           <I.plus />
           <span>{tr("New scheduled task")}</span>
-        </button>
+        </Button>
       </div>
       {rows.length === 0 ? (
         <Empty>{tr("Nothing scheduled. Start a task with Repeat on, or ask a task to do something again and again.")}</Empty>
@@ -194,7 +196,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
                   <span className="tp-text">
                     <span className="tp-title">{name}</span>
                     <span className="tp-meta">
-                      {t.busy ? <span className="tp-pill live">{tr("Running")}</span> : t.status === "input" ? <span className="tp-pill">{tr("Needs you")}</span> : j.paused ? <span className="tp-pill bad">{tr("Paused")}</span> : null}
+                      {running(t) ? <Badge tone="ok" size="sm">{tr("Running")}</Badge> : needsYou(t) ? <Badge tone="now" size="sm">{tr("Needs you")}</Badge> : j.paused ? <Badge tone="bad" size="sm">{tr("Paused")}</Badge> : null}
                       <span className="sch-when">{cronWords(j.cron, tr)}</span>
                       {taskName !== name && <span className="tp-where">{taskName}</span>}
                       {who && <span>{who}</span>}
@@ -211,16 +213,16 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
                   </span>
                 </button>
                 <span className="sch-acts">
-                  <button type="button" className="icon-btn sm" onClick={() => act(r, "run")} data-tip={tr("Run now · R")} aria-label={tr("Run now")}>
+                  <IconButton size="sm" onClick={() => act(r, "run")} tip={tr("Run now · R")} label={tr("Run now")}>
                     <I.play />
-                  </button>
-                  <button type="button" className="icon-btn sm" onClick={() => act(r, "pause")} data-tip={j.paused ? tr("Resume · P") : tr("Pause · P")} aria-label={j.paused ? tr("Resume") : tr("Pause")}>
+                  </IconButton>
+                  <IconButton size="sm" onClick={() => act(r, "pause")} tip={j.paused ? tr("Resume · P") : tr("Pause · P")} label={j.paused ? tr("Resume") : tr("Pause")}>
                     {j.paused ? <I.repeat /> : <I.pause />}
-                  </button>
+                  </IconButton>
                   <span className="ns-pop">
-                    <button type="button" className="icon-btn sm" onClick={() => act(r, "edit")} data-tip={tr("Edit schedule · S")} aria-label={tr("Edit schedule")}>
+                    <IconButton size="sm" onClick={() => act(r, "edit")} tip={tr("Edit schedule · S")} label={tr("Edit schedule")}>
                       <I.pencil />
-                    </button>
+                    </IconButton>
                     {editing === k && (
                       <RepeatPicker
                         edit
@@ -235,9 +237,9 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
                       />
                     )}
                   </span>
-                  <button type="button" className={`icon-btn sm${confirm === k ? " sch-confirm" : ""}`} onClick={() => act(r, "delete")} data-tip={confirm === k ? tr("Click again to delete · ⌫") : tr("Delete this schedule · ⌫")} aria-label={tr("Delete")}>
+                  <IconButton size="sm" className={confirm === k ? "sch-confirm" : undefined} onClick={() => act(r, "delete")} tip={confirm === k ? tr("Click again to delete · ⌫") : tr("Delete this schedule · ⌫")} label={tr("Delete")}>
                     {confirm === k ? <span className="sch-confirm-text">{tr("Delete?")}</span> : <I.trash />}
-                  </button>
+                  </IconButton>
                 </span>
               </div>
             );

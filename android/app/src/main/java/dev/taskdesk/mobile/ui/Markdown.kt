@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -174,7 +175,7 @@ private fun CopyLineRow(line: CopyLine) {
         if (line.note.isNotEmpty()) Text(line.note, fontSize = 12.sp, color = p.inkFaint)
         // A word, not an icon: the app ships only the core icon set, which has no copy icon.
         TextButton(onClick = copy, contentPadding = PaddingValues(horizontal = 8.dp)) {
-            Text(if (copied) "Copied" else "Copy", fontSize = 12.sp, color = if (copied) p.live else p.inkFaint)
+            Text(if (copied) tr("Copied") else tr("Copy"), fontSize = 12.sp, color = if (copied) p.live else p.inkFaint)
         }
     }
 }

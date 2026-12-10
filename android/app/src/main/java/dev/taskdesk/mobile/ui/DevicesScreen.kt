@@ -43,6 +43,7 @@ import dev.taskdesk.mobile.api.MeshDevice
 import dev.taskdesk.mobile.api.Me
 import dev.taskdesk.mobile.api.MeshPage
 import dev.taskdesk.mobile.api.Place
+import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Duration
@@ -97,37 +98,37 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
         busy = false
     }
 
-    Page("Places", onBack) {
+    Page(tr("Places"), onBack) {
         error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
         join?.let { j ->
-            item { Head(if (j.kind == "phone") "Scan it with the other phone's Taskdesk app" else "Paste it into the desktop app on the computer") }
+            item { Head(if (j.kind == "phone") tr("Scan it with the other phone's Taskdesk app") else tr("Paste it into the desktop app on the computer")) }
             item {
                 Panel {
                     if (j.kind == "phone") {
                         val qr = remember(j.code) { qrBitmap(j.code) }
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Image(qr.asImageBitmap(), "Join code for the Taskdesk network", Modifier.size(240.dp), filterQuality = FilterQuality.None)
+                            Image(qr.asImageBitmap(), tr("Join code for the Taskdesk network"), Modifier.size(240.dp), filterQuality = FilterQuality.None)
                         }
                     } else {
                         Text(j.code, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 4)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { clipboard.setText(AnnotatedString(j.code)); copied = true }, modifier = Modifier.weight(1f)) { Text(if (copied) "Copied" else "Copy the code") }
+                            Button(onClick = { clipboard.setText(AnnotatedString(j.code)); copied = true }, modifier = Modifier.weight(1f)) { Text(if (copied) tr("Copied") else tr("Copy the code")) }
                             OutlinedButton(onClick = {
                                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, j.code)
-                                ctx.startActivity(Intent.createChooser(send, "Send it to the computer"))
-                            }) { Text("Send") }
+                                ctx.startActivity(Intent.createChooser(send, tr("Send it to the computer")))
+                            }) { Text(tr("Send")) }
                         }
                     }
-                    TextButton(onClick = { join = null; copied = false }) { Text("Done") }
+                    TextButton(onClick = { join = null; copied = false }) { Text(tr("Done")) }
                 }
             }
             item {
-                val until = j.expires?.let { ", until " + DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()).format(it) } ?: ""
-                Foot("Valid once$until. Keep it private: whoever uses it acts as you." + if (j.kind == "phone") "" else " On the computer: the desktop app's start page, or its menu File › Change Server…")
+                val until = j.expires?.let { DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()).format(it) }
+                Foot((if (until != null) tr("Valid once, until {time}. Keep it private: whoever uses it acts as you.", "time" to until) else tr("Valid once. Keep it private: whoever uses it acts as you.")) + if (j.kind == "phone") "" else " " + tr("On the computer: the desktop app's start page, or its menu File › Change Server…"))
             }
         }
 
-        item { Head("Places") }
+        item { Head(tr("Places")) }
         val list = places
         if (list == null) item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
         else {
@@ -136,35 +137,35 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
                     Panel {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(pl.name + if (pl.default) " · New tasks" else "", color = p.ink)
-                                val sub = listOfNotNull(pl.subtitle.takeIf { it.isNotEmpty() } ?: if (pl.isAuto) "Taskdesk picks per task" else null, pl.ssh?.let { "ssh $it" }).joinToString(" · ")
+                                Text(pl.name + if (pl.default) " · " + tr("New tasks") else "", color = p.ink)
+                                val sub = listOfNotNull(pl.subtitle.takeIf { it.isNotEmpty() } ?: if (pl.isAuto) tr("Taskdesk picks per task") else null, pl.ssh?.let { "ssh $it" }).joinToString(" · ")
                                 if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.labelSmall, color = if (pl.status?.ok == false) p.danger else p.inkFaint)
                             }
-                            pl.tasks?.takeIf { it > 0 }?.let { n -> Text(if (n == 1) "1 task" else "$n tasks", style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
+                            pl.tasks?.takeIf { it > 0 }?.let { n -> Text(if (n == 1) tr("1 task") else tr("{n} tasks", "n" to n), style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
                         }
                         if (admin && (!pl.default && pl.mac != true || pl.ssh != null && (pl.tasks ?: 0) == 0)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!pl.default && pl.mac != true) TextButton(onClick = { placeAction { api.defaultPlace(pl.id) } }) { Text("Default for new tasks") }
-                            if (pl.ssh != null && (pl.tasks ?: 0) == 0) TextButton(onClick = { removingPlace = pl }) { Text("Remove", color = p.danger) }
+                            if (!pl.default && pl.mac != true) TextButton(onClick = { placeAction { api.defaultPlace(pl.id) } }) { Text(tr("Default for new tasks")) }
+                            if (pl.ssh != null && (pl.tasks ?: 0) == 0) TextButton(onClick = { removingPlace = pl }) { Text(tr("Remove"), color = p.danger) }
                         }
                     }
                 }
             }
             item {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (admin) Button(onClick = { placeName = ""; placeSsh = ""; addingPlace = true }, modifier = Modifier.weight(1f)) { Text("Add a machine over SSH") }
-                    OutlinedButton(onClick = { scope.launch { checking = true; loadPlaces(fresh = true); checking = false } }, enabled = !checking) { Text(if (checking) "Checking…" else "Check again") }
+                    if (admin) Button(onClick = { placeName = ""; placeSsh = ""; addingPlace = true }, modifier = Modifier.weight(1f)) { Text(tr("Add a machine over SSH")) }
+                    OutlinedButton(onClick = { scope.launch { checking = true; loadPlaces(fresh = true); checking = false } }, enabled = !checking) { Text(if (checking) tr("Checking…") else tr("Check again")) }
                 }
             }
         }
-        item { Foot("Where agents run. " + if (admin) "Make a place the default for new tasks, or remove a machine no task runs on." else "An admin of the server adds machines and picks the default.") }
+        item { Foot(if (admin) tr("Where agents run. Make a place the default for new tasks, or remove a machine no task runs on.") else tr("Where agents run. An admin of the server adds machines and picks the default.")) }
 
-        item { Head("Taskdesk network · my devices") }
+        item { Head(tr("Taskdesk network · my devices")) }
         val m = mesh
         when {
             m == null -> item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
-            !m.on -> item { Foot("The Taskdesk network is off on this server. Devices reach it through Tailscale.") }
+            !m.on -> item { Foot(tr("The Taskdesk network is off on this server. Devices reach it through Tailscale.")) }
             else -> {
-                if (m.devices.isEmpty()) item { Foot("No device yet. Add your computer or a phone.") }
+                if (m.devices.isEmpty()) item { Foot(tr("No device yet. Add your computer or a phone.")) }
                 m.devices.forEach { d ->
                     item(key = "d-" + d.id) {
                         Panel {
@@ -174,18 +175,18 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
                                     d.ip?.let { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
                                 }
                                 Text(stateOf(d), style = MaterialTheme.typography.labelSmall, color = if (d.online) p.live else p.inkFaint)
-                                TextButton(onClick = { removing = d }) { Text("Remove", color = p.danger) }
+                                TextButton(onClick = { removing = d }) { Text(tr("Remove"), color = p.danger) }
                             }
                         }
                     }
                 }
                 item {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { add("desktop") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Add a computer") }
-                        OutlinedButton(onClick = { add("phone") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Add a phone") }
+                        Button(onClick = { add("desktop") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(tr("Add a computer")) }
+                        OutlinedButton(onClick = { add("phone") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(tr("Add a phone")) }
                     }
                 }
-                item { Foot("Your devices on this server's own network. Each one reaches only this server, never another person's devices.") }
+                item { Foot(tr("Your devices on this server's own network. Each one reaches only this server, never another person's devices.")) }
             }
         }
 
@@ -194,20 +195,20 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
     removingPlace?.let { pl ->
         AlertDialog(
             onDismissRequest = { removingPlace = null },
-            title = { Text("Remove ${pl.name}?") },
-            text = { Text("New tasks no longer run there. Add it again any time.") },
-            confirmButton = { TextButton(onClick = { removingPlace = null; placeAction { api.removePlace(pl.id) } }) { Text("Remove", color = p.danger) } },
-            dismissButton = { TextButton(onClick = { removingPlace = null }) { Text("Cancel") } },
+            title = { Text(tr("Remove {name}?", "name" to pl.name)) },
+            text = { Text(tr("New tasks no longer run there. Add it again any time.")) },
+            confirmButton = { TextButton(onClick = { removingPlace = null; placeAction { api.removePlace(pl.id) } }) { Text(tr("Remove"), color = p.danger) } },
+            dismissButton = { TextButton(onClick = { removingPlace = null }) { Text(tr("Cancel")) } },
         )
     }
     if (addingPlace) AlertDialog(
         onDismissRequest = { if (!busy) addingPlace = false },
-        title = { Text("Add a place") },
+        title = { Text(tr("Add a place")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(placeName, { placeName = it }, label = { Text("Name") }, placeholder = { Text("Agent host") }, singleLine = true)
-                OutlinedTextField(placeSsh, { placeSsh = it }, label = { Text("SSH host") }, placeholder = { Text("my-server or user@host") }, singleLine = true)
-                Text("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with Claude Code installed and signed in. Taskdesk checks it right away.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                OutlinedTextField(placeName, { placeName = it }, label = { Text(tr("Name")) }, placeholder = { Text(tr("Build server")) }, singleLine = true)
+                OutlinedTextField(placeSsh, { placeSsh = it }, label = { Text(tr("SSH host")) }, placeholder = { Text(tr("my-server or user@host")) }, singleLine = true)
+                Text(tr("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with Claude Code installed and signed in. Taskdesk checks it right away."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             }
         },
         confirmButton = {
@@ -215,27 +216,27 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
                 scope.launch {
                     busy = true
                     runCatching { api.addPlace(placeName.trim(), placeSsh.trim()) }
-                        .onSuccess { pl -> addingPlace = false; error = if (pl.status?.ok == false) "${pl.name}: ${pl.status.error ?: "not reachable"}" else null }
+                        .onSuccess { pl -> addingPlace = false; error = if (pl.status?.ok == false) "${pl.name}: ${pl.status.error ?: tr("not reachable")}" else null }
                         .onFailure { error = it.message }
                     busy = false
                     loadPlaces()
                 }
-            }) { Text(if (busy) "Checking…" else "Add and check") }
+            }) { Text(if (busy) tr("Checking…") else tr("Add and check")) }
         },
-        dismissButton = { TextButton(onClick = { addingPlace = false }, enabled = !busy) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = { addingPlace = false }, enabled = !busy) { Text(tr("Cancel")) } },
     )
     removing?.let { d ->
         AlertDialog(
             onDismissRequest = { removing = null },
-            title = { Text("Remove ${d.name}?") },
-            text = { Text("It can no longer reach this server until you add it again.") },
+            title = { Text(tr("Remove {name}?", "name" to d.name)) },
+            text = { Text(tr("It can no longer reach this server until you add it again.")) },
             confirmButton = {
                 TextButton(onClick = {
                     removing = null
                     scope.launch { runCatching { api.meshRemove(d.id) }.onSuccess { loadMesh() }.onFailure { error = it.message } }
-                }) { Text("Remove", color = p.danger) }
+                }) { Text(tr("Remove"), color = p.danger) }
             },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -243,13 +244,13 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
 private data class Join(val kind: String, val code: String, val expires: Instant?)
 
 private fun stateOf(d: MeshDevice): String {
-    if (d.online) return "Online"
-    val at = d.lastSeen?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return "Offline"
+    if (d.online) return tr("Online")
+    val at = d.lastSeen?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return tr("Offline")
     val ago = Duration.between(at, Instant.now())
     return when {
-        ago.toMinutes() < 60 -> "Seen ${ago.toMinutes().coerceAtLeast(1)} min ago"
-        ago.toHours() < 24 -> "Seen ${ago.toHours()} h ago"
-        else -> "Seen ${ago.toDays()} d ago"
+        ago.toMinutes() < 60 -> tr("Seen {n} min ago", "n" to ago.toMinutes().coerceAtLeast(1))
+        ago.toHours() < 24 -> tr("Seen {n} h ago", "n" to ago.toHours())
+        else -> tr("Seen {n} d ago", "n" to ago.toDays())
     }
 }
 

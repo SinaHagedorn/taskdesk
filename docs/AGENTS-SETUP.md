@@ -89,18 +89,23 @@ follow "Install on a server instead" below; the app's start page takes the join 
 
 ## 3. Open the welcome tour
 
-Tell the person the welcome tour asks their name, how they use Taskdesk, and which model they want to connect.
-Claude Code is recommended. Codex, Antigravity, OpenRouter and local models are also supported. Pick a provider,
-select **Next**, and then select its sign-in button.
+The app opens on its welcome tour, the AI setup only. Tell the person what comes, one screen at a time:
 
-Taskdesk opens the provider’s sign-in page and checks the connection when sign-in finishes. Use **Copy link** if the
-tab does not open. For Claude Code and Antigravity, use **Use a sign-in code instead** only if automatic sign-in does
-not complete: paste the code the provider’s page shows. OpenRouter and local models need no Claude Code: when it is
-not installed they run on Taskdesk's own agent loop (a custom endpoint only when its own `loop` setting is on) (docs/maintainers/agent-loop.md), so the tour offers
-**Install Claude Code** only for Claude. For a local model, start Ollama or LM Studio and
-load a model first. They can connect
-a model later, skip GitHub, and skip keyboard practice. If they choose GitHub, Taskdesk opens the device sign-in
-page and shows the one-time code to enter there.
+1. **Where should your agents live?** Self-hosted (preselected) or Taskdesk Cloud (coming soon, only a link). Self-hosted
+   asks "Set one up now" (pick a provider in the tour: it opens the provider's create page and puts the user data on
+   the clipboard, or copies one prompt for a coding agent to do it, then shows the install live and joins by itself)
+   or "I already have a Taskdesk server" (paste its join code; a pasted `taskdesk://join` link anywhere jumps there).
+   Only this computer is the small grey link below, behind a warning ("Use this computer anyway"). Pick it only when
+   the person wants no server now: the setup session offers one later.
+2. **Install what Taskdesk needs.** The app installs it by itself, without admin rights or Homebrew: Claude Code, the
+   GitHub CLI and, on a Mac, Cua Driver (`server/installer.ts`). It ticks what is already there.
+3. **The model.** Claude is recommended; Codex, Antigravity, OpenRouter and local models work too. Pick a provider,
+   select **Next**, then its sign-in button. Taskdesk opens the provider's sign-in page and checks the connection
+   when sign-in finishes. Use **Copy link** if the tab does not open; for Claude and Antigravity, **Use a sign-in code
+   instead** only if automatic sign-in does not complete. For a local model, start Ollama or LM Studio and load a
+   model first. The model can also be connected later.
+4. **On a Mac: computer use.** Whether agents may use apps on this computer (yes is recommended); a yes then asks for
+   the two macOS permissions Cua Driver needs.
 
 Wait until the person says the tour is done. Check that the service answers (macOS and Linux):
 
@@ -118,27 +123,34 @@ POST so the tour shows the step as done by an agent (a task's `api` tool is mark
 ```bash
 td() { curl -s -H 'x-taskdesk: 1' -H 'content-type: application/json' "http://127.0.0.1:5270/api/onboarding" "$@"; }
 td                                                    # steps (open, done, skipped; by person or agent), current, finished, each step's "how"
-td -d '{"step":"hello","action":"done","value":"Alex","by":"agent"}'          # saves the name
-td -d '{"step":"use","action":"done","value":{"everyday":true,"dev":true}}'   # dev turns on Settings › Features › Developer
+curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/install                  # what is installed (Claude Code, GitHub CLI, Cua Driver on a Mac)
+curl -s -H 'x-taskdesk: 1' -X POST http://127.0.0.1:5270/api/install          # installs what is missing; poll GET until "ready"
+td -d '{"step":"install","action":"done"}'    # only when everything is installed (GET /api/install: ready), else 409
 td -d '{"step":"model","action":"done"}'      # only when a model is ready (GET /api/setup: models.ready), else 409
-td -d '{"step":"github","action":"done"}'     # only when `gh` is signed in, else 409
-td -d '{"step":"computer","action":"done","value":"on"}'   # Mac only: computer use on ("off" also skips "access")
+td -d '{"step":"computer","action":"done","value":"on"}'   # Mac only: computer use on, the recommended answer ("off" also skips "access")
 td -d '{"step":"access","action":"done"}'     # Mac only: after the two macOS permissions for Cua Driver
-td -d '{"step":"practice","action":"done"}'
+td -d '{"step":"github","action":"done"}'     # server only: after the person signed in to GitHub, else 409
+td -d '{"step":"intro","action":"done"}'      # server only: the three short cards (tasks, cards and Needs you, the phone)
 td -d '{"action":"finish","then":"agent"}'    # ends the tour; with a ready model it starts the setup task
 ```
 
-Skip any step with `"action":"skip"` (model and GitHub then stay on the setup checklist as Later; computer is the
-tour's "Not now": computer use off, no permissions asked), for example:
+The tour is the AI setup only. On a computer: install, model, and on a Mac computer use. On a server (after the
+desktop app joined it): model, GitHub (skippable), computer use on the person's Mac, and `intro`, three short cards.
+The name, how the person uses Taskdesk, connectors and the phone are the setup agent's, after the tour. The older steps
+(`hello`, `use`) still take a do or skip from older apps, but no new tour shows them. There is no shortcut practice
+any more.
+
+Skip any step with `"action":"skip"` (install: the model step then offers Claude Code's install alone; model then
+stays on the setup checklist as Later; computer is the tour's "Not now": computer use off, no permissions asked), for example:
 
 ```bash
-for s in hello use model github practice; do td -d "{\"step\":\"$s\",\"action\":\"skip\"}" >/dev/null; done
+for s in install model; do td -d "{\"step\":\"$s\",\"action\":\"skip\"}" >/dev/null; done
 td -d '{"action":"finish","then":"none"}'
 ```
 
-`"action":"reopen"` opens a step again. The steps a computer has: `computer` and `access` only in the desktop app on
-a Mac; the list in `GET /api/onboarding` is the one that counts. Connecting the model and signing in to GitHub stay
-the person's: you only mark them done once they work.
+`"action":"reopen"` opens a step again. The steps a computer has: `install` not on a server, `computer` and `access`
+only in the desktop app on a Mac; the list in `GET /api/onboarding` is the one that counts. Connecting the model
+stays the person's: you only mark it done once it works.
 
 ## 4. What happens next
 

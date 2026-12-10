@@ -1,0 +1,42 @@
+{
+  "about": "The open card folds to one line once the person sends something while it stays open (web/dock.ts sentAfterCard and cardFolded). The web (dock.test.ts), the iPhone (CardFoldTests) and Android (DockTest) run every case.",
+  "sent": [
+    { "name": "nothing after the card", "card": "c", "n": 0, "events": [
+      { "id": "u1", "at": 1, "kind": "user", "by": "person", "text": "a" },
+      { "id": "c", "at": 2, "kind": "done", "summary": "Done." } ] },
+    { "name": "an Explain click and the agent's answer", "card": "c", "n": 1, "events": [
+      { "id": "c", "at": 1, "kind": "done", "summary": "Done." },
+      { "id": "u1", "at": 2, "kind": "user", "by": "person", "text": "Explain \"A\"", "explain": true },
+      { "id": "a1", "at": 3, "kind": "assistant", "text": "A means…" } ] },
+    { "name": "two questions with Q", "card": "c", "n": 2, "events": [
+      { "id": "c", "at": 1, "kind": "done", "summary": "Done." },
+      { "id": "u1", "at": 2, "kind": "user", "by": "person", "mode": "wait", "text": "why?" },
+      { "id": "a1", "at": 3, "kind": "assistant", "text": "Because." },
+      { "id": "u2", "at": 4, "kind": "user", "by": "person", "mode": "wait", "text": "and?" } ] },
+    { "name": "messages before the card do not count", "card": "c", "n": 0, "events": [
+      { "id": "u0", "at": 1, "kind": "user", "by": "person", "text": "Explain \"old\"", "explain": true },
+      { "id": "c", "at": 2, "kind": "ask", "question": "Region?" } ] },
+    { "name": "not the agent's, Taskdesk's, rewound ones or a voice message in which nothing was said", "card": "c", "n": 0, "events": [
+      { "id": "c", "at": 1, "kind": "done", "summary": "Done." },
+      { "id": "a1", "at": 2, "kind": "assistant", "text": "x" },
+      { "id": "u1", "at": 3, "kind": "user", "by": "orchestrator", "text": "go on" },
+      { "id": "u2", "at": 4, "kind": "user", "by": "system", "text": "note" },
+      { "id": "u3", "at": 5, "kind": "user", "by": "person", "text": "y", "hidden": "rewound" },
+      { "id": "u4", "at": 6, "kind": "user", "by": "person", "text": "", "voice": { "id": "v", "seconds": 1, "state": "empty" } } ] },
+    { "name": "a voice question on its way counts", "card": "c", "n": 1, "events": [
+      { "id": "c", "at": 1, "kind": "done", "summary": "Done." },
+      { "id": "u1", "at": 2, "kind": "user", "by": "person", "text": "", "voice": { "id": "v", "seconds": 3, "state": "pending" } } ] },
+    { "name": "a card that is not in the chat", "card": "gone", "n": 0, "events": [
+      { "id": "u1", "at": 1, "kind": "user", "by": "person", "text": "a" } ] }
+  ],
+  "folded": [
+    { "name": "open while nothing was sent", "card": "c", "sent": 0, "fold": null, "opened": null, "folded": false },
+    { "name": "folded once something was sent", "card": "c", "sent": 1, "fold": null, "opened": null, "folded": true },
+    { "name": "folded at once by a click on this device", "card": "c", "sent": 0, "fold": "c", "opened": null, "folded": true },
+    { "name": "a click on another card folds nothing", "card": "c", "sent": 0, "fold": "other", "opened": null, "folded": false },
+    { "name": "opened again by the person", "card": "c", "sent": 1, "fold": null, "opened": { "id": "c", "n": 1 }, "folded": false },
+    { "name": "the next message folds it again", "card": "c", "sent": 2, "fold": null, "opened": { "id": "c", "n": 1 }, "folded": true },
+    { "name": "a click after opening folds it again", "card": "c", "sent": 1, "fold": "c", "opened": { "id": "c", "n": 1 }, "folded": true },
+    { "name": "a new card comes in open", "card": "new", "sent": 0, "fold": "c", "opened": { "id": "c", "n": 1 }, "folded": false }
+  ]
+}

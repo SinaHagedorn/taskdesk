@@ -16,7 +16,7 @@ import { sq } from './places.ts';
 export const HEAVY_DIR = process.env.TASKDESK_HEAVY_DIR || '/run/lock/taskdesk-heavy';
 
 /** The number of slots (0 = off). */
-export function heavySlots(env: NodeJS.ProcessEnv = process.env, cpus = os.cpus().length): number {
+export function heavySlots(env: NodeJS.ProcessEnv = process.env, cpus = os.availableParallelism()): number {
   const v = (env.TASKDESK_HEAVY_SLOTS ?? '').trim().toLowerCase();
   if (v === 'off' || v === '0') return 0;
   const n = Number.parseInt(v, 10);

@@ -13,6 +13,8 @@ export type InboxMessage = {
   id: string;
   from: string;
   fromMe?: boolean;
+  /** Mail: the sender's address (New mail's recipients come from the people the person mailed with). */
+  addr?: string;
   /** ms */
   at: number;
   text: string;
@@ -84,7 +86,18 @@ export type InboxSource = {
   sync?: SourceSync;
 };
 
-export type SourceSync = { cursor?: string; at?: number; ok?: boolean; error?: string; unsupported?: boolean; connector?: string };
+export type SourceSync = {
+  cursor?: string;
+  at?: number;
+  ok?: boolean;
+  error?: string;
+  unsupported?: boolean;
+  connector?: string;
+  /** Gmail: threads the last run could not read yet (its quota); the next run reads them first. */
+  pending?: { id: string; history?: boolean }[];
+  /** Gmail's quota ended the last run early (what it read is kept; the next run goes on). */
+  limited?: boolean;
+};
 
 /** Drafts on their own: every new message from someone else gets its conversation's session, which researches it and
  *  writes a draft (or says what it needs), on a cheaper model than the person's tasks (Sonnet on Claude). */
@@ -199,30 +212,6 @@ export function avatarHue(name: string): number {
 }
 
 export const sourceName = (s: Pick<InboxSource, "channel" | "account" | "label">) => s.label || `${channelName(s.channel)} · ${s.account}`;
-
-/** Snooze choices (H): label and the time it ends. */
-export function snoozeChoices(now: number): { label: string; until: number }[] {
-  const d = new Date(now);
-  const at = (days: number, h: number) => {
-    const x = new Date(d);
-    x.setDate(x.getDate() + days);
-    x.setHours(h, 0, 0, 0);
-    return x.getTime();
-  };
-  const evening = at(0, 18);
-  const monday = (() => {
-    const x = new Date(d);
-    x.setDate(x.getDate() + ((8 - x.getDay()) % 7 || 7));
-    x.setHours(8, 0, 0, 0);
-    return x.getTime();
-  })();
-  return [
-    { label: "In 3 hours", until: now + 3 * 3600e3 }, // i18n-ignore: translated where shown
-    ...(evening - now > 3600e3 ? [{ label: "This evening", until: evening }] : []), // i18n-ignore: translated where shown
-    { label: "Tomorrow 8:00", until: at(1, 8) }, // i18n-ignore: translated where shown
-    { label: "Next week", until: monday }, // i18n-ignore: translated where shown
-  ];
-}
 
 /** Slack-like channels: replies inside a sub-thread show under the message they answer. */
 export type ShownMessage = InboxMessage & { depth: 0 | 1 };

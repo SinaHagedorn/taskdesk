@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
@@ -87,8 +88,8 @@ fun BugReportScreen(
         containerColor = p.bg,
         topBar = {
             TopAppBar(
-                title = { Text("Report a bug", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                title = { Text(tr("Report a bug"), fontWeight = FontWeight.SemiBold) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
@@ -99,66 +100,66 @@ fun BugReportScreen(
         ) {
             sheet.summary?.let { s ->
                 Column(Modifier.fillMaxWidth().border(1.dp, p.line, RoundedCornerShape(10.dp)).padding(12.dp)) {
-                    Text("The error", style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
+                    Text(tr("The error"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
                     Text(s, color = p.ink, style = MaterialTheme.typography.bodyMedium)
                 }
             }
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 listOf("bug" to "Bug", "idea" to "Idea").forEachIndexed { i, (k, label) ->
-                    SegmentedButton(selected = kind == k, onClick = { kind = k }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
+                    SegmentedButton(selected = kind == k, onClick = { kind = k }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(tr(label)) }
                 }
             }
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                label = { Text(if (kind == "idea") "What would you like?" else "What happened?") },
+                label = { Text(if (kind == "idea") tr("What would you like?") else tr("What happened?")) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
             )
             OutlinedTextField(
                 value = contact,
                 onValueChange = { contact = it },
-                label = { Text("Email for a reply (optional)") },
+                label = { Text(tr("Email for a reply (optional)")) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Text("What goes along", style = MaterialTheme.typography.labelLarge, color = p.inkFaint, modifier = Modifier.padding(top = 8.dp))
+            Text(tr("What goes along"), style = MaterialTheme.typography.labelLarge, color = p.inkFaint, modifier = Modifier.padding(top = 8.dp))
             if (sheet.shot != null) {
-                Part("Screenshot", "Of the screen before this page opened. Only with Send privately, never on GitHub.", shot) { shot = it }
+                Part(tr("Screenshot"), tr("Of the screen before this page opened. Only with Send privately, never on GitHub."), shot) { shot = it }
                 if (shot && thumb != null) Image(
-                    thumb, "Screenshot",
+                    thumb, tr("Screenshot"),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.width(120.dp).heightIn(max = 240.dp).border(1.dp, p.line, RoundedCornerShape(8.dp)),
                 )
             }
-            Part("Versions and system", "This app, your phone and your Taskdesk's versions.", system) { system = it }
-            Part("Errors and logs", "The last errors of this app and of your Taskdesk.", errors) { errors = it }
-            if (sheet.task != null) Part("This task's steps", "Tool names, failed steps and statuses, never what you or the agent wrote.", steps) { steps = it }
-            Text("Keys, emails, phone numbers, addresses and names are masked before anything leaves.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-            if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
+            Part(tr("Versions and system"), tr("This app, your phone and your Taskdesk's versions."), system) { system = it }
+            Part(tr("Errors and logs"), tr("The last errors of this app and of your Taskdesk."), errors) { errors = it }
+            if (sheet.task != null) Part(tr("This task's steps"), tr("Tool names, failed steps and statuses, never what you or the agent wrote."), steps) { steps = it }
+            Text(tr("Keys, emails, phone numbers, addresses and names are masked before anything leaves."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
             if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall)
             val ready = !offline && !sending && BugReports.canSend(form, sheet.task, sheet.offer)
-            Text(BugReports.githubNote(repo, github), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(top = 8.dp))
+            Text(githubNoteText(repo, github), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(top = 8.dp))
             Button(onClick = { onGithub(form) }, enabled = ready, modifier = Modifier.fillMaxWidth()) {
-                Text(if (sending) "Working…" else "Take it to GitHub")
+                Text(if (sending) tr("Working…") else tr("Take it to GitHub"))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { onPreview(form) { preview = it } }, enabled = !offline && !sending) { Text("See what is sent") }
-                OutlinedButton(onClick = { onSend(form) }, enabled = ready, modifier = Modifier.weight(1f)) { Text("Send privately") }
+                OutlinedButton(onClick = { onPreview(form) { preview = it } }, enabled = !offline && !sending) { Text(tr("See what is sent")) }
+                OutlinedButton(onClick = { onSend(form) }, enabled = ready, modifier = Modifier.weight(1f)) { Text(tr("Send privately")) }
             }
-            Text("Send privately goes to the Taskdesk team only, with the screenshot when it is on.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+            Text(tr("Send privately goes to the Taskdesk team only, with the screenshot when it is on."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         }
     }
     preview?.let { json ->
         AlertDialog(
             onDismissRequest = { preview = null },
-            title = { Text("What is sent") },
+            title = { Text(tr("What is sent")) },
             text = {
                 Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
                     Text(json, fontFamily = GeistMono, fontSize = 11.sp, lineHeight = 14.sp, color = p.ink)
                 }
             },
-            confirmButton = { TextButton(onClick = { preview = null }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { preview = null }) { Text(tr("Close")) } },
         )
     }
 }
@@ -173,4 +174,11 @@ private fun Part(title: String, sub: String, on: Boolean, onChange: (Boolean) ->
         }
         Switch(checked = on, onCheckedChange = onChange, colors = tdSwitchColors())
     }
+}
+
+/** BugReports.githubNote in the app's language: one sentence per case. */
+private fun githubNoteText(repo: String?, github: String?): String {
+    val r = repo?.takeIf { it.isNotBlank() } ?: BugReports.REPO
+    return if (github.isNullOrBlank()) tr("Preferred: an agent opens a public issue in {repo} by its contribution guide and, when it can, a pull request with the fix. You see the text before it posts. It asks you to sign in to GitHub first.", "repo" to r)
+    else tr("Preferred: an agent opens a public issue in {repo} by its contribution guide and, when it can, a pull request with the fix. You see the text before it posts.", "repo" to r)
 }

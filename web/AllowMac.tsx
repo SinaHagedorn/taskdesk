@@ -1,10 +1,13 @@
 // First-start screen "Allow Taskdesk on this Mac": every macOS permission Taskdesk and Cua Driver use, in one place, each
-// with its state (checked again every 3 s) and one button that shows macOS' own prompt or the right System Settings pane.
+// with its state (checked again every 3 s) and one button. Accessibility, Input Monitoring and Cua Driver's switches open
+// the exact System Settings pane with the desktop app's drag helper beside it (electron/allowpanel.cjs); Microphone shows
+// macOS' own prompt.
 // Nothing blocks: the person may continue with some off; the setup checklist asks again for what is still open.
 import { useCallback, useEffect, useState } from 'react';
 import { api, type CuaPermissions } from './api.ts';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
+import { Button } from './ui.tsx';
 
 type Kind = 'accessibility' | 'inputMonitoring' | 'microphone';
 type Own = Record<Kind, boolean | null>;
@@ -18,12 +21,19 @@ let sampleCua: CuaPermissions = { installed: true, accessibility: true, screenRe
 const previewApp: App = {
   permissions: async () => ({ ...sample }),
   askPermission: async (kind) => {
+    if (kind === 'cua') return false; // the preview has no drag helper: Cua Driver's own guide (cuaGrant below)
     if (kind in sample) sample[kind as Kind] = true;
     return true;
   },
 };
 const app = (): App | undefined => (preview ? previewApp : (window as Window & { taskdeskApp?: App }).taskdeskApp);
 const cuaState = (): Promise<CuaPermissions> => (preview ? Promise.resolve({ ...sampleCua }) : api.macPermissions());
+// Cua Driver's switches: the desktop app's drag helper next to System Settings (askPermission('cua'), the panel with
+// CuaDriver.app to drag into the list); without it (no helper, Cua Driver not on this computer) Cua Driver's own guide.
+const cuaAllow = async (): Promise<CuaPermissions> => {
+  if (await app()?.askPermission?.('cua').catch(() => false)) return cuaState();
+  return cuaGrant();
+};
 const cuaGrant = (): Promise<CuaPermissions> => {
   if (!preview) return api.cuaGrant();
   sampleCua = { installed: true, accessibility: true, screenRecording: true };
@@ -55,7 +65,7 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
 
   const ask = (kind: string) => void app()?.askPermission?.(kind).then(load);
   const rows: Row[] = [
-    { key: 'ax', label: tr('Accessibility'), why: tr('Taskdesk pastes dictated text into other apps and puts Chrome next to its window.'), on: own?.accessibility ?? null, act: () => ask('accessibility') },
+    { key: 'ax', label: tr('Accessibility'), why: tr('Taskdesk pastes dictated text into other apps.'), on: own?.accessibility ?? null, act: () => ask('accessibility') },
     { key: 'im', label: tr('Input Monitoring'), why: tr('Taskdesk sees the fn key, so you can hold it and speak.'), on: own?.inputMonitoring ?? null, act: () => ask('inputMonitoring') },
     { key: 'mic', label: tr('Microphone'), why: tr('Dictation: your voice becomes text on this computer.'), on: own?.microphone ?? null, act: () => ask('microphone') },
     {
@@ -75,9 +85,9 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
       label: tr('Computer use (Cua Driver)'),
       why: tr('Agents click and type in apps in the background, never with your mouse. Cua Driver needs Accessibility (press buttons, type) and Screen Recording (see the app).'),
       on: !cua.installed ? false : both,
-      act: cua.installed ? () => void cuaGrant().then(setCua).catch(() => {}) : undefined,
-      actLabel: tr('Allow…'),
-      note: !cua.installed ? tr('Not installed yet: run ./scripts/install.sh again.') : both ? undefined : !cua.accessibility && !cua.screenRecording ? tr('Still off: Accessibility and Screen Recording. The Allow window shows each switch.') : tr('Still off: {what}. The Allow window shows each switch.', { what: cua.accessibility ? tr('Screen Recording') : tr('Accessibility') }),
+      act: cua.installed ? () => void cuaAllow().then(setCua).catch(() => {}) : () => void api.install(['cua']).catch(() => {}),
+      actLabel: cua.installed ? tr('Allow…') : tr('Install'),
+      note: !cua.installed ? tr('Not on this computer yet: Install puts Cua Driver here (about a minute), then Allow… asks for its two switches.') : both ? undefined : !cua.accessibility && !cua.screenRecording ? tr('Still off: Accessibility and Screen Recording. The Allow window shows each switch.') : tr('Still off: {what}. The Allow window shows each switch.', { what: cua.accessibility ? tr('Screen Recording') : tr('Accessibility') }),
     });
   }
 
@@ -95,9 +105,9 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
             {!r.on && r.note && <span className="tour-fix">{r.note}</span>}
           </span>
           {!r.on && r.act && (
-            <button type="button" className="btn tour-check-act" onClick={r.act}>
+            <Button className="tour-check-act" onClick={r.act}>
               {r.actLabel ?? tr('Allow')}
-            </button>
+            </Button>
           )}
         </li>
       ))}

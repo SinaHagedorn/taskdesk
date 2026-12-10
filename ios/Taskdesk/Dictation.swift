@@ -84,7 +84,7 @@ final class Dictation: ObservableObject {
         let permission = AVAudioApplication.shared.recordPermission
         if permission != .granted {
             guard await AVAudioApplication.requestRecordPermission() else {
-                state = .failed("Allow the microphone in Settings › Taskdesk.")
+                state = .failed(tr("Allow the microphone in Settings › Taskdesk."))
                 return
             }
         }
@@ -177,7 +177,7 @@ final class Dictation: ObservableObject {
         do {
             try FileManager.default.moveItem(at: file, to: dest)
         } catch {
-            state = .failed("The recording could not be saved: \(error.localizedDescription)")
+            state = .failed(tr("The recording could not be saved: {error}", ["error": error.localizedDescription]))
             return nil
         }
         return dest
@@ -312,7 +312,7 @@ final class AudioCapture: @unchecked Sendable {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
-            throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "No microphone found."])
+            throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: tr("No microphone found.")])
         }
         input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in self?.process(buffer) }
         engine.prepare()
@@ -709,7 +709,7 @@ struct DictateButton: View {
             }
             .frame(width: 36, height: 36)
         }
-        .accessibilityLabel(dictation.state == .recording ? "Stop dictation" : "Dictate")
+        .accessibilityLabel(dictation.state == .recording ? tr("Stop dictation") : tr("Dictate"))
         .onChange(of: dictation.live) { _, live in
             guard dictation.state != .idle, !live.isEmpty else { return }
             text.wrappedValue = LiveSpeech.join(dictation.prefix, live)
@@ -727,13 +727,13 @@ struct DictationStatus: View {
         switch dictation.state {
         case .recording where quietWhileRecording: EmptyView()
         case .recording:
-            Label("Listening… tap ■ to stop", systemImage: "waveform")
+            Label(tr("Listening… tap ■ to stop"), systemImage: "waveform")
                 .font(.caption).foregroundStyle(.red).lineLimit(2)
         case .transcribing:
-            Label("Transcribing \(Host.on)…", systemImage: "waveform")
+            Label(Host.isServer ? tr("Transcribing on the server…") : tr("Transcribing in Taskdesk…"), systemImage: "waveform")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
         case .polishing:
-            Label(dictation.engine == .live ? "Taskdesk not reached · cleaning up…" : "Cleaning up…", systemImage: "sparkles")
+            Label(dictation.engine == .live ? tr("Taskdesk not reached · cleaning up…") : tr("Cleaning up…"), systemImage: "sparkles")
                 .font(.caption).foregroundStyle(.secondary)
         case let .failed(msg): Label(msg, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.red).onTapGesture { dictation.state = .idle }
         case .idle: EmptyView()

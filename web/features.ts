@@ -23,6 +23,14 @@ export const FEATURES: { id: Feature; label: string; about: string }[] = [
  *  "Should agents use apps on this computer?", Settings › Features). Off: no Cua connector, no permission asks for it. */
 export const computerUseOn = (set: FeatureSettings | undefined): boolean => set?.computerUse !== false;
 
+/** The module a Settings section or page belongs to: opening it turns the module on. */
+export function featureOfSection(id: string): Feature | null {
+  if (id === 'passwords') return 'passwords';
+  if (id === 'inbox') return 'inbox';
+  if (['whatsapp', 'telegram', 'slack', 'discord', 'email'].includes(id)) return 'assistant';
+  return null;
+}
+
 /** Shown: the person's own switch, else on while it is in use. */
 export function featureOn(f: Feature, set: FeatureSettings | undefined, use: FeatureUse): boolean {
   const own = set?.[f];

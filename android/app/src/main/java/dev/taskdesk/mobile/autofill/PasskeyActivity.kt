@@ -51,7 +51,9 @@ import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.credentials.provider.CallingAppInfo
 import androidx.credentials.provider.PendingIntentHandler
 import dev.taskdesk.mobile.R
+import dev.taskdesk.mobile.I18n
 import dev.taskdesk.mobile.secure.Auth
+import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.secure.Cancelled
 import dev.taskdesk.mobile.secure.Crypto
 import dev.taskdesk.mobile.ui.LocalPalette
@@ -100,7 +102,7 @@ class PasskeyActivity : ComponentActivity() {
 
         /** The page a privileged browser names, or null for an app. Throws for a browser not on the list. */
         fun browserOrigin(ctx: Context, info: CallingAppInfo): String? =
-            try { info.getOrigin(allowlist(ctx))?.trimEnd('/') } catch (_: Exception) { throw IllegalStateException("${FillActivity.appLabel(ctx, info.packageName)} is not a browser Taskdesk trusts with passkeys.") }
+            try { info.getOrigin(allowlist(ctx))?.trimEnd('/') } catch (_: Exception) { throw IllegalStateException(tr("{app} is not a browser Taskdesk trusts with passkeys.", "app" to FillActivity.appLabel(ctx, info.packageName))) }
     }
 
     private val mode get() = intent.getStringExtra(MODE) ?: GET
@@ -110,6 +112,8 @@ class PasskeyActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Runs outside MainActivity (autofill, Credential Manager): the language is loaded by TaskdeskApp, this only covers a miss.
+        if (I18n.german.isEmpty()) I18n.init(this)
         window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
         Auth.attach(this)
         Passwords.load(this)
@@ -128,7 +132,7 @@ class PasskeyActivity : ComponentActivity() {
                 req = WebAuthn.parseRequest(o.requestJson, fallback)
                 clientDataHash = o.clientDataHash
             }
-        } catch (e: Exception) { return fail(e.message ?: "The request could not be read.") }
+        } catch (e: Exception) { return fail(e.message ?: tr("The request could not be read.")) }
         if (info?.packageName == packageName) return cancel()
         setContent { TaskdeskTheme { Screen() } }
     }
@@ -141,8 +145,8 @@ class PasskeyActivity : ComponentActivity() {
 
     private fun cancel() {
         val r = Intent()
-        if (mode == CREATE) PendingIntentHandler.setCreateCredentialException(r, CreateCredentialCancellationException("Cancelled."))
-        else PendingIntentHandler.setGetCredentialException(r, GetCredentialCancellationException("Cancelled."))
+        if (mode == CREATE) PendingIntentHandler.setCreateCredentialException(r, CreateCredentialCancellationException("Cancelled."))  // i18n-ignore: to the calling app
+        else PendingIntentHandler.setGetCredentialException(r, GetCredentialCancellationException("Cancelled."))  // i18n-ignore: to the calling app
         setResult(RESULT_CANCELED, r)
         finish()
     }
@@ -160,10 +164,10 @@ class PasskeyActivity : ComponentActivity() {
      *  Digital Asset Links allow it. Anything else is refused. */
     private suspend fun origin(info: CallingAppInfo, rpId: String): Pair<String, String?> {
         browserOrigin(this, info)?.let { o ->
-            check(WebAuthn.originFits(o, rpId)) { "$o may not use passkeys of $rpId." }
+            check(WebAuthn.originFits(o, rpId)) { tr("{origin} may not use passkeys of {site}.", "origin" to o, "site" to rpId) }
             return o to null
         }
-        val cert = info.signingInfo.apkContentsSigners.firstOrNull()?.toByteArray() ?: error("${FillActivity.appLabel(this, info.packageName)} is not signed.")
+        val cert = info.signingInfo.apkContentsSigners.firstOrNull()?.toByteArray() ?: error(tr("{app} is not signed.", "app" to FillActivity.appLabel(this, info.packageName)))
         val links = withContext(Dispatchers.IO) {
             withTimeoutOrNull(8_000) {
                 runCatching {
@@ -175,7 +179,7 @@ class PasskeyActivity : ComponentActivity() {
             }
         }
         check(links != null && WebAuthn.assetLinksAllow(links, info.packageName, WebAuthn.fingerprint(cert))) {
-            "$rpId does not let ${FillActivity.appLabel(this, info.packageName)} use its passkeys."
+            tr("{site} does not let {app} use its passkeys.", "site" to rpId, "app" to FillActivity.appLabel(this, info.packageName))
         }
         return WebAuthn.appOrigin(cert) to info.packageName
     }
@@ -186,9 +190,9 @@ class PasskeyActivity : ComponentActivity() {
         val req = req ?: return
         val (origin, pkg) = origin(info, req.rpId)
         Passwords.api(this)?.let { a -> withTimeoutOrNull(4_000) { runCatching { Passwords.refresh(this@PasskeyActivity, a) } } }
-        val item = Passwords.item(slug, id) ?: throw IllegalStateException("This passkey is gone from the vault.")
-        val v = Passwords.vault(slug) ?: throw IllegalStateException("No such vault.")
-        val key = Passwords.unlock(listOf(slug), "Sign in to ${req.rpId}", "with your passkey from ${v.name}", holdMs = 0).getValue(slug)
+        val item = Passwords.item(slug, id) ?: throw IllegalStateException(tr("This passkey is gone from the vault."))
+        val v = Passwords.vault(slug) ?: throw IllegalStateException(tr("No such vault."))
+        val key = Passwords.unlock(listOf(slug), tr("Sign in to {site}", "site" to req.rpId), tr("with your passkey from {vault}", "vault" to v.name), holdMs = 0).getValue(slug)
         val p = PwPasskeySave.open(key, v.publicKey, item)
         val client = WebAuthn.clientDataJSON("webauthn.get", req.challenge, origin, pkg)
         val (ad, sig) = WebAuthn.assert(p, req.rpId, clientDataHash ?: Crypto.sha256(client), req.allowed)
@@ -202,11 +206,11 @@ class PasskeyActivity : ComponentActivity() {
     private suspend fun register(slug: String) {
         val info = info ?: return
         val req = req ?: return
-        check(req.algs.isEmpty() || -7 in req.algs) { "Taskdesk makes ES256 passkeys only, and this site does not take them." }
+        check(req.algs.isEmpty() || -7 in req.algs) { tr("Taskdesk makes ES256 passkeys only, and this site does not take them.") }
         val (origin, pkg) = origin(info, req.rpId)
-        val list = Passwords.list.value ?: throw IllegalStateException("The vaults are not loaded yet.")
-        val v = Passwords.vault(slug) ?: throw IllegalStateException("No such vault.")
-        Auth.confirm("Save a passkey for ${req.rpId}", "to ${v.name}")
+        val list = Passwords.list.value ?: throw IllegalStateException(tr("The vaults are not loaded yet."))
+        val v = Passwords.vault(slug) ?: throw IllegalStateException(tr("No such vault."))
+        Auth.confirm(tr("Save a passkey for {site}", "site" to req.rpId), tr("to {vault}", "vault" to v.name))
         val (p, pub) = WebAuthn.make(req.rpId, req.userName, WebAuthn.unb64u(req.userId), req.userDisplayName)
         val (ad, att) = WebAuthn.register(p, pub)
         val client = WebAuthn.clientDataJSON("webauthn.create", req.challenge, origin, pkg)
@@ -216,7 +220,7 @@ class PasskeyActivity : ComponentActivity() {
         val r = Intent()
         PendingIntentHandler.setCreateCredentialResponse(r, CreatePublicKeyCredentialResponse(WebAuthn.registrationJson(p, pub, client, ad, att)))
         setResult(RESULT_OK, r)
-        Toast.makeText(this, if (waits) "Passkey saved on this phone. It goes to ${v.name} when your Taskdesk answers." else "Passkey saved to ${v.name}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (waits) tr("Passkey saved on this phone. It goes to {vault} when your Taskdesk answers.", "vault" to v.name) else tr("Passkey saved to {vault}", "vault" to v.name), Toast.LENGTH_SHORT).show()
         finish()
     }
 
@@ -225,7 +229,7 @@ class PasskeyActivity : ComponentActivity() {
         val p = LocalPalette.current
         val scope = rememberCoroutineScope()
         val req = req ?: return
-        val target = info?.let { i -> runCatching { browserOrigin(this, i) }.getOrNull()?.substringAfter("://") ?: FillActivity.appLabel(this, i.packageName) } ?: "this app"
+        val target = info?.let { i -> runCatching { browserOrigin(this, i) }.getOrNull()?.substringAfter("://") ?: FillActivity.appLabel(this, i.packageName) } ?: tr("this app")
         val given = intent.getStringExtra(ITEM)
         var busy by remember { mutableStateOf(mode == GET && given != null) }
         var error by remember { mutableStateOf<String?>(null) }
@@ -237,7 +241,7 @@ class PasskeyActivity : ComponentActivity() {
             scope.launch {
                 try { f() }
                 catch (_: Cancelled) { if (given != null) cancel() else busy = false }
-                catch (e: Exception) { error = e.message ?: "Failed."; busy = false }
+                catch (e: Exception) { error = e.message ?: tr("Failed."); busy = false }
             }
         }
         LaunchedEffect(Unit) {
@@ -248,20 +252,20 @@ class PasskeyActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().background(p.bg).safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (mode == CREATE) "Save passkey" else "Sign in with a passkey", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
-                    Text("${req.rpId} · asked by $target", style = MaterialTheme.typography.bodyMedium, color = p.inkMuted)
+                    Text(if (mode == CREATE) tr("Save passkey") else tr("Sign in with a passkey"), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
+                    Text(tr("{site} · asked by {target}", "site" to req.rpId, "target" to target), style = MaterialTheme.typography.bodyMedium, color = p.inkMuted)
                 }
-                TextButton(onClick = ::cancel) { Text("Cancel") }
+                TextButton(onClick = ::cancel) { Text(tr("Cancel")) }
             }
             error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodyMedium) }
             if (busy) { CircularProgressIndicator(Modifier.size(28.dp)); return@Column }
-            if (!Passwords.usable()) { Text("Open Taskdesk › Settings › Protected and set up website logins first.", color = p.inkMuted); return@Column }
+            if (!Passwords.usable()) { Text(tr("Open Taskdesk › Settings › Protected and set up website logins first."), color = p.inkMuted); return@Column }
             if (mode == CREATE) {
                 val vaults = list?.vaults.orEmpty().filter { it.keep != null }
-                if (vaults.isEmpty()) { Text("No Taskdesk vault opens on this phone yet. Open Taskdesk › Settings › Protected once while your server is reachable.", color = p.inkMuted); return@Column }
+                if (vaults.isEmpty()) { Text(tr("No Taskdesk vault opens on this phone yet. Open Taskdesk › Settings › Protected once while your server is reachable."), color = p.inkMuted); return@Column }
                 if (chosen == null || vaults.none { it.slug == chosen }) chosen = vaults.first().slug
-                if (req.userName.isNotEmpty()) Text("Account: ${req.userName}")
-                Text("Vault", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+                if (req.userName.isNotEmpty()) Text(tr("Account: {name}", "name" to req.userName))
+                Text(tr("Vault"), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
                 vaults.forEach { v ->
                     Row(Modifier.fillMaxWidth().clickable { chosen = v.slug }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = v.slug == chosen, onClick = { chosen = v.slug })
@@ -271,11 +275,11 @@ class PasskeyActivity : ComponentActivity() {
                         }
                     }
                 }
-                Text("The passkey is made and sealed on this phone to the vault's key. Signing in with it asks for your approval each time. Agents never use it.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-                Button(onClick = { chosen?.let { s -> run { register(s) } } }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
+                Text(tr("The passkey is made and sealed on this phone to the vault's key. Signing in with it asks for your approval each time. Agents never use it."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                Button(onClick = { chosen?.let { s -> run { register(s) } } }, modifier = Modifier.fillMaxWidth()) { Text(tr("Save")) }
             } else {
                 val shown = remember(list, loaded, req.rpId) { Passwords.passkeys(req.rpId) }
-                if (shown.isEmpty()) Text("No Taskdesk passkey for ${req.rpId} on this phone.", color = p.inkMuted)
+                if (shown.isEmpty()) Text(tr("No Taskdesk passkey for {site} on this phone.", "site" to req.rpId), color = p.inkMuted)
                 shown.forEach { r ->
                     Column(Modifier.fillMaxWidth().clickable { run { signIn(r.vault.slug, r.item.id) } }.padding(vertical = 10.dp)) {
                         Text(r.item.title, fontWeight = FontWeight.SemiBold)

@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,7 +64,7 @@ fun LazyListScope.botsSection(bots: List<BotStats>, folds: BotFolds, onOpen: (St
     }
     groups.forEach { (name, list) ->
         val shut = if (named) name in folds.folded else shutAll
-        if (name.isNotEmpty() && named) item(key = "bots-g-$name") { FoldHead(name, list.size, shut, big = false) { folds.toggle(name) } }
+        if (name.isNotEmpty() && named) item(key = "bots-g-$name") { FoldHead(if (name == "Personal" || name == "Other") tr(name) else name, list.size, shut, big = false) { folds.toggle(name) } }
         if (!shut) items(list, key = { "bot-" + it.id }) { b ->
             BotRow(b) { onOpen(b.id) }
             HorizontalDivider(color = LocalPalette.current.line, modifier = Modifier.padding(start = 64.dp))
@@ -85,7 +86,7 @@ private fun FoldHead(text: String, n: Int, shut: Boolean, big: Boolean, onClick:
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 12.dp, top = if (big) 24.dp else 8.dp, bottom = if (big) 4.dp else 2.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(if (shut) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, if (shut) "Unfold" else "Fold", tint = tint, modifier = Modifier.size(18.dp))
+        Icon(if (shut) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, if (shut) tr("Unfold") else tr("Fold"), tint = tint, modifier = Modifier.size(18.dp))
         Text(text, style = if (big) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelMedium, fontWeight = if (big) FontWeight.SemiBold else null, color = tint, modifier = Modifier.padding(start = 4.dp))
         if (shut) Text("$n", style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
     }

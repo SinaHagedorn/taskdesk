@@ -78,7 +78,7 @@ export const DE_CHAT: Record<string, string> = {
   'Clear': 'Leeren',
   'No longer needed': 'Nicht mehr nötig',
   'Approved with your passkey': 'Mit deinem Passkey freigegeben',
-  'Answered in your message below': 'In deiner Nachricht unten beantwortet',
+  'You replied below': 'Du hast unten geantwortet',
   'Show the whole card': 'Ganze Karte zeigen',
   'Answered by {name}': 'Beantwortet von {name}',
   'Fold the card': 'Karte einklappen',
@@ -171,8 +171,6 @@ export const DE_CHAT: Record<string, string> = {
   '{n} replies': '{n} Antworten',
   'Shown now; it reaches the server in the background': 'Wird schon angezeigt; erreicht den Server im Hintergrund',
   'Sending': 'Wird gesendet',
-  "The agent's current step is being stopped; it reads this at once": 'Der aktuelle Schritt des Agenten wird gestoppt; er liest das sofort',
-  'Sending now…': 'Wird jetzt gesendet…',
   'Queued: the agent reads it at its next step. Send now stops its current step and sends this at once':
     'In der Warteschlange: der Agent liest es beim nächsten Schritt. „Jetzt senden“ stoppt seinen aktuellen Schritt und sendet es sofort',
   'Send now': 'Jetzt senden',
@@ -232,6 +230,9 @@ export const DE_CHAT: Record<string, string> = {
   'Switching to {name}…': 'Wechsle zu {name}…',
   'Continue on {name}': 'Mit {name} weitermachen',
   'Sign in again': 'Erneut anmelden',
+  'Connect a model': 'Modell verbinden',
+  'No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.':
+    'Noch ist kein KI-Modell verbunden. Verbinde eins (ein Claude-Konto, Codex, OpenRouter oder ein lokales Modell), dann antworte, damit es weitergeht.',
   'Switch account': 'Konto wechseln',
 
   // Reply box
@@ -262,6 +263,10 @@ export const DE_CHAT: Record<string, string> = {
   // Open cards (Dock.tsx)
   '{label} + note': '{label} + Notiz',
   'Taskdesk suggests': 'Taskdesk schlägt vor',
+  'Taskdesk suggests · {text}': 'Taskdesk schlägt vor · {text}',
+  'Done · {text}': 'Fertig · {text}',
+  'Show card': 'Karte zeigen',
+  'Show the whole card · 1': 'Ganze Karte zeigen · 1',
   'Needs your passkey': 'Braucht deinen Passkey',
   'Runs in the terminal; the agent gets the result': 'Läuft im Terminal; der Agent bekommt das Ergebnis',
   'Again': 'Nochmal',
@@ -272,6 +277,8 @@ export const DE_CHAT: Record<string, string> = {
   'Approve with passkey': 'Mit Passkey freigeben',
   'this card closes by itself once you approved': 'diese Karte schließt sich von selbst, sobald du freigegeben hast',
   'tap Approved below when you are done': 'tippe unten auf „Freigegeben“, wenn du fertig bist',
+  'The request on {host} expired at {time}. Pick New request below for a fresh one.': 'Die Anfrage auf {host} ist um {time} abgelaufen. Wähle unten „New request“ für eine neue.',
+  'valid until {time}': 'gültig bis {time}',
   'Sign in in the server browser · ⇧B': 'Im Server-Browser anmelden · ⇧B',
   'Open the server browser': 'Server-Browser öffnen',
   'Sends this option with your text from the reply box as a note': 'Sendet diese Option mit deinem Text aus dem Antwortfeld als Notiz',
@@ -311,8 +318,11 @@ export const DE_CHAT: Record<string, string> = {
   // Steps (Steps.tsx)
   'Hide the steps': 'Schritte ausblenden',
   'Show all steps': 'Alle Schritte zeigen',
-  'Step {n} of {of}': 'Schritt {n} von {of}',
-  '{n} done': '{n} erledigt',
+  'In progress': 'In Arbeit',
+  'Not started': 'Nicht gestartet',
+  'Show or hide the steps': 'Schritte zeigen oder ausblenden',
+  "The agent's step list above the reply box": 'Die Schrittliste des Agenten über dem Antwortfeld',
+  "Show or hide the agent's steps above the reply box": 'Schritte des Agenten über dem Antwortfeld zeigen oder ausblenden',
   'Steps': 'Schritte',
   '{done} of {of} done': '{done} von {of} erledigt',
 
@@ -376,6 +386,11 @@ export const DE_CHAT: Record<string, string> = {
   'Nothing heard': 'Nichts gehört',
   'Could not transcribe · the agent has the audio': 'Transkription fehlgeschlagen · der Agent hat die Aufnahme',
   'Transcribed': 'Transkribiert',
+  'Transcribe again': 'Erneut transkribieren',
+  'Transcribe the recording again; the agent gets the text · ⌃⌥T': 'Die Aufnahme erneut transkribieren; der Agent bekommt den Text · ⌃⌥T',
+  'No voice message to transcribe again': 'Keine Sprachnachricht zum erneuten Transkribieren',
+  'Transcribe the voice message again': 'Sprachnachricht erneut transkribieren',
+  'Its transcription failed: the recording is transcribed once more and the agent gets the text': 'Die Transkription ist fehlgeschlagen: Die Aufnahme wird noch einmal transkribiert und der Agent bekommt den Text',
   'Play the voice message': 'Sprachnachricht abspielen',
 
   // Links (LinkPicker.tsx)

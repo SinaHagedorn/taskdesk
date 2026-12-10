@@ -1,0 +1,25 @@
+/* New mail in the Inbox (web/MailCompose.tsx, docs/inbox.md "New mail"), like Superhuman's compose: a panel that
+   rises from the bottom in about 150 ms (ease-out); with reduced motion it is simply there. */
+.mc-panel { position: fixed; right: 24px; bottom: 0; z-index: var(--z-overlay); display: flex; flex-direction: column; width: min(640px, calc(100vw - 48px)); height: min(520px, calc(100vh - 96px)); background: var(--surface); border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-dialog); animation: mc-rise var(--dur) ease-out; outline: 0; }
+@keyframes mc-rise { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mc-panel { animation: none; } }
+.mc-head { flex: none; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 8px 0 18px; border-bottom: 1px solid var(--line); }
+.mc-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
+.mc-sp { flex: 1; }
+.mc-row { flex: none; display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 18px; border-bottom: 1px solid var(--line); }
+.mc-label { flex: none; width: 52px; font-size: var(--fs-sm); color: var(--ink-faint); }
+.mc-field { position: relative; flex: 1; min-width: 0; }
+.mc-field input, .mc-subject { width: 100%; height: 36px; border: 0; outline: 0; background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); }
+.mc-subject { flex: 1; font-weight: 600; }
+.mc-from-one { font-size: var(--fs-sm); }
+.mc-from { min-width: 220px; }
+.mc-suggest { position: absolute; left: -8px; top: 100%; z-index: var(--z-dropdown); width: min(420px, 100%); padding: 4px; background: var(--surface); border-radius: var(--radius-md); box-shadow: var(--shadow-pop), 0 0 0 1px var(--line); }
+.mc-opt { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border-radius: var(--radius-xs); cursor: default; font-size: var(--fs-sm); }
+.mc-opt.on { background: var(--surface-hover); }
+.mc-opt-name { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-opt-mail { color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-body { flex: 1; min-height: 0; resize: none; border: 0; outline: 0; padding: 14px 18px; background: none; font: inherit; font-size: var(--fs-md); line-height: 22px; color: var(--ink); }
+.mc-foot { flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 18px 14px; }
+.mc-note { font-size: var(--fs-xs); }
+.mc-unsure { flex: 1; font-size: var(--fs-xs); color: var(--warn); }
+@media (max-width: 720px) { .mc-panel { right: 0; width: 100vw; height: calc(100vh - 56px); border-radius: 0; } }

@@ -9,7 +9,7 @@ export type RowKind = 'work' | 'need' | 'bad' | 'limit' | 'done' | 'later' | 'fl
 /** The status word: `now` is the working task's Now line (or "Working" without one), `back`/`nextRun` carry a time. */
 export type RowWord =
   | 'room' | 'now' | 'passkey' | 'back' | 'later' | 'nextRun' | 'workflow'
-  | 'loginExpired' | 'limit' | 'error' | 'done' | 'yourTurn' | '';
+  | 'loginExpired' | 'noModel' | 'limit' | 'error' | 'done' | 'yourTurn' | '';
 
 /** What the rule reads of a task, plus its list (web/view.ts `viewOf`) and `needsYou`. */
 export type RowTask = {
@@ -19,11 +19,15 @@ export type RowTask = {
   approval?: string | null;
   placeWait?: unknown;
   limitLogin?: boolean | null;
+  /** No model was ever connected (a fresh install before the tour's model step): "No model", never "Login expired". */
+  limitNoModel?: boolean | null;
   remindAt?: number | null;
 };
 
 export function rowKind(t: RowTask, view: string, needsYou: boolean): RowKind {
-  if (t.busy) return 'work';
+  // At work also between the agent's own turns (status working: a new task before its first turn, the orchestrator
+  // deciding after a stop) and while its turn waits for room: never a "Done" check before the task really stopped.
+  if (t.busy || t.placeWait || (t.status === 'working' && !needsYou)) return 'work';
   if (view === 'reminders') return 'later';
   if (view === 'workflows' && !needsYou) return 'flow';
   if (t.status === 'input' && t.pending === 'error') return 'bad';
@@ -31,7 +35,7 @@ export function rowKind(t: RowTask, view: string, needsYou: boolean): RowKind {
   if (t.status === 'input' && t.pending === 'done') return 'done';
   if (needsYou) return 'need';
   // A reply to read sits in Needs input until the person sends it back: their turn too.
-  if (view === 'input' && t.pending === 'reply' && !t.placeWait) return 'need';
+  if (view === 'input' && t.pending === 'reply') return 'need';
   return 'idle';
 }
 
@@ -43,7 +47,7 @@ export function rowWord(t: RowTask, view: string, needsYou: boolean, hasRun = fa
   if (t.approval) return 'passkey';
   if (kind === 'later') return t.remindAt ? 'back' : 'later';
   if (kind === 'flow') return hasRun ? 'nextRun' : 'workflow';
-  if (kind === 'limit') return t.limitLogin ? 'loginExpired' : 'limit';
+  if (kind === 'limit') return t.limitNoModel ? 'noModel' : t.limitLogin ? 'loginExpired' : 'limit';
   return ({ bad: 'error', done: 'done', need: 'yourTurn', idle: 'done' } as const)[kind];
 }
 
@@ -64,5 +68,5 @@ export function rowMark(t: RowTask, view: string, needsYou: boolean): RowMark {
 /** The plain English text of a word without a time ("Your turn", "Error", …); `now`, `back`, `nextRun` need theirs. */
 export const ROW_WORD_TEXT: Record<RowWord, string> = {
   room: 'Waiting for room', now: 'Working', passkey: 'Passkey', back: 'Later', later: 'Later', nextRun: 'Workflow',
-  workflow: 'Workflow', loginExpired: 'Login expired', limit: 'Limit', error: 'Error', done: 'Done', yourTurn: 'Your turn', '': '',
+  workflow: 'Workflow', loginExpired: 'Login expired', noModel: 'No model', limit: 'Limit', error: 'Error', done: 'Done', yourTurn: 'Your turn', '': '',
 };

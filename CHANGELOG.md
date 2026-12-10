@@ -4,6 +4,12 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- One version name everywhere: the server, the desktop app, the iPhone and Android all show the Taskdesk version (for example 0.4.0) with a build number that counts up, "0.4.0 (build 195)". From this release on, every release raises the middle number (0.4.0, 0.5.0, …); a quick fix of a release raises the last one (0.4.1). Settings › Care › Version shows the server's and the desktop app's; the phone apps' Settings › Server shows the server's and their own.
+- A new beta every night: at 04:00 (Berlin time) the beta channel gets the newest good build by itself, on servers, computers, the desktop app, TestFlight's public beta and Google Play's open testing, when something changed for you since the last one. Stable still moves twice a week and takes a beta that ran for at least three days.
+- One track for server, desktop app and phone app: switching the channel in Settings › Care moves the server and the desktop app together, and a desktop app that differs takes the server's channel by itself. The phone apps (iPhone and Android) warn in Settings › Server when they are not on the server's channel and offer to switch the server and the desktop app to theirs, or point to the store, the beta (TestFlight, Google Play) or a request for the internal test.
+
+## 0.3.2 (2026-12-09)
+
 - Start on the beta right from the download: the beta has its own desktop downloads (Mac, Windows, Linux AppImage), and an app installed from them stays on beta by itself. A server starts on beta with `TASKDESK_UPDATE_CHANNEL=beta` on the install command, and keeps it. Switch any time in Settings › Care › Channel, Edge included.
 - The desktop app (Mac, Windows, Linux) has the same update channels as the rest of Taskdesk: on stable (the default) it updates only to the build of a stable release, on beta also to the beta's, on edge to every build. It follows the channel in Settings › Care. The download links and the apt/dnf repositories now give the stable build.
 - Welcome tour on a server: the GitHub step no longer hangs on a new account; it signs in without gh's interactive questions and shows the device code at once.

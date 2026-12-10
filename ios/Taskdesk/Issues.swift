@@ -11,7 +11,8 @@ enum IssueRules {
     static let priorities = ["No priority", "Urgent", "High", "Medium", "Low"]
     /// The list's sections: active work first (web/issues.ts LIST_ORDER); Done and Canceled fold below.
     static let open = ["progress", "review", "todo", "backlog"]
-    static func name(_ s: String) -> String { names[s] ?? s.capitalized }
+    /// A status's name in the app's language (the English in `names` is the key).
+    static func name(_ s: String) -> String { names[s].map { tr($0) } ?? s.capitalized }
     static func closed(_ i: Issue) -> Bool { i.status == "done" || i.status == "canceled" }
 
     /// Urgent first by priority (none last), then the manual order, newest first (web/issues.ts byPriority).
@@ -34,7 +35,7 @@ enum IssueRules {
     enum Lane: String, CaseIterable, Identifiable {
         case backlog, people, agents, done
         var id: String { rawValue }
-        var name: String { switch self { case .backlog: "Todo"; case .people: "I do it"; case .agents: "Agent does it"; case .done: "Done" } }
+        var name: String { switch self { case .backlog: tr("Todo"); case .people: tr("I do it"); case .agents: tr("Agent does it"); case .done: tr("Done") } }
     }
 
     /// The board's lane of an issue (web/issues.ts laneOf): Done (also canceled), Agents (an agent does it), Backlog
@@ -55,23 +56,43 @@ enum IssueRules {
     /// Last done first (web/issues.ts byDone).
     static func byDone(_ a: Issue, _ b: Issue) -> Bool { (a.doneAt ?? a.updatedAt) > (b.doneAt ?? b.updatedAt) }
 
-    /// A lane's issues in the web board's order: the people's lane by due date (none last), Done last done first, the
-    /// others in the manual order.
-    static func inLane(_ lane: Lane, _ all: [Issue]) -> [Issue] {
-        let items = all.filter { self.lane($0) == lane }
-        switch lane {
-        case .people:
-            return items.sorted { a, b in
+    /// How open to-dos are ordered, like Linear's Display › Ordering (web/issues.ts ORDERINGS, `sorter`); Priority by
+    /// default. Done stays last done first.
+    enum OrderBy: String, CaseIterable, Identifiable {
+        case priority, manual, due, created, updated, title
+        var id: String { rawValue }
+        var name: String { switch self { case .priority: tr("Priority"); case .manual: tr("Manual"); case .due: tr("Due date"); case .created: tr("Created"); case .updated: tr("Updated"); case .title: tr("Title") } }
+        var icon: String { switch self { case .priority: "chart.bar"; case .manual: "hand.draw"; case .due: "calendar"; case .created: "plus.circle"; case .updated: "clock.arrow.circlepath"; case .title: "textformat" } }
+    }
+
+    /// The compare of an ordering (web/issues.ts `sorter`): ties go by priority, then the manual order.
+    static func sorter(_ o: OrderBy) -> (Issue, Issue) -> Bool {
+        switch o {
+        case .priority: return byPriority
+        case .manual: return manual
+        case .due:
+            return { a, b in
                 switch (a.due, b.due) {
                 case let (x?, y?) where x != y: return x < y
                 case (.some, nil): return true
                 case (nil, .some): return false
-                default: return manual(a, b)
+                default: return byPriority(a, b)
                 }
             }
-        case .done: return items.sorted(by: byDone)
-        default: return items.sorted(by: manual)
+        case .created: return { a, b in a.at != b.at ? a.at > b.at : manual(a, b) }
+        case .updated: return { a, b in a.updatedAt != b.updatedAt ? a.updatedAt > b.updatedAt : manual(a, b) }
+        case .title:
+            return { a, b in
+                let c = a.text.localizedStandardCompare(b.text)
+                return c == .orderedSame ? byPriority(a, b) : c == .orderedAscending
+            }
         }
+    }
+
+    /// A lane's issues: Done last done first, the others in the chosen ordering (Priority by default).
+    static func inLane(_ lane: Lane, _ all: [Issue], order: OrderBy = .priority) -> [Issue] {
+        let items = all.filter { self.lane($0) == lane }
+        return lane == .done ? items.sorted(by: byDone) : items.sorted(by: sorter(order))
     }
 
     /// Done shows the last 14 days unless "Show older" (web/Issues.tsx recentDone).
@@ -95,10 +116,10 @@ enum IssueRules {
 
     /// The live state of an agent's task (web/Issues.tsx AgentState): Archived, Needs you (Done · check it), Working, Idle.
     static func agentState(_ t: TaskItem) -> (text: String, color: Color, dot: Bool) {
-        if t.status == "archived" { return ("Archived", Palette.inkFaint, false) }
-        if t.view == .input { return (t.pending == "done" ? "Done · check it" : "Needs you", Palette.danger, true) }
-        if t.busy || t.status == "working" { return ("Working", Palette.live, true) }
-        return ("Idle", Palette.inkMuted, false)
+        if t.status == "archived" { return (tr("Archived"), Palette.inkFaint, false) }
+        if t.view == .input { return (t.pending == "done" ? tr("Done · check it") : tr("Needs you"), Palette.danger, true) }
+        if t.busy || t.status == "working" { return (tr("Working"), Palette.live, true) }
+        return (tr("Idle"), Palette.inkMuted, false)
     }
 
     static func statusIcon(_ s: String) -> String {
@@ -151,9 +172,9 @@ extension Store {
     func labelColor(_ name: String) -> Color { Color(personHex: issueList?.labels.first { $0.name == name }?.color ?? "") ?? Palette.inkFaint }
     /// "You", a teammate's name, "Agent" or "Nobody yet".
     func assigneeName(_ a: String?) -> String {
-        guard let a else { return "Nobody yet" }
-        if a == "agent" { return "Agent" }
-        if a == issueList?.me { return "You" }
+        guard let a else { return tr("Nobody yet") }
+        if a == "agent" { return tr("Agent") }
+        if a == issueList?.me { return tr("You") }
         return issueList?.people.first { $0.id == a }?.name ?? a
     }
 
@@ -165,6 +186,11 @@ extension Store {
             if let t = fields["title"] as? String { l.issues[n].text = t }
             if let p = fields["priority"] as? Int { l.issues[n].priority = p }
             if fields.keys.contains("assignee") { l.issues[n].assignee = fields["assignee"] as? String }
+            if let x = fields["notes"] as? String { l.issues[n].notes = x }
+            if fields.keys.contains("group") { l.issues[n].group = fields["group"] as? String }
+            if let x = fields["labels"] as? [String] { l.issues[n].labels = x }
+            if fields.keys.contains("due") { l.issues[n].due = fields["due"] as? String }
+            l.issues[n].updatedAt = Date().timeIntervalSince1970 * 1000
             issueList = l
         }
         do {
@@ -222,6 +248,8 @@ struct IssuesView: View {
     @AppStorage("issueLane") private var lane = IssueRules.Lane.people.rawValue
     @AppStorage("issueMine") private var onlyMine = false
     @AppStorage("issueGroupFilter") private var groupFilter = "all"
+    /// How open to-dos are ordered (Linear's Display › Ordering; web/issues.ts ORDERINGS): Priority by default.
+    @AppStorage("issueOrderBy") private var orderRaw = IssueRules.OrderBy.priority.rawValue
     @State private var query = ""
     @State private var editing: Issue?
     @State private var adding = false
@@ -230,6 +258,7 @@ struct IssuesView: View {
 
     private var me: String { store.issueList?.me ?? "me" }
     private var currentLane: IssueRules.Lane { IssueRules.Lane(rawValue: lane) ?? .people }
+    private var orderBy: IssueRules.OrderBy { IssueRules.OrderBy(rawValue: orderRaw) ?? .priority }
 
     private var shown: [Issue] {
         guard let l = store.issueList else { return [] }
@@ -245,10 +274,11 @@ struct IssuesView: View {
         List {
             Section {
                 if view != "list" {
-                    Picker("Lane", selection: $lane) {
+                    Picker(tr("Lane"), selection: $lane) {
                         ForEach(IssueRules.Lane.allCases) { Text($0.name).tag($0.rawValue) }
                     }
                     .pickerStyle(.segmented)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 }
@@ -262,24 +292,29 @@ struct IssuesView: View {
         .scrollContentBackground(.hidden)
         .background(Palette.bg)
         .listRowSpacing(8)
-        .searchable(text: $query, prompt: "Search to-dos")
+        .searchable(text: $query, prompt: tr("Search to-dos"))
         .refreshable { await store.refresh() }
-        .navigationTitle("To-dos")
+        .navigationTitle(tr("To-dos"))
         .onChange(of: lane) { _, _ in showOlder = false }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Picker("View", selection: $view) {
-                        Label("Lanes", systemImage: "rectangle.split.3x1").tag("lanes")
-                        Label("List", systemImage: "list.bullet").tag("list")
+                    Picker(tr("View"), selection: $view) {
+                        Label(tr("Lanes"), systemImage: "rectangle.split.3x1").tag("lanes")
+                        Label(tr("List"), systemImage: "list.bullet").tag("list")
                     }
-                    Toggle(isOn: $onlyMine) { Label("Only mine", systemImage: "person") }
+                    Toggle(isOn: $onlyMine) { Label(tr("Only mine"), systemImage: "person") }
+                    Section(tr("Ordering")) {
+                        Picker(tr("Ordering"), selection: $orderRaw) {
+                            ForEach(IssueRules.OrderBy.allCases) { o in Label(o.name, systemImage: o.icon).tag(o.rawValue) }
+                        }
+                    }
                 } label: {
-                    Label("View", systemImage: onlyMine ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    Label(tr("View"), systemImage: onlyMine || orderBy != .priority ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { adding = true } label: { Label("New issue", systemImage: "plus") }
+                Button { adding = true } label: { Label(tr("New issue"), systemImage: "plus") }
                     .keyboardShortcut("n")
             }
         }
@@ -302,25 +337,25 @@ struct IssuesView: View {
     /// One lane of the board (web/Issues.tsx board): its issues in the web's order; Done the last 14 days, "Show older".
     @ViewBuilder private func laneSection(_ all: [Issue]) -> some View {
         let l = currentLane
-        let items = IssueRules.inLane(l, all)
+        let items = IssueRules.inLane(l, all, order: orderBy)
         let recent = l == .done && !showOlder ? items.filter { IssueRules.recentDone($0) } : items
         let hint = switch l {
-        case .backlog: "Not sorted yet"
-        case .people: "By due date"
-        case .agents: "Working on it"
-        case .done: showOlder ? "All" : "Last 14 days"
+        case .backlog: tr("Not sorted yet")
+        case .people: tr("By {name}", ["name": orderBy.name.lowercased()])
+        case .agents: tr("Working on it")
+        case .done: showOlder ? tr("All") : tr("Last 14 days")
         }
         Section {
             ForEach(recent) { row($0) }
             if recent.isEmpty {
-                Text(query.isEmpty ? emptyText(l, hasOlder: items.count > recent.count) : "No to-do matches.")
+                Text(query.isEmpty ? emptyText(l, hasOlder: items.count > recent.count) : tr("No to-do matches."))
                     .font(.subheadline).foregroundStyle(Palette.inkMuted)
                     .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 24)
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
             if l == .done && (items.count > recent.count || (showOlder && items.contains { !IssueRules.recentDone($0) })) {
                 Button { withAnimation(.snappy) { showOlder.toggle() } } label: {
-                    Text(showOlder ? "Only the last 14 days" : "Show \(items.count - recent.count) older")
+                    Text(showOlder ? tr("Only the last 14 days") : tr("Show {n} older", ["n": items.count - recent.count]))
                         .font(.subheadline.weight(.medium))
                         .frame(maxWidth: .infinity)
                 }
@@ -339,17 +374,17 @@ struct IssuesView: View {
 
     private func emptyText(_ l: IssueRules.Lane, hasOlder: Bool) -> String {
         switch l {
-        case .backlog: return "Nothing here yet. Add a to-do with +."
-        case .people: return "Nothing for you to do."
-        case .agents: return "No agent works on a to-do. Swipe a to-do to the left to hand it to one."
-        case .done: return hasOlder ? "Nothing done in the last 14 days." : "Nothing done lately."
+        case .backlog: return tr("Nothing here yet. Add a to-do with +.")
+        case .people: return tr("Nothing for you to do.")
+        case .agents: return tr("No agent works on a to-do. Swipe a to-do to the left to hand it to one.")
+        case .done: return hasOlder ? tr("Nothing done in the last 14 days.") : tr("Nothing done lately.")
         }
     }
 
     /// The list by status (web/Issues.tsx, List by status): active work first, Done and Canceled folded.
     @ViewBuilder private func listSections(_ all: [Issue]) -> some View {
         ForEach(IssueRules.open, id: \.self) { s in
-            let rows = all.filter { $0.status == s }.sorted(by: IssueRules.byPriority)
+            let rows = all.filter { $0.status == s }.sorted(by: IssueRules.sorter(orderBy))
             if !rows.isEmpty {
                 Section {
                     ForEach(rows) { row($0) }
@@ -368,11 +403,11 @@ struct IssuesView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(showDone ? "Hide done to-dos" : "Show done to-dos")
+                .accessibilityLabel(showDone ? tr("Hide done to-dos") : tr("Show done to-dos"))
             }
         }
         if all.filter({ !IssueRules.closed($0) }).isEmpty {
-            Text(query.isEmpty ? "Nothing to do." : "No to-do matches.")
+            Text(query.isEmpty ? tr("Nothing to do.") : tr("No to-do matches."))
                 .font(.subheadline).foregroundStyle(Palette.inkMuted)
                 .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 24)
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
@@ -392,7 +427,7 @@ struct IssuesView: View {
     private var groupChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Button { groupFilter = "all" } label: { Text("All").padding(.horizontal, 12).frame(height: 28) }
+                Button { groupFilter = "all" } label: { Text(tr("All")).padding(.horizontal, 12).frame(height: 28) }
                     .buttonStyle(ChipStyle(on: groupFilter == "all"))
                 ForEach(store.issueGroups) { g in
                     Button { groupFilter = groupFilter == g.id ? "all" : g.id } label: {
@@ -411,24 +446,31 @@ struct IssuesView: View {
     }
 
     private func row(_ i: Issue) -> some View {
-        Button { editing = i } label: { IssueRow(issue: i) }
+        // A card with room to the screen's edges (16 pt, like the group chips above it).
+        Button { editing = i } label: {
+            IssueRow(issue: i)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Color.clear.raisedCard())
+        }
             .buttonStyle(.plain)
-            .listRowBackground(Color.clear.raisedCard())
+            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+            .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
             .swipeActions(edge: .leading) {
                 if !IssueRules.closed(i) {
-                    Button { done(i) } label: { Label("Done", systemImage: "checkmark") }.tint(.green)
+                    Button { done(i) } label: { Label(tr("Done"), systemImage: "checkmark") }.tint(.green)
                 } else {
-                    Button { Task { _ = await store.editIssue(i, ["status": "todo"]) } } label: { Label("Open again", systemImage: "arrow.uturn.backward") }
+                    Button { Task { _ = await store.editIssue(i, ["status": "todo"]) } } label: { Label(tr("Open again"), systemImage: "arrow.uturn.backward") }
                 }
             }
             .swipeActions(edge: .trailing) {
                 if !IssueRules.closed(i) && i.assignee != "agent" {
-                    Button { Task { if let id = await store.startAgent(on: i) { openTask(id) } } } label: { Label("Agent", systemImage: "play") }.tint(.indigo)
+                    Button { Task { if let id = await store.startAgent(on: i) { openTask(id) } } } label: { Label(tr("Agent"), systemImage: "play") }.tint(.indigo)
                 }
                 // From the backlog into the person's own lane (web: drop on You do it).
                 if IssueRules.lane(i) == .backlog {
-                    Button { Task { _ = await store.editIssue(i, IssueRules.moveInto(.people, i, me: me)) } } label: { Label("Take it", systemImage: "person") }.tint(.blue)
+                    Button { Task { _ = await store.editIssue(i, IssueRules.moveInto(.people, i, me: me)) } } label: { Label(tr("Take it"), systemImage: "person") }.tint(.blue)
                 }
             }
     }
@@ -451,13 +493,15 @@ struct IssueRow: View {
                 .font(.system(size: 13))
                 .foregroundStyle(issue.priority == 1 ? Palette.danger : Palette.inkMuted)
                 .frame(width: 20, height: 22)
-                .accessibilityLabel(IssueRules.priorities[min(max(issue.priority, 0), 4)])
+                .accessibilityLabel(tr(IssueRules.priorities[min(max(issue.priority, 0), 4)]))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(issue.text).font(.body).foregroundStyle(closed ? Palette.inkFaint : Palette.ink).strikethrough(issue.status == "canceled").multilineTextAlignment(.leading)
                 }
                 let agent = issue.assignee == "agent" ? issue.agentTask.flatMap { store.task($0) } : nil
                 HStack(spacing: 8) {
+                    // Linear's rows lead with the key.
+                    Text(issue.key).monospacedDigit().foregroundStyle(Palette.inkFaint)
                     if let agent, !closed {
                         let st = IssueRules.agentState(agent)
                         HStack(spacing: 4) {
@@ -499,7 +543,9 @@ struct IssueRow: View {
     }
 }
 
-/// An issue's page (sheet): title, notes, status, priority, who does it, group and labels; the agent's task.
+/// An issue's page (sheet), laid out like Linear's: the key, a large title, the notes, then the properties as chips
+/// (status, priority, who does it, due date, group, tags; each a menu) and the agent's task. Save (top right) closes
+/// the page at once and saves behind it; a failed save shows as the app's notice.
 /// `issue` nil: a new issue (left without group and labels, a small model files and labels it, like the web's quick add).
 struct IssueEditor: View {
     @EnvironmentObject var store: Store
@@ -517,82 +563,204 @@ struct IssueEditor: View {
     @State private var assignee: String?
     @State private var group: String?
     @State private var labels: Set<String> = []
+    @State private var due: String?
+    @State private var pickDay = false
+    @State private var day = Date()
     @State private var busy = false
+    @FocusState private var titleFocus: Bool
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField(issue == nil ? "What needs doing" : "Title", text: $text, axis: .vertical)
-                    TextField("Notes", text: $notes, axis: .vertical).foregroundStyle(Palette.inkMuted)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let i = issue {
+                        Text(i.key).font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(Palette.inkFaint)
+                    }
+                    TextField(issue == nil ? tr("What needs doing") : tr("Title"), text: $text, axis: .vertical)
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(Palette.ink)
+                        .focused($titleFocus)
+                    TextField(tr("Add notes…"), text: $notes, axis: .vertical)
+                        .font(.body)
+                        .foregroundStyle(Palette.inkMuted)
+                        .lineLimit(2...12)
+                    properties
+                    if pickDay {
+                        DatePicker(tr("Due date"), selection: $day, displayedComponents: .date)
+                            .datePickerStyle(.graphical)
+                            .onChange(of: day) { _, d in due = TodoRules.dayString(d) }
+                            .padding(10)
+                            .raisedCard()
+                    }
+                    if let i = issue { agentPart(i) }
                 }
-                Section {
-                    Picker("Status", selection: $status) {
-                        ForEach(IssueRules.statuses, id: \.self) { s in Label(IssueRules.name(s), systemImage: IssueRules.statusIcon(s)).tag(s) }
-                    }
-                    Picker("Priority", selection: $priority) {
-                        ForEach(0..<5) { p in Label(IssueRules.priorities[p], systemImage: IssueRules.priorityIcon(p)).tag(p) }
-                    }
-                    Picker("Who does it", selection: $assignee) {
-                        Text("Nobody yet").tag(String?.none)
-                        if let me = store.issueList?.me { Text("You").tag(Optional(me)) }
-                        ForEach((store.issueList?.people ?? []).filter { $0.id != store.issueList?.me }, id: \.id) { p in Text(p.name).tag(Optional(p.id)) }
-                        if issue?.assignee == "agent" { Text("An agent").tag(Optional("agent")) }
-                    }
-                    Picker("Group", selection: $group) {
-                        Text("None").tag(String?.none)
-                        ForEach(store.issueGroups) { g in Text(g.name).tag(Optional(g.id)) }
-                    }
-                }
-                if let all = store.issueList?.labels, !all.isEmpty {
-                    Section("Tags") {
-                        ForEach(all, id: \.name) { l in
-                            Button {
-                                if labels.contains(l.name) { labels.remove(l.name) } else { labels.insert(l.name) }
-                            } label: {
-                                HStack {
-                                    Circle().fill(Color(personHex: l.color) ?? Palette.inkFaint).frame(width: 8, height: 8)
-                                    Text(l.name).foregroundStyle(Palette.ink)
-                                    Spacer()
-                                    if labels.contains(l.name) { Image(systemName: "checkmark").foregroundStyle(Palette.ink) }
-                                }
-                            }
-                        }
-                    }
-                }
-                if let i = issue {
-                    Section {
-                        if let t = i.agentTask.flatMap({ store.task($0) }), t.status != "archived" {
-                            Button("Open the agent's chat") { dismiss(); openTask(t.id) }
-                        } else if !IssueRules.closed(i) {
-                            Button {
-                                Task {
-                                    busy = true
-                                    defer { busy = false }
-                                    if let id = await store.startAgent(on: i) { dismiss(); openTask(id) }
-                                }
-                            } label: { Label("Start with an agent", systemImage: "play") }
-                            .disabled(busy)
-                        }
-                        if let from = i.taskId.flatMap({ store.task($0) }), from.id != i.agentTask {
-                            Button("Open the chat it came from") { dismiss(); openTask(from.id) }
-                        }
-                    } footer: {
-                        if i.agentTask == nil && !IssueRules.closed(i) { Text("An agent works on it in a new chat. The to-do moves to Doing and you see here what the agent is doing.") }
-                    }
-                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 32)
             }
-            .navigationTitle(issue == nil ? "New to-do" : "To-do")
+            .scrollDismissesKeyboard(.interactively)
+            .background(Palette.bg)
+            .navigationTitle(issue == nil ? tr("New to-do") : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel(tr("Cancel"))
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(issue == nil ? "Add" : "Save") { Task { await save() } }
+                    Button(issue == nil ? tr("Add") : tr("Save")) { save() }
+                        .fontWeight(.semibold)
                         .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
                 }
             }
         }
-        .onAppear(perform: fill)
+        .onAppear {
+            fill()
+            if issue == nil { titleFocus = true }
+        }
+    }
+
+    // MARK: Properties (Linear's chips)
+
+    private var properties: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(tr("Properties")).font(.footnote.weight(.medium)).foregroundStyle(Palette.inkFaint)
+            FlowLayout(spacing: 8) {
+                Menu {
+                    Picker(tr("Status"), selection: $status) {
+                        ForEach(IssueRules.statuses, id: \.self) { s in Label(IssueRules.name(s), systemImage: IssueRules.statusIcon(s)).tag(s) }
+                    }
+                } label: { chip(IssueRules.statusIcon(status), IssueRules.name(status), tint: IssueRules.statusColor(status)) }
+                Menu {
+                    Picker(tr("Priority"), selection: $priority) {
+                        ForEach([1, 2, 3, 4, 0], id: \.self) { p in Label(tr(IssueRules.priorities[p]), systemImage: IssueRules.priorityIcon(p)).tag(p) }
+                    }
+                } label: { chip(IssueRules.priorityIcon(priority), tr(IssueRules.priorities[priority]), tint: priority == 1 ? Palette.danger : Palette.inkMuted) }
+                Menu {
+                    Picker(tr("Who does it"), selection: $assignee) {
+                        Text(tr("Nobody yet")).tag(String?.none)
+                        if let me = store.issueList?.me { Text(tr("You")).tag(Optional(me)) }
+                        ForEach((store.issueList?.people ?? []).filter { $0.id != store.issueList?.me }, id: \.id) { p in Text(p.name).tag(Optional(p.id)) }
+                        if issue?.assignee == "agent" { Text(tr("An agent")).tag(Optional("agent")) }
+                    }
+                } label: { chip(assignee == "agent" ? "sparkle" : "person.crop.circle", store.assigneeName(assignee), faint: assignee == nil) }
+                Menu {
+                    Button { setDue(Date()) } label: { Label(tr("Today"), systemImage: "sun.max") }
+                    Button { setDue(Calendar.current.date(byAdding: .day, value: 1, to: Date())!) } label: { Label(tr("Tomorrow"), systemImage: "sunrise") }
+                    Button { setDue(Calendar.current.date(byAdding: .day, value: 7, to: Date())!) } label: { Label(tr("In a week"), systemImage: "calendar") }
+                    Button { pickDay = true; if due == nil { setDue(day) } } label: { Label(tr("Pick a date…"), systemImage: "calendar.badge.plus") }
+                    if due != nil {
+                        Button(role: .destructive) { due = nil; pickDay = false } label: { Label(tr("No due date"), systemImage: "xmark") }
+                    }
+                } label: {
+                    if let d = due {
+                        let l = TodoRules.label(d)
+                        chip("calendar", l.text, tint: TodoRules.color(l.tone))
+                    } else {
+                        chip("calendar", tr("Due date"), faint: true)
+                    }
+                }
+                if !store.issueGroups.isEmpty || group != nil {
+                    Menu {
+                        Picker(tr("Group"), selection: $group) {
+                            Text(tr("None")).tag(String?.none)
+                            ForEach(store.issueGroups) { g in Text(g.name).tag(Optional(g.id)) }
+                        }
+                    } label: {
+                        if let g = store.issueGroup(group) {
+                            chip(nil, g.name, dot: Color(personHex: g.color) ?? Palette.inkFaint)
+                        } else {
+                            chip("folder", tr("Group"), faint: true)
+                        }
+                    }
+                }
+                if let all = store.issueList?.labels, !all.isEmpty {
+                    Menu {
+                        ForEach(all, id: \.name) { l in
+                            Toggle(isOn: Binding(get: { labels.contains(l.name) }, set: { on in if on { labels.insert(l.name) } else { labels.remove(l.name) } })) { Text(l.name) }
+                        }
+                    } label: {
+                        if labels.isEmpty {
+                            chip("tag", tr("Tags"), faint: true)
+                        } else {
+                            chip(nil, labels.count == 1 ? labels.first! : tr("{n} tags", ["n": labels.count]), dot: store.labelColor(labels.sorted().first!))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    /// One property chip (Linear's): an icon or a colour dot, the value; faint while it is not set.
+    private func chip(_ icon: String?, _ text: String, tint: Color = Palette.inkMuted, faint: Bool = false, dot: Color? = nil) -> some View {
+        HStack(spacing: 6) {
+            if let dot { Circle().fill(dot).frame(width: 8, height: 8) }
+            if let icon { Image(systemName: icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(faint ? Palette.inkFaint : tint) }
+            Text(text).font(.subheadline.weight(.medium)).foregroundStyle(faint ? Palette.inkFaint : Palette.ink).lineLimit(1)
+        }
+        .padding(.horizontal, 11)
+        .frame(height: 32)
+        .background(Palette.surfaceStrong.opacity(0.55), in: Capsule())
+        .overlay(Capsule().strokeBorder(Palette.line.opacity(0.8), lineWidth: 0.5))
+        .contentShape(Capsule())
+    }
+
+    private func setDue(_ d: Date) {
+        day = d
+        due = TodoRules.dayString(d)
+    }
+
+    // MARK: The agent
+
+    @ViewBuilder private func agentPart(_ i: Issue) -> some View {
+        let agent = i.agentTask.flatMap { store.task($0) }
+        let from = i.taskId.flatMap { store.task($0) }
+        if agent != nil || !IssueRules.closed(i) || from != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(tr("Agent")).font(.footnote.weight(.medium)).foregroundStyle(Palette.inkFaint)
+                VStack(spacing: 0) {
+                    if let t = agent, t.status != "archived" {
+                        actionRow("bubble.left.and.text.bubble.right", tr("Open the agent's chat")) { dismiss(); openTask(t.id) }
+                    } else if !IssueRules.closed(i) {
+                        actionRow("play.fill", tr("Start with an agent")) {
+                            Task {
+                                busy = true
+                                defer { busy = false }
+                                if let id = await store.startAgent(on: i) { dismiss(); openTask(id) }
+                            }
+                        }
+                        .disabled(busy)
+                    }
+                    if let from, from.id != i.agentTask {
+                        Divider().padding(.leading, 44)
+                        actionRow("arrow.uturn.backward", tr("Open the chat it came from")) { dismiss(); openTask(from.id) }
+                    }
+                }
+                .raisedCard()
+                if i.agentTask == nil && !IssueRules.closed(i) {
+                    Text(tr("An agent works on it in a new chat. The to-do moves to Doing and you see here what the agent is doing."))
+                        .font(.footnote).foregroundStyle(Palette.inkFaint)
+                }
+            }
+            .padding(.top, 10)
+        }
+    }
+
+    private func actionRow(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 14, weight: .semibold)).frame(width: 20)
+                Text(title).font(.body)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkFaint)
+            }
+            .foregroundStyle(Palette.ink)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 46)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func fill() {
@@ -608,11 +776,13 @@ struct IssueEditor: View {
         assignee = i.assignee
         group = i.group
         labels = Set(i.labels)
+        due = i.due
+        if let d = i.due.flatMap(TodoRules.date) { day = d }
     }
 
-    private func save() async {
-        busy = true
-        defer { busy = false }
+    /// Closes the page at once (Linear's way) and saves behind it; the list shows the change right away
+    /// (`editIssue` is optimistic) and a failed save comes back as the app's notice.
+    private func save() {
         let fields: [String: Any] = [
             "title": text.trimmingCharacters(in: .whitespacesAndNewlines),
             "notes": notes,
@@ -621,7 +791,9 @@ struct IssueEditor: View {
             "assignee": assignee.map { $0 as Any } ?? NSNull(),
             "group": group.map { $0 as Any } ?? NSNull(),
             "labels": Array(labels).sorted(),
+            "due": due.map { $0 as Any } ?? NSNull(),
         ]
+        let store = store
         if let i = issue {
             // Only what changed: any change makes a task's own issue the person's (server/issues.ts `apply`).
             var changed: [String: Any] = [:]
@@ -632,13 +804,16 @@ struct IssueEditor: View {
             if assignee != i.assignee { changed["assignee"] = fields["assignee"] }
             if group != i.group { changed["group"] = fields["group"] }
             if labels != Set(i.labels) { changed["labels"] = fields["labels"] }
-            if changed.isEmpty { dismiss(); return }
-            if await store.editIssue(i, changed) { dismiss() }
+            if due != i.due { changed["due"] = fields["due"] }
+            dismiss()
+            if !changed.isEmpty { Task { _ = await store.editIssue(i, changed) } }
         } else {
             var f = fields
+            if due == nil { f.removeValue(forKey: "due") }
             // Like the web's quick add: without a group or labels a small model names, files and labels it.
             if group == nil && labels.isEmpty { f["tidy"] = true }
-            if await store.addIssue(f) != nil { dismiss() }
+            dismiss()
+            Task { _ = await store.addIssue(f) }
         }
     }
 }

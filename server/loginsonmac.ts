@@ -22,12 +22,17 @@ let run: OpRunner = runOp;
 /** Whether the person's Mac has the Mac guard on (its hello says so). Tests replace it. */
 let guardOn = (person: string | null) => !!macGuardOf(person)?.on;
 export const _setGuardOn = (fn: typeof guardOn) => void (guardOn = fn);
+/** Whether the computer's Touch ID approvals count: with the Computer guard on (no agent can swap the helper there), or
+ *  with a key bound to Taskdesk's signed helper (no other program can use the key; docs/logins.md "Bound to the signed
+ *  helper"). */
+export const macTrusted = (person: string) => guardOn(macPerson(person)) || macKeyOf(person)?.bound === true;
 export const _setRun = (fn: OpRunner) => void (run = fn);
 
 /** Shows the request on the Mac now (or again: a new revision replaces the dialog there). */
 export function askOnMac(g: LoginGrant): boolean {
-  // Only while the Mac guard is on: without it any agent could run commands on the Mac and swap the helper there.
-  if (!guardOn(macPerson(g.person))) return false;
+  // Only while the Computer guard is on, or with a bound key: else any agent could run commands on the computer and
+  // swap the helper there.
+  if (!macTrusted(g.person)) return false;
   const a = macAskOf(g);
   if (!a) return false;
   return guardNotify(macPerson(g.person), { t: 'logins-ask', ...a }, 'logins-ask');
@@ -66,9 +71,10 @@ export async function onMacLoginsEvent(person: string | null, m: Record<string, 
     return;
   }
   if (g.state !== 'pending') return;
-  // A Mac that was removed (or whose guard is off) approves nothing, also from a dialog shown before.
-  if (!macKeyOf(p) || !guardOn(person)) {
-    console.log(`[logins] ${g.id}: an approval from the Mac was refused (no Mac added or no Mac guard)`);
+  // A computer that was removed (or whose guard is off, without a bound key) approves nothing, also from a dialog shown
+  // before.
+  if (!macKeyOf(p) || !macTrusted(p)) {
+    console.log(`[logins] ${g.id}: an approval from the computer was refused (no computer set up, or neither the Computer guard nor a bound key)`);
     return;
   }
   try {

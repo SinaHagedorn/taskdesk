@@ -97,15 +97,15 @@ object BugReports {
     /** The sheet's line above its buttons: why GitHub is the preferred way. `github`: the person's GitHub login. */
     fun githubNote(repo: String?, github: String?): String {
         val r = repo?.takeIf { it.isNotBlank() } ?: REPO
-        val base = "Preferred: an agent opens a public issue in $r by its contribution guide and, when it can, a pull request with the fix. You see the text before it posts."
-        return if (github.isNullOrBlank()) "$base It asks you to sign in to GitHub first." else base
+        return if (github.isNullOrBlank()) tr("Preferred: an agent opens a public issue in {repo} by its contribution guide and, when it can, a pull request with the fix. You see the text before it posts. It asks you to sign in to GitHub first.", "repo" to r)
+        else tr("Preferred: an agent opens a public issue in {repo} by its contribution guide and, when it can, a pull request with the fix. You see the text before it posts.", "repo" to r)
     }
 
     /** Settings › Bug reports, the GitHub row. */
     fun githubLine(github: String?): String =
-        github?.takeIf { it.isNotBlank() }?.let { "Signed in as $it" } ?: "Not signed in (the agent asks when needed)"
+        github?.takeIf { it.isNotBlank() }?.let { tr("Signed in as {name}", "name" to it) } ?: tr("Not signed in (the agent asks when needed)")
 
-    const val GITHUB_TOAST = "Taken to GitHub"
+    val GITHUB_TOAST get() = tr("Taken to GitHub")
 
     /** The new task of "Fix it on GitHub" (an offer card's `bug-github`: `{ok, newTaskId}`) or of the sheet (`{ok, task}`). */
     fun newTaskOf(answer: String?): String? {
@@ -145,18 +145,18 @@ object BugReports {
 
     /** The toast after sending: `status` from the answer (sent, kept, refused). */
     fun toast(status: String?, error: String? = null): String = when (status) {
-        "sent" -> "Sent to the Taskdesk team"
-        "refused" -> "Not sent: the Taskdesk team's server refused it" + (error?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
-        else -> "Kept: Taskdesk sends it when the team's server answers"
+        "sent" -> tr("Sent to the Taskdesk team")
+        "refused" -> error?.takeIf { it.isNotBlank() }?.let { tr("Not sent: the Taskdesk team's server refused it ({error})", "error" to it) } ?: tr("Not sent: the Taskdesk team's server refused it")
+        else -> tr("Kept: Taskdesk sends it when the team's server answers")
     }
 
     /** A sent report's state in the list. */
     fun statusLabel(status: String): String = when (status) {
-        "sent" -> "Sent"
-        "pending" -> "Sending"
-        "kept" -> "Waiting to send"
-        "refused" -> "Refused"
-        "github" -> "Taken to GitHub"
+        "sent" -> tr("Sent")
+        "pending" -> tr("Sending")
+        "kept" -> tr("Waiting to send")
+        "refused" -> tr("Refused")
+        "github" -> tr("Taken to GitHub")
         else -> status.replaceFirstChar { it.uppercase() }
     }
 

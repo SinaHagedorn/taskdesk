@@ -1,8 +1,8 @@
 // Computer use on the person's own computer through Cua Driver (github.com/trycua/cua): which connector a task gets and
 // what the computer may start for it. Pure, tested in computercua.test.ts.
 //
-// - A Mac: `cua_mac`, as before (Taskdesk's install.sh installs the driver; it is assumed there, also while the Mac is
-//   away for a moment: its tool list comes from the cache).
+// - A Mac: `cua_mac`, as before (the desktop app, electron/cuadriver.cjs, or a checkout's install.sh installs the
+//   driver; it is assumed there, also while the Mac is away for a moment: its tool list comes from the cache).
 // - A Windows PC or a Linux desktop: `cua_pc`, only while it is connected and says Cua Driver is there (cap `cua`; the
 //   desktop app installs and updates it on Windows, electron/cuadriver.cjs).
 // Both only while the person lets their computer run without asking (`auto`): the tools then act at once, without a

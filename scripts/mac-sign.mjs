@@ -12,8 +12,10 @@
 //    the app last): hardened runtime, the entitlements on executables and bundles, a secure timestamp.
 // 3. Notarization of the app (zip, `xcrun notarytool submit --wait` with the App Store Connect API key: ASC_KEY_P8_B64,
 //    ASC_KEY_ID, ASC_ISSUER_ID), then `xcrun stapler staple` on it.
-// 4. Taskdesk-<arch>.dmg (hdiutil, the stapled app and a link to /Applications), signed, notarized and stapled too.
-//    Not for `universal`: that app only exists as the bridge for installed apps of the earlier universal releases.
+// 4. Taskdesk-<arch>.dmg (the stapled app and a link to /Applications), signed, notarized and stapled too. Its Finder
+//    window is laid out (DMG_LAYOUT: "Drag Taskdesk into Applications" on assets/dmg/background.png and @2x, the app
+//    left, the folder right, a fixed window) by dmgbuild (makeDmg). Not for `universal`: that app only exists as the
+//    bridge for installed apps of the earlier universal releases.
 // 5. Taskdesk-darwin-<arch>.zip (the stapled app, `ditto`) and its feed RELEASES-darwin-<arch>.json: the update of the
 //    installed app (Electron's autoUpdater on macOS, Squirrel.Mac, `serverType: 'json'`) reads the feed of the release
 //    and downloads the zip it names; Squirrel.Mac only installs a zip signed by the same Developer ID. `universal`
@@ -22,6 +24,16 @@
 //    by a Developer ID Application certificate, `spctl -a -t exec` (the app) and `-t open` (the dmg),
 //    `xcrun stapler validate` (both). Any failure exits non-zero: nothing goes out unsigned or unnotarized.
 //
+// 7. The website logins helper (Resources/service/bin/TaskdeskLogins.app, docs/logins.md "Bound to the signed helper")
+//    gets the Developer ID provisioning profile of its App ID (MAC_LOGINS_PROFILE_B64, made in the Apple Developer
+//    account: App ID dev.taskdesk.app.logins, type Developer ID) as Contents/embedded.provisionprofile and entitlements
+//    of its own: the application identifier and the one keychain group TEAM.dev.taskdesk.logins (the team is read
+//    from the profile, so it never sits in this public repository). Its key then lives in that keychain group and no
+//    other program can use it. Without the profile it is signed like the rest (no group: its key stays in the key
+//    file, and approvals on that computer need the Computer guard). Arm64 and x64 also publish the signed helper on its
+//    own, TaskdeskLogins-<stamp>-darwin-<arch>.zip (stamp: the first 12 hex of native/loginskey.swift's SHA-1, what
+//    install.sh compares), so a computer that runs Taskdesk from a checkout uses the same signed helper.
+//
 // The pure parts (argument lists, parsers, the order, the feed) are exported and tested in scripts/mac-sign.test.mjs.
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -29,6 +41,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
  * The files of one architecture's release. The earlier universal releases published Taskdesk-darwin-universal.zip and
@@ -100,6 +114,25 @@ export function codesignArgs({ identity, keychain, entitlements, target, kind, l
   return [...args, target];
 }
 
+/** The entitlements of the logins helper (step 7): its App ID and its one keychain group. Pure. */
+export function loginsEntitlements(team) {
+  if (!/^[A-Z0-9]{10}$/.test(team || '')) throw new Error('The logins profile names no team.');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.application-identifier</key><string>${team}.dev.taskdesk.app.logins</string>
+  <key>com.apple.developer.team-identifier</key><string>${team}</string>
+  <key>keychain-access-groups</key><array><string>${team}.dev.taskdesk.logins</string></array>
+</dict>
+</plist>
+`;
+}
+
+/** The stamp install.sh compares (its LOGINS_STAMP, cut to 12): the helper's source as built. Pure. */
+export const loginsStamp = (source) => crypto.createHash('sha1').update(source).digest('hex').slice(0, 12);
+export const loginsZipName = (stamp, arch) => `TaskdeskLogins-${stamp}-darwin-${arch}.zip`;
+
 /** A plain library rather than an executable: by its name. */
 export function isLibrary(file) {
   return /\.(dylib|so|node)$/.test(file) || /\.so\.\d/.test(file);
@@ -139,6 +172,44 @@ export function notaryArgs({ file, key, keyId, issuer, timeout = '1h' }) {
 export function macFeed({ version, url, notes = '', date = new Date() }) {
   const update = { version, pub_date: date.toISOString(), notes, name: version, url };
   return { currentRelease: version, releases: [{ version, updateTo: update }] };
+}
+
+/**
+ * The disk image's Finder window: 660×400 pt (the background art's size), the app at the left, the Applications link at
+ * the right, under the title and the arrow of assets/dmg/background.svg. Icon positions are their centres.
+ *
+ * Why dmgbuild: Finder keeps a folder's layout in a .DS_Store whose background is an alias record of the volume it
+ * lives on (volume name, creation date, file ids). The usual way, AppleScript telling Finder to arrange the window,
+ * needs a logged-in GUI session and Automation rights and times out on CI runners; a .DS_Store committed as a file
+ * would carry the alias of another volume. dmgbuild writes the .DS_Store itself (ds_store, mac_alias) for the volume it
+ * just made, with no Finder and no GUI, and joins background.png and background@2x.png into one HiDPI TIFF with
+ * tiffutil. It is pinned with hashes (scripts/dmg-requirements.txt) and installed into a throwaway venv per run.
+ */
+export const DMG_LAYOUT = {
+  window: { x: 200, y: 120, width: 660, height: 400 },
+  iconSize: 112,
+  textSize: 13,
+  app: { x: 165, y: 220 },
+  applications: { x: 495, y: 220 },
+};
+
+/** dmgbuild's settings (its appdmg-style JSON) for the image of `app`. Pure. */
+export function dmgSpec({ app, background, icon, layout = DMG_LAYOUT }) {
+  const name = path.basename(app);
+  return {
+    title: 'Taskdesk',
+    icon,
+    background,
+    'icon-size': layout.iconSize,
+    'text-size': layout.textSize,
+    window: { position: { x: layout.window.x, y: layout.window.y }, size: { width: layout.window.width, height: layout.window.height } },
+    format: 'UDZO',
+    filesystem: 'HFS+',
+    contents: [
+      { x: layout.app.x, y: layout.app.y, type: 'file', path: app, name },
+      { x: layout.applications.x, y: layout.applications.y, type: 'link', path: '/Applications', name: 'Applications' },
+    ],
+  };
 }
 
 /** `spctl --assess` said the code is accepted and comes from a notarized Developer ID. */
@@ -186,6 +257,29 @@ export function codeIn(app) {
   return out;
 }
 
+/** Step 7: the logins helper's profile into its bundle and its entitlements file; null when the app has no such helper
+ *  or no profile was given (then it is signed like the rest). */
+function prepareLogins(app, tmp) {
+  const bundle = path.join(app, 'Contents', 'Resources', 'service', 'bin', 'TaskdeskLogins.app');
+  if (!fs.existsSync(bundle)) return null;
+  const b64 = process.env.MAC_LOGINS_PROFILE_B64;
+  if (!b64) {
+    console.log('::warning::MAC_LOGINS_PROFILE_B64 is not set: the logins helper is signed without its keychain group (approvals on the computer then need the Computer guard).');
+    return null;
+  }
+  const profile = path.join(tmp, 'logins.provisionprofile');
+  fs.writeFileSync(profile, Buffer.from(b64, 'base64'));
+  const plist = path.join(tmp, 'logins-profile.plist');
+  run('security', ['cms', '-D', '-i', profile, '-o', plist], { quiet: true });
+  const team = run('plutil', ['-extract', 'TeamIdentifier.0', 'raw', '-o', '-', plist], { quiet: true }).trim();
+  const appId = run('plutil', ['-extract', 'Entitlements.com\\.apple\\.application-identifier', 'raw', '-o', '-', plist], { quiet: true }).trim();
+  if (appId !== `${team}.dev.taskdesk.app.logins`) throw new Error(`The logins profile is for ${appId || 'another App ID'}, not dev.taskdesk.app.logins.`);
+  fs.copyFileSync(profile, path.join(bundle, 'Contents', 'embedded.provisionprofile'));
+  const entitlements = path.join(tmp, 'logins.entitlements');
+  fs.writeFileSync(entitlements, loginsEntitlements(team));
+  return { bundle, exe: path.join(bundle, 'Contents', 'MacOS', 'taskdesk-logins'), entitlements };
+}
+
 /** A keychain of its own with the certificate; returns {keychain, identity, done()}. */
 function makeKeychain(cfg, tmp) {
   const keychain = path.join(tmp, 'taskdesk-sign.keychain-db');
@@ -214,6 +308,37 @@ function makeKeychain(cfg, tmp) {
   } catch (err) {
     done();
     throw err;
+  }
+}
+
+/**
+ * The disk image of `app` at `dmg`, laid out by dmgbuild (DMG_LAYOUT). When dmgbuild cannot run (no Python 3.11+, pip
+ * cannot reach PyPI), the image is made as before, plain (the app and the Applications link, Finder's default view):
+ * people can still install from it, so the release does not stop for the layout; the job says so as a warning.
+ */
+function makeDmg(app, dmg, tmp, root) {
+  fs.rmSync(dmg, { force: true });
+  try {
+    const venv = path.join(tmp, 'dmgbuild');
+    run('python3', ['-m', 'venv', venv], { quiet: true });
+    const py = path.join(venv, 'bin', 'python');
+    run(py, ['-c', 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'], { quiet: true });
+    run(py, ['-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '--require-hashes', '--only-binary', ':all:', '--no-deps', '-r', path.join(root, 'scripts', 'dmg-requirements.txt')], { quiet: true });
+    const settings = path.join(tmp, 'dmg.json');
+    const spec = dmgSpec({ app, background: path.join(root, 'assets', 'dmg', 'background.png'), icon: path.join(root, 'assets', 'Taskdesk.icns') });
+    fs.writeFileSync(settings, JSON.stringify(spec, null, 2));
+    run(py, ['-m', 'dmgbuild', '-s', settings, spec.title, dmg]);
+    return { laidOut: true };
+  } catch (err) {
+    console.log(`::warning::The disk image's window layout failed (${err.message}); making it plain.`);
+    const stage = path.join(tmp, 'dmg');
+    fs.rmSync(stage, { recursive: true, force: true });
+    fs.mkdirSync(stage);
+    run('ditto', [app, path.join(stage, path.basename(app))]);
+    fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
+    fs.rmSync(dmg, { force: true });
+    run('hdiutil', ['create', '-volname', 'Taskdesk', '-srcfolder', stage, '-fs', 'HFS+', '-format', 'UDZO', '-ov', dmg]);
+    return { laidOut: false };
   }
 }
 
@@ -265,11 +390,14 @@ function main() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'taskdesk-macsign-'));
   const kc = makeKeychain(cfg, tmp);
   try {
+    // 7 (before signing). The logins helper's profile and entitlements.
+    const logins = prepareLogins(app, tmp);
     // 2. Sign, deepest first.
     const order = signOrder(codeIn(app), app);
     console.log(`Signing ${order.length} pieces of code in ${path.basename(app)}…`);
     for (const e of order) {
-      run('codesign', codesignArgs({ identity: kc.identity, keychain: kc.keychain, entitlements, target: e.path, kind: e.kind, library: e.kind === 'file' && isLibrary(e.path) }), { quiet: true });
+      const own = logins && (e.path === logins.bundle || e.path === logins.exe) ? logins.entitlements : entitlements;
+      run('codesign', codesignArgs({ identity: kc.identity, keychain: kc.keychain, entitlements: own, target: e.path, kind: e.kind, library: e.kind === 'file' && isLibrary(e.path) }), { quiet: true });
     }
     run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app]);
     checkEverySignature(app);
@@ -283,13 +411,10 @@ function main() {
     // 4. The dmg around the stapled app (not for the universal bridge).
     let dmg = null;
     if (names.dmg) {
-      const stage = path.join(tmp, 'dmg');
-      fs.mkdirSync(stage);
-      run('ditto', [app, path.join(stage, path.basename(app))]);
-      fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
       dmg = path.join(out, names.dmg);
-      fs.rmSync(dmg, { force: true });
-      run('hdiutil', ['create', '-volname', 'Taskdesk', '-srcfolder', stage, '-fs', 'HFS+', '-format', 'UDZO', '-ov', dmg]);
+      const { laidOut } = makeDmg(app, dmg, tmp, ROOT);
+      // In the job summary, so a release whose image fell back to the plain layout is seen (it still ships).
+      if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${names.dmg}: ${laidOut ? 'window layout OK (dmgbuild)' : '**plain image: the dmgbuild layout failed, see the warning in the log**'}\n`);
       run('codesign', ['--force', '--sign', kc.identity, '--keychain', kc.keychain, '--timestamp', dmg]);
       notarize(dmg, cfg.asc, tmp);
       run('xcrun', ['stapler', 'staple', dmg]);
@@ -310,6 +435,16 @@ function main() {
     }
     run('xcrun', ['stapler', 'validate', app]);
     if (dmg) run('xcrun', ['stapler', 'validate', dmg]);
+
+    // 7. The signed logins helper on its own (one arch each), after the app's notarization covered it.
+    if (logins && arch !== 'universal') {
+      const ents = run('codesign', ['-d', '--entitlements', '-', '--xml', logins.bundle], { quiet: true });
+      if (!/keychain-access-groups/.test(ents)) throw new Error('The logins helper was signed without its keychain group.');
+      const hz = path.join(out, loginsZipName(loginsStamp(fs.readFileSync(path.join(ROOT, 'native', 'loginskey.swift'))), arch));
+      fs.rmSync(hz, { force: true });
+      run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', logins.bundle, hz]);
+      console.log(`The signed logins helper: ${path.relative(process.cwd(), hz)}`);
+    }
     console.log(`Signed, notarized and stapled: ${[dmg, zip].filter(Boolean).map((f) => path.relative(process.cwd(), f)).join(', ')}${feedBase ? `, ${names.feed}` : ''}`);
   } finally {
     kc.done();

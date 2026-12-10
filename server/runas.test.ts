@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { ChildProcess } from 'node:child_process';
+import { type ChildProcess, spawnSync } from 'node:child_process';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
-import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, unitForTask, withRefusal, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal } from './runas.ts';
+import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, unitForTask, withRefusal, wrapperHasAgentKeys, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal } from './runas.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-runas-'));
 const log = path.join(dir, 'log');
@@ -261,4 +261,37 @@ test('relay: --relay for the modes claude, codex and agy, right before argv; att
   assert.equal(wrapperHasEngineRelay(w, r), false, 'a wrapper with --relay only for claude');
   // The real wrapper of this checkout has it for Codex and agy.
   assert.equal(wrapperHasEngineRelay(path.join(import.meta.dirname, '..', 'deploy', 'taskdesk-as'), r), true);
+});
+
+test('agent keys: an agent mode (agy, acp-*) may get its own API key as a secret, no other mode, never a reserved name', () => {
+  const key = (mode: Parameters<typeof runAsCommand>[1], k: string) => () => runAsCommand(person, mode, [], { cwd: '/', secrets: { [k]: 'v' }, unit: 'td-x' });
+  assert.doesNotThrow(key('acp-kiro', 'KIRO_API_KEY'));
+  assert.doesNotThrow(key('agy', 'GEMINI_API_KEY'));
+  assert.equal(key('acp-kiro', 'KIRO_API_KEY')().stdinPrefix, 'KIRO_API_KEY=v\n');
+  for (const k of ['KIRO_API_KEY', 'GEMINI_API_KEY']) assert.throws(key('claude', k), /not allowed/);
+  for (const k of ['OPENROUTER_API_KEY', 'AWS_SESSION_TOKEN', 'TASKDESK_SECRET_X_KEY', 'LD_PRELOAD', 'PATH', 'NODE_AUTH_TOKEN']) assert.throws(key('acp-kiro', k), /not allowed/, k);
+  assert.ok(!key('acp-kiro', 'KIRO_API_KEY')().args.join(' ').includes('=v'));
+});
+
+test('the wrapper\'s secret shim: the same rule as runas.ts, in bash (deploy/taskdesk-as SECRET_SHIM)', () => {
+  const src = fs.readFileSync(new URL('../deploy/taskdesk-as', import.meta.url), 'utf8');
+  const shim = /^SECRET_SHIM='([\s\S]*?)'$/m.exec(src)?.[1];
+  assert.ok(shim, 'SECRET_SHIM not found');
+  const shimRun = (agent: 0 | 1, line: string) =>
+    spawnSync('/bin/bash', ['-c', shim, 'shim', '1', String(agent), '/bin/sh', '-c', 'echo "$KIRO_API_KEY$GH_TOKEN$OPENROUTER_API_KEY"'], { input: `${line}\n`, encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
+  assert.equal(shimRun(1, 'KIRO_API_KEY=k1').stdout, 'k1\n');
+  assert.equal(shimRun(0, 'GH_TOKEN=g').stdout, 'g\n');
+  assert.equal(shimRun(0, 'KIRO_API_KEY=k1').status, 2);
+  assert.equal(shimRun(1, 'OPENROUTER_API_KEY=o').status, 2);
+  assert.equal(shimRun(1, 'LD_PRELOAD=/x').status, 2);
+  assert.equal(shimRun(1, 'KIRO_API_KEY=').status, 2);
+});
+
+test('wrapperHasAgentKeys: the deployed wrapper has the agent-key shim; an older one does not', () => {
+  assert.equal(wrapperHasAgentKeys(new URL('../deploy/taskdesk-as', import.meta.url).pathname), true);
+  const old = path.join(os.tmpdir(), `td-old-wrapper-${process.pid}`);
+  fs.writeFileSync(old, "SECRET_SHIM='n=$1; shift; i=0'\n");
+  assert.equal(wrapperHasAgentKeys(old), false);
+  assert.equal(wrapperHasAgentKeys('/nonexistent/taskdesk-as'), false);
+  fs.rmSync(old);
 });

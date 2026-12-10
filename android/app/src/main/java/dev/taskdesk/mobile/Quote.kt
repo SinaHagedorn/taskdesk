@@ -4,11 +4,11 @@ import dev.taskdesk.mobile.api.ChatEvent
 
 /** A quoted earlier message: whose ("the agent's message", "my message", "Alice's message") and its first lines. */
 data class Quote(val who: String, val excerpt: String) {
-    /** The name above the quote block: "Agent", "You" or the person's name (web QuoteBlock). */
+    /** The name above the quote block: "Agent", "You" or the person's name (web QuoteBlock), in the app's language. */
     val label: String
         get() = when (who) {
-            "the agent's message" -> "Agent"
-            "my message" -> "You"
+            "the agent's message" -> tr("Agent")
+            "my message" -> tr("You")
             else -> who.removeSuffix("'s message")
         }
 }

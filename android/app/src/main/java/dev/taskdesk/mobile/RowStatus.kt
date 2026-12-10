@@ -11,24 +11,26 @@ object RowStatus {
     enum class Kind { WORK, NEED, BAD, LIMIT, DONE, LATER, FLOW, IDLE }
     enum class Word(val key: String) {
         ROOM("room"), NOW("now"), PASSKEY("passkey"), BACK("back"), LATER("later"), NEXT_RUN("nextRun"), WORKFLOW("workflow"),
-        LOGIN_EXPIRED("loginExpired"), LIMIT("limit"), ERROR("error"), DONE("done"), YOUR_TURN("yourTurn"), NONE(""),
+        LOGIN_EXPIRED("loginExpired"), NO_MODEL("noModel"), LIMIT("limit"), ERROR("error"), DONE("done"), YOUR_TURN("yourTurn"), NONE(""),
     }
 
     /** What the rule reads of a task, plus its list and `needsYou`. */
     data class Input(
         val busy: Boolean, val status: String, val pending: String?, val approval: Boolean = false, val placeWait: Boolean = false,
-        val limitLogin: Boolean = false, val remindAt: Boolean = false, val view: View, val needsYou: Boolean, val hasRun: Boolean = false,
+        val limitLogin: Boolean = false, val limitNoModel: Boolean = false, val remindAt: Boolean = false, val view: View, val needsYou: Boolean, val hasRun: Boolean = false,
     )
 
     fun kind(t: Input): Kind = when {
-        t.busy -> Kind.WORK
+        // At work also between the agent's own turns (a new task before its first turn, the orchestrator deciding)
+        // and while its turn waits for room: never a "Done" check before the task really stopped.
+        t.busy || t.placeWait || (t.status == "working" && !t.needsYou) -> Kind.WORK
         t.view == View.REMINDERS -> Kind.LATER
         t.view == View.WORKFLOWS && !t.needsYou -> Kind.FLOW
         t.status == "input" && t.pending == "error" -> Kind.BAD
         t.status == "input" && t.pending == "limit" -> Kind.LIMIT
         t.status == "input" && t.pending == "done" -> Kind.DONE
         t.needsYou -> Kind.NEED
-        t.view == View.INPUT && t.pending == "reply" && !t.placeWait -> Kind.NEED
+        t.view == View.INPUT && t.pending == "reply" -> Kind.NEED
         else -> Kind.IDLE
     }
 
@@ -40,7 +42,7 @@ object RowStatus {
         return when (k) {
             Kind.LATER -> if (t.remindAt) Word.BACK else Word.LATER
             Kind.FLOW -> if (t.hasRun) Word.NEXT_RUN else Word.WORKFLOW
-            Kind.LIMIT -> if (t.limitLogin) Word.LOGIN_EXPIRED else Word.LIMIT
+            Kind.LIMIT -> if (t.limitNoModel) Word.NO_MODEL else if (t.limitLogin) Word.LOGIN_EXPIRED else Word.LIMIT
             Kind.BAD -> Word.ERROR
             Kind.DONE -> Word.DONE
             Kind.NEED -> Word.YOUR_TURN
@@ -71,27 +73,28 @@ object RowStatus {
 
     fun input(t: TaskItem, v: View) = Input(
         busy = t.busy, status = t.status, pending = t.pending, approval = t.approval != null, placeWait = t.placeWait != null,
-        limitLogin = t.limitLogin == true, remindAt = t.remindAt != null, view = v, needsYou = ViewRule.needsYou(t),
+        limitLogin = t.limitLogin == true, limitNoModel = t.limitNoModel == true, remindAt = t.remindAt != null, view = v, needsYou = ViewRule.needsYou(t),
         hasRun = nextRun(t) != null,
     )
 
     /** A Bot's row always carries the Bot's name. */
-    fun title(t: TaskItem): String = t.bot?.name?.trim()?.takeIf { it.isNotEmpty() } ?: t.title.ifBlank { "New task" }
+    fun title(t: TaskItem): String = t.bot?.name?.trim()?.takeIf { it.isNotEmpty() } ?: t.title.ifBlank { tr("New task") }
 
-    /** The status line's text. */
+    /** The status line's text, in the app's language (the agent's own Now line stays as it wrote it). */
     fun text(t: TaskItem, v: View): String = when (word(input(t, v))) {
-        Word.ROOM -> "Waiting for room"
-        Word.NOW -> t.now?.text?.takeIf { it.isNotBlank() } ?: "Working"
+        Word.ROOM -> tr("Waiting for room")
+        Word.NOW -> t.now?.text?.takeIf { it.isNotBlank() } ?: tr("Working")
         Word.PASSKEY -> "Passkey"
-        Word.BACK -> t.remindAt?.let { "Back " + RemindTimes.text(it.toLong()) } ?: "Later"
-        Word.LATER -> "Later"
-        Word.NEXT_RUN -> nextRun(t)?.let { "Next run " + RemindTimes.text(it.toLong()) } ?: "Workflow"
+        Word.BACK -> t.remindAt?.let { tr("Back {when}", "when" to RemindTimes.text(it.toLong())) } ?: tr("Later")
+        Word.LATER -> tr("Later")
+        Word.NEXT_RUN -> nextRun(t)?.let { tr("Next run {when}", "when" to RemindTimes.text(it.toLong())) } ?: "Workflow"
         Word.WORKFLOW -> "Workflow"
-        Word.LOGIN_EXPIRED -> "Login expired"
+        Word.LOGIN_EXPIRED -> tr("Login expired")
+        Word.NO_MODEL -> tr("No model")
         Word.LIMIT -> "Limit"
-        Word.ERROR -> "Error"
-        Word.DONE -> "Done"
-        Word.YOUR_TURN -> "Your turn"
+        Word.ERROR -> tr("Error")
+        Word.DONE -> tr("Done")
+        Word.YOUR_TURN -> tr("Your turn")
         Word.NONE -> ""
     }
 }

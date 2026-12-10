@@ -180,3 +180,63 @@ test('tracker: seq must grow, host and address are pinned, a 404 after a report 
   assert.equal(t4.ended, 'noreport');
   assert.equal(t4.view({ now }).phase, 'noreport');
 });
+
+test('where to create the server: US-first order, DigitalOcean first, every provider with its steps', () => {
+  // The first four show at once; the rest behind "More providers".
+  assert.deepEqual(c.CREATE.filter((p) => !p.more).map((p) => p.id), ['digitalocean', 'vultr', 'linode', 'lightsail']);
+  assert.deepEqual(c.CREATE.filter((p) => p.more).map((p) => p.id), ['ec2', 'gcp', 'hetzner', 'scaleway', 'ovh', 'ionos', 'upcloud', 'hostinger', 'contabo', 'other']);
+  assert.match(c.CREATE[0].url, /image=ubuntu-24-04-x64&size=s-4vcpu-8gb/);
+  for (const p of c.CREATE) {
+    const steps = c.createSteps(p.id);
+    assert.ok(p.name && p.where, p.id);
+    assert.ok(!/\bEU\b|cheap/i.test(p.where), `${p.id}: where in world terms`);
+    assert.ok(steps.length >= 3 && steps.length <= 4, `${p.id}: 3 or 4 steps`);
+    assert.ok(['cloud', 'bash', 'line'].includes(p.kind), p.id);
+    assert.ok(p.id === 'other' ? p.url === '' : /^https:\/\//.test(p.url), `${p.id}: an https create page`);
+    assert.ok(steps.some((s) => /Ubuntu 24\.04/.test(s)), `${p.id}: names the image`);
+    assert.ok(steps.some((s) => /clipboard/.test(s)), `${p.id}: says where the user data is`);
+    if (p.kind !== 'line' && p.id !== 'other') assert.ok(steps.some((s) => s.includes(p.field)), `${p.id}: names its user-data field`);
+    if (p.plan) assert.ok(steps.some((s) => s.includes(p.plan)), `${p.id}: names its plan`);
+    if (p.fw) assert.ok(c.PROVIDERS[p.fw], `${p.id}: its firewall fix exists`);
+  }
+  // The website's plans, where it names them.
+  assert.deepEqual(Object.fromEntries(c.CREATE.filter((p) => p.plan).map((p) => [p.id, p.plan.split(' ')[0]])), { digitalocean: 's-4vcpu-8gb', linode: 'Linode', ec2: 't3.large', gcp: 'e2-standard-4', hetzner: 'CX33' });
+  assert.equal(c.createOf('nope').id, 'other');
+});
+
+test('what to paste: cloud-config, the script for script-only fields, one line for a browser terminal', async () => {
+  const token = await c.makeToken();
+  assert.match(c.pasteFor(token, 'digitalocean'), /^#cloud-config/);
+  assert.match(c.pasteFor(token, 'upcloud'), /^#!\/bin\/bash/);
+  assert.match(c.pasteFor(token, 'lightsail'), /^#!\/bin\/bash/);
+  const line = c.pasteFor(token, 'hostinger');
+  assert.equal(line.split('\n').length, 1);
+  assert.ok(line.includes(token) && line.startsWith('curl -fsSL https://taskdesk.dev/install.sh |'));
+  assert.match(c.createSteps('contabo').join(' '), /browser terminal/);
+});
+
+test('the prompt for an agent: self-contained, the user data whole, no token asked in the chat', async () => {
+  const token = await c.makeToken();
+  for (const p of c.CREATE) {
+    const data = c.pasteFor(token, p.id);
+    const text = c.agentPrompt(p.id, data);
+    assert.ok(text.includes(data.trimEnd()), `${p.id}: the user data is in it`);
+    assert.match(text, /Ubuntu 24\.04/);
+    assert.match(text, /joins the server by itself/);
+    assert.match(text, /Never ask me to paste an API token/);
+    if (p.id !== 'other') assert.ok(text.includes(p.name), p.id);
+  }
+  assert.match(c.agentPrompt('lightsail', 'x'), /3478/);
+});
+
+test('tracker: an IP known before the first report (Create my server) is pinned from the start', () => {
+  const s = (seq, ip) => ({ v: 1, id: 'x', seq, steps: [], server: { meshHost: 'h.example.com', ip } });
+  const good = c.createTracker({ ip: '192.0.2.10' });
+  assert.deepEqual(good.pin, { meshHost: '', ip: '192.0.2.10' });
+  assert.equal(good.report(s(1, '192.0.2.10')), true);
+  const bad = c.createTracker({ ip: '192.0.2.10' });
+  assert.equal(bad.report(s(1, '198.51.100.7')), false, 'even the first report must name it');
+  assert.equal(bad.ended, 'tampered');
+  // Not an IPv4 address: nothing pinned ahead.
+  assert.deepEqual(c.createTracker({ ip: 'example.com' }).pin, { meshHost: '', ip: '' });
+});

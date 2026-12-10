@@ -9,15 +9,18 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A PR: a new push replaces its run. master (and every other event): a group per run, so no run there ever waits
+  # behind or is replaced by another one; every run finishes (scripts/merge-queue/README.md).
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Runners: GitHub's own (free for a public repository, also for forks). The job names are the required checks: keep
 # them as they are.
 jobs:
-  # Which parts a PR touches: the desktop app jobs (7 to 11 min each) run on a PR only when it changes what they build
-  # or test. A push to master runs every job, so a change the list misses still shows there. A skipped job counts as
-  # passed for the merge (branch protection and kit/hooks/merge-needs-green.mjs). Keep DESKTOP in step with what
+  # Which parts a PR touches. The desktop app jobs (7 to 18 min each) run only on master, after the merge: a PR waits
+  # only for the core checks (the required ones: typecheck/test/build, server mode, secret and private data scans).
+  # A push to master runs every job. A skipped job counts as passed for the merge (branch protection and
+  # kit/hooks/merge-needs-green.mjs). Keep DESKTOP in step with what
   # `scripts/build-desktop.mjs --fingerprint` reads and the scripts the desktop jobs run.
   changes:
     name: Changed parts
@@ -28,14 +31,17 @@ jobs:
       pull-requests: read
     outputs:
       desktop: ${{ steps.files.outputs.desktop }}
+      native: ${{ steps.files.outputs.native }}
     steps:
       - id: files
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          DESKTOP: '^(electron/|assets/|mesh/|deploy/linux/|scripts/(build-desktop|desktop-|windows-|linux-|mesh-|install-headscale)|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.nvmrc$|\.github/workflows/ci\.yml$)'
+          DESKTOP: '^(electron/|assets/|mesh/|deploy/linux/|scripts/(build-desktop|desktop-|windows-|linux-|mac-|mesh-|install-headscale)|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.nvmrc$|\.github/workflows/ci\.yml$)'
+          # The Mac's Swift helpers and what their self tests read.
+          NATIVE: '^(native/|electron/allowpanel\.cases\.json$|\.github/workflows/ci\.yml$)'
         run: |
-          if [ -z "$PR" ]; then echo "desktop=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ -z "$PR" ]; then echo "desktop=true" >> "$GITHUB_OUTPUT"; echo "native=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           files="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename, (.[].previous_filename // empty)')"
           echo "$files"
           # GitHub lists at most 3000 files of a PR: a bigger one runs everything.
@@ -43,6 +49,11 @@ jobs:
             echo "desktop=true" >> "$GITHUB_OUTPUT"
           else
             echo "desktop=false" >> "$GITHUB_OUTPUT"; echo "No desktop app file changed: the desktop app jobs skip."
+          fi
+          if [ "$(printf '%s\n' "$files" | wc -l)" -ge 3000 ] || printf '%s\n' "$files" | grep -qE "$NATIVE"; then
+            echo "native=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "native=false" >> "$GITHUB_OUTPUT"
           fi
 
   check:
@@ -94,10 +105,47 @@ jobs:
       - name: Start the service in server mode and check its guards
         run: ./scripts/smoke-server.sh
 
+  native:
+    # "Swift helpers (macOS)": every native/*.swift compiles (the helpers the Mac app and install.sh build: fn key,
+    # Mac guard, website logins key, the permissions' drag helper), and the drag helper runs the cases it shares with
+    # electron/allowpanel.cjs (--selftest). No signing, no app: about a minute. GitHub's own macOS runner (free for a
+    # public repository).
+    name: Swift helpers (macOS)
+    needs: changes
+    # Only on master, after the merge, like the desktop jobs: macOS runners are few and PRs wait only for the core.
+    if: github.event_name == 'push' && needs.changes.outputs.native == 'true'
+    # macOS/long jobs on master: at most one running and one waiting (the newest commit) per job. A started run always
+    # finishes; a waiting run of an older commit drops out, since the newer run checks its code too. macOS runners are
+    # 5 at a time for the whole organization.
+    concurrency:
+      group: ci-swift-${{ github.ref }}
+      cancel-in-progress: false
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Compile every helper
+        run: |
+          swiftc --version
+          mkdir -p "$RUNNER_TEMP/native"
+          for f in native/*.swift; do
+            echo "::group::$f"
+            swiftc -O "$f" -o "$RUNNER_TEMP/native/$(basename "$f" .swift)"
+            echo "::endgroup::"
+          done
+      - name: Drag helper self test (shared cases)
+        run: "\"$RUNNER_TEMP/native/allowpanel\" --selftest electron/allowpanel.cases.json"
+
   windows:
     name: Desktop app (Windows)
     needs: changes
-    if: needs.changes.outputs.desktop == 'true'
+    if: github.event_name == 'push' && needs.changes.outputs.desktop == 'true'
+    # macOS/long jobs on master: at most one running and one waiting (the newest commit) per job. A started run always
+    # finishes; a waiting run of an older commit drops out, since the newer run checks its code too. macOS runners are
+    # 5 at a time for the whole organization.
+    concurrency:
+      group: ci-desktop-windows-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-windows-2025' || 'windows-2025' }}
     timeout-minutes: 30
     steps:
@@ -116,7 +164,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
       - name: Desktop app tests
-        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs electron/cuadriver.test.cjs scripts/windows-sign.test.mjs
+        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/appversion.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs electron/cuadriver.test.cjs scripts/windows-sign.test.mjs
       - name: Cua Driver installs for real (checksums, signatures)
         run: node scripts/windows-cua-check.mjs
       - name: Build, start once, zip, installer
@@ -174,6 +222,36 @@ jobs:
             dist-desktop/a/installer/TaskdeskSetup.exe
           retention-days: 14
 
+  mac-cua:
+    name: Desktop app (Mac) Cua Driver
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.desktop == 'true'
+    # macOS/long jobs on master: at most one running and one waiting (the newest commit) per job. A started run always
+    # finishes; a waiting run of an older commit drops out, since the newer run checks its code too. macOS runners are
+    # 5 at a time for the whole organization.
+    concurrency:
+      group: ci-desktop-mac-${{ github.ref }}
+      cancel-in-progress: false
+    # GitHub's own macOS runner (free for a public repository): its account is an admin, as on a person's Mac, so the
+    # install into /Applications runs for real.
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Cua Driver tests
+        run: node --test electron/cuadriver.test.cjs electron/localservice.test.cjs
+      # The real release: checksums, tarball listing, codesign requirement, ditto, lsregister, the link; updates and
+      # refusals; then the service's launchd job (scripts/mac-cua-check.mjs).
+      - name: Cua Driver installs for real, launchd job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/mac-cua-check.mjs
+
   linux:
     # "Desktop app (Linux)" and "Desktop app (Linux, arm64)": builds the AppImage, .deb and .rpm, starts them,
     # installs them and lets the AppImage update itself (scripts/linux-install-check.sh), runs "Run on your computer"
@@ -181,7 +259,13 @@ jobs:
     # through signed apt and dnf repositories made with a throwaway key (scripts/linux-repo-check.sh).
     name: Desktop app (Linux${{ matrix.arch == 'arm64' && ', arm64' || '' }})
     needs: changes
-    if: needs.changes.outputs.desktop == 'true'
+    if: github.event_name == 'push' && needs.changes.outputs.desktop == 'true'
+    # macOS/long jobs on master: at most one running and one waiting (the newest commit) per job. A started run always
+    # finishes; a waiting run of an older commit drops out, since the newer run checks its code too. macOS runners are
+    # 5 at a time for the whole organization.
+    concurrency:
+      group: ci-desktop-linux-${{ matrix.arch }}-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('depot-{0}', matrix.runner) || matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -213,7 +297,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node node_modules/electron/install.js
       - name: Desktop app tests
-        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/linux.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs electron/cuadriver.test.cjs
+        run: node --test electron/window.test.cjs electron/platform.test.cjs electron/connect.test.cjs electron/approval.test.cjs electron/updater.test.cjs electron/appversion.test.cjs electron/linux.test.cjs electron/computeragent.test.cjs electron/mesh.test.cjs electron/cuadriver.test.cjs
       - name: Build, start once, AppImage, .deb, .rpm
         run: xvfb-run -a node scripts/build-desktop.mjs --out dist-desktop/a --version 0.0.1 --smoke --zip --linux --require-net
       - name: A second version for the update check

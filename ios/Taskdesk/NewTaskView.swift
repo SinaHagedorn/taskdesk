@@ -5,6 +5,9 @@ struct NewTaskView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var prompt = ""
+    /// The id of a new task that did not start, with its text: the same text sent again keeps the id (and so the
+    /// Idempotency-Key), so a try whose answer was lost never becomes a second task (#984).
+    @State private var kept: (id: String, text: String)?
     @State private var folders: [Folder] = []
     /// "auto": Taskdesk picks the folder from the task, or makes a new one. The default for every new task.
     @State private var cwd = "auto"
@@ -24,8 +27,8 @@ struct NewTaskView: View {
         NavigationStack {
             Form {
                 if store.offline { Section { OfflineNote() }.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
-                Section("Task") {
-                    TextField("What should the agent do?", text: $prompt, axis: .vertical)
+                Section(tr("Task")) {
+                    TextField(tr("What should the agent do?"), text: $prompt, axis: .vertical)
                         .lineLimit(4 ... 12).focused($focused)
                         .pastesFiles(into: files, api: store.api, focused: focused)
                     // As in the reply box: tap the mic to speak the task, then ↑ starts it with the voice message at
@@ -56,22 +59,22 @@ struct NewTaskView: View {
                 if !voiceOutbox.unsentNewTasks.isEmpty {
                     Section {
                         ForEach(voiceOutbox.unsentNewTasks) { it in unsentRow(it) }
-                    } header: { Text("Not started") } footer: {
-                        Text("These voice tasks could not start. The recordings are kept on this \(Device.name) until you send or delete them.")
+                    } header: { Text(tr("Not started")) } footer: {
+                        Text(tr("These voice tasks could not start. The recordings are kept on this {device} until you send or delete them.", ["device": Device.name]))
                     }
                 }
                 if store.me?.incognito == true {
                     Section {
-                        Toggle(isOn: $incognito) { Label("Incognito", systemImage: "eyeglasses") }
+                        Toggle(isOn: $incognito) { Label(tr("Incognito"), systemImage: "eyeglasses") }
                             .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
                     } footer: {
-                        Text(incognito ? "The agent runs in an empty box. It knows nothing of you, your files, memory or connectors, and nothing of the server." : "An agent that knows nothing of you.")
+                        Text(incognito ? tr("The agent runs in an empty box. It knows nothing of you, your files, memory or connectors, and nothing of the server.") : tr("An agent that knows nothing of you."))
                     }
                 }
                 if !incognito {
                 Section {
-                    Picker("Folder", selection: $cwd) {
-                        Text("Automatic").tag("auto")
+                    Picker(tr("Folder"), selection: $cwd) {
+                        Text(tr("Automatic")).tag("auto")
                         ForEach(folders, id: \.path) { f in
                             Text((f.path as NSString).lastPathComponent + (f.recent ? "" : " ·")).tag(f.path)
                         }
@@ -79,12 +82,12 @@ struct NewTaskView: View {
                     .pickerStyle(.navigationLink)
                     if !cwd.isEmpty && cwd != "auto" { Text(cwd).font(.caption).foregroundStyle(.secondary) }
                 } footer: {
-                    if cwd == "auto" { Text("Taskdesk picks the folder from the task, or makes a new one.") }
+                    if cwd == "auto" { Text(tr("Taskdesk picks the folder from the task, or makes a new one.")) }
                 }
                 }
                 if store.places.count > 1 && !incognito {
                     Section {
-                        Picker("Runs on", selection: $place) {
+                        Picker(tr("Runs on"), selection: $place) {
                             ForEach(store.places) { p in
                                 VStack(alignment: .leading) {
                                     Text(p.name)
@@ -93,26 +96,31 @@ struct NewTaskView: View {
                             }
                         }
                         .pickerStyle(.navigationLink)
-                    } header: { Text("Place") } footer: {
-                        Text("Every place has the same account, connectors and logins.")
+                    } header: { Text(tr("Place")) } footer: {
+                        Text(tr("Every place has the same account, connectors and logins."))
                     }
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }
-            .navigationTitle("New task")
+            .navigationTitle(tr("New task"))
             .scrollDismissesKeyboard(.interactively)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Start") { create() }
+                    Button(tr("Start##verb")) { create() }
                         .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || cwd.isEmpty || store.offline)
                 }
             }
             // A share that came while New task is open already.
             .onChange(of: store.shared) { _, _ in takeShared() }
             .task {
-                if let d = store.newTaskDraft, prompt.isEmpty { prompt = d; store.newTaskDraft = nil }
+                if let d = store.newTaskDraft, prompt.isEmpty {
+                    prompt = d
+                    if let id = store.newTaskDraftId { kept = (id, d) }
+                    store.newTaskDraft = nil
+                    store.newTaskDraftId = nil
+                }
                 takeShared()
                 #if DEBUG
                 // `-demoNewVoice holding|locked`: the voice states on this screen for screenshots (no microphone in the simulator).
@@ -167,12 +175,12 @@ struct NewTaskView: View {
             Image(systemName: "waveform").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.info)
                 .frame(width: 26, height: 26).background(Palette.info.opacity(0.14), in: Circle())
             VStack(alignment: .leading, spacing: 2) {
-                Text(it.typed.isEmpty ? "Voice message · \(VoiceBubble.clock(it.seconds))" : it.typed).lineLimit(1)
+                Text(it.typed.isEmpty ? tr("Voice message · {time}", ["time": VoiceBubble.clock(it.seconds)]) : it.typed).lineLimit(1)
                 Text(it.failed ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer()
-            Button("Delete") { withAnimation { voiceOutbox.discard(it.id) } }.buttonStyle(.borderless).foregroundStyle(Palette.inkMuted)
-            Button("Send") {
+            Button(tr("Delete")) { withAnimation { voiceOutbox.discard(it.id) } }.buttonStyle(.borderless).foregroundStyle(Palette.inkMuted)
+            Button(tr("Send")) {
                 guard let n = it.newTask else { return }
                 store.add(pendingTask(id: it.taskId, text: it.typed, voice: true, cwd: n.cwd, place: n.place ?? "", incognito: n.incognito))
                 voiceOutbox.retry(it.id, store: store)
@@ -198,7 +206,7 @@ struct NewTaskView: View {
     /// the task cannot start.
     private func create(voice file: URL? = nil) {
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        let id = String(format: "%08x", UInt32.random(in: .min ... .max))
+        let id = kept.flatMap { $0.text == text ? $0.id : nil } ?? String(format: "%08x", UInt32.random(in: .min ... .max))
         let t = pendingTask(id: id, text: text, voice: file != nil, cwd: cwd, place: place, incognito: incognito)
         let files = self.files
         let cwd = self.cwd, place = self.place, incognito = self.incognito
@@ -223,9 +231,15 @@ struct NewTaskView: View {
                 _ = try await api.newTask(prompt: full, cwd: incognito ? "" : cwd, place: place.isEmpty ? nil : place, id: id, incognito: incognito)
                 _ = await store.refresh()
             } catch {
+                // The answer may be what got lost: when the server knows the id, the task did start.
+                if await api.taskExists(id) == true {
+                    _ = await store.refresh()
+                    return
+                }
                 store.drop(id)
                 store.newTaskDraft = text
-                store.failure = "The task did not start: \(error.localizedDescription)"
+                store.newTaskDraftId = id
+                store.failure = tr("The task did not start: {message}", ["message": error.localizedDescription])
             }
         }
     }
@@ -247,6 +261,8 @@ struct SettingsView: View {
     @State private var mac: MacPage?
     /// The server's updates, for the Server row's short state (ServerInfo.summary).
     @State private var serverUpdate: ServerUpdate?
+    /// SERVER = DESKTOP = MOBILE: set when this app is not on the server's channel (server/track.ts).
+    @State private var track: TrackReport?
     @Environment(\.dismiss) private var dismiss
 
     /// In the Settings tab of the list (its own stack is the list's): a large title and no Done.
@@ -262,7 +278,7 @@ struct SettingsView: View {
                 Section {
                     Button { showBehavior = true } label: {
                         HStack {
-                            Label("Behavior", systemImage: "slider.horizontal.3")
+                            Label(tr("Behavior"), systemImage: "slider.horizontal.3")
                             Spacer()
                             Text(behaviorSummary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
@@ -271,22 +287,22 @@ struct SettingsView: View {
                     .foregroundStyle(Palette.ink)
                     Button { showNotifications = true } label: {
                         HStack {
-                            Label("Notifications", systemImage: "bell.badge")
+                            Label(tr("Notifications"), systemImage: "bell.badge")
                             Spacer()
                             Text(notificationSummary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                         }
                     }
                     .foregroundStyle(Palette.ink)
-                } header: { Text("App") } footer: {
-                    Text("How Taskdesk acts for you (cards, the list, voice, links), and which notifications reach this \(Device.name).")
+                } header: { Text(tr("App")) } footer: {
+                    Text(tr("How Taskdesk acts for you (cards, the list, voice, links), and which notifications reach this {device}.", ["device": Device.name]))
                 }
                 // Settings › Care, as on the web: updates, repairs, the nightly care run, bug reports and what failed lately.
                 if store.pairing != nil, store.pairing?.isDemo != true {
                     Section {
-                        NavigationLink { CareView() } label: { Label("Care", systemImage: "stethoscope") }
+                        NavigationLink { CareView() } label: { Label(tr("Care"), systemImage: "stethoscope") }
                     } footer: {
-                        Text("How Taskdesk keeps itself healthy: updates, repairs at once, the nightly care run, bug reports and what failed lately.")
+                        Text(tr("How Taskdesk keeps itself healthy: updates, repairs at once, the nightly care run, bug reports and what failed lately."))
                     }
                 } else if store.pairing != nil {
                     BugReportsSection()
@@ -294,33 +310,34 @@ struct SettingsView: View {
                 Section {
                     Button { showUsage = true } label: {
                         HStack {
-                            Label("Usage", systemImage: "gauge.with.dots.needle.50percent")
+                            Label(tr("Usage"), systemImage: "gauge.with.dots.needle.50percent")
                             Spacer()
                             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                         }
                     }
                     .foregroundStyle(Palette.ink)
-                } header: { Text("AI") } footer: {
-                    Text("Your AI accounts and providers: how much of each limit is used, and what the work cost.")
+                } header: { Text(tr("AI")) } footer: {
+                    Text(tr("Your AI accounts and providers: how much of each limit is used, and what the work cost."))
                 }
                 if store.multiplayer || store.showProtected {
                 Section {
                     if store.multiplayer {
                         NavigationLink { LoginsView() } label: {
                             HStack {
-                                Label("Connectors", systemImage: "point.3.connected.trianglepath.dotted")
+                                Label(tr("Connectors"), systemImage: "point.3.connected.trianglepath.dotted")
                                 Spacer()
-                                if store.brokenLogins > 0 { Text("\(store.brokenLogins) need you").font(.caption.weight(.semibold)).foregroundStyle(.red) }
+                                if store.brokenLogins > 0 { Text(tr("{n} need you", ["n": store.brokenLogins])).font(.caption.weight(.semibold)).foregroundStyle(.red) }
                             }
                         }
                     }
                     if store.showProtected {
-                        NavigationLink { VaultView() } label: { Label("Protected", systemImage: "lock.shield") }
+                        NavigationLink { VaultView() } label: { Label(tr("Protected"), systemImage: "lock.shield") }
                     }
-                } header: { Text("Access") } footer: {
+                } header: { Text(tr("Access")) } footer: {
+                    let protectedNote = tr("Protected: your private accounts. Nothing reaches them without your {biometry}.", ["biometry": Biometry.name])
                     Text(store.multiplayer
-                        ? "Connectors: everything your agents use on the server (mail, payments, code), by how it signs in. Fix a login or replace a key here." + (store.showProtected ? " Protected: your private accounts. Nothing reaches them without your \(Biometry.name)." : "")
-                        : store.showProtected ? "Protected: your private accounts. Nothing reaches them without your \(Biometry.name)." : "")
+                        ? tr("Connectors: everything your agents use on the server (mail, payments, code), by how it signs in. Fix a login or replace a key here.") + (store.showProtected ? " " + protectedNote : "")
+                        : store.showProtected ? protectedNote : "")
                 }
                 }
                 Section {
@@ -328,22 +345,22 @@ struct SettingsView: View {
                     if Host.isServer, let m = mac, m.paired != nil {
                         NavigationLink { MacView() } label: {
                             HStack {
-                                Label("Your computer", systemImage: "laptopcomputer")
+                                Label(tr("Your computer"), systemImage: "laptopcomputer")
                                 Spacer()
-                                Text(m.online == true ? "Connected" : "Offline").font(.caption).foregroundStyle(.secondary)
+                                Text(m.online == true ? tr("Connected") : tr("Offline")).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
-                    NavigationLink { DevicesView() } label: { Label("Places", systemImage: "desktopcomputer.and.iphone") }
-                } header: { Text("Devices") } footer: {
-                    Text("Your computer: Run on my computer without asking and the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network.")
+                    NavigationLink { DevicesView() } label: { Label(tr("Places"), systemImage: "desktopcomputer.and.iphone") }
+                } header: { Text(tr("Devices")) } footer: {
+                    Text(tr("Your computer: Run on my computer without asking and the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network."))
                 }
                 if store.pairing?.isDemo == true {
                     Section {
-                        Text("The demo: sample tasks, nothing runs.")
-                        Button("Leave the demo", role: .destructive) { store.unpair(); dismiss() }
+                        Text(tr("The demo: sample tasks, nothing runs."))
+                        Button(tr("Leave the demo"), role: .destructive) { store.unpair(); dismiss() }
                     } header: { Text("Demo") } footer: {
-                        Text("To use your own Taskdesk, leave the demo and connect to it: press ⇧I in Taskdesk on your computer and scan the code.")
+                        Text(tr("To use your own Taskdesk, leave the demo and connect to it: press ⇧I in Taskdesk on your computer and scan the code."))
                     }
                 } else if store.pairing != nil {
                     // One row for the server (or the computer) this phone is connected to: ServerView has the connection,
@@ -353,47 +370,55 @@ struct SettingsView: View {
                             HStack {
                                 Label(Host.isServer ? "Server" : "Taskdesk", systemImage: "server.rack")
                                 Spacer()
-                                Text(ServerInfo.summary(offline: store.offline, update: serverUpdate, behind: serverUpdate?.version?.behind))
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                if track?.mismatch == true {
+                                    Text(tr("Not on the server's channel")).font(.caption).foregroundStyle(Color.orange).lineLimit(1)
+                                } else {
+                                    Text(ServerInfo.summary(offline: store.offline, update: serverUpdate, behind: serverUpdate?.version?.behind))
+                                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
                             }
                         }
                     } header: { Text("Server") } footer: {
-                        Text("The \(Host.isServer ? "server" : "Taskdesk") this \(Device.name) is connected to: how it is reached, its version and updates. Disconnect there, also to switch to another server.")
+                        Text(Host.isServer
+                            ? tr("The server this {device} is connected to: how it is reached, its version and updates. Disconnect there, also to switch to another server.", ["device": Device.name])
+                            : tr("The Taskdesk this {device} is connected to: how it is reached, its version and updates. Disconnect there, also to switch to another server.", ["device": Device.name]))
                     }
                 }
                 // The privacy policy, always reachable in the app (as Android's Settings, ui/Privacy.kt).
                 Section {
-                    Link(destination: Privacy.url) { Label("Privacy policy", systemImage: "hand.raised") }
+                    Link(destination: Privacy.url) { Label(tr("Privacy policy"), systemImage: "hand.raised") }
                 }
             }
-            .navigationTitle("Settings")
+            .navigationTitle(tr("Settings"))
             .task { await push.refreshPermission() }
             .task { if Host.isServer, let api = store.api { mac = try? await api.mac() } }
             .task { if Host.isServer, store.pairing?.isDemo != true, let api = store.api { serverUpdate = try? await api.serverUpdate() } }
+            .task { if store.pairing?.isDemo != true, let api = store.api { track = try? await api.track() } }
             .sheet(isPresented: $showUsage) { UsageView() }
             .navigationDestination(isPresented: $showBehavior) { BehaviorView() }
             .navigationDestination(isPresented: $showNotifications) { NotificationsView() }
             .navigationBarTitleDisplayMode(inTab ? .large : .inline)
-            .toolbar { if !inTab { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } } }
+            .toolbar { if !inTab { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { dismiss() } } } }
     }
 
     /// The Behavior row's hint: what differs from the defaults, else "Default".
     private var behaviorSummary: String {
         var on: [String] = []
-        if autoNext { on.append("Next task") }
-        if store.me?.workingChip == true { on.append("Working chip") }
-        if store.me?.voice == false { on.append("Voice off") }
-        if linksInApp { on.append("Links in app") }
-        return on.isEmpty ? "Default" : on.joined(separator: " · ")
+        if L10n.shared.lang == .de { on.append("Deutsch") } // i18n-ignore: a language's own name
+        if autoNext { on.append(tr("Next task")) }
+        if store.me?.workingChip == true { on.append(tr("Working chip")) }
+        if store.me?.voice == false { on.append(tr("Voice off")) }
+        if linksInApp { on.append(tr("Links in app")) }
+        return on.isEmpty ? tr("Default") : on.joined(separator: " · ")
     }
 
     /// The Notifications row's hint: off, a problem, or how many kinds are off.
     private var notificationSummary: String {
-        if push.permission == .denied { return "Off in iOS Settings" }
-        if !push.enabled { return "Off" }
-        if push.buildHasNoPush { return "Not in this build" }
+        if push.permission == .denied { return tr("Off in iOS Settings") }
+        if !push.enabled { return tr("Off") }
+        if push.buildHasNoPush { return tr("Not in this build") }
         let off = Push.kinds.filter { push.off.contains($0.id) }.count
-        return off == 0 ? "All" : "\(Push.kinds.count - off) of \(Push.kinds.count)"
+        return off == 0 ? tr("All") : tr("{n} of {total}", ["n": Push.kinds.count - off, "total": Push.kinds.count])
     }
 }
 
@@ -405,7 +430,7 @@ struct NotificationsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Notifications", isOn: Binding(get: { push.enabled && push.permission != .denied }, set: { on in
+                Toggle(tr("Notifications"), isOn: Binding(get: { push.enabled && push.permission != .denied }, set: { on in
                     if on && push.permission == .denied {
                         if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
                     } else {
@@ -414,18 +439,18 @@ struct NotificationsView: View {
                     }
                 }))
                 .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
-                if let problem = pushProblem { LabeledContent("Status", value: problem) }
+                if let problem = pushProblem { LabeledContent(tr("Status"), value: problem) }
                 if push.permission == .denied {
-                    Button("Open iOS Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
+                    Button(tr("Open iOS Settings")) { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
                 } else if push.enabled && !push.buildHasNoPush {
-                    Button("Send a test notification") { Task { testResult = await push.test() } }
+                    Button(tr("Send a test notification")) { Task { testResult = await push.test() } }
                 }
             } footer: {
                 Text(testResult ?? (push.buildHasNoPush
-                    ? "This build of the app has no push notifications (it was built without a paid Apple developer team). Everything else works: open the app to see what needs you. For push, build it with a paid team and give Taskdesk an Apple push key (docs/iphone.md)."
+                    ? tr("This build of the app has no push notifications (it was built without a paid Apple developer team). Everything else works: open the app to see what needs you. For push, build it with a paid team and give Taskdesk an Apple push key (docs/iphone.md).")
                     : push.serverReady == false && push.enabled
-                    ? "Taskdesk cannot reach this phone: it has no Apple push key for this app and its push relay is off or not reachable. Its admin adds a key with scripts/push-key.sh or leaves TASKDESK_PUSH_RELAY on (docs/iphone.md). Open the app to see what needs you."
-                    : push.enabled ? "A tap opens the task or the request." : "Off: Taskdesk sends this \(Device.name) no notifications. Requests for your computer and protected accounts still wait in the app."))
+                    ? tr("Taskdesk cannot reach this phone: it has no Apple push key for this app and its push relay is off or not reachable. Its admin adds a key with scripts/push-key.sh or leaves TASKDESK_PUSH_RELAY on (docs/iphone.md). Open the app to see what needs you.")
+                    : push.enabled ? tr("A tap opens the task or the request.") : tr("Off: Taskdesk sends this {device} no notifications. Requests for your computer and protected accounts still wait in the app.", ["device": Device.name])))
             }
             if push.enabled && push.permission != .denied && !push.buildHasNoPush {
                 Section {
@@ -438,12 +463,12 @@ struct NotificationsView: View {
                         }
                         .tint(Palette.live)
                     }
-                } header: { Text("What reaches this \(Device.name)") } footer: {
-                    Text("Each kind on its own, for this \(Device.name) only. What you turn off still waits in the app.")
+                } header: { Text(tr("What reaches this {device}", ["device": Device.name])) } footer: {
+                    Text(tr("Each kind on its own, for this {device} only. What you turn off still waits in the app.", ["device": Device.name]))
                 }
             }
         }
-        .navigationTitle("Notifications")
+        .navigationTitle(tr("Notifications"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await push.refreshPermission() }
     }
@@ -451,13 +476,13 @@ struct NotificationsView: View {
     /// Only what needs saying next to the switch (nil: all fine).
     private var pushProblem: String? {
         switch push.permission {
-        case .denied: return "Off in iOS Settings"
-        case .notDetermined: return push.enabled ? "Not asked yet" : nil
+        case .denied: return tr("Off in iOS Settings")
+        case .notDetermined: return push.enabled ? tr("Not asked yet") : nil
         default:
             if !push.enabled { return nil }
-            if push.buildHasNoPush { return "Not in this build" }
-            if let p = push.problem { return "No push: \(p)" }
-            if push.serverReady == false { return "Taskdesk has no push key" }
+            if push.buildHasNoPush { return tr("Not in this build") }
+            if let p = push.problem { return tr("No push: {problem}", ["problem": p]) }
+            if push.serverReady == false { return tr("Taskdesk has no push key") }
             return nil
         }
     }
@@ -473,55 +498,83 @@ struct BehaviorView: View {
     @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
     @State private var chipError: String?
     @State private var voiceError: String?
+    @State private var languageError: String?
+    @ObservedObject private var l10n = L10n.shared
 
     var body: some View {
         Form {
             Section {
-                Toggle("Open the next task after a decision", isOn: $autoNext)
-                    .tint(Palette.live)
-            } header: { Text("After a decision") } footer: {
-                Text("Off (default): after an answer, Archive or a reminder the chat stays open, and the note has a Next button. On: the next task that needs you opens by itself. This device only.")
+                Picker(tr("Language"), selection: Binding(get: { l10n.lang }, set: { l in Task { await setLanguage(l) } })) {
+                    Text("English").tag(Lang.en) // i18n-ignore: a language's own name, the same in every language
+                    Text("Deutsch").tag(Lang.de) // i18n-ignore
+                }
+            } footer: {
+                if let languageError { Text(languageError) }
             }
             Section {
-                Toggle("Chat full width by default", isOn: $chatFullscreen)
+                Toggle(tr("Open the next task after a decision"), isOn: $autoNext)
                     .tint(Palette.live)
-            } header: { Text("Wide screen") } footer: {
-                Text("On a wide screen (the Duo opened or turned, an iPad) a task opens with the chat over the full width and the list hidden. The button at the top left of the chat shows the list again. Off (default): list and chat side by side. This device only.")
+            } header: { Text(tr("After a decision")) } footer: {
+                Text(tr("Off (default): after an answer, Archive or a reminder the chat stays open, and the note has a Next button. On: the next task that needs you opens by itself. This device only."))
+            }
+            Section {
+                Toggle(tr("Chat full width by default"), isOn: $chatFullscreen)
+                    .tint(Palette.live)
+            } header: { Text(tr("Wide screen")) } footer: {
+                Text(tr("On a wide screen (the Duo opened or turned, an iPad) a task opens with the chat over the full width and the list hidden. The button at the top left of the chat shows the list again. Off (default): list and chat side by side. This device only."))
             }
             if store.me != nil {
                 Section {
-                    Toggle("Working as its own chip", isOn: Binding(get: { store.me?.workingChip == true }, set: { on in Task { await setWorkingChip(on: on) } }))
+                    Toggle(tr("Working as its own chip"), isOn: Binding(get: { store.me?.workingChip == true }, set: { on in Task { await setWorkingChip(on: on) } }))
                         .tint(Palette.live)
-                } header: { Text("List") } footer: {
-                    Text(chipError ?? "On: the list has the chips Needs you and Working. Off (default): one chip, Active, with Working below Needs you. Your own setting, on all your devices.")
+                } header: { Text(tr("List")) } footer: {
+                    Text(chipError ?? tr("On: the list has the chips Needs you and Working. Off (default): one chip, Active, with Working below Needs you. Your own setting, on all your devices."))
                 }
                 Section {
-                    Toggle("Voice input", isOn: Binding(get: { store.me?.voice != false }, set: { on in Task { await setVoice(on: on) } }))
+                    Toggle(tr("Voice input"), isOn: Binding(get: { store.me?.voice != false }, set: { on in Task { await setVoice(on: on) } }))
                         .tint(Palette.live)
                     if store.me?.voice != false {
-                        Picker("Live text", selection: $liveText.language) { ForEach(LiveText.languages, id: \.id) { Text($0.name).tag($0.id) } }
+                        Picker(tr("Live text"), selection: $liveText.language) { ForEach(LiveText.languages, id: \.id) { Text($0.name).tag($0.id) } }
                     }
-                } header: { Text("Voice") } footer: {
-                    Text(voiceError ?? "The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. Wispr Flow or the keyboard's own mic. Your own setting, on all your devices. Live text: while you speak, this \(Device.name) shows a quick preview in this language; the final text from \(Host.name) replaces it.")
+                } header: { Text(tr("Voice")) } footer: {
+                    Text(voiceError ?? tr("The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. Wispr Flow or the keyboard's own mic. Your own setting, on all your devices. Live text: while you speak, this {device} shows a quick preview in this language; the final text from {host} replaces it.", ["device": Device.name, "host": Host.name]))
                 }
             }
             if store.me != nil { BugOffersSection() }
             Section {
-                Picker("Open links", selection: $linksInApp) {
-                    Text("In your browser").tag(false)
-                    Text("In the app").tag(true)
+                Picker(tr("Open links"), selection: $linksInApp) {
+                    Text(tr("In your browser")).tag(false)
+                    Text(tr("In the app")).tag(true)
                 }
-            } header: { Text("Links") } footer: {
-                Text("Links on cards and in messages. In your browser (default): they open in your default browser, e.g. Safari or Chrome. In the app: they open above the chat, with an X at the top to close them again. Hold a link on a card to open it the other way once. This device only.")
+            } header: { Text(tr("Links")) } footer: {
+                Text(tr("Links on cards and in messages. In your browser (default): they open in your default browser, e.g. Safari or Chrome. In the app: they open above the chat, with an X at the top to close them again. Hold a link on a card to open it the other way once. This device only."))
             }
             Section {
                 TextField("https://…", text: $quickLink).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            } header: { Text("Quick link") } footer: {
-                Text("A page one tap away in the list (the building icon), e.g. your intranet. It opens here in the app, not in the server browser. Empty: no button.")
+            } header: { Text(tr("Quick link")) } footer: {
+                Text(tr("A page one tap away in the list (the building icon), e.g. your intranet. It opens here in the app, not in the server browser. Empty: no button."))
             }
         }
-        .navigationTitle("Behavior")
+        .navigationTitle(tr("Behavior"))
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// The app's language, the person's own setting on the server (the same as the web's). Instant: the app switches
+    /// at once; a failed call switches it back and shows the error.
+    private func setLanguage(_ next: Lang) async {
+        let before = l10n.lang
+        guard next != before else { return }
+        languageError = nil
+        L10n.shared.set(next)
+        store.me?.language = next.rawValue
+        guard let api = store.api, store.me != nil else { return }
+        do {
+            try await api.setLanguage(next.rawValue)
+        } catch {
+            L10n.shared.set(before)
+            store.me?.language = before.rawValue
+            languageError = error.localizedDescription
+        }
     }
 
     /// Instant like setWorkingChip.

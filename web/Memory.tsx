@@ -1,12 +1,13 @@
 // Settings › Memory (⇧J, ⌘K "Memory"): the person's Taskdesk memory (server/memory.ts, docs/memory.md), one store every
 // model shares. The mode (Taskdesk memory, each model its own, off), the notes with search, each note inline to read,
 // edit or forget (to the trash, with Undo), the trash, and the import of Claude Code's own memory. No dialogs.
+import { keyAway } from "./surface.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type MemoryState, type MemoryType } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping } from "./typing.ts";
 import { uiLocale, useT } from "./i18n.ts";
-import { Empty, Segmented } from "./ui.tsx";
+import { Empty, Segmented, Badge } from "./ui.tsx";
 
 const MODES: [MemoryMode, string, string][] = [
   ["taskdesk", "Taskdesk memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"],
@@ -54,6 +55,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
   // "/" searches the notes while this page is open (the app's own "/" is the task search).
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.key !== "/" || isTyping(e)) return;
       e.preventDefault();
       e.stopPropagation();
@@ -98,7 +100,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
       .then(() => flash(tr('"{name}" is back.', { name })))
       .catch((e) => flash((e as Error).message));
 
-  if (error) return <SetTitle title={tr("Memory")}><span className="badge bad">{error}</span></SetTitle>;
+  if (error) return <SetTitle title={tr("Memory")}><Badge tone="bad">{error}</Badge></SetTitle>;
   if (!state) return <SetTitle title={tr("Memory")} />;
   const l = state.lint;
   const issues = [

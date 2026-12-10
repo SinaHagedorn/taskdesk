@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AUTO_HIDE_MS, autoHideMs, ended, mb, parseMacProgress, phasePercent, serverFeed, updateView } from "./updateprogress.ts";
+import { AUTO_HIDE_MS, autoHideMs, ended, mb, parseMacProgress, phasePercent, serverBefore, serverFeed, updateView } from "./updateprogress.ts";
 
 test("updateView: a Windows download shows its bytes and fills the download step", () => {
   const v = updateView({ where: "windows", phase: "downloading", received: 50 * 1024 * 1024, total: 100 * 1024 * 1024, version: "1.4.0" });
@@ -70,6 +70,30 @@ test("serverFeed: the server's update after an admin asked", () => {
   assert.equal(serverFeed({ state: "current", checkedAt: asked + 3000 }, asked).phase, "latest");
   assert.equal(serverFeed({ state: "failed", checkedAt: asked + 3000, message: "exit 1" }, asked).phase, "failed");
   assert.equal(serverFeed({ state: "failed", checkedAt: asked - 90_000 }, asked).phase, "starting"); // an old failure
+});
+
+test("serverFeed: done by the server's own clock and commit, also when this device's clock runs ahead", () => {
+  // This device's clock is 60 s ahead of the server's: the server wrote "updated" after the click, by its own clock.
+  const asked = 1_000_000;
+  const server = asked - 60_000;
+  const before = serverBefore({ running: "aaaaaaaaaaaa", state: "current", checkedAt: server - 60_000, updatedAt: server - 3_600_000, pending: true });
+  const done = { running: "bbbbbbbbbbbb", state: "updated", message: "Updated aaaaaaa → bbbbbbb.", checkedAt: server + 40_000, updatedAt: server + 40_000 };
+  assert.equal(serverFeed(done, asked).phase, "starting"); // the old rule: stuck, the times look older than the click
+  assert.equal(serverFeed(done, asked, false, before).phase, "ready");
+  // The same commit, the status written again: the updated time moved past the one before.
+  assert.equal(serverFeed({ ...done, running: "aaaaaaaaaaaa" }, asked, false, before).phase, "ready");
+  // Another commit runs, the next timer check already wrote "current": still done.
+  assert.equal(serverFeed({ running: "bbbbbbbbbbbb", state: "current", checkedAt: server + 400_000, updatedAt: server + 40_000 }, asked, false, before).phase, "ready");
+  // Nothing new: up to date once the server checked after the click, by its own clock.
+  assert.equal(serverFeed({ running: "aaaaaaaaaaaa", state: "current", checkedAt: server + 5_000, updatedAt: before!.updatedAt }, asked, false, before).phase, "latest");
+  // Nothing written since the click: still starting, also when this device's clock runs behind the server's.
+  assert.equal(serverFeed({ running: "aaaaaaaaaaaa", state: "current", checkedAt: before!.checkedAt, updatedAt: before!.updatedAt }, asked - 120_000, false, before).phase, "starting");
+  assert.equal(serverFeed({ running: "aaaaaaaaaaaa", state: "failed", checkedAt: server + 5_000 }, asked, false, before).phase, "failed");
+  assert.equal(serverFeed({ running: "bbbbbbbbbbbb", state: "updating" }, asked, false, before).phase, "installing");
+  // An answer without times or commit (an older server) keeps nothing: the ask's own time applies, an old state is not new.
+  assert.equal(serverBefore({ state: "current", pending: true }), undefined);
+  assert.equal(serverBefore(null), undefined);
+  assert.equal(serverFeed({ state: "current", checkedAt: asked - 90_000 }, asked, false, serverBefore({ pending: true })).phase, "starting");
 });
 
 test("autoHideMs: the panel hides 2 s after Updated / Up to date, never while it runs, never on a failure", () => {

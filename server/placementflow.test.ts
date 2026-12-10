@@ -116,6 +116,25 @@ test('a message while the placement is decided goes along with that turn, never 
   runner.stop(t.id);
 });
 
+test('the computer cannot get the folder (its git login fails): the turn stays on the server with a note', async () => {
+  const macFolder = placement.placementDeps.macFolder;
+  placement.placementDeps.macFolder = async () => {
+    throw new Error('Could not clone https://github.com/acme/app.git on the Mac: remote: Invalid username or token.');
+  };
+  try {
+    const t = newTask();
+    void say(t.id, t.prompt);
+    await until(() => texts(t.id).some((x) => /could not take this task .*so it goes on on /.test(x)), 'the note');
+    await until(() => store.getTask(t.id)?.busy === true || store.getTask(t.id)?.status !== 'working', 'turn started');
+    assert.equal(store.getTask(t.id)?.place, undefined, 'still on the server');
+    assert.ok(texts(t.id).some((x) => /Invalid username or token/.test(x)), 'the reason is shown');
+    assert.equal(store.getEvents(t.id).filter((e) => e.kind === 'activity' && /^Moved to /.test(e.text)).length, 0);
+    runner.stop(t.id);
+  } finally {
+    placement.placementDeps.macFolder = macFolder;
+  }
+});
+
 test('a server with room keeps it; a task that needs the server stays', async () => {
   busy = false;
   const a = newTask();
@@ -182,4 +201,27 @@ test('waiting too long: it starts on the server', async () => {
   assert.equal(store.getTask(t.id)?.place, undefined);
   assert.ok(texts(t.id).some((x) => /Starting on this server: waited 31 min/.test(x)));
   runner.stop(t.id);
+});
+
+test('a waiting turn whose computer cannot get the folder starts on the server, not in an error', async () => {
+  agent.stopMacAgent();
+  await until(() => !mc.macConnected('ann'), 'offline');
+  const t = newTask();
+  await say(t.id, t.prompt);
+  assert.ok(store.getTask(t.id)?.placeWait, 'waiting for room');
+  const macFolder = placement.placementDeps.macFolder;
+  placement.placementDeps.macFolder = async () => {
+    throw new Error('Could not clone https://github.com/acme/app.git on the Mac: remote: Invalid username or token.');
+  };
+  try {
+    agent.startMacAgent();
+    await until(() => mc.macConnected('ann'), 'back');
+    await runner.retryPlaceWaits();
+    assert.equal(store.getTask(t.id)?.placeWait ?? null, null, 'started');
+    assert.equal(store.getTask(t.id)?.place, undefined, 'on the server');
+    assert.ok(texts(t.id).some((x) => /could not take this task .*Invalid username or token/.test(x)));
+    runner.stop(t.id);
+  } finally {
+    placement.placementDeps.macFolder = macFolder;
+  }
 });

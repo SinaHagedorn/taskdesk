@@ -160,7 +160,7 @@ enum Demo {
             case "/api/mesh": return encode(["on": true, "devices": [["id": "1", "name": "work-laptop", "ip": "100.64.0.2", "online": true], ["id": "2", "name": "phone", "ip": "100.64.0.3", "online": false, "lastSeen": "2026-12-01T09:00:00Z"]]])
             default:
                 if p.count == 4, p[1] == "tasks", p[3] == "events" { return encode(s.events[p[2]] ?? []) }
-                throw Failure(code: 404, message: "Not in the demo")
+                throw Failure(code: 404, message: tr("Not in the demo"))
             }
         }
         let b = (body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? Obj) ?? [:]
@@ -168,6 +168,7 @@ enum Demo {
         case "/api/push", "/api/push/remove": return ok
         case "/api/settings/working-chip": s.me["workingChip"] = b["on"] as? Bool == true; return encode(["on": s.me["workingChip"]!])
         case "/api/settings/voice": return encode(["on": false])
+        case "/api/settings/language": s.me["language"] = b["language"] as? String ?? "en"; return encode(["language": s.me["language"]!])
         // Bug reports: nothing leaves the demo; a sent one shows in the list as kept.
         case "/api/settings/bug-offers": s.bugOffers = b["on"] as? Bool == true; return encode(["on": s.bugOffers])
         case "/api/bug-reports/preview":
@@ -185,7 +186,7 @@ enum Demo {
             s.reports.insert(["id": id, "at": now, "kind": b["kind"] ?? "bug", "source": "manual", "status": "kept", "text": String((b["text"] as? String ?? "").prefix(140))], at: 0)
             return encode(["id": id, "status": "kept"])
         case "/api/upload": return encode(["path": "/home/alice/.taskdesk/uploads/" + (q("name") ?? "file"), "name": q("name") ?? "file", "size": 0])
-        case "/api/voice", "/api/dictate", "/api/dictate/cleanup": throw Failure(code: 400, message: "Voice is off in the demo.")
+        case "/api/voice", "/api/dictate", "/api/dictate/cleanup": throw Failure(code: 400, message: tr("Voice is off in the demo."))
         case "/api/tasks":
             if let todo = b["todo"] as? Obj, let id = todo["id"] as? String, let i = s.issues.firstIndex(where: { $0["id"] as? String == id }) {
                 let t = newTask(s, now, s.issues[i]["text"] as? String ?? "New task", b["cwd"])
@@ -210,7 +211,7 @@ enum Demo {
                 s.issues.append(i)
                 return encode(i)
             }
-            guard let i = s.issues.firstIndex(where: { $0["key"] as? String == p[2] || $0["id"] as? String == p[2] }) else { throw Failure(code: 404, message: "No such issue.") }
+            guard let i = s.issues.firstIndex(where: { $0["key"] as? String == p[2] || $0["id"] as? String == p[2] }) else { throw Failure(code: 404, message: tr("No such issue.")) }
             if f["status"] as? String == "done" { f["doneAt"] = now }
             f["updatedAt"] = now
             s.issues[i].merge(f) { _, x in x }
@@ -224,7 +225,7 @@ enum Demo {
             else if let i = s.todos.firstIndex(where: { $0["id"] as? String == id }) { s.todos[i].merge(b) { _, x in x } }
             return ok
         }
-        guard p.count >= 4, p[1] == "tasks", let ti = s.index(p[2]) else { throw Failure(code: 404, message: "No such task") }
+        guard p.count >= 4, p[1] == "tasks", let ti = s.index(p[2]) else { throw Failure(code: 404, message: tr("No such task")) }
         let id = p[2]
         var list = s.events[id] ?? []
         func work() {

@@ -30,21 +30,21 @@ struct DevicesView: View {
             placesSection
             devicesSection
         }
-        .navigationTitle("Places")
+        .navigationTitle(tr("Places"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
         // A new device shows up here once it joined.
         .onReceive(timer) { _ in if join != nil { Task { await loadMesh() } } }
-        .confirmationDialog(removing.map { "Remove \($0.name)?" } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { d in
-            Button("Remove", role: .destructive) { Task { await remove(d) } }
+        .confirmationDialog(removing.map { tr("Remove {name}?", ["name": $0.name]) } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { d in
+            Button(tr("Remove"), role: .destructive) { Task { await remove(d) } }
         } message: { _ in
-            Text("It can no longer reach this server until you add it again.")
+            Text(tr("It can no longer reach this server until you add it again."))
         }
-        .confirmationDialog(removingPlace.map { "Remove \($0.name)?" } ?? "", isPresented: Binding(get: { removingPlace != nil }, set: { if !$0 { removingPlace = nil } }), titleVisibility: .visible, presenting: removingPlace) { p in
-            Button("Remove", role: .destructive) { Task { await removePlace(p) } }
+        .confirmationDialog(removingPlace.map { tr("Remove {name}?", ["name": $0.name]) } ?? "", isPresented: Binding(get: { removingPlace != nil }, set: { if !$0 { removingPlace = nil } }), titleVisibility: .visible, presenting: removingPlace) { p in
+            Button(tr("Remove"), role: .destructive) { Task { await removePlace(p) } }
         } message: { _ in
-            Text("New tasks no longer run there. Add it again any time.")
+            Text(tr("New tasks no longer run there. Add it again any time."))
         }
         .sheet(isPresented: $addingPlace) { addPlaceSheet }
     }
@@ -53,9 +53,9 @@ struct DevicesView: View {
         Section {
             if let m = mesh {
                 if !m.on {
-                    Text("The Taskdesk network is off on this server. Devices reach it through Tailscale.").foregroundStyle(.secondary).font(.subheadline)
+                    Text(tr("The Taskdesk network is off on this server. Devices reach it through Tailscale.")).foregroundStyle(.secondary).font(.subheadline)
                 } else {
-                    if m.devices.isEmpty { Text("No device yet. Add your computer or a phone.").foregroundStyle(.secondary) }
+                    if m.devices.isEmpty { Text(tr("No device yet. Add your computer or a phone.")).foregroundStyle(.secondary) }
                     ForEach(m.devices) { d in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
@@ -65,17 +65,17 @@ struct DevicesView: View {
                             Spacer()
                             Text(state(d)).font(.caption).foregroundStyle(d.online ? Color.green : .secondary)
                         }
-                        .swipeActions { Button("Remove", role: .destructive) { removing = d } }
-                        .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { removing = d } }
+                        .swipeActions { Button(tr("Remove"), role: .destructive) { removing = d } }
+                        .contextMenu { Button(tr("Remove"), systemImage: "trash", role: .destructive) { removing = d } }
                     }
-                    Button { Task { await add("desktop") } } label: { Label("Add a computer", systemImage: "laptopcomputer") }.disabled(busy)
-                    Button { Task { await add("phone") } } label: { Label("Add a phone", systemImage: "iphone") }.disabled(busy)
+                    Button { Task { await add("desktop") } } label: { Label(tr("Add a computer"), systemImage: "laptopcomputer") }.disabled(busy)
+                    Button { Task { await add("phone") } } label: { Label(tr("Add a phone"), systemImage: "iphone") }.disabled(busy)
                 }
             } else {
                 ProgressView()
             }
-        } header: { Text("Taskdesk network · my devices") } footer: {
-            if mesh?.on == true { Text("Your devices on this server's own network. Each one reaches only this server, never another person's devices. Swipe left to remove one.") }
+        } header: { Text(tr("Taskdesk network · my devices")) } footer: {
+            if mesh?.on == true { Text(tr("Your devices on this server's own network. Each one reaches only this server, never another person's devices. Swipe left to remove one.")) }
         }
     }
 
@@ -87,36 +87,36 @@ struct DevicesView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(p.name)
-                                if p.default { Text("New tasks").font(.caption2.weight(.semibold)).foregroundStyle(.secondary) }
+                                if p.default { Text(tr("New tasks")).font(.caption2.weight(.semibold)).foregroundStyle(.secondary) }
                             }
                             let sub = [p.subtitle, p.ssh.map { "ssh \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
                             if !sub.isEmpty { Text(sub).font(.caption).foregroundStyle(p.status?.ok == false ? Color.red : .secondary) }
                         }
                         Spacer()
-                        if let n = p.tasks, n > 0 { Text(n == 1 ? "1 task" : "\(n) tasks").font(.caption).foregroundStyle(.secondary) }
+                        if let n = p.tasks, n > 0 { Text(n == 1 ? tr("1 task") : tr("{n} tasks", ["n": n])).font(.caption).foregroundStyle(.secondary) }
                     }
                     .swipeActions {
-                        if canRemove(p) { Button("Remove", role: .destructive) { removingPlace = p } }
-                        if canDefault(p) { Button("Default") { Task { await makeDefault(p) } }.tint(Palette.live) }
+                        if canRemove(p) { Button(tr("Remove"), role: .destructive) { removingPlace = p } }
+                        if canDefault(p) { Button(tr("Default")) { Task { await makeDefault(p) } }.tint(Palette.live) }
                     }
                     .contextMenu {
-                        if canDefault(p) { Button("Default for new tasks", systemImage: "star") { Task { await makeDefault(p) } } }
-                        if canRemove(p) { Button("Remove", systemImage: "trash", role: .destructive) { removingPlace = p } }
+                        if canDefault(p) { Button(tr("Default for new tasks"), systemImage: "star") { Task { await makeDefault(p) } } }
+                        if canRemove(p) { Button(tr("Remove"), systemImage: "trash", role: .destructive) { removingPlace = p } }
                     }
                 }
                 if admin {
-                    Button { placeName = ""; placeSSH = ""; addingPlace = true } label: { Label("Add a machine over SSH", systemImage: "plus") }
+                    Button { placeName = ""; placeSSH = ""; addingPlace = true } label: { Label(tr("Add a machine over SSH"), systemImage: "plus") }
                 }
                 Button { Task { await checkPlaces() } } label: {
-                    HStack { Label("Check again", systemImage: "arrow.clockwise"); Spacer(); if checking { ProgressView() } }
+                    HStack { Label(tr("Check again"), systemImage: "arrow.clockwise"); Spacer(); if checking { ProgressView() } }
                 }.disabled(checking)
             } else {
                 ProgressView()
             }
-        } header: { Text("Places") } footer: {
-            Text("Where agents run. " + (admin
-                ? "Swipe left on a place to make it the default for new tasks, or to remove a machine no task runs on."
-                : "An admin of the server adds machines and picks the default."))
+        } header: { Text(tr("Places")) } footer: {
+            Text(tr("Where agents run.") + " " + (admin
+                ? tr("Swipe left on a place to make it the default for new tasks, or to remove a machine no task runs on.")
+                : tr("An admin of the server adds machines and picks the default.")))
         }
     }
 
@@ -127,20 +127,20 @@ struct DevicesView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $placeName, prompt: Text("Agent host")).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    TextField("SSH host", text: $placeSSH, prompt: Text("my-server or user@host")).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    TextField(tr("Name"), text: $placeName, prompt: Text(tr("Build server"))).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField(tr("SSH host"), text: $placeSSH, prompt: Text(tr("my-server or user@host"))).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 } footer: {
-                    Text("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with Claude Code installed and signed in. Taskdesk checks it right away.")
+                    Text(tr("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with Claude Code installed and signed in. Taskdesk checks it right away."))
                 }
                 if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) } }
             }
-            .navigationTitle("Add a place")
+            .navigationTitle(tr("Add a place"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { addingPlace = false } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { addingPlace = false } }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy { ProgressView() } else {
-                        Button("Add and check") { Task { await addPlace() } }
+                        Button(tr("Add and check")) { Task { await addPlace() } }
                             .disabled(placeName.trimmingCharacters(in: .whitespaces).isEmpty || placeSSH.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
@@ -157,27 +157,40 @@ struct DevicesView: View {
                 }
             } else {
                 Text(j.code).font(.caption.monospaced()).textSelection(.enabled).lineLimit(4)
-                Button(copied ? "Copied" : "Copy the code", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                Button(copied ? tr("Copied") : tr("Copy the code"), systemImage: copied ? "checkmark" : "doc.on.doc") {
                     UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: j.code]], options: [.expirationDate: j.expires ?? Date().addingTimeInterval(1800), .localOnly: false])
                     copied = true
                 }
-                ShareLink(item: j.code) { Label("Send it to the computer", systemImage: "square.and.arrow.up") }
+                ShareLink(item: j.code) { Label(tr("Send it to the computer"), systemImage: "square.and.arrow.up") }
             }
-            Button("Done", role: .cancel) { join = nil; copied = false }
+            Button(tr("Done"), role: .cancel) { join = nil; copied = false }
         } header: {
-            Text(j.kind == "phone" ? "Scan it with the other phone's Taskdesk app" : "Paste it into the desktop app on the computer")
+            Text(j.kind == "phone" ? tr("Scan it with the other phone's Taskdesk app") : tr("Paste it into the desktop app on the computer"))
         } footer: {
-            Text("Valid once\(j.expires.map { ", until \($0.formatted(date: .omitted, time: .shortened))" } ?? ""). Keep it private: whoever uses it acts as you."
-                + (j.kind == "phone" ? "" : " On the computer: the desktop app's start page, or its menu File › Change Server…"))
+            Text(joinFooter(j))
         }
     }
 
-    private func state(_ d: MeshDevice) -> String {
-        if d.online { return "Online" }
-        if let s = d.lastSeen, let at = ISO8601DateFormatter().date(from: s) ?? { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f.date(from: s) }() {
-            return "Seen \(at.formatted(.relative(presentation: .named)))"
+    /// Under the join code: how long it holds, keep it private, and where it goes on a computer.
+    private func joinFooter(_ j: (kind: String, code: String, expires: Date?)) -> String {
+        var parts: [String] = []
+        if let e = j.expires {
+            let time: String = e.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.shared.locale))
+            parts.append(tr("Valid once, until {time}.", ["time": time]))
+        } else {
+            parts.append(tr("Valid once."))
         }
-        return "Offline"
+        parts.append(tr("Keep it private: whoever uses it acts as you."))
+        if j.kind != "phone" { parts.append(tr("On the computer: the desktop app's start page, or its menu File › Change Server…")) }
+        return parts.joined(separator: " ")
+    }
+
+    private func state(_ d: MeshDevice) -> String {
+        if d.online { return tr("Online") }
+        if let s = d.lastSeen, let at = ISO8601DateFormatter().date(from: s) ?? { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f.date(from: s) }() {
+            return tr("Seen {when}", ["when": at.formatted(Date.RelativeFormatStyle(presentation: .named, locale: L10n.shared.locale))])
+        }
+        return tr("Offline")
     }
 
     private func qr(_ text: String) -> UIImage? {
@@ -219,7 +232,7 @@ struct DevicesView: View {
             let p = try await api.addPlace(name: placeName.trimmingCharacters(in: .whitespaces), ssh: placeSSH.trimmingCharacters(in: .whitespaces))
             addingPlace = false
             await loadPlaces()
-            error = p.status?.ok == false ? "\(p.name): \(p.status?.error ?? "not reachable")" : nil
+            error = p.status?.ok == false ? "\(p.name): \(p.status?.error ?? tr("not reachable"))" : nil
         } catch { self.error = error.localizedDescription }
     }
 

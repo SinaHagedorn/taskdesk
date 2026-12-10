@@ -3,8 +3,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   androidBuildOf, betaVersion, buildTags, desktopBuildOf, ciState, compareVersions, iosBuildOf, isGreen, newestBeta, newestStable,
-  nextBetaNumber, nextPatch, parseVersion, pickBuild, playBuildFor, releaseChangelog, setPackageVersion, statusText, unreleasedEntries,
+  nextBetaNumber, nextMinor, nextPatch, parseVersion, pickBuild, playBuildFor, releaseChangelog, setPackageVersion, statusText, unreleasedEntries,
+  marketingVersionOf, setMarketingVersion, versionLabel, versionGap, buildsLine,
 } from './release-lib.mjs'
+import { readFileSync } from 'node:fs'
 
 test('versions: parse and order, a beta before its stable version', () => {
   assert.deepEqual(parseVersion('v0.3.1-beta.2'), { major: 0, minor: 3, patch: 1, beta: 2 })
@@ -13,6 +15,10 @@ test('versions: parse and order, a beta before its stable version', () => {
   const sorted = ['v0.3.1', 'v0.3.1-beta.10', 'v0.3.0', 'v0.3.1-beta.2', 'v0.10.0', 'v0.4.0-beta.1'].sort(compareVersions)
   assert.deepEqual(sorted, ['v0.3.0', 'v0.3.1-beta.2', 'v0.3.1-beta.10', 'v0.3.1', 'v0.4.0-beta.1', 'v0.10.0'])
   assert.equal(nextPatch('0.3.9'), '0.3.10')
+  // A regular stable raises the middle number; a hotfix the last (docs/RELEASING.md, "Versions").
+  assert.equal(nextMinor('0.4.0'), '0.5.0')
+  assert.equal(nextMinor('0.4.2'), '0.5.0')
+  assert.equal(nextMinor('1.9.0'), '1.10.0')
 })
 
 test('newest stable and beta tags ignore other tags', () => {
@@ -30,23 +36,46 @@ test('the next beta number counts up per version', () => {
   assert.equal(nextBetaNumber(tags, '0.4.0'), 1)
 })
 
-test('a beta version always sorts after the newest stable release', () => {
-  assert.equal(betaVersion('0.3.0', ['v0.3.0']), '0.3.1') // package.json not raised yet
+test('a beta is always package.json\'s version, and refused while that version is already a stable release', () => {
   assert.equal(betaVersion('0.3.1', ['v0.3.0']), '0.3.1')
   assert.equal(betaVersion('0.4.0', ['v0.3.0', 'v0.3.1-beta.2']), '0.4.0')
   assert.equal(betaVersion('0.1.0', []), '0.1.0')
+  // package.json not raised yet after the stable v0.4.0: no invented next version, a clear reason instead.
+  assert.throws(() => betaVersion('0.4.0', ['v0.4.0']), (e) => e.versionGap === true && /already released as the stable v0\.4\.0: merge the version bump first \(the pull request of the branch changelog-v0\.4\.0.*to 0\.5\.0\)/.test(e.message))
+  // A hotfix 0.4.1 (release branch) leaves master on 0.5.0: its betas go on.
+  assert.equal(betaVersion('0.5.0', ['v0.4.0', 'v0.4.1']), '0.5.0')
+  assert.throws(() => betaVersion('0.3.1', ['v0.3.2']), /already released/)
+  assert.throws(() => betaVersion('0.3.3-beta.1', []), /no plain version/)
+  assert.equal(versionGap('0.3.3', ['v0.3.2', 'v0.3.3-beta.1']), null)
+  assert.match(versionGap('0.3.2', ['v0.3.2', 'v0.3.2-beta.2']), /merge the version bump first/)
+})
+
+test('the builds line of release notes still reads with the old servers\' rule (server/track.ts before #1008)', () => {
+  const OLD_ANDROID = /Android:\s*[\d.]+\s*\((\d+)\)/
+  const OLD_IOS = /iPhone build:\s*(\d+)/
+  const line = buildsLine({ ios: { build: 2120 }, android: { versionName: '0.3.3', versionCode: 201, tag: 'android-b201' }, desktop: { tag: 'desktop-v0.3.120' } })
+  assert.equal(line, 'iPhone build: 2120. Android: 0.3.3 (201). Desktop app: desktop-v0.3.120.')
+  assert.equal(OLD_ANDROID.exec(line)?.[1], '201')
+  assert.equal(OLD_IOS.exec(line)?.[1], '2120')
+  assert.equal(buildsLine({}), 'iPhone build: -. Android: -. Desktop app: -.')
+  // Never "?": an Android build without a known version stops the release (before any tag).
+  assert.throws(() => buildsLine({ android: { versionName: null, versionCode: 201, tag: 'android-b201' } }), /android-b201 has no known version/)
 })
 
 test('build tags: iPhone build numbers and Android versionCodes', () => {
   assert.equal(iosBuildOf('ios-b2052'), 2052)
   assert.equal(iosBuildOf('ios-bx'), null)
+  // Since #1008 a build is android-b<versionCode> (its versionName is package.json's, read from the commit); the
+  // android-v<versionName> tags before it stay readable.
+  assert.deepEqual(androidBuildOf('android-b195'), { versionName: null, versionCode: 195 })
   assert.deepEqual(androidBuildOf('android-v1.0.149'), { versionName: '1.0.149', versionCode: 149 })
+  assert.equal(androidBuildOf('android-bx'), null)
   const { ios, android } = buildTags([
     { name: 'ios-b2050', sha: 'a' }, { name: 'ios-b2052', sha: 'c' }, { name: 'android-v1.0.99', sha: 'a' },
-    { name: 'android-v1.0.149', sha: 'b' }, { name: 'v0.3.0', sha: 'a' },
+    { name: 'android-v1.0.149', sha: 'b' }, { name: 'v0.3.0', sha: 'a' }, { name: 'android-b195', sha: 'd' },
   ])
   assert.deepEqual(ios.map((b) => b.build), [2052, 2050])
-  assert.deepEqual(android.map((b) => b.versionCode), [149, 99])
+  assert.deepEqual(android.map((b) => b.versionCode), [195, 149, 99])
   const { desktop } = buildTags([
     { name: 'desktop-v0.3.9', sha: 'a' }, { name: 'desktop-v0.3.62', sha: 'c' }, { name: 'desktop', sha: 'c' },
     { name: 'desktop-stable', sha: 'a' }, { name: 'desktop-v0.4.1', sha: 'd' },
@@ -128,6 +157,19 @@ test('package.json: only the version changes', () => {
   assert.equal(setPackageVersion(text, '0.3.2'), '{\n  "name": "taskdesk",\n  "version": "0.3.2",\n  "x": 1\n}\n')
 })
 
+test('version names: X.Y.Z (build N) everywhere, and the phone builds\' copies say package.json\'s version', () => {
+  assert.equal(versionLabel('0.3.3', 195), '0.3.3 (build 195)')
+  assert.equal(versionLabel('0.3.3', null), '0.3.3')
+  const yml = 'settings:\n  base:\n    MARKETING_VERSION: "0.3.0"\n    CURRENT_PROJECT_VERSION: "1"\n'
+  assert.equal(setMarketingVersion(yml, '0.3.4'), 'settings:\n  base:\n    MARKETING_VERSION: "0.3.4"\n    CURRENT_PROJECT_VERSION: "1"\n')
+  assert.equal(marketingVersionOf(yml), '0.3.0')
+  // The repository itself: one version on every platform (docs/RELEASING.md, "Version names").
+  const root = new URL('..', import.meta.url)
+  const pkg = JSON.parse(readFileSync(new URL('package.json', root), 'utf8')).version
+  assert.equal(marketingVersionOf(readFileSync(new URL('ios/project.yml', root), 'utf8')), pkg, 'ios/project.yml MARKETING_VERSION must be package.json\'s version')
+  assert.equal(readFileSync(new URL('android/VERSION', root), 'utf8').trim(), pkg, 'android/VERSION must be package.json\'s version')
+})
+
 test('status text names each channel, the commits between them and the candidate', () => {
   const text = statusText({
     edge: { sha: 'c'.repeat(40), date: '2026-12-08T10:00:00Z', hours: 1, ios: { build: 2053 }, android: { versionName: '1.0.150', versionCode: 150 } },
@@ -138,7 +180,7 @@ test('status text names each channel, the commits between them and the candidate
     candidate: { sha: 'c'.repeat(40), ci: 'green-pr', hoursOnMaster: 1, note: '' },
     bugs: [{ number: 12, title: 'Crash on pairing' }],
   })
-  assert.match(text, /^edge: cccccccc cccccccc 2026-12-08 10:00 \(1 h ago\) · iPhone 2053 · Android 1\.0\.150 \(150\)/)
+  assert.match(text, /^edge: cccccccc cccccccc 2026-12-08 10:00 \(1 h ago\) · iPhone 2053 · Android 1\.0\.150 \(build 150\)/)
   assert.match(text, /beta: v0\.3\.1-beta\.1 .* · iPhone 2050 · Android -/)
   assert.match(text, /stable: none yet/)
   assert.match(text, /edge → beta: 1 commit\(s\)\n {2}- Sidebar: filter menu \(#499\)/)

@@ -141,10 +141,24 @@ const DE = {
   'Join {host}': '{host} beitreten',
   'Paste the join link of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Taskdesk network. Taskdesk starts again on it. On a tailnet, the server’s https address works too.':
     'Füge den Beitrittslink deines Taskdesk-Servers ein (taskdesk://join?…): den aus seiner Einrichtung oder einen neuen aus Einstellungen › Taskdesk-Netzwerk. Taskdesk startet dann neu darauf. In einem Tailnet geht auch die https-Adresse des Servers.',
-  'Move Taskdesk to your Applications folder?': 'Taskdesk in deinen Programme-Ordner bewegen?',
-  'Taskdesk keeps working in the background from there, starts at login and updates itself.':
-    'Von dort arbeitet Taskdesk im Hintergrund weiter, startet bei der Anmeldung und aktualisiert sich selbst.',
-  'Move to Applications': 'In „Programme“ bewegen',
+  // Install Taskdesk (install.cjs)
+  'Install Taskdesk': 'Taskdesk installieren',
+  'Taskdesk goes into your Applications folder, starts at login and updates itself.':
+    'Taskdesk kommt in deinen Programme-Ordner, startet bei der Anmeldung und aktualisiert sich selbst.',
+  'Install and open': 'Installieren und öffnen',
+  'Installing Taskdesk…': 'Taskdesk wird installiert …',
+  'Taskdesk opens again from your Applications folder in a moment.': 'Taskdesk öffnet sich gleich wieder aus deinem Programme-Ordner.',
+  'Taskdesk could not be installed': 'Taskdesk konnte nicht installiert werden',
+  'macOS did not allow the move.': 'macOS hat das Verschieben nicht erlaubt.',
+  'Drag Taskdesk into your Applications folder instead, then open it from there.':
+    'Zieh Taskdesk stattdessen in deinen Programme-Ordner und öffne es dort.',
+  'Try again': 'Nochmal versuchen',
+  'Taskdesk is already open': 'Taskdesk ist schon offen',
+  'Quit it and install the new one?': 'Beenden und das neue installieren?',
+  'Quit and install': 'Beenden und installieren',
+  'Your Mac may ask for your password.': 'Dein Mac fragt evtl. nach deinem Passwort.',
+  'Moving to Applications…': 'Wird in „Programme“ verschoben …',
+  'Open Taskdesk from here this time': 'Taskdesk diesmal von hier öffnen',
   'Taskdesk {version} is out': 'Taskdesk {version} ist da',
   "Your system's updates install it ({command}). Click for the release notes.":
     'Die Updates deines Systems installieren es ({command}). Klicke für die Versionshinweise.',
@@ -230,8 +244,15 @@ const DE = {
 
   // The setup page (setuppage.cjs)
   'Taskdesk · Set up a new server': 'Taskdesk · Neuen Server einrichten',
-  'Taskdesk installs itself on a new Ubuntu 24.04 machine with any cloud provider (4 vCPU and 8 GB recommended). You paste a few lines into the machine’s user data, and this page shows the install and joins your computer when it is done. No SSH needed.':
-    'Taskdesk installiert sich selbst auf einer neuen Ubuntu-24.04-Maschine bei einem beliebigen Cloud-Anbieter (4 vCPU und 8 GB empfohlen). Du fügst ein paar Zeilen in die User Data der Maschine ein, diese Seite zeigt die Installation und verbindet deinen Computer, wenn sie fertig ist. Kein SSH nötig.',
+  'Taskdesk installs itself on a new Ubuntu 24.04 machine with any cloud provider (4 vCPU and 8 GB recommended). This page shows the install and joins your computer when it is done. No SSH needed.':
+    'Taskdesk installiert sich selbst auf einer neuen Ubuntu-24.04-Maschine bei einem beliebigen Cloud-Anbieter (4 vCPU und 8 GB empfohlen). Diese Seite zeigt die Installation und verbindet deinen Computer, wenn sie fertig ist. Kein SSH nötig.',
+  'Create my server': 'Meinen Server erstellen',
+  'Create the machine at Hetzner, DigitalOcean, Vultr or Akamai, or set up a Hostinger VPS, with an API token (C)':
+    'Die Maschine bei Hetzner, DigitalOcean, Vultr oder Akamai erstellen oder einen Hostinger-VPS einrichten, mit einem API-Token (C)',
+  'with an API token of your cloud provider': 'mit einem API-Token deines Cloud-Anbieters',
+  'Make a setup token and paste the user data into your provider yourself (N)':
+    'Einrichtungs-Token erstellen und die User Data selbst bei deinem Anbieter einfügen (N)',
+  'any provider: you paste a few lines into the machine’s user data': 'jeder Anbieter: du fügst ein paar Zeilen in die User Data der Maschine ein',
   'Make a setup token': 'Einrichtungs-Token erstellen',
   'Made one already, on the website or another computer? Paste it:': 'Schon eins erstellt, auf der Website oder einem anderen Computer? Füge es ein:',
   'tdc1_… or https://taskdesk.dev/setup/#tdc1_…': 'tdc1_… oder https://taskdesk.dev/setup/#tdc1_…',
@@ -262,6 +283,31 @@ const DE = {
   'Open {ports} in the firewall in front of the server ({name}):': 'Öffne {ports} in der Firewall vor dem Server ({name}):',
   'Joining…': 'Trete bei …',
   'valid until {time}': 'gültig bis {time}',
+  // The tour's server setup (setupclaim.cjs createSteps and CREATE, through main.cjs tourSetupModel)
+  'The page has Ubuntu 24.04 and {plan} picked already. Choose a region near you.': 'Auf der Seite sind Ubuntu 24.04 und {plan} schon ausgewählt. Wähl eine Region in deiner Nähe.',
+  'Pick Ubuntu 24.04, {size}, and a region near you.': 'Wähl Ubuntu 24.04 und {size}, dazu eine Region in deiner Nähe.',
+  '4 vCPU and 8 GB memory': '4 vCPU und 8 GB Arbeitsspeicher',
+  'Create the server with a password, or your SSH key if you have one.': 'Erstell den Server mit einem Passwort oder deinem SSH-Schlüssel, falls du einen hast.',
+  'Once it runs, open the server’s browser terminal (console) and paste the one line there (it is on your clipboard).': 'Sobald er läuft, öffne das Browser-Terminal des Servers (Konsole) und füge dort die eine Zeile ein (sie ist in deiner Zwischenablage).',
+  'Paste the user data into its “user data”, “cloud-init” or “startup script” field (it is on your clipboard).': 'Füge die User Data in sein Feld „user data“, „cloud-init“ oder „startup script“ ein (sie sind in deiner Zwischenablage).',
+  '{field}: paste the script (it is on your clipboard).': '{field}: Füge das Skript ein (es ist in deiner Zwischenablage).',
+  '{field}: paste the user data (it is on your clipboard).': '{field}: Füge die User Data ein (sie sind in deiner Zwischenablage).',
+  'Pick a password, or your SSH key if you have one, then create the server. You never need to sign in to it.': 'Wähl ein Passwort oder deinen SSH-Schlüssel, falls du einen hast, und erstell dann den Server. Anmelden musst du dich dort nie.',
+  'Its firewall must let in {ports}: {name}’s fix shows here if the check finds them closed.': 'Seine Firewall muss {ports} durchlassen. Findet die Prüfung sie zu, zeigt sich hier der Fix für {name}.',
+  'A firewall in front of it must let in {ports} from anywhere.': 'Eine Firewall davor muss {ports} von überall durchlassen.',
+  '443/tcp, 3478/udp and 41642/udp': '443/tcp, 3478/udp und 41642/udp',
+  'Other provider': 'Anderer Anbieter',
+  'North America, Europe, Asia and Australia': 'Nordamerika, Europa, Asien und Australien',
+  'Data centers worldwide': 'Rechenzentren weltweit',
+  'AWS regions worldwide': 'AWS-Regionen weltweit',
+  'Google Cloud regions worldwide': 'Google-Cloud-Regionen weltweit',
+  'US, Europe and Singapore': 'USA, Europa und Singapur',
+  'Paris, Amsterdam and Warsaw': 'Paris, Amsterdam und Warschau',
+  'North America, Europe and Asia-Pacific': 'Nordamerika, Europa und Asien-Pazifik',
+  'US and Europe': 'USA und Europa',
+  'US, Europe, Asia and Australia': 'USA, Europa, Asien und Australien',
+  'US, Europe, Asia and South America': 'USA, Europa, Asien und Südamerika',
+  'Any Ubuntu 24.04 machine': 'Jeder Rechner mit Ubuntu 24.04',
 };
 
 const DICTS = { en: {}, de: DE };

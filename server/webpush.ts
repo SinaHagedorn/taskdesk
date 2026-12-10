@@ -93,8 +93,10 @@ let cachedVapid: Vapid | null | undefined;
 
 /** The P-256 key from its 32-byte private part (base64url): the public point comes from it. */
 export function vapidFrom(d: string, subject = 'https://github.com/taskdeskdev/taskdesk'): Vapid {
-  const priv = unb64(d.trim());
-  if (priv.length !== 32) throw new Error('the VAPID private key must be 32 bytes, base64url');
+  // Node's getPrivateKey() drops leading zero bytes (about 1 key in 256 is 31 bytes): put them back.
+  const raw = unb64(d.trim());
+  if (raw.length < 1 || raw.length > 32) throw new Error('the VAPID private key must be 32 bytes, base64url');
+  const priv = Buffer.concat([Buffer.alloc(32 - raw.length), raw]);
   const ecdh = createECDH('prime256v1');
   ecdh.setPrivateKey(priv);
   const pub = ecdh.getPublicKey(); // 65 bytes, uncompressed
@@ -117,7 +119,8 @@ export function vapid(env: NodeJS.ProcessEnv = process.env): Vapid | null {
     if (!d) {
       const ecdh = createECDH('prime256v1');
       ecdh.generateKeys();
-      d = b64url(ecdh.getPrivateKey());
+      const raw = ecdh.getPrivateKey();
+      d = b64url(Buffer.concat([Buffer.alloc(32 - raw.length), raw])); // always 32 bytes (see vapidFrom)
       fs.writeFileSync(KEY_FILE, JSON.stringify({ d }), { mode: 0o600 });
     }
     cachedVapid = vapidFrom(d, subject);

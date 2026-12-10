@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkBehind, isStale, newestBeta, newestRelease, repoOf, running } from './serverversion.ts';
+import { readFileSync } from 'node:fs';
+import { checkBehind, isStale, newestBeta, newestRelease, pkgVersion, repoOf, running, versionInfo } from './serverversion.ts';
 
 const DAY = 86_400_000;
 
@@ -94,4 +95,17 @@ test('checkBehind: GitHub errors throw (the caller keeps the last result)', asyn
 test('running: the commit of this checkout', () => {
   const r = running();
   assert.ok(r === null || (/^[0-9a-f]{40}$/.test(r.commit) && r.at > 0));
+});
+
+test('the version name is package.json\'s, the same every platform shows (#1008)', () => {
+  const v = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+  assert.equal(pkgVersion(), v);
+  const prev = process.env.TASKDESK_VERSION_CHECK;
+  process.env.TASKDESK_VERSION_CHECK = 'off';
+  try {
+    assert.equal(versionInfo().version, v);
+  } finally {
+    if (prev === undefined) delete process.env.TASKDESK_VERSION_CHECK;
+    else process.env.TASKDESK_VERSION_CHECK = prev;
+  }
 });

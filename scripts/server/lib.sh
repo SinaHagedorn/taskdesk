@@ -129,7 +129,10 @@ setup_report() {
   if [ ! -s "${TASKDESK_CLAIM_FILE:-/etc/taskdesk/claim}" ] || [ ! -f "$SETUP_REPORT" ] || ! have node || dry; then return 0; fi
   local relay="${TASKDESK_SETUP_RELAY:-}"
   # The relay the user data named (bootstrap.sh keeps it in claim.env), also for a later run outside the bootstrap.
-  [ -n "$relay" ] || relay="$(sed -n 's/^TASKDESK_SETUP_RELAY=//p' /etc/taskdesk/claim.env 2>/dev/null | tail -1)"
+  # Most setups have no claim.env (the default relay): a sed on a missing file would end the caller's `set -e` script
+  # here, silently, at its first setup step.
+  local cenv="${TASKDESK_CLAIM_ENV:-/etc/taskdesk/claim.env}"
+  [ -n "$relay" ] || [ ! -r "$cenv" ] || relay="$(sed -n 's/^TASKDESK_SETUP_RELAY=//p' "$cenv" | tail -1)"
   if [ -n "$relay" ]; then TASKDESK_SETUP_RELAY="$relay" timeout 30 node "$SETUP_REPORT" "$@" || true
   else timeout 30 node "$SETUP_REPORT" "$@" || true; fi
 }

@@ -1,16 +1,31 @@
 // Taskdesk logins key: this Mac's key for website logins on request (docs/logins.md, "On the Mac"). A P-256 key made
 // in the Secure Enclave with an access control that needs Touch ID (or the Mac's password) for every use; it cannot
 // be exported. The key file holds only the Enclave's wrapped blob (useless on any other Mac) and the public key.
-// Started by the service (server/loginsmac.ts), built by install.sh into ~/.taskdesk/bin/taskdesk-logins.
+// Started by the service (server/loginsmac.ts).
 //
-//   taskdesk-logins pubkey --file F    {"publicKey":"…"} or {"publicKey":null}
-//   taskdesk-logins key --file F       makes the key if there is none, prints {"publicKey":"…"} (for the pairing
-//                                      with the iPhone, whose one code covers this key: server/macguardsig.ts pairCode)
-//   taskdesk-logins open --file F      stdin {title, info, person, sealed: {vault: {v, epk, box, kid}}}: shows the
-//                                      request, asks for Touch ID, opens each sealed token (ECIES as server/sealed.ts:
-//                                      ECDH, HKDF-SHA256 salt "taskdesk-logins/v1", AES-256-GCM, the AAD names the
-//                                      purpose "release", person and vault: the Mac only ever opens on-request tokens
-//                                      to hand them to Taskdesk) and prints {"ok":true,"tokens":{vault: token}}, else {"ok":false}
+// Bound to the signed helper (docs/logins.md, "Bound to the signed helper"): the released helper is a small app bundle,
+// TaskdeskLogins.app, signed with Taskdesk's Developer ID and a provisioning profile that grants it one keychain access
+// group (`keychain-access-groups`, scripts/mac-sign.mjs). With that entitlement the Enclave's blob lives in the data
+// protection keychain in that group, not in the key file, so no other program on this Mac can load the key, even one
+// running as the same user: an agent can only start this signed helper, which shows its dialog and needs the finger.
+// The key file then holds {v: 2, publicKey, bound: true}. A helper built on this Mac (install.sh without the signed
+// copy) has no such entitlement: it keeps the blob in the key file (v 1, `bound` false) and approvals on the computer
+// need the Computer guard (server/loginsonmac.ts).
+//
+//   taskdesk-logins pubkey --file F    {"publicKey":"…","bound":bool,"canBind":bool} or {"publicKey":null,…}
+//   taskdesk-logins key --file F [--rebind]
+//                                      makes the key if there is none, prints {"publicKey":"…","bound":bool} (for the
+//                                      pairing with the iPhone, whose one code covers this key: server/macguardsig.ts
+//                                      pairCode). --rebind: a signed helper replaces a key of before (v 1) with a
+//                                      bound one (the person's "Set up again"; the old key's copies go).
+//   taskdesk-logins open --file F      stdin {title, info, person, purpose?, sealed: {vault: {v, epk, box, kid}}}:
+//                                      shows the request, asks for Touch ID, opens each sealed token (ECIES as
+//                                      server/sealed.ts: ECDH, HKDF-SHA256 salt "taskdesk-logins/v1", AES-256-GCM, the
+//                                      AAD names the purpose, person and vault) and prints
+//                                      {"ok":true,"tokens":{vault: token}}, else {"ok":false}. Purpose "release" (the
+//                                      default): an approval hands the token to Taskdesk. "keep": this computer's own
+//                                      copy of a vault, opened only to seal it to the linked phone right here
+//                                      (server/loginsmac.ts shareHere); a box of one purpose never opens as the other.
 //   taskdesk-logins confirm --file F   stdin {title, info}: shows it, asks for Touch ID, prints {"ok":true|false}
 //   taskdesk-logins token-put --file F stdin {name, token}: keeps an item vault's 1Password token in the login
 //                                      Keychain (service dev.taskdesk.logins); only this helper reads it without a
@@ -31,10 +46,10 @@ signal(SIGTERM) { _ in
   exit(0)
 }
 
-/// The AAD of an on-request token sealed to this Mac (server/sealed.ts aadFor('release', …)). The Mac holds no other
-/// kind of box: a box sealed for another purpose (a phone's "keep" token) does not open here.
-func releaseAAD(person: String, vault: String) -> Data {
-  Data("taskdesk-seal/v2\nrelease\n\(person)\n\(vault)".utf8)
+/// The AAD of a token sealed to this computer (server/sealed.ts aadFor(purpose, …)): "release" for an approval, "keep"
+/// for this computer's own copy. A box opens only for the purpose it was sealed for.
+func sealAAD(_ purpose: String, person: String, vault: String) -> Data {
+  Data("taskdesk-seal/v2\n\(purpose)\n\(person)\n\(vault)".utf8)
 }
 
 func emit(_ o: [String: Any]) {
@@ -48,33 +63,84 @@ func fail(_ why: String) -> Never {
 
 var cmd = ""
 var file = NSString(string: "~/.taskdesk/logins-key.json").expandingTildeInPath
+var rebind = false
 var args = CommandLine.arguments.dropFirst().makeIterator()
 while let a = args.next() {
   switch a {
   case "--file": file = args.next() ?? file
+  case "--rebind": rebind = true
   default: if cmd.isEmpty { cmd = a }
   }
 }
 
-struct KeyFile: Codable { var v: Int; var publicKey: String; var blob: String }
+/// v 1: the blob in the file (a helper built on this Mac). v 2: the blob in the keychain group, `bound` (signed helper).
+struct KeyFile: Codable { var v: Int; var publicKey: String; var blob: String?; var bound: Bool? }
+/// The key with its blob, wherever the blob lives.
+struct Key { var publicKey: String; var blob: Data; var bound: Bool }
 
-func readKey() -> KeyFile? {
-  guard let d = FileManager.default.contents(atPath: file), let k = try? JSONDecoder().decode(KeyFile.self, from: d), k.v == 1 else { return nil }
+/// The keychain access group this helper's signature grants (TEAM.dev.taskdesk.logins), nil for a helper without the
+/// entitlement (built on this Mac, or ad hoc signed).
+let accessGroup: String? = {
+  guard let task = SecTaskCreateFromSelf(nil),
+    let v = SecTaskCopyValueForEntitlement(task, "keychain-access-groups" as CFString, nil) as? [String]
+  else { return nil }
+  return v.first { $0.hasSuffix(".dev.taskdesk.logins") }
+}()
+
+func blobQuery(_ group: String) -> [String: Any] {
+  [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.taskdesk.logins.key", kSecAttrAccount as String: "secure-enclave",
+   kSecAttrAccessGroup as String: group, kSecUseDataProtectionKeychain as String: true]
+}
+
+func readFile() -> KeyFile? {
+  guard let d = FileManager.default.contents(atPath: file), let k = try? JSONDecoder().decode(KeyFile.self, from: d) else { return nil }
   return k
 }
 
-func makeKey() -> KeyFile {
-  guard SecureEnclave.isAvailable else { fail("This Mac has no Secure Enclave.") }
-  var err: Unmanaged<CFError>?
-  guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], &err) else { fail("No access control.") }
-  guard let k = try? SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: access) else { fail("The Secure Enclave did not make a key.") }
-  let kf = KeyFile(v: 1, publicKey: k.publicKey.x963Representation.base64EncodedString(), blob: k.dataRepresentation.base64EncodedString())
+/// The key, nil when there is none. A bound key this helper cannot reach (a helper built on this Mac, or another
+/// team's) fails: it must never be replaced by a key of less worth without the person's "Set up again".
+func readKey() -> Key? {
+  guard let k = readFile() else { return nil }
+  if k.v == 1, let b = k.blob, let blob = Data(base64Encoded: b) { return Key(publicKey: k.publicKey, blob: blob, bound: false) }
+  guard k.v == 2, k.bound == true else { return nil }
+  guard let group = accessGroup else { fail("This computer's logins key is bound to Taskdesk's signed helper, and this helper is not that one. Update Taskdesk (scripts/install.sh fetches the signed helper).") }
+  var q = blobQuery(group)
+  q[kSecReturnData as String] = true
+  q[kSecMatchLimit as String] = kSecMatchLimitOne
+  var out: CFTypeRef?
+  guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let blob = out as? Data else { fail("The bound logins key is missing from the keychain: set this computer up again (Settings › Passwords › This computer).") }
+  return Key(publicKey: k.publicKey, blob: blob, bound: true)
+}
+
+func writeFile(_ kf: KeyFile) {
   let dir = (file as NSString).deletingLastPathComponent
   try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
   let tmp = file + ".tmp"
   guard let data = try? JSONEncoder().encode(kf), FileManager.default.createFile(atPath: tmp, contents: data, attributes: [.posixPermissions: 0o600]) else { fail("The key file could not be written.") }
   guard rename(tmp, file) == 0 else { fail("The key file could not be written.") }
-  return kf
+}
+
+/// A new key: bound when this helper has the keychain group, else in the file as before.
+func makeKey() -> Key {
+  guard SecureEnclave.isAvailable else { fail("This Mac has no Secure Enclave.") }
+  var err: Unmanaged<CFError>?
+  guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], &err) else { fail("No access control.") }
+  guard let k = try? SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: access) else { fail("The Secure Enclave did not make a key.") }
+  let pub = k.publicKey.x963Representation.base64EncodedString()
+  if let group = accessGroup {
+    let base = blobQuery(group)
+    SecItemDelete(base as CFDictionary)
+    var add = base
+    add[kSecValueData as String] = k.dataRepresentation
+    add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    add[kSecAttrLabel as String] = "Taskdesk: this computer's logins key (Secure Enclave)"
+    let st = SecItemAdd(add as CFDictionary, nil)
+    guard st == errSecSuccess else { fail("The keychain refused the logins key (\(st)).") }
+    writeFile(KeyFile(v: 2, publicKey: pub, blob: nil, bound: true))
+    return Key(publicKey: pub, blob: k.dataRepresentation, bound: true)
+  }
+  writeFile(KeyFile(v: 1, publicKey: pub, blob: k.dataRepresentation.base64EncodedString(), bound: nil))
+  return Key(publicKey: pub, blob: k.dataRepresentation, bound: false)
 }
 
 func dialog(_ title: String, _ info: String, buttons: [String]) -> Int {
@@ -110,19 +176,28 @@ func approve(_ title: String, _ info: String, reason: String) -> LAContext? {
 
 switch cmd {
 case "pubkey":
-  if let k = readKey() { emit(["publicKey": k.publicKey]) } else { emit(["publicKey": NSNull()]) }
+  // Only the file: no keychain read (that is for a use of the key).
+  let k = readFile()
+  let has = k != nil && (k!.v == 1 || (k!.v == 2 && k!.bound == true))
+  emit(["publicKey": has ? k!.publicKey : NSNull(), "bound": has && k!.v == 2, "canBind": accessGroup != nil])
 
 case "key":
-  let k = readKey() ?? makeKey()
-  emit(["ok": true, "publicKey": k.publicKey])
+  var k = readKey()
+  if let old = k, !old.bound, rebind, accessGroup != nil { k = nil }
+  let key = k ?? makeKey()
+  emit(["ok": true, "publicKey": key.publicKey, "bound": key.bound])
 
 case "open":
   struct Sealed: Decodable { var v: Int; var epk: String; var box: String; var kid: String }
-  struct Req: Decodable { var title: String; var info: String; var person: String; var sealed: [String: Sealed] }
+  struct Req: Decodable { var title: String; var info: String; var person: String; var purpose: String?; var sealed: [String: Sealed] }
   let input = FileHandle.standardInput.readDataToEndOfFile()
   guard input.count < 200_000, let req = try? JSONDecoder().decode(Req.self, from: input), !req.sealed.isEmpty else { fail("Bad request.") }
-  guard let k = readKey(), let blob = Data(base64Encoded: k.blob) else { fail("This Mac has no logins key: pair your iPhone with this Mac (iPhone → Settings → Your Mac).") }
-  guard let ctx = approve(req.title, req.info, reason: "approve this website login for a Taskdesk agent") else { emit(["ok": false]); exit(0) }
+  let purpose = req.purpose ?? "release"
+  guard purpose == "release" || purpose == "keep" else { fail("Bad purpose.") }
+  guard let k = readKey() else { fail("This computer has no logins key: set it up in Taskdesk (Settings › Passwords › This computer).") }
+  let blob = k.blob
+  let reason = purpose == "keep" ? "give your linked phone these Taskdesk vaults" : "approve this website login for a Taskdesk agent"
+  guard let ctx = approve(req.title, req.info, reason: reason) else { emit(["ok": false]); exit(0) }
   guard let priv = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob, authenticationContext: ctx) else { fail("The Secure Enclave key did not open.") }
   var tokens: [String: String] = [:]
   for (vault, s) in req.sealed {
@@ -132,7 +207,7 @@ case "open":
     else { continue }
     let key = shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data("taskdesk-logins/v1".utf8), sharedInfo: epkData + priv.publicKey.x963Representation, outputByteCount: 32)
     guard let box = try? AES.GCM.SealedBox(combined: boxData),
-      let plain = try? AES.GCM.open(box, using: key, authenticating: releaseAAD(person: req.person, vault: vault)),
+      let plain = try? AES.GCM.open(box, using: key, authenticating: sealAAD(purpose, person: req.person, vault: vault)),
       let token = String(data: plain, encoding: .utf8)
     else { continue }
     tokens[vault] = token
@@ -173,5 +248,5 @@ case "token-put", "token-get", "token-del":
   }
 
 default:
-  fail("Usage: taskdesk-logins pubkey|key|open|confirm|token-put|token-get|token-del --file F")
+  fail("Usage: taskdesk-logins pubkey|key [--rebind]|open|confirm|token-put|token-get|token-del --file F")
 }

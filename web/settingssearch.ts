@@ -34,6 +34,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   import: "import move bring setup from my computer connectors keys memory rules claude.md git export-to migrate",
   places: "where agents run machines ssh hosts remote network devices join",
   usage: "cost spend limits tokens price money billing",
+  load: "cpu memory ram disk busy slow server size upgrade bigger cores capacity performance history",
   logins: "connectors integrations mcp tools sign in keys apps services",
   connectors: "connectors integrations mcp tools folder apps services",
   folders: "connectors per folder project mcp",
@@ -70,6 +71,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "care", label: "Update now", group: "Server updates", words: "upgrade deploy install", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Update automatically", group: "Server updates", words: "auto updates timer automatic", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Channel", group: "Server updates", words: "update channel stable beta edge trunk release", only: ["server"] }, // i18n-ignore
+  { section: "care", label: "One track", group: "Server updates", words: "track channel sync server desktop phone mobile match same stable beta edge", only: ["server"] }, // i18n-ignore
   { section: "care", label: "Channel", group: "Keeps itself healthy", words: "update channel stable beta edge trunk release", only: ["mac"] }, // i18n-ignore
   { section: "general", label: "Server", words: "server connection address connect disconnect sign out log out switch change tailscale network" }, // i18n-ignore
   { section: "general", label: "Address", group: "Server", words: "server address connect disconnect sign out log out switch change url host" }, // i18n-ignore
@@ -85,6 +87,9 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "behavior", label: "Open the next task after Archive or a reminder", words: "auto next inbox flow" }, // i18n-ignore
   { section: "behavior", label: "Shortcut hints", words: "key hints tips keyboard" }, // i18n-ignore
   { section: "behavior", label: "Voice input", words: "mic microphone dictation speech voice messages transcribe fn" }, // i18n-ignore
+  { section: "behavior", label: "Speech to text on this server", words: "dictation whisper voice mic transcribe install local", only: ["server"] }, // i18n-ignore
+  { section: "behavior", label: "Local speech to text", group: "Speech to text on this server", words: "whisper dictation mic voice speech", only: ["server"] }, // i18n-ignore
+  { section: "behavior", label: "Install on this server", group: "Speech to text on this server", words: "whisper dictation install root sudo TASKDESK_DICTATION mic", only: ["server"] }, // i18n-ignore
   { section: "behavior", label: "Show Bots", words: "bots agents hide" }, // i18n-ignore
   { section: "behavior", label: "Task names in the app's language", words: "task title name language english german deutsch rename" }, // i18n-ignore
   { section: "behavior", label: "Compact at", words: "context window compaction 400k 1m tokens compact summary" }, // i18n-ignore
@@ -105,6 +110,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "care", label: "Offer a report when Taskdesk hits an error", words: "error crash automatic report" }, // i18n-ignore
   // Care (docs/care.md)
   { section: "care", label: "Keeps itself healthy", words: "care health self heal repair maintenance" }, // i18n-ignore
+  { section: "care", label: "Version", words: "version build number about release desktop app server which version" }, // i18n-ignore
   { section: "care", label: "Repair failures at once", words: "repair fix failed run gate paused stuck bot" }, // i18n-ignore
   { section: "care", label: "Nightly care", words: "nightly retro night maintenance update check" }, // i18n-ignore
   { section: "care", label: "Report problems in Taskdesk", words: "report upstream github issue pull request pr bug automatic" }, // i18n-ignore
@@ -112,11 +118,14 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "care", label: "Show all reported bugs", words: "your sent reports history status list" }, // i18n-ignore
   { section: "care", label: "Reported bugs", words: "your sent reports history status list" }, // i18n-ignore
   // Models (accounts)
-  { section: "accounts", label: "New tasks use", words: "default model opus sonnet haiku fable choose model" }, // i18n-ignore
+  { section: "accounts", label: "AI models", words: "models providers accounts page", find: "AI models" }, // i18n-ignore
+  { section: "accounts", label: "Preferred AI model", words: "new tasks use default model opus sonnet haiku fable choose model" }, // i18n-ignore
   { section: "accounts", label: "Automatic leans to", words: "automatic auto routing cheaper faster quality" }, // i18n-ignore
   { section: "accounts", label: "Your subscriptions", words: "subscriptions order next one most room left usage fallback limit runs out claude chatgpt codex google antigravity" }, // i18n-ignore
   { section: "accounts", label: "Claude accounts", words: "claude anthropic account login subscription max pro plan usage limit switch", find: "Claude" }, // i18n-ignore
-  { section: "accounts", label: "Add a provider", words: "add provider model api key" }, // i18n-ignore
+  { section: "accounts", label: "Add a provider", words: "add provider model api key agent acp coding agent sign in login wizard", find: "Add provider" }, // i18n-ignore
+  { section: "accounts", label: "Add a Claude account", words: "add claude account new email sign in browser second another", find: "Add a Claude account" }, // i18n-ignore
+  { section: "accounts", label: "Get more usage", words: "fable weekly limit extra usage reset limits credits buy more usage claude.ai out of usage limited", find: "Claude" }, // i18n-ignore
   { section: "accounts", label: "Google Antigravity", group: "Providers", words: "gemini google agy antigravity", find: "Google" }, // i18n-ignore
   { section: "accounts", label: "OpenAI Codex", group: "Providers", words: "openai codex gpt chatgpt", find: "OpenAI" }, // i18n-ignore
   { section: "accounts", label: "OpenRouter", group: "Providers", words: "openrouter open models api key", find: "Open source" }, // i18n-ignore
@@ -139,6 +148,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "usage", label: "Per category", words: "coding ops research category" }, // i18n-ignore
   { section: "usage", label: "Why the limits fill fast", words: "limits why usage high context cache" }, // i18n-ignore
   { section: "usage", label: "What the cost pays for", words: "cache read write output input night" }, // i18n-ignore
+  { section: "load", label: "CPU and memory", words: "cpu memory ram chart busy limit history upgrade size" }, // i18n-ignore
   { section: "usage", label: "Top tasks", words: "expensive biggest tasks" }, // i18n-ignore
   // Connectors (several people: one page)
   { section: "logins", label: "Add a connector", words: "add search connect url mcp integration", find: "Add a connector", only: ["mp"] }, // i18n-ignore
@@ -150,6 +160,9 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "folders", label: "Per folder", words: "connectors per folder project", only: ["mp"] }, // i18n-ignore
   { section: "connectors", label: "Per folder", group: "Connectors per folder", words: "connectors per folder project", only: ["single"] }, // i18n-ignore
   // Passwords (server)
+  { section: "passwords", label: "Your devices", group: "Passwords", words: "devices phone computer mac key link linked set up this computer approve", find: "Your devices", only: ["server"] }, // i18n-ignore
+  { section: "passwords", label: "This computer", group: "Your devices", words: "computer mac set up passwords vaults key secure enclave device", only: ["server"] }, // i18n-ignore
+  { section: "passwords", label: "Phone", group: "Your devices", words: "phone iphone android face id passwords vaults key", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Your vaults", group: "Passwords", words: "vault new vault level free approval never", find: "Passwords", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Import passwords", group: "Passwords", words: "import export file csv 1password bitwarden chrome firefox apple lastpass dashlane keepass proton nordpass keeper enpass roboform", find: "Where each app exports", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Copy a connected vault in", words: "copy sync connected vault", only: ["server"] }, // i18n-ignore

@@ -11,6 +11,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import android.util.Base64
+import dev.taskdesk.mobile.tr
 import java.io.File
 import java.lang.ref.WeakReference
 import java.security.KeyPairGenerator
@@ -28,7 +29,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 
-class Cancelled : Exception("Cancelled.")
+class Cancelled : Exception(tr("Cancelled."))
 
 /**
  * The phone's approval (the iPhone's Face ID, `LAContext`): the system's own prompt, a strong biometric or the screen
@@ -52,15 +53,15 @@ object Auth {
 
     /** Shows the system prompt; true once the person confirmed. Throws [Cancelled] when they did not. */
     suspend fun confirm(title: String, subtitle: String, description: String? = null, crypto: java.security.Signature? = null): Boolean {
-        val a = activity?.get() ?: throw IllegalStateException("Open Taskdesk to approve.")
-        if (!secure(a)) throw IllegalStateException("Set a screen lock on this phone first: protected keys need it.")
+        val a = activity?.get() ?: throw IllegalStateException(tr("Open Taskdesk to approve."))
+        if (!secure(a)) throw IllegalStateException(tr("Set a screen lock on this phone first: protected keys need it."))
         return suspendCancellableCoroutine { c ->
             val b = BiometricPrompt.Builder(a).setTitle(title.take(80)).setSubtitle(subtitle.take(120))
             description?.let { b.setDescription(it.take(1000)) }
             when {
                 Build.VERSION.SDK_INT >= 30 -> b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-                Build.VERSION.SDK_INT == 29 -> @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
-                else -> b.setNegativeButton("Cancel", a.mainExecutor) { _, _ -> if (c.isActive) c.resume(false) }
+                Build.VERSION.SDK_INT == 29 -> @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true) // i18n-ignore: annotation
+                else -> b.setNegativeButton(tr("Cancel"), a.mainExecutor) { _, _ -> if (c.isActive) c.resume(false) }
             }
             val cancel = CancellationSignal()
             c.invokeOnCancellation { cancel.cancel() }
@@ -70,7 +71,7 @@ object Auth {
                     if (!c.isActive) return
                     // The person's own No (cancel, back, the negative button) stays silent; anything else says why.
                     val quiet = errorCode == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED || errorCode == BiometricPrompt.BIOMETRIC_ERROR_CANCELED
-                    if (quiet) c.resume(false) else c.resumeWithException(IllegalStateException(errString?.toString()?.ifBlank { null } ?: "The phone could not ask for your approval ($errorCode)."))
+                    if (quiet) c.resume(false) else c.resumeWithException(IllegalStateException(errString?.toString()?.ifBlank { null } ?: tr("The phone could not ask for your approval ({code}).", "code" to errorCode)))
                 }
             }
             // A signature bound to this very prompt (the computer guard key): the Keystore lets it sign once, only now.
@@ -87,7 +88,7 @@ private object Store {
     fun bound(b: KeyGenParameterSpec.Builder): KeyGenParameterSpec.Builder {
         b.setUserAuthenticationRequired(true)
         if (Build.VERSION.SDK_INT >= 30) b.setUserAuthenticationParameters(Auth.VALID_SECONDS, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
-        else @Suppress("DEPRECATION") b.setUserAuthenticationValidityDurationSeconds(Auth.VALID_SECONDS)
+        else @Suppress("DEPRECATION") b.setUserAuthenticationValidityDurationSeconds(Auth.VALID_SECONDS) // i18n-ignore: annotation
         // Only while the phone is unlocked (Keystore refuses the key on the lock screen).
         b.setUnlockedDeviceRequired(true)
         return b
@@ -134,14 +135,14 @@ object GuardKey {
             g.initialize(spec.build())
             g.generateKeyPair()
         }
-        return existingPublicKey() ?: throw IllegalStateException("The Keystore made no key.")
+        return existingPublicKey() ?: throw IllegalStateException(tr("The Keystore made no key."))
     }
 
     /** Android 11+: the key works for one operation per prompt. */
     private val PER_USE = Build.VERSION.SDK_INT >= 30
 
     private fun signer(): Signature {
-        val k = Store.ks.getKey(ALIAS, null) as? PrivateKey ?: throw IllegalStateException("This phone has no computer guard key.")
+        val k = Store.ks.getKey(ALIAS, null) as? PrivateKey ?: throw IllegalStateException(tr("This phone has no computer guard key."))
         return Signature.getInstance("SHA256withECDSA").apply { initSign(k) }
     }
 
@@ -176,7 +177,7 @@ object LoginsKey {
 
     /** Makes a new key (replacing an old one) and returns its public half. */
     fun make(): String {
-        check(supported) { "Website logins on request need Android 12 or newer." }
+        check(supported) { tr("Website logins on request need Android 12 or newer.") }
         runCatching { Store.ks.deleteEntry(ALIAS) }
         Store.withStrongBox { sb ->
             val g = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
@@ -185,7 +186,7 @@ object LoginsKey {
                 .setIsStrongBoxBacked(sb)).build())
             g.generateKeyPair()
         }
-        return existing() ?: throw IllegalStateException("The Keystore made no key.")
+        return existing() ?: throw IllegalStateException(tr("The Keystore made no key."))
     }
 
     fun code(publicKey: String) = Crypto.keyCode(publicKey)
@@ -193,9 +194,9 @@ object LoginsKey {
     /** Opens one sealed token for this purpose, person and vault: an on-request token only as [SealPurpose.RELEASE],
      *  this phone's own token only as [SealPurpose.KEEP]. Call it right after [Auth.confirm]. */
     fun open(s: Sealed, purpose: SealPurpose, person: String, vault: String, vaultName: String = vault): String {
-        val mine = existing() ?: throw IllegalStateException("Set up website logins on this phone first.")
+        val mine = existing() ?: throw IllegalStateException(tr("Set up website logins on this phone first."))
         if (s.kid != Crypto.keyCode(mine)) throw IllegalStateException(otherKey(vaultName))
-        val k = Store.ks.getKey(ALIAS, null) as? PrivateKey ?: throw IllegalStateException("This phone has no logins key.")
+        val k = Store.ks.getKey(ALIAS, null) as? PrivateKey ?: throw IllegalStateException(tr("This phone has no logins key."))
         val plain = try {
             Crypto.open(s, mine, purpose, person, vault) { epk -> KeyAgreement.getInstance("ECDH", "AndroidKeyStore").apply { init(k); doPhase(epk, true) }.generateSecret() }
         } catch (e: javax.crypto.AEADBadTagException) {
@@ -204,7 +205,7 @@ object LoginsKey {
         return String(plain).also { plain.fill(0) }
     }
 
-    fun otherKey(vault: String) = "“$vault” is not handed to this phone yet: it still opens only on the phone it was set up with. Keep your computer on with Taskdesk running for a few minutes; it hands the vault over by itself. Then approve again. (A vault without a computer copy needs its setup again on this phone.)"
+    fun otherKey(vault: String) = tr("“{vault}” is not handed to this phone yet: it still opens only on the phone it was set up with. Keep your computer on with Taskdesk running for a few minutes; it hands the vault over by itself. Then approve again. (A vault without a computer copy needs its setup again on this phone.)", "vault" to vault)
 }
 
 /**

@@ -83,7 +83,7 @@ test('providerGroups and providerLimit: per-group limits, provider-wide limits a
   assert.equal(providerLimit({ usage: [{ group: 'Codex', window: '5h', pct: 100, resetsAt: now - 1 }] }, now), null);
 });
 
-test('sections are equals: ready ones first, then by name; Claude has no place of its own', () => {
+test('Claude first, ready or not; then ready sections, then the rest, each by name', () => {
   const order = (xs: { id: 'claude' | 'google' | 'openai' | 'open'; label: string; ready: boolean }[]) => vendorOrder(xs).map((x) => x.id);
   assert.deepEqual(
     order([
@@ -91,7 +91,7 @@ test('sections are equals: ready ones first, then by name; Claude has no place o
       { id: 'openai', label: 'OpenAI', ready: true },
       { id: 'google', label: 'Google', ready: false },
     ]),
-    ['openai', 'claude', 'google'],
+    ['claude', 'openai', 'google'],
   );
   assert.deepEqual(
     order([

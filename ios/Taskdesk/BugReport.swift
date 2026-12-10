@@ -18,8 +18,8 @@ struct BugReportsPage: Codable, Equatable {
 
     /// Settings › Bug reports, the GitHub row.
     var githubText: String {
-        if let g = github, !g.isEmpty { return "Signed in as \(g)" }
-        return "Not signed in (the agent asks when needed)"
+        if let g = github, !g.isEmpty { return tr("Signed in as {name}", ["name": g]) }
+        return tr("Not signed in (the agent asks when needed)")
     }
 }
 
@@ -38,11 +38,11 @@ struct BugReportRow: Codable, Identifiable, Equatable {
     /// The state in a few words.
     var statusText: String {
         switch status {
-        case "github": return "Taken to GitHub"
-        case "sent": return "Sent"
-        case "pending": return "Sending"
-        case "kept": return "Kept, sent later"
-        case "refused": return "Refused"
+        case "github": return tr("Taken to GitHub")
+        case "sent": return tr("Sent")
+        case "pending": return tr("Sending")
+        case "kept": return tr("Kept, sent later")
+        case "refused": return tr("Refused")
         default: return status.capitalized
         }
     }
@@ -51,7 +51,7 @@ struct BugReportRow: Codable, Identifiable, Equatable {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !t.isEmpty { return t }
         if let s = summary, !s.isEmpty { return s }
-        return kind == "idea" ? "Idea" : "Bug report"
+        return kind == "idea" ? tr("Idea") : tr("Bug report")
     }
 }
 
@@ -164,19 +164,19 @@ enum BugReport {
     }
 
     /// The toast after Take it to GitHub (sheet) or Fix it on GitHub (offer card).
-    static let githubText = "Taken to GitHub"
+    static var githubText: String { tr("Taken to GitHub") }
 
     /// The line above the sheet's buttons: what Take it to GitHub does.
     static func githubNote(repo: String?, signedIn: Bool) -> String {
-        let where_ = repo.map { "in \($0)" } ?? "in the Taskdesk repository"
-        var s = "Preferred: an agent opens a public issue \(where_) by its contribution guide and, when it can, a pull request with the fix. You see the text before it posts."
-        if !signedIn { s += " It asks you to sign in to GitHub first." }
+        var s = repo.map { tr("Preferred: an agent opens a public issue in {repo} by its contribution guide and, when it can, a pull request with the fix. You see the text before it posts.", ["repo": $0]) }
+            ?? tr("Preferred: an agent opens a public issue in the Taskdesk repository by its contribution guide and, when it can, a pull request with the fix. You see the text before it posts.")
+        if !signedIn { s += " " + tr("It asks you to sign in to GitHub first.") }
         return s
     }
 
     /// The toast after Send.
     static func sentText(_ status: String?) -> String {
-        status == "sent" ? "Sent to the Taskdesk team" : "Kept: Taskdesk sends it when the team's server answers"
+        status == "sent" ? tr("Sent to the Taskdesk team") : tr("Kept: Taskdesk sends it when the team's server answers")
     }
 }
 
@@ -218,28 +218,28 @@ struct BugReportSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Kind", selection: $kind) {
-                        Text("Bug").tag("bug")
-                        Text("Idea").tag("idea")
+                    Picker(tr("Kind"), selection: $kind) {
+                        Text(tr("Bug")).tag("bug")
+                        Text(tr("Idea")).tag("idea")
                     }
                     .pickerStyle(.segmented)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
                 }
                 if let s = summary, !s.isEmpty {
-                    Section("The error") {
+                    Section(tr("The error")) {
                         Text(s).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                 }
                 Section {
-                    TextField(kind == "idea" ? "What would help?" : "What happened?", text: $text, axis: .vertical)
+                    TextField(kind == "idea" ? tr("What would help?") : tr("What happened?"), text: $text, axis: .vertical)
                         .lineLimit(4 ... 10)
                         .focused($textFocused)
                 } footer: {
-                    if request.offer != nil { Text("Optional: the error is in the report already.") }
+                    if request.offer != nil { Text(tr("Optional: the error is in the report already.")) }
                 }
                 Section {
-                    TextField("Email for a reply (optional)", text: $contact)
+                    TextField(tr("Email for a reply (optional)"), text: $contact)
                         .keyboardType(.emailAddress).textContentType(.emailAddress)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
@@ -252,31 +252,31 @@ struct BugReportSheet: View {
                                         .frame(width: 30, height: 44).clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                                         .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
                                 }
-                                Text("Screenshot")
+                                Text(tr("Screenshot"))
                             }
                         }
                         .tint(Palette.live)
                     }
-                    Toggle("Versions and system", isOn: $withSystem).tint(Palette.live)
-                    Toggle("Errors and logs", isOn: $withErrors).tint(Palette.live)
-                    if request.task != nil { Toggle("This task's steps", isOn: $withSteps).tint(Palette.live) }
+                    Toggle(tr("Versions and system"), isOn: $withSystem).tint(Palette.live)
+                    Toggle(tr("Errors and logs"), isOn: $withErrors).tint(Palette.live)
+                    if request.task != nil { Toggle(tr("This task's steps"), isOn: $withSteps).tint(Palette.live) }
                     Button { Task { await loadPreview() } } label: {
                         HStack {
-                            Text("See what is sent")
+                            Text(tr("See what is sent"))
                             Spacer()
                             if busy { ProgressView().controlSize(.small) }
                         }
                     }
                     .disabled(busy)
-                } header: { Text("Sent along") } footer: {
+                } header: { Text(tr("Sent along")) } footer: {
                     Text(error ?? (sending
-                        ? "Keys, emails, names, addresses and hosts are masked before it leaves. The task's steps are tool names and errors, never what you or the agent wrote."
-                        : "Sending is off \(Host.on): the report is kept there."))
+                        ? tr("Keys, emails, names, addresses and hosts are masked before it leaves. The task's steps are tool names and errors, never what you or the agent wrote.")
+                        : Host.isServer ? tr("Sending is off on the server: the report is kept there.") : tr("Sending is off in Taskdesk: the report is kept there.")))
                         .foregroundStyle(error == nil ? Color.secondary : Palette.danger)
                 }
                 Section {
                     Button { Task { await takeToGithub() } } label: {
-                        Label("Take it to GitHub", systemImage: "arrow.up.forward.square")
+                        Label(tr("Take it to GitHub"), systemImage: "arrow.up.forward.square")
                             .font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity)
                     }
@@ -287,7 +287,7 @@ struct BugReportSheet: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                     Button { Task { await send() } } label: {
-                        Text("Send privately").frame(maxWidth: .infinity)
+                        Text(tr("Send privately")).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
@@ -299,14 +299,14 @@ struct BugReportSheet: View {
                         .textCase(nil)
                 } footer: {
                     Text(request.shot != nil
-                        ? "Send privately goes to the Taskdesk team only. The screenshot only goes along with Send privately."
-                        : "Send privately goes to the Taskdesk team only.")
+                        ? tr("Send privately goes to the Taskdesk team only. The screenshot only goes along with Send privately.")
+                        : tr("Send privately goes to the Taskdesk team only."))
                 }
             }
-            .navigationTitle(request.offer != nil ? "Report this error" : "Report a bug")
+            .navigationTitle(request.offer != nil ? tr("Report this error") : tr("Report a bug"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy { ProgressView() }
                 }
@@ -370,7 +370,7 @@ struct BugReportSheet: View {
             let data = try await api.send("/api/bug-reports/github", method: "POST", body: body, timeout: 40)
             let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             guard let task = obj["task"] as? String else {
-                error = (obj["error"] as? String) ?? "The task that takes it to GitHub did not start."
+                error = (obj["error"] as? String) ?? tr("The task that takes it to GitHub did not start.")
                 return
             }
             store.show(BugReport.githubText, undo: nil, reopen: nil, icon: "checkmark")
@@ -417,7 +417,7 @@ struct BugReportSheet: View {
             let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
             let status = obj["status"] as? String
             if status == "refused" {
-                error = (obj["error"] as? String).map { "Refused: \($0)" } ?? "The Taskdesk team's server refused this report."
+                error = (obj["error"] as? String).map { tr("Refused: {error}", ["error": $0]) } ?? tr("The Taskdesk team's server refused this report.")
                 return
             }
             store.show(BugReport.sentText(status), undo: nil, reopen: nil, icon: "checkmark")
@@ -441,11 +441,11 @@ struct BugReportPreview: View {
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .navigationTitle("What is sent")
+        .navigationTitle(tr("What is sent"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { UIPasteboard.general.string = json } label: { Label("Copy", systemImage: "doc.on.doc") }
+                Button { UIPasteboard.general.string = json } label: { Label(tr("Copy"), systemImage: "doc.on.doc") }
             }
         }
     }
@@ -463,7 +463,7 @@ struct BugReportsSection: View {
         Section {
             Button { request = BugReportRequest(task: nil, offer: nil, shot: Screenshot.capture()) } label: {
                 HStack {
-                    Label("Report a bug", systemImage: "ladybug")
+                    Label(tr("Report a bug"), systemImage: "ladybug")
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                 }
@@ -479,14 +479,14 @@ struct BugReportsSection: View {
             if let reports = page?.reports, !reports.isEmpty {
                 NavigationLink { BugReportsList(reports: reports) } label: {
                     HStack {
-                        Text("Show all reported bugs")
+                        Text(tr("Show all reported bugs"))
                         Spacer()
                         Text("\(reports.count)").foregroundStyle(.secondary)
                     }
                 }
             }
-        } header: { Text("Bug reports") } footer: {
-            Text("A bug or an idea: best taken to GitHub, where an agent opens the issue and, when it can, the fix. Or sent privately to the Taskdesk team. You see what leaves before it does.")
+        } header: { Text(tr("Bug reports")) } footer: {
+            Text(tr("A bug or an idea: best taken to GitHub, where an agent opens the issue and, when it can, the fix. Or sent privately to the Taskdesk team. You see what leaves before it does."))
         }
         .task { await load() }
         .sheet(item: $request, onDismiss: { Task { await load() } }) { r in
@@ -515,7 +515,7 @@ struct BugReportRowView: View {
                 .contentShape(Rectangle())
             }
             .foregroundStyle(Palette.ink)
-            .accessibilityHint("Opens the task that takes it to GitHub")
+            .accessibilityHint(tr("Opens the task that takes it to GitHub"))
         } else {
             content
         }
@@ -525,7 +525,7 @@ struct BugReportRowView: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(row.title).font(.subheadline).lineLimit(2)
             HStack(spacing: 6) {
-                Text(row.kind == "idea" ? "Idea" : "Bug")
+                Text(row.kind == "idea" ? tr("Idea") : tr("Bug"))
                 Text("·")
                 Text(BotStats.when(row.at))
                 Text("·")
@@ -542,7 +542,7 @@ struct BugReportsList: View {
 
     var body: some View {
         List(reports) { BugReportRowView(row: $0) }
-            .navigationTitle("Bug reports")
+            .navigationTitle(tr("Bug reports"))
             .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -558,13 +558,13 @@ struct BugOffersSection: View {
     var body: some View {
         Section {
             if let on {
-                Toggle("Offer bug reports on errors", isOn: Binding(get: { on }, set: { v in Task { await set(v) } }))
+                Toggle(tr("Offer bug reports on errors"), isOn: Binding(get: { on }, set: { v in Task { await set(v) } }))
                     .tint(Palette.live)
             } else {
-                HStack { Text("Offer bug reports on errors"); Spacer(); ProgressView().controlSize(.small) }
+                HStack { Text(tr("Offer bug reports on errors")); Spacer(); ProgressView().controlSize(.small) }
             }
-        } header: { Text("Bug reports") } footer: {
-            Text(error ?? "On (default): when a task ends in an error of Taskdesk itself, a card asks whether to send a report to the Taskdesk team. Nothing leaves without your tap. Your own setting, on all your devices.")
+        } header: { Text(tr("Bug reports")) } footer: {
+            Text(error ?? tr("On (default): when a task ends in an error of Taskdesk itself, a card asks whether to send a report to the Taskdesk team. Nothing leaves without your tap. Your own setting, on all your devices."))
         }
         .task { await load() }
     }

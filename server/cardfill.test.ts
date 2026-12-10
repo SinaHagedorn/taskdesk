@@ -417,7 +417,7 @@ test('a payment form with its fields in a cross-origin iframe: filled, masked, s
       const others = await cdp.call<{ result: { value: string } }>('Runtime.evaluate', { expression: `document.getElementById('phone').value + '|' + document.getElementById('vat').value`, returnByValue: true }, ts);
       assert.equal(others.result.value, '|');
       // The scrub itself: any separators (Amex 4-6-5 too), and request bodies while a card was filled.
-      const scrub = (t: string) => (mux as unknown as { scrub: (x: string) => string }).scrub(t);
+      const scrub = (t: string) => mux.redactor.scrub(t);
       mux.redactDigits('378282246310005', 60_000);
       assert.ok(!scrub('{"v":"3782 822463 10005"}').includes('822463'));
       assert.ok(!scrub('{"v":"3782-8224-6310-005"}').includes('8224'));

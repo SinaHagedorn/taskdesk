@@ -45,9 +45,26 @@ class IssueRulesTest {
             i("d-old", "done", doneAt = 10.0), i("d-new", "canceled", doneAt = 20.0), i("d-upd", "done", updatedAt = 15.0),
         )
         assertEquals(listOf("b1", "b2"), IssueRules.lane(all, IssueRules.Lane.BACKLOG).map { it.key })
-        assertEquals(listOf("p-soon", "p-late", "p-nodue"), IssueRules.lane(all, IssueRules.Lane.PEOPLE).map { it.key })
+        assertEquals(listOf("p-soon", "p-late", "p-nodue"), IssueRules.lane(all, IssueRules.Lane.PEOPLE, IssueRules.OrderBy.DUE).map { it.key })
         assertEquals(listOf("a1", "a2"), IssueRules.lane(all, IssueRules.Lane.AGENTS).map { it.key })
         assertEquals(listOf("d-new", "d-upd", "d-old"), IssueRules.lane(all, IssueRules.Lane.DONE).map { it.key })
+    }
+
+    @Test fun orderings() {
+        // The same lane as server/issues.test.ts (web/issues.ts sorter) and the iPhone's IssueRulesTests.
+        val lane = listOf(
+            i("a", "todo", "me", priority = 3, order = 2.0, at = 10.0, due = "2026-12-20", updatedAt = 50.0, text = "banana"),
+            i("b", "todo", "me", priority = 1, order = 3.0, at = 30.0, updatedAt = 20.0, text = "Apple"),
+            i("c", "todo", "me", priority = 0, order = 1.0, at = 20.0, due = "2026-12-12", updatedAt = 40.0, text = "cherry"),
+        )
+        fun by(o: IssueRules.OrderBy) = IssueRules.lane(lane, IssueRules.Lane.PEOPLE, o).joinToString("") { it.key }
+        assertEquals("bac", IssueRules.lane(lane, IssueRules.Lane.PEOPLE).joinToString("") { it.key })
+        assertEquals("bac", by(IssueRules.OrderBy.PRIORITY))
+        assertEquals("cab", by(IssueRules.OrderBy.MANUAL))
+        assertEquals("cab", by(IssueRules.OrderBy.DUE))
+        assertEquals("bca", by(IssueRules.OrderBy.CREATED))
+        assertEquals("acb", by(IssueRules.OrderBy.UPDATED))
+        assertEquals("bac", by(IssueRules.OrderBy.TITLE))
     }
 
     @Test fun recentDone() {

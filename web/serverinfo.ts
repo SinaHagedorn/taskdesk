@@ -48,6 +48,23 @@ export function serverSummary(f: { offline?: boolean; update?: UpdateFacts | nul
   return tr("Connected");
 }
 
+/**
+ * An app's version as every app shows it (docs/RELEASING.md, "Version names"): the Taskdesk version, the same on the
+ * server, the desktop app, the iPhone and Android, and the build that counts up per platform: "0.3.3 (build 195)".
+ * Null without a version.
+ */
+export function appVersionLabel(version: string | null | undefined, build: string | number | null | undefined): string | null {
+  if (!version) return null;
+  return build === null || build === undefined || build === "" ? version : tr("{version} (build {build})", { version, build: String(build) });
+}
+
+/** The server's (or this computer's service's) version: the Taskdesk version and the commit it runs, its build. */
+export function serverVersionLabel(version: string | null | undefined, commit: string | null | undefined): string | null {
+  const c = commit ? commit.slice(0, 7) : "";
+  if (!version) return c || null;
+  return c ? `${version} · ${c}` : version;
+}
+
 /** How the app reaches the server: its own node on the Taskdesk network, or Tailscale. */
 export function connectionWord(mesh: boolean): string {
   return mesh ? tr("Taskdesk network") : "Tailscale";

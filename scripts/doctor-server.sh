@@ -207,6 +207,8 @@ if [ -f "$DATA/people.json" ] || [ -f "$UNITDIR/taskdesk.service.d/multiplayer.c
   R=/usr/local/libexec/taskdesk-relay.mjs
   if cmp -s "$R" "$APP/deploy/taskdesk-relay.mjs"; then ok "session relay $R is the one of this Taskdesk"
   else warn "session relay $R missing or different: a deploy ends running sessions; run install-server.sh (TASKDESK_MULTIPLAYER=1)"; fi
+  if [ -x /usr/local/libexec/taskdesk-relay ]; then ok "session relay in Go /usr/local/libexec/taskdesk-relay"
+  else warn "no Go session relay /usr/local/libexec/taskdesk-relay: the Node one runs (~110 MB per session); run install-server.sh"; fi
   [ "$(stat -c '%U %a' "$W" 2>/dev/null)" = "root 755" ] || bad "$W is not root 0755"
   check "sudoers rule /etc/sudoers.d/taskdesk-as" "[ -f /etc/sudoers.d/taskdesk-as ] && visudo -cqf /etc/sudoers.d/taskdesk-as"
   if [ -f "$DATA/people.json" ]; then

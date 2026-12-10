@@ -90,7 +90,7 @@ final class VoiceOutbox: ObservableObject {
         guard let data = try? Data(contentsOf: Self.listFile), var list = try? JSONDecoder().decode([Item].self, from: data) else { return }
         // The app closed while some were on their way: they wait for Retry (the reply is idempotent per voice id).
         list.removeAll { $0.sent }
-        for i in list.indices where list[i].failed == nil { list[i].failed = "Not sent: the app closed." }
+        for i in list.indices where list[i].failed == nil { list[i].failed = tr("Not sent: the app closed.") }
         list.removeAll { !FileManager.default.fileExists(atPath: Self.dir.appendingPathComponent($0.file).path) && $0.voiceId == nil }
         items = list
     }
@@ -134,7 +134,7 @@ final class VoiceOutbox: ObservableObject {
     }
 
     private func run(_ id: String, store: Store, onFail: (@MainActor (String) -> Void)?) async {
-        guard let api = store.api else { fail(id, APIError.notPaired.errorDescription ?? "Not connected yet.", store: store, onFail: onFail); return }
+        guard let api = store.api else { fail(id, APIError.notPaired.errorDescription ?? tr("Not connected yet."), store: store, onFail: onFail); return }
         do {
             guard let first = items.first(where: { $0.id == id }) else { return }
             // In the task's send order: a message typed after this one waits for its upload (SendOrder).
@@ -156,7 +156,8 @@ final class VoiceOutbox: ObservableObject {
         guard var it = items.first(where: { $0.id == id }) else { return }
         if it.voiceId == nil {
             let wav = try Data(contentsOf: Self.dir.appendingPathComponent(it.file))
-            let up = try await Self.retrying { try await api.voice(wav: wav) }
+            // One key per recording: a try whose answer was lost saves it once (server/idempotency.ts).
+            let up = try await Self.retrying { try await api.voice(wav: wav, key: "voice:\(id)") }
             it.voiceId = up.id
             update(id) { $0.voiceId = up.id }
         }
@@ -183,7 +184,7 @@ final class VoiceOutbox: ObservableObject {
         if let it = items.first(where: { $0.id == id }), it.newTask != nil {
             // The task did not start: out of the list again; New task keeps the recording to send again.
             store.drop(it.taskId)
-            store.failure = "The task did not start: \(message) Your recording is kept in New task."
+            store.failure = tr("The task did not start: {message} Your recording is kept in New task.", ["message": message])
         }
         onFail?(message)
     }

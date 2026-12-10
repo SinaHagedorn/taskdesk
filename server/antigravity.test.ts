@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { Acp, BRIDGE, Updates, allowPermission, bridgeServer, parseModels, parseUsage, toolEvent, type ToolEv } from './antigravity.ts';
+import { Acp, BRIDGE, Updates, allowPermission, rejectPermission, bridgeServer, parseModels, parseUsage, toolEvent, type ToolEv } from './antigravity.ts';
 
 test('parseModels reads the id and label lines of agy models', () => {
   const out = 'Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n';
@@ -20,6 +20,14 @@ test('allowPermission picks allow_always, then allow_once, and cancels without o
   assert.deepEqual(allowPermission({ options: [{ optionId: 'no', kind: 'reject_once' }, { optionId: 'once', kind: 'allow_once' }, { optionId: 'always', kind: 'allow_always' }] }), { outcome: { outcome: 'selected', optionId: 'always' } });
   assert.deepEqual(allowPermission({ options: [{ optionId: 'once', kind: 'allow_once' }] }), { outcome: { outcome: 'selected', optionId: 'once' } });
   assert.deepEqual(allowPermission({}), { outcome: { outcome: 'cancelled' } });
+});
+
+test('rejectPermission never allows: reject_once, then reject_always, else cancelled', () => {
+  const both = [{ optionId: 'yes', kind: 'allow_always' }, { optionId: 'no-always', kind: 'reject_always' }, { optionId: 'no', kind: 'reject_once' }];
+  assert.deepEqual(rejectPermission({ options: both }), { outcome: { outcome: 'selected', optionId: 'no' } });
+  assert.deepEqual(rejectPermission({ options: both.slice(0, 2) }), { outcome: { outcome: 'selected', optionId: 'no-always' } });
+  assert.deepEqual(rejectPermission({ options: [{ optionId: 'yes', kind: 'allow_once' }] }), { outcome: { outcome: 'cancelled' } });
+  assert.deepEqual(rejectPermission({}), { outcome: { outcome: 'cancelled' } });
 });
 
 test('toolEvent maps shell, edits, the plan and MCP tools; the taskdesk tools are skipped', () => {

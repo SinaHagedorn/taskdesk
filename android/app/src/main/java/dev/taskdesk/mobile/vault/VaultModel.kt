@@ -12,6 +12,7 @@ import dev.taskdesk.mobile.secure.LoginsKey
 import dev.taskdesk.mobile.secure.SealPurpose
 import dev.taskdesk.mobile.secure.SecretStore
 import dev.taskdesk.mobile.secure.Signed
+import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -40,10 +41,10 @@ sealed class Pending(val id: String, val taskId: String?) {
         is Sms -> "/api/vault/sms/${r.id}"
     }
     val title: String get() = when (this) {
-        is Mac -> "Your computer?"
-        is Login -> when (g.kind) { "change" -> "Change in 1Password?"; "card" -> "Pay on ${g.sites.joinToString(", ")}?"; else -> "Login for ${g.sites.joinToString(", ")}?" }
-        is Connector -> "Protected account?"
-        is Sms -> "SMS code for ${r.site}?"
+        is Mac -> tr("Your computer?")
+        is Login -> when (g.kind) { "change" -> tr("Change in 1Password?"); "card" -> tr("Pay on {sites}?", "sites" to g.sites.joinToString(", ")); else -> tr("Login for {sites}?", "sites" to g.sites.joinToString(", ")) }
+        is Connector -> tr("Protected account?")
+        is Sms -> tr("SMS code for {site}?", "site" to r.site)
     }
 }
 
@@ -189,7 +190,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     fun retry(path: String) {
         val a = api ?: return
         scope.launch {
-            Approve.retry(a, path).onSuccess { refresh() }.onFailure { note.value = Note(false, it.message ?: "Failed.") }
+            Approve.retry(a, path).onSuccess { refresh() }.onFailure { note.value = Note(false, it.message ?: tr("Failed.")) }
         }
     }
 
@@ -197,7 +198,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     fun end(path: String) {
         val a = api ?: return
         scope.launch {
-            runCatching { a.call("$path/end", "POST", emptyMap()) }.onFailure { note.value = Note(false, it.message ?: "Failed.") }
+            runCatching { a.call("$path/end", "POST", emptyMap()) }.onFailure { note.value = Note(false, it.message ?: tr("Failed.")) }
             refresh()
         }
     }
@@ -207,10 +208,10 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         scope.launch {
             try {
                 val text = Signed.revoke(g.id, g.mac)
-                val signature = GuardKey.sign(text, "End the computer access now", g.reason)
+                val signature = GuardKey.sign(text, tr("End the computer access now"), g.reason)
                 a.call("/api/vault/mac/${g.id}/end", "POST", mapOf("text" to text, "signature" to signature), long = true)
             } catch (_: Cancelled) {
-            } catch (e: Exception) { note.value = Note(false, e.message ?: "Failed.") }
+            } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
             refresh()
         }
     }
@@ -229,17 +230,17 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 val t = OAuth.token(p, mapOf("grant_type" to "authorization_code", "code" to code, "redirect_uri" to p.redirectUri, "code_verifier" to verifier, "scope" to scope))
                 // A read-only account must stay read-only: the provider may hand out what the account granted before.
                 if (!write && !OAuth.onlyReads(p.id, t.scope)) throw IllegalStateException(OAuth.moreThanRead(p))
-                val refresh = t.refresh_token ?: throw IllegalStateException("The provider gave no lasting sign-in (refresh token).")
-                val email = t.email ?: throw IllegalStateException("The provider did not say which address this is.")
+                val refresh = t.refresh_token ?: throw IllegalStateException(tr("The provider gave no lasting sign-in (refresh token)."))
+                val email = t.email ?: throw IllegalStateException(tr("The provider did not say which address this is."))
                 val acc = json.decodeFromString(Added.serializer(), a.call("/api/vault/accounts", "POST", mapOf("provider" to p.id, "email" to email, "write" to write, "label" to label), long = true)).account
-                Auth.confirm("Keep the sign-in on this phone", "${acc.connector ?: acc.email}: tasks ask here before they use it")
+                Auth.confirm(tr("Keep the sign-in on this phone"), tr("{name}: tasks ask here before they use it", "name" to (acc.connector ?: acc.email)))
                 SecretStore.save(app, acc.secretName, refresh)
-                note.value = Note(true, "${acc.connector ?: acc.email} is ready. Tasks ask here before they use it.")
+                note.value = Note(true, tr("{name} is ready. Tasks ask here before they use it.", "name" to (acc.connector ?: acc.email)))
             } catch (_: Cancelled) {
-                note.value = Note(false, "Not kept on this phone: remove the account and add it again.")
+                note.value = Note(false, tr("Not kept on this phone: remove the account and add it again."))
             } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
             } catch (e: Exception) {
-                note.value = Note(false, e.message ?: "Failed.")
+                note.value = Note(false, e.message ?: tr("Failed."))
             } finally { busy.value = null }
             load()
         }
@@ -251,7 +252,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         val a = api ?: return
         SecretStore.delete(app, acc.secretName)
         scope.launch {
-            runCatching { a.call("/api/vault/accounts/remove", "POST", mapOf("id" to acc.id)) }.onFailure { note.value = Note(false, it.message ?: "Failed.") }
+            runCatching { a.call("/api/vault/accounts/remove", "POST", mapOf("id" to acc.id)) }.onFailure { note.value = Note(false, it.message ?: tr("Failed.")) }
             load()
         }
     }
@@ -268,7 +269,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         val before = mac.value
         mac.value = before?.copy(auto = MacPage.Switch(on))
         scope.launch {
-            runCatching { a.call("/api/mac/auto", "POST", mapOf("on" to on)) }.onFailure { mac.value = before; note.value = Note(false, it.message ?: "Failed.") }
+            runCatching { a.call("/api/mac/auto", "POST", mapOf("on" to on)) }.onFailure { mac.value = before; note.value = Note(false, it.message ?: tr("Failed.")) }
         }
     }
 
@@ -287,7 +288,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 val working = r["working"]?.jsonPrimitive?.intOrNull ?: 0
                 note.value = Note(true, closingText(moving, working))
             } catch (e: Exception) {
-                note.value = Note(false, e.message ?: "Failed.")
+                note.value = Note(false, e.message ?: tr("Failed."))
             } finally {
                 if (busy.value == "closing") busy.value = null
             }
@@ -303,7 +304,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     private fun macCall(path: String, body: Map<String, Any>) {
         val a = api ?: return
         scope.launch {
-            runCatching { a.call(path, "POST", body) }.onFailure { note.value = Note(false, it.message ?: "Failed.") }
+            runCatching { a.call(path, "POST", body) }.onFailure { note.value = Note(false, it.message ?: tr("Failed.")) }
             mac.value = runCatching { json.decodeFromString(MacPage.serializer(), a.call("/api/mac")) }.getOrNull() ?: mac.value
         }
     }
@@ -320,7 +321,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 val nonce = Crypto.nonce()
                 val b = json.parseToJsonElement(a.call("/api/vault/mac/pair/begin", "POST", mapOf("commit" to Crypto.pairCommit(key, nonce)), long = true)).jsonObject
                 val macNonce = b["macNonce"]?.jsonPrimitive?.contentOrNull
-                if ((b["ok"] as? JsonPrimitive)?.booleanOrNull != true || macNonce == null) throw IllegalStateException(b["error"]?.jsonPrimitive?.contentOrNull ?: "The computer did not answer. Update Taskdesk on the computer.")
+                if ((b["ok"] as? JsonPrimitive)?.booleanOrNull != true || macNonce == null) throw IllegalStateException(b["error"]?.jsonPrimitive?.contentOrNull ?: tr("The computer did not answer. Update Taskdesk on the computer."))
                 val loginsKey = b["loginsKey"]?.jsonPrimitive?.contentOrNull
                 pairedLoginsKey = null
                 val code = Crypto.pairCode(key, loginsKey, nonce, macNonce)
@@ -330,12 +331,12 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 if ((o["ok"] as? JsonPrimitive)?.booleanOrNull == true) {
                     if (loginsKey != null) {
                         confirmLogins.value = loginsKey to code
-                        note.value = Note(true, "Your computer says yes. Confirm the code below.")
-                    } else note.value = Note(true, "Computer guard is on, if your computer showed $code and you clicked Trust. Your computer now asks here before it runs anything for the server.")
-                } else note.value = Note(false, o["error"]?.jsonPrimitive?.contentOrNull ?: "The computer did not confirm.")
+                        note.value = Note(true, tr("Your computer says yes. Confirm the code below."))
+                    } else note.value = Note(true, tr("Computer guard is on, if your computer showed {code} and you clicked Trust. Your computer now asks here before it runs anything for the server.", "code" to code))
+                } else note.value = Note(false, o["error"]?.jsonPrimitive?.contentOrNull ?: tr("The computer did not confirm."))
             } catch (e: Exception) {
                 pairCode.value = null
-                note.value = Note(false, e.message ?: "Failed.")
+                note.value = Note(false, e.message ?: tr("Failed."))
             } finally { busy.value = null }
             load()
         }
@@ -346,7 +347,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         val c = confirmLogins.value ?: return
         confirmLogins.value = null
         if (!same) {
-            note.value = Note(false, "Then something between your phone and your computer is wrong: nothing was sealed. Stop approvals on this phone below and turn them on again.")
+            note.value = Note(false, tr("Then something between your phone and your computer is wrong: nothing was sealed. Stop approvals on this phone below and turn them on again."))
             return
         }
         pairedLoginsKey = c.first
@@ -363,7 +364,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         try {
             val text = Signed.macKey(macKey)
             // The signature's own prompt is the approval; the logins key opens right after it (its short window).
-            val signature = GuardKey.sign(text, "Approve website logins on your computer too", code?.let { "Your computer (code $it) approves with its fingerprint too" } ?: "Your paired computer approves with its fingerprint too")
+            val signature = GuardKey.sign(text, tr("Approve website logins on your computer too"), code?.let { tr("Your computer (code {code}) approves with its fingerprint too", "code" to it) } ?: tr("Your paired computer approves with its fingerprint too"))
             val mine = LoginsKey.existing()?.let(Crypto::keyCode)
             val sealed = mutableMapOf<String, Any?>()
             for ((slug, box) in logins.macSeal.orEmpty()) {
@@ -371,11 +372,18 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 val token = LoginsKey.open(box, SealPurpose.RELEASE, logins.person, slug)
                 sealed[slug] = Crypto.seal(token, macKey, SealPurpose.RELEASE, logins.person, slug).toMap()
             }
-            a.call("/api/vault/logins/mac/approve", "POST", mapOf("publicKey" to macKey, "text" to text, "signature" to signature, "sealed" to sealed))
-            note.value = Note(true, "Website logins on request can now be approved on your computer too.")
+            // Linking: this phone's own vaults go to the computer too (its keep copies), so both show the same vaults.
+            val keep = mutableMapOf<String, Any?>()
+            for ((slug, box) in logins.macKeep.orEmpty()) {
+                if (box == null || box.kid != mine) continue
+                val token = LoginsKey.open(box, SealPurpose.KEEP, logins.person, slug)
+                keep[slug] = Crypto.seal(token, macKey, SealPurpose.KEEP, logins.person, slug).toMap()
+            }
+            a.call("/api/vault/logins/mac/approve", "POST", mapOf("publicKey" to macKey, "text" to text, "signature" to signature, "sealed" to sealed, "keep" to keep))
+            note.value = Note(true, tr("Website logins on request can now be approved on your computer too."))
         } catch (_: Cancelled) {
         } catch (e: Exception) {
-            note.value = Note(false, e.message ?: "Failed.")
+            note.value = Note(false, e.message ?: tr("Failed."))
         } finally { busy.value = null }
         load()
     }
@@ -389,7 +397,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 var signed: Pair<String, String>? = null
                 if (g.id != null && GuardKey.existingPublicKey() != null) {
                     val text = Signed.unpair(g.id, keep)
-                    signed = text to GuardKey.sign(text, if (keep) "Stop approving your computer's requests on this phone" else "Turn the Computer guard off", if (keep) "Your computer forgets this phone" else "The server may use your computer without asking again")
+                    signed = text to GuardKey.sign(text, if (keep) tr("Stop approving your computer's requests on this phone") else tr("Turn the Computer guard off"), if (keep) tr("Your computer forgets this phone") else tr("The server may use your computer without asking again"))
                 } else if (!keep) return@launch
                 pairedLoginsKey = null
                 confirmLogins.value = null
@@ -399,14 +407,14 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 val ok = (o["ok"] as? JsonPrimitive)?.booleanOrNull == true
                 if (!ok) runCatching { a.call("/api/vault/logins/mac/remove", "POST", emptyMap()) }
                 note.value = when {
-                    ok && (o["queued"] as? JsonPrimitive)?.booleanOrNull == true -> Note(true, "Stopped here. Your computer forgets this phone as soon as it is online again.")
-                    ok -> Note(true, if (keep) "This phone no longer approves. Your Computer guard stays as it is: ${if (g.on == true) "requests now ask on the computer" else "off"}." else "Computer guard is off.")
-                    signed == null -> Note(true, "Stopped here.")
-                    else -> Note(false, "Stopped here, but your computer did not take it (${o["error"]?.jsonPrimitive?.contentOrNull ?: "no answer"}). On the computer: Taskdesk ⇧D › Computer guard › Forget the phone. Turning it on again here also replaces it.")
+                    ok && (o["queued"] as? JsonPrimitive)?.booleanOrNull == true -> Note(true, tr("Stopped here. Your computer forgets this phone as soon as it is online again."))
+                    ok -> Note(true, if (keep) (if (g.on == true) tr("This phone no longer approves. Your Computer guard stays as it is: requests now ask on the computer.") else tr("This phone no longer approves. Your Computer guard stays as it is: off.")) else tr("Computer guard is off."))
+                    signed == null -> Note(true, tr("Stopped here."))
+                    else -> Note(false, tr("Stopped here, but your computer did not take it ({error}). On the computer: Taskdesk ⇧D › Computer guard › Forget the phone. Turning it on again here also replaces it.", "error" to (o["error"]?.jsonPrimitive?.contentOrNull ?: tr("no answer"))))
                 }
             } catch (_: Cancelled) {
             } catch (e: Exception) {
-                note.value = Note(false, e.message ?: "Failed.")
+                note.value = Note(false, e.message ?: tr("Failed."))
             } finally { busy.value = null }
             load()
         }
@@ -421,17 +429,17 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         busy.value = "key"
         scope.launch {
             try {
-                if (!LoginsKey.supported) throw IllegalStateException("Website logins on request need Android 12 or newer.")
+                if (!LoginsKey.supported) throw IllegalStateException(tr("Website logins on request need Android 12 or newer."))
                 GuardKey.publicKey()
                 val pub = (if (replace) null else LoginsKey.existing()) ?: LoginsKey.make()
                 val text = Signed.loginsKey(pub)
-                val signature = GuardKey.sign(text, "Set up website logins on this phone", "Only this phone opens your protected vaults")
+                val signature = GuardKey.sign(text, tr("Set up website logins on this phone"), tr("Only this phone opens your protected vaults"))
                 a.call("/api/vault/logins/key", "POST", mapOf("publicKey" to pub, "text" to text, "signature" to signature, "replace" to replace))
                 runCatching { Passwords.refresh(app, a) }
-                note.value = Note(true, if (logins.paired == true) "Key ${Crypto.keyCode(pub)} is set. Your computer gives this phone its vaults by itself within a few minutes." else "Key ${Crypto.keyCode(pub)} is set. Now add a vault.")
+                note.value = Note(true, if (logins.paired == true) tr("Key {code} is set. Your computer gives this phone its vaults by itself within a few minutes.", "code" to Crypto.keyCode(pub)) else tr("Key {code} is set. Now add a vault.", "code" to Crypto.keyCode(pub)))
             } catch (_: Cancelled) {
             } catch (e: Exception) {
-                note.value = Note(false, e.message ?: "Failed.")
+                note.value = Note(false, e.message ?: tr("Failed."))
             } finally { busy.value = null }
             load()
         }
@@ -443,7 +451,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         busy.value = "lists"
         scope.launch {
             try { note.value = Approve.syncLists(a, app, logins, null) } catch (_: Cancelled) {
-            } catch (e: Exception) { note.value = Note(false, e.message ?: "Failed.") } finally { busy.value = null }
+            } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) } finally { busy.value = null }
             load()
         }
     }
@@ -453,8 +461,8 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         val person = page.value?.logins?.person.orEmpty()
         scope.launch {
             runCatching { a.call("/api/vault/logins/remove", "POST", mapOf("vault" to v.slug)) }
-                .onSuccess { KnownLists.drop(app, person, v.slug); note.value = Note(true, "${v.name} is removed.") }
-                .onFailure { note.value = Note(false, it.message ?: "Failed.") }
+                .onSuccess { KnownLists.drop(app, person, v.slug); note.value = Note(true, tr("{name} is removed.", "name" to v.name)) }
+                .onFailure { note.value = Note(false, it.message ?: tr("Failed.")) }
             load()
         }
     }
@@ -462,17 +470,17 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     /** The vault a service-account token reads (exactly one), checked with the SDK here. */
     suspend fun checkToken(token: String): String {
         val vs = OnePassword.vaults(app, token.trim()).mapNotNull { it["title"]?.jsonPrimitive?.contentOrNull }
-        if (vs.size != 1) throw IllegalStateException(if (vs.isEmpty()) "This token reads no vault." else "This token reads ${vs.size} vaults. Make a service account for one vault only.")
-        if (page.value?.logins?.vaults.orEmpty().any { it.slug == Slug.of(vs[0]) }) throw IllegalStateException("${vs[0]} is set up already.")
+        if (vs.size != 1) throw IllegalStateException(if (vs.isEmpty()) tr("This token reads no vault.") else tr("This token reads {n} vaults. Make a service account for one vault only.", "n" to vs.size))
+        if (page.value?.logins?.vaults.orEmpty().any { it.slug == Slug.of(vs[0]) }) throw IllegalStateException(tr("{name} is set up already.", "name" to vs[0]))
         return vs[0]
     }
 
     /** Adds a vault on this phone (no computer paired): the token sealed to this phone's key; for a free vault also a
      *  second, read-only token the server keeps. */
     suspend fun addVault(name: String, token: String, free: Boolean, readOnly: String): Note {
-        val a = api ?: throw IllegalStateException("Not paired.")
-        val logins = page.value?.logins ?: throw IllegalStateException("No website logins on this Taskdesk.")
-        val mine = LoginsKey.existing() ?: throw IllegalStateException("Set up website logins on this phone first.")
+        val a = api ?: throw IllegalStateException(tr("Not paired."))
+        val logins = page.value?.logins ?: throw IllegalStateException(tr("No website logins on this Taskdesk."))
+        val mine = LoginsKey.existing() ?: throw IllegalStateException(tr("Set up website logins on this phone first."))
         val t = token.trim()
         val slug = Slug.of(name)
         val sealed = Crypto.seal(t, mine, SealPurpose.KEEP, logins.person, slug)
@@ -481,10 +489,10 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         val body = mutableMapOf<String, Any?>("name" to name, "account" to accountOf(t), "tier" to if (free) "free" else "item", "sealed" to sealed.toMap())
         if (free) body["token"] = readOnly.trim()
         a.call("/api/vault/logins/vault", "POST", body, long = true)
-        var text = "$name is added."
+        var text = tr("{name} is added.", "name" to name)
         if (!free) {
             val (n, failed) = Approve.sendList(a, app, logins.person, slug, name, t)
-            text = "$name is added: $n logins${if (failed == null) "" else ", some not read yet"}."
+            text = if (failed == null) tr("{name} is added: {n} logins.", "name" to name, "n" to n) else tr("{name} is added: {n} logins, some not read yet.", "name" to name, "n" to n)
         }
         load()
         return Note(true, text)
@@ -503,7 +511,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     /** The vaults and their items again (the Passwords pages, and the copy autofill fills from). */
     fun loadPasswords(quiet: Boolean = true) {
         val a = api ?: return
-        scope.launch { runCatching { Passwords.refresh(app, a) }.onFailure { if (!quiet) note.value = Note(false, it.message ?: "Failed.") } }
+        scope.launch { runCatching { Passwords.refresh(app, a) }.onFailure { if (!quiet) note.value = Note(false, it.message ?: tr("Failed.")) } }
     }
 
     /** Opens a vault on the Passwords page (the person's approval), held while the page is open. */
@@ -511,9 +519,9 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         if (busy.value != null) return
         busy.value = "pw:" + v.slug
         scope.launch {
-            try { Passwords.unlock(listOf(v.slug), "Open ${v.name}", "Taskdesk passwords on this phone") }
+            try { Passwords.unlock(listOf(v.slug), tr("Open {name}", "name" to v.name), tr("Taskdesk passwords on this phone")) }
             catch (_: Cancelled) {}
-            catch (e: Exception) { note.value = Note(false, e.message ?: "Failed.") }
+            catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
             finally { busy.value = null }
         }
     }
@@ -528,8 +536,8 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         busy.value = "pwsave:" + v.slug
         scope.launch {
             try {
-                val person = Passwords.list.value?.person ?: throw IllegalStateException("The vaults are not loaded yet.")
-                val key = Passwords.key(v.slug) ?: throw IllegalStateException("Open the vault first.")
+                val person = Passwords.list.value?.person ?: throw IllegalStateException(tr("The vaults are not loaded yet."))
+                val key = Passwords.key(v.slug) ?: throw IllegalStateException(tr("Open the vault first."))
                 val id = item?.id ?: PwSave.newId()
                 val was = if (item != null) PwEdit.values(PwKeys.secrets(key, v.publicKey, item)) else emptyMap()
                 val body = PwEdit.body(v.slug, id, item, PwEdit.title(title, url, values["username"].orEmpty()), url, was, values) { f, plain ->
@@ -537,9 +545,9 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 }
                 a.call("/api/vault/passwords/item", "POST", body)
                 runCatching { Passwords.refresh(app, a) }
-                note.value = Note(true, if (item == null) "Login saved." else "Saved.")
+                note.value = Note(true, if (item == null) tr("Login saved.") else tr("Saved."))
                 done(true)
-            } catch (e: Exception) { note.value = Note(false, e.message ?: "Failed."); done(false) }
+            } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")); done(false) }
             finally { busy.value = null }
         }
     }
@@ -553,8 +561,8 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
             try {
                 a.call("/api/vault/passwords/delete", "POST", mapOf("vault" to v.slug, "id" to item.id))
                 runCatching { Passwords.refresh(app, a) }
-                note.value = Note(true, "${item.title.ifEmpty { "The item" }} deleted.")
-            } catch (e: Exception) { note.value = Note(false, e.message ?: "Failed.") }
+                note.value = Note(true, tr("{name} deleted.", "name" to item.title.ifEmpty { tr("The item") }))
+            } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
             finally { busy.value = null }
         }
     }
@@ -570,7 +578,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 note.value = Note(true, "${v.name}: ${PwLevel.label(to)}.")
                 runCatching { Passwords.refresh(app, a) }
             } catch (_: Cancelled) {
-            } catch (e: Exception) { note.value = Note(false, e.message ?: "Failed.") }
+            } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
             finally { busy.value = null }
         }
     }
@@ -588,6 +596,6 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
 
 /** What "I'm closing my computer" started, in the words of the iPhone's Your computer page (MacView.swift `closing`). */
 fun closingText(moving: Int, working: Int): String =
-    if (moving == 0) "No task runs on your computer: close it whenever you like."
-    else "Moving ${if (moving == 1) "1 task" else "$moving tasks"} to the server" +
-        (if (working > 0) ": working ones finish their step, push and go on there (up to a minute)" else "") + "."
+    if (moving == 0) tr("No task runs on your computer: close it whenever you like.")
+    else if (working > 0) (if (moving == 1) tr("Moving 1 task to the server: working ones finish their step, push and go on there (up to a minute).") else tr("Moving {n} tasks to the server: working ones finish their step, push and go on there (up to a minute).", "n" to moving))
+    else if (moving == 1) tr("Moving 1 task to the server.") else tr("Moving {n} tasks to the server.", "n" to moving)

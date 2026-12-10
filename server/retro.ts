@@ -19,7 +19,7 @@ import { isServer } from './mode.ts';
 import { privateMode } from './private.ts';
 import { careForJob } from './care.ts';
 import { fileURLToPath } from 'node:url';
-import { defaultProvider } from './modelready.ts';
+import { defaultProvider, looksReady } from './modelready.ts';
 import { getProvider } from './providers.ts';
 import { extract } from '../kit/retro/extract.mjs';
 
@@ -64,12 +64,13 @@ export function ensureRetro(): string[] {
         promptFix(getTask(entry.taskId), owner ?? null);
         renameOld(getTask(entry.taskId));
         quietFix(getTask(entry.taskId));
+        modelFix(getTask(entry.taskId), owner ?? null);
       }
       continue;
     }
     // A retro the person scheduled by hand before this existed: take it over.
     const own = listTasks().find((t) => (t.owner ?? undefined) === owner && hasRetroJob(t));
-    if (own) { homeFix(own, person); renameOld(own); quietFix(own); state[id] = { taskId: own.id }; continue; }
+    if (own) { homeFix(own, person); renameOld(own); quietFix(own); modelFix(own, owner ?? null); state[id] = { taskId: own.id }; continue; }
     const name = person?.name ?? userName();
     const cwd = person ? personHome(person) : os.homedir();
     // On Claude (Opus); on an install without Claude on the person's default provider.
@@ -85,6 +86,23 @@ export function ensureRetro(): string[] {
   }
   save(state);
   return made;
+}
+
+/**
+ * The nightly care task is made at the first start, often before any model is connected: it then sits on the first
+ * provider (Claude) without a login, and its run at night fails with "Not logged in" (and the app says a Claude login
+ * expired). While its provider is not ready and the person's default one is, it moves there (checked every hour).
+ */
+export function modelFix(task: Task | undefined, owner: string | null): boolean {
+  if (!task) return false;
+  const now = getProvider(task.provider ?? 'claude');
+  if (looksReady(now, owner)) return false;
+  const use = defaultProvider(owner);
+  const p = getProvider(use.provider);
+  if (p.id === now.id || !looksReady(p, owner)) return false;
+  const model = use.model ?? (p.kind === 'claude' ? 'opus' : (p.models.find(Boolean) ?? ''));
+  updateTask(task.id, { provider: p.id, model });
+  return true;
 }
 
 /**

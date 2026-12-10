@@ -11,6 +11,7 @@ import dev.taskdesk.mobile.secure.LoginsKey
 import dev.taskdesk.mobile.secure.SealPurpose
 import dev.taskdesk.mobile.secure.SecretStore
 import dev.taskdesk.mobile.secure.Signed
+import dev.taskdesk.mobile.tr
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -40,11 +41,11 @@ object Approve {
         val path = "/api/vault/grants/${g.id}"
         val acc = page.accounts.firstOrNull { it.id == g.account }
         val p = acc?.let { a -> page.providers.firstOrNull { it.id == a.provider } }
-        if (acc == null || p == null) return failed(api, path, "This account is not set up on this phone.")
+        if (acc == null || p == null) return failed(api, path, tr("This account is not set up on this phone."))
         val write = g.mode == "write"
         return try {
-            Auth.confirm("${if (write) "Read and write" else "Read"} access to ${acc.connector ?: acc.email}", "${g.minutes} min for ${g.taskTitle}: ${g.reason}")
-            val refresh = SecretStore.read(ctx, acc.secretName) ?: throw IllegalStateException("The sign-in is not on this phone. Remove the account and add it again.")
+            Auth.confirm(if (write) tr("Read and write access to {name}", "name" to (acc.connector ?: acc.email)) else tr("Read access to {name}", "name" to (acc.connector ?: acc.email)), tr("{n} min for {task}: {reason}", "n" to g.minutes, "task" to g.taskTitle, "reason" to g.reason))
+            val refresh = SecretStore.read(ctx, acc.secretName) ?: throw IllegalStateException(tr("The sign-in is not on this phone. Remove the account and add it again."))
             // A read approval asks for this app's own read scopes, never the server's, and refuses a token with more.
             val scope = if (write) p.access?.get("write") ?: p.accessScope["read"].orEmpty() else OAuth.readScopes(p.id).joinToString(" ")
             val t = try {
@@ -57,13 +58,13 @@ object Approve {
             if (!write && !OAuth.onlyReads(p.id, t.scope)) throw IllegalStateException(OAuth.moreThanRead(p))
             // A provider that rotates the refresh token: keep the new one (still inside the approval's few seconds).
             t.refresh_token?.takeIf { it != refresh }?.let { runCatching { SecretStore.save(ctx, acc.secretName, it) } }
-            val access = t.access_token ?: throw IllegalStateException("The provider gave no access token.")
+            val access = t.access_token ?: throw IllegalStateException(tr("The provider gave no access token."))
             api.call("$path/approve", "POST", mapOf("accessToken" to access, "expiresIn" to (t.expires_in ?: 3600), "scope" to (t.scope ?: scope)))
-            Note(true, "Approved until ${time(g.minutes)}.")
+            Note(true, tr("Approved until {time}.", "time" to time(g.minutes)))
         } catch (e: Cancelled) {
             null
         } catch (e: Exception) {
-            failed(api, path, e.message ?: "Failed.")
+            failed(api, path, e.message ?: tr("Failed."))
         }
     }
 
@@ -77,8 +78,8 @@ object Approve {
         val f = (c["fields"] as? JsonObject) ?: JsonObject(emptyMap())
         fun str(k: String) = (f[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
         val pw = when {
-            (f["generate"] as? JsonPrimitive)?.booleanOrNull == true -> "a new generated password"
-            f["passwordSha256"] != null || f["password"] != null -> "the password the agent gives"
+            (f["generate"] as? JsonPrimitive)?.booleanOrNull == true -> tr("a new generated password")
+            f["passwordSha256"] != null || f["password"] != null -> tr("the password the agent gives")
             else -> null
         }
         val otp = f["otpSha256"] != null || f["otp"] != null
@@ -89,16 +90,16 @@ object Approve {
             if (was != null && was != now) return "$label: ${dash(was)} → ${dash(now)}"
             return "$label: ${dash(now)}"
         }
-        if (op == "create") return listOfNotNull("New login in ${s.vaultName(vault)}", row("Title", str("title")), row("Website", str("url")), row("Username", str("username")), pw?.let { "Password: $it" }, if (otp) "One-time code: set" else null, if (notes) "Notes: set" else null)
+        if (op == "create") return listOfNotNull(tr("New login in {vault}", "vault" to s.vaultName(vault)), row(tr("Title"), str("title")), row(tr("Website"), str("url")), row(tr("Username"), str("username")), pw?.let { tr("Password: {what}", "what" to it) }, if (otp) tr("One-time code: set") else null, if (notes) tr("Notes: set") else null)
         val item = c["item"]?.jsonPrimitive?.contentOrNull ?: return null
         val name = s.before?.let { "“${it.title}”" } ?: item
         return when (op) {
             "delete" -> {
                 val archive = (c["archive"] as? JsonPrimitive)?.booleanOrNull ?: true
-                listOf("${if (archive) "Archive" else "Delete"} $name in ${s.vaultName(vault)}${if (archive) " (it can be restored from the archive)" else " (30 days in Recently Deleted)"}")
+                listOf(if (archive) tr("Archive {name} in {vault} (it can be restored from the archive)", "name" to name, "vault" to s.vaultName(vault)) else tr("Delete {name} in {vault} (30 days in Recently Deleted)", "name" to name, "vault" to s.vaultName(vault)))
             }
-            "move" -> listOf("Move $name from ${s.vaultName(vault)} to ${s.vaultName(c["to"]?.jsonPrimitive?.contentOrNull ?: return null)}")
-            "edit" -> listOfNotNull("Change $name in ${s.vaultName(vault)}", row("Title", str("title"), s.before?.title), row("Website", str("url"), s.before?.url), row("Username", str("username"), s.before?.username), pw?.let { "Password: $it" }, if (otp) "One-time code: new" else null, if (notes) "Notes: new" else null)
+            "move" -> listOf(tr("Move {name} from {vault} to {to}", "name" to name, "vault" to s.vaultName(vault), "to" to s.vaultName(c["to"]?.jsonPrimitive?.contentOrNull ?: return null)))
+            "edit" -> listOfNotNull(tr("Change {name} in {vault}", "name" to name, "vault" to s.vaultName(vault)), row(tr("Title"), str("title"), s.before?.title), row(tr("Website"), str("url"), s.before?.url), row(tr("Username"), str("username"), s.before?.username), pw?.let { tr("Password: {what}", "what" to it) }, if (otp) tr("One-time code: new") else null, if (notes) tr("Notes: new") else null)
             else -> null
         }
     }
@@ -110,12 +111,12 @@ object Approve {
     fun loginReason(g: LoginGrant): String {
         val s = g.shown
         if (s != null) {
-            if (s.kind == "logins-change") return "${changeLines(s)?.firstOrNull() ?: "Change in 1Password"}: ${s.reason}"
-            s.card?.let { c -> return "Pay on ${s.sites.orEmpty().joinToString(", ")}${if (c.amount.isEmpty()) "" else " (${c.amount})"} with ${s.items?.firstOrNull()?.label ?: "a card"}: ${s.reason}" }
-            return "Login for ${s.sites.orEmpty().joinToString(", ")} (${s.items.orEmpty().map { s.vaultName(it.vault) }.toSortedSet().joinToString(", ")}${if (g.opens.isEmpty()) "" else "; opens ${g.opens.joinToString(", ")}"}): ${s.reason}"
+            if (s.kind == "logins-change") return "${changeLines(s)?.firstOrNull() ?: tr("Change in 1Password")}: ${s.reason}"
+            s.card?.let { c -> return tr("Pay on {sites} with {card}: {reason}", "sites" to s.sites.orEmpty().joinToString(", ") + (if (c.amount.isEmpty()) "" else " (${c.amount})"), "card" to (s.items?.firstOrNull()?.label ?: tr("a card")), "reason" to s.reason) }
+            return tr("Login for {sites} ({vaults}): {reason}", "sites" to s.sites.orEmpty().joinToString(", "), "vaults" to s.items.orEmpty().map { s.vaultName(it.vault) }.toSortedSet().joinToString(", ") + (if (g.opens.isEmpty()) "" else "; " + tr("opens {vaults}", "vaults" to g.opens.joinToString(", "))), "reason" to s.reason)
         }
-        return if (g.kind == "card") "Pay on ${g.sites.joinToString(", ")}${g.amount?.let { " ($it)" } ?: ""} with ${g.items.firstOrNull()?.title ?: "a card"}: ${g.reason}"
-        else "Login for ${g.sites.joinToString(", ")} (opens ${g.opens.joinToString(", ")}): ${g.reason}"
+        return if (g.kind == "card") tr("Pay on {sites} with {card}: {reason}", "sites" to g.sites.joinToString(", ") + (g.amount?.let { " ($it)" } ?: ""), "card" to (g.items.firstOrNull()?.title ?: tr("a card")), "reason" to g.reason)
+        else tr("Login for {sites} ({vaults}): {reason}", "sites" to g.sites.joinToString(", "), "vaults" to tr("opens {vaults}", "vaults" to g.opens.joinToString(", ")), "reason" to g.reason)
     }
 
     /** Checks an item read from 1Password here against the signed item (id, title, the login's host or a card's last 4). */
@@ -126,7 +127,7 @@ object Approve {
         val same = if (item.last4 != null) card && isCard && meta["last4"]?.jsonPrimitive?.contentOrNull == item.last4 else !isCard && item.itemHost != null && item.itemHost in hosts
         val secrets = got["secrets"] as? JsonObject
         if (meta["id"]?.jsonPrimitive?.contentOrNull != item.id || item.title.isEmpty() || meta["title"]?.jsonPrimitive?.contentOrNull != item.title || !same || secrets == null) {
-            throw IllegalStateException("“${item.title}” does not match the login in 1Password. Nothing was sent.")
+            throw IllegalStateException(tr("“{title}” does not match the login in 1Password. Nothing was sent.", "title" to item.title))
         }
         return secrets
     }
@@ -139,28 +140,28 @@ object Approve {
         // A token this phone knows as an item vault's (or its own write token) never goes to Taskdesk, whatever the
         // request says: only on-request tokens are handed over (docs/logins.md).
         g.sealed.orEmpty().keys.firstOrNull { ItemVaults.has(ctx, page.person, it) }?.let { slug ->
-            return failed(api, path, "This request asks for the token of ${g.vaultNames?.get(slug) ?: slug}, which never leaves this phone. Refused.")
+            return failed(api, path, tr("This request asks for the token of {vault}, which never leaves this phone. Refused.", "vault" to (g.vaultNames?.get(slug) ?: slug)))
         }
         try {
             sig = if (g.signText != null && !api.demo) GuardKey.prepare() else null
-            Auth.confirm(if (g.kind == "change") "Change in 1Password" else if (g.kind == "card") "Pay with a card" else "Website login", loginReason(g), crypto = sig)
+            Auth.confirm(if (g.kind == "change") tr("Change in 1Password") else if (g.kind == "card") tr("Pay with a card") else tr("Website login"), loginReason(g), crypto = sig)
         } catch (e: Cancelled) {
             return null
         } catch (e: Exception) {
-            return Note(false, e.message ?: "Failed.")
+            return Note(false, e.message ?: tr("Failed."))
         }
         // The demo has no vault: the same prompt, then the demo's task goes on (nothing is read or paid).
         if (api.demo) return try {
             api.call("$path/approve", "POST", mapOf("rev" to (g.rev ?: 1)))
-            Note(true, if (g.kind == "card") "Approved for one payment." else "Approved.")
-        } catch (e: Exception) { Note(false, e.message ?: "Failed.") }
+            Note(true, if (g.kind == "card") tr("Approved for one payment.") else tr("Approved."))
+        } catch (e: Exception) { Note(false, e.message ?: tr("Failed.")) }
         return try {
             val body = mutableMapOf<String, Any?>("rev" to (g.rev ?: 1))
             var afterChange = emptyList<String>()
             var result: JsonObject? = null
             if (g.kind == "change") {
                 val text = g.signText
-                if (shown == null || changeLines(shown) == null || text == null) throw IllegalStateException("This change has no text to sign: update Taskdesk on the server.")
+                if (shown == null || changeLines(shown) == null || text == null) throw IllegalStateException(tr("This change has no text to sign: update Taskdesk on the server."))
                 // Open what the change needs first (the approval lasts a few seconds), then 1Password.
                 val prepared = prepareChange(shown, g, page)
                 if (prepared != null) {
@@ -176,7 +177,7 @@ object Approve {
             } else {
                 val tokens = mutableMapOf<String, String>()
                 for ((slug, s) in g.sealed.orEmpty()) {
-                    s ?: throw IllegalStateException("${g.vaultNames?.get(slug) ?: slug} is not set up for this phone: run the setup on the computer again.")
+                    s ?: throw IllegalStateException(tr("{vault} is not set up for this phone: run the setup on the computer again.", "vault" to (g.vaultNames?.get(slug) ?: slug)))
                     tokens[slug] = LoginsKey.open(s, SealPurpose.RELEASE, page.person, slug, g.vaultNames?.get(slug) ?: slug)
                 }
                 // One item per approval: this phone reads exactly the signed items from 1Password itself.
@@ -199,7 +200,7 @@ object Approve {
                     items["${i.vault}/${i.id}"] = checked(got, i, shown.card != null)
                 }
                 opened.clear()
-                if (tokens.isEmpty() && items.isEmpty() && body["signature"] == null) throw IllegalStateException("This phone has no token for these logins yet: run the logins setup on the computer.")
+                if (tokens.isEmpty() && items.isEmpty() && body["signature"] == null) throw IllegalStateException(tr("This phone has no token for these logins yet: run the logins setup on the computer."))
                 body["tokens"] = tokens
                 body["items"] = items
             }
@@ -208,13 +209,13 @@ object Approve {
             if (afterChange.isNotEmpty()) runCatching { syncLists(api, ctx, page, afterChange, confirmed = true) }
             val state = (obj(data)["grant"] as? JsonObject)?.get("state")?.jsonPrimitive?.contentOrNull
             if (g.kind == "change") {
-                result?.let { r -> return if ((r["ok"] as? JsonPrimitive)?.booleanOrNull == true) Note(true, "Done in 1Password.") else Note(false, "1Password refused the change: ${r["error"]?.jsonPrimitive?.contentOrNull ?: "unknown"}") }
-                return if (state == "approving" || state == "ended") Note(true, "Approved. Your computer makes the change.") else Note(false, "The change could not be handed to the computer.")
+                result?.let { r -> return if ((r["ok"] as? JsonPrimitive)?.booleanOrNull == true) Note(true, tr("Done in 1Password.")) else Note(false, tr("1Password refused the change: {error}", "error" to (r["error"]?.jsonPrimitive?.contentOrNull ?: tr("unknown")))) }
+                return if (state == "approving" || state == "ended") Note(true, tr("Approved. Your computer makes the change.")) else Note(false, tr("The change could not be handed to the computer."))
             }
-            if (state == "active") Note(true, if (g.kind == "card") "Approved for one payment." else "Approved for ${g.minutes / 60} hours.")
-            else Note(false, if (g.kind == "card") "Approved, but the card could not be read." else "Approved, but no login could be fetched.")
+            if (state == "active") Note(true, if (g.kind == "card") tr("Approved for one payment.") else tr("Approved for {n} hours.", "n" to g.minutes / 60))
+            else Note(false, if (g.kind == "card") tr("Approved, but the card could not be read.") else tr("Approved, but no login could be fetched."))
         } catch (e: Exception) {
-            failed(api, path, e.message ?: "Failed.")
+            failed(api, path, e.message ?: tr("Failed."))
         }
     }
 
@@ -235,7 +236,7 @@ object Approve {
             for ((field, key) in listOf("password" to "passwordSha256", "otp" to "otpSha256")) {
                 val want = f[key]?.jsonPrimitive?.contentOrNull ?: continue
                 val v = g.changeSecrets?.get(field)
-                if (v == null || Crypto.secretHash(field, v) != want) throw IllegalStateException("The change's $field does not match what was signed. Nothing was changed.")
+                if (v == null || Crypto.secretHash(field, v) != want) throw IllegalStateException(tr("The change's {field} does not match what was signed. Nothing was changed.", "field" to field))
                 secrets[field] = v
                 f.remove(key)
             }
@@ -248,7 +249,7 @@ object Approve {
      *  approval was given just now; else this asks for it. One line per vault. */
     suspend fun syncLists(api: Api, ctx: Context, page: LoginsPage, only: List<String>?, confirmed: Boolean = false): Note {
         val tokens = page.listTokens ?: return Note(true, "")
-        if (!confirmed) Auth.confirm("Read your login lists", "From 1Password, for Taskdesk (no passwords)")
+        if (!confirmed) Auth.confirm(tr("Read your login lists"), tr("From 1Password, for Taskdesk (no passwords)"))
         // Open every token first (the approval lasts a few seconds), then read.
         val open = tokens.keys.sorted().filter { only?.contains(it) ?: true }.mapNotNull { slug ->
             val v = page.vaults.firstOrNull { it.slug == slug } ?: return@mapNotNull null
@@ -259,7 +260,7 @@ object Approve {
         for ((v, token, slug) in open) {
             try {
                 val (n, failed) = sendList(api, ctx, page.person, slug, v.name, token.getOrThrow())
-                if (failed != null) { ok = false; lines += "${v.name}: $n logins, some not read yet (${failed.take(80)})" } else lines += "${v.name}: $n logins"
+                if (failed != null) { ok = false; lines += tr("{vault}: {n} logins, some not read yet ({error})", "vault" to v.name, "n" to n, "error" to failed.take(80)) } else lines += tr("{vault}: {n} logins", "vault" to v.name, "n" to n)
             } catch (e: Exception) {
                 ok = false
                 lines += "${v.name}: ${e.message}"
@@ -281,18 +282,18 @@ object Approve {
 
     suspend fun sms(api: Api, r: SmsRequest, code: String, typed: Boolean, sender: String?): Note? {
         try {
-            Auth.confirm("Send the SMS code to ${r.site}", r.reason)
+            Auth.confirm(tr("Send the SMS code to {site}", "site" to r.site), r.reason)
         } catch (e: Cancelled) {
             return null
         } catch (e: Exception) {
-            return Note(false, e.message ?: "Failed.")
+            return Note(false, e.message ?: tr("Failed."))
         }
         return try {
             api.call("/api/vault/sms/${r.id}/approve", "POST", buildMap { put("code", code); put("via", if (typed) "typed" else "automation"); if (sender != null) put("sender", sender) })
             SmsConsent.remove(code)
-            Note(true, "Sent. The agent types it into ${r.host}.")
+            Note(true, tr("Sent. The agent types it into {host}.", "host" to r.host))
         } catch (e: Exception) {
-            Note(false, e.message ?: "Failed.")
+            Note(false, e.message ?: tr("Failed."))
         }
     }
 
@@ -300,14 +301,14 @@ object Approve {
 
     suspend fun mac(api: Api, g: MacGrant, window: Int): Note? = try {
         val text = Signed.grant(g.id, g.mac, g.reason, g.taskId, g.scopes, window)
-        val signature = if (window == 0) GuardKey.sign(text, "Let the server use your computer", "${g.scopeText}, this step", g.reason)
-        else GuardKey.sign(text, "Open your computer to the server", "Every kind of access, all tasks, for ${Signed.windowText(window)}", g.reason)
+        val signature = if (window == 0) GuardKey.sign(text, tr("Let the server use your computer"), tr("{scope}, this step", "scope" to g.scopeText), g.reason)
+        else GuardKey.sign(text, tr("Open your computer to the server"), tr("Every kind of access, all tasks, for {time}", "time" to Signed.windowText(window)), g.reason)
         api.call("/api/vault/mac/${g.id}/approve", "POST", mapOf("text" to text, "signature" to signature), long = true)
-        Note(true, if (window == 0) "Approved for this step." else "Your computer is open for all tasks until ${time(window)}.")
+        Note(true, if (window == 0) tr("Approved for this step.") else tr("Your computer is open for all tasks until {time}.", "time" to time(window)))
     } catch (e: Cancelled) {
         null
     } catch (e: Exception) {
-        Note(false, e.message ?: "Failed.")
+        Note(false, e.message ?: tr("Failed."))
     }
 
     // Failed (the approval passed, the rest did not)
@@ -327,7 +328,7 @@ object Approve {
     /** "Try again" after a failure: Taskdesk opens the same request once more. The new id, or the error. */
     suspend fun retry(api: Api, path: String): Result<String> = runCatching {
         val id = (obj(api.call("$path/retry", "POST", emptyMap()))["grant"] as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull
-            ?: throw IllegalStateException("Taskdesk did not open the request again.")
+            ?: throw IllegalStateException(tr("Taskdesk did not open the request again."))
         retryable.remove(path)
         id
     }
@@ -337,7 +338,7 @@ object Approve {
         api.call("$path/deny", "POST", emptyMap())
         null
     } catch (e: Exception) {
-        Note(false, e.message ?: "Failed.")
+        Note(false, e.message ?: tr("Failed."))
     }
 }
 

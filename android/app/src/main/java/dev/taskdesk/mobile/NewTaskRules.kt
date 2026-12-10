@@ -11,7 +11,7 @@ object NewTaskRules {
     fun title(text: String): String {
         val first = text.trim().lineSequence().firstOrNull().orEmpty()
         return when {
-            first.isEmpty() -> "New task"
+            first.isEmpty() -> tr("New task")
             first.length > 80 -> first.take(77) + "…"
             else -> first
         }

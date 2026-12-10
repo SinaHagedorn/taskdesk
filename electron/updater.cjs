@@ -62,6 +62,23 @@ function updateChannel({ env = process.env, file = channelFile(env), fsx = fs, w
 }
 
 /**
+ * Writes the channel the app follows from now on (the channel file, like the service's POST /api/update-channel).
+ * Returns the channel, or null for a word that is no channel or a file that can not be written. A channel set by
+ * TASKDESK_UPDATE_CHANNEL still wins when the app reads it, so the answer is what `updateChannel` says afterwards.
+ */
+function setUpdateChannel(channel, { env = process.env, file = channelFile(env), fsx = fs } = {}) {
+  const c = channelOf(channel);
+  if (!c) return null;
+  try {
+    fsx.mkdirSync(path.dirname(file), { recursive: true });
+    fsx.writeFileSync(file, `${c}\n`);
+  } catch {
+    return null;
+  }
+  return updateChannel({ env, file, fsx });
+}
+
+/**
  * The channel a fresh install starts on: the channel of the build it was installed from (`current`), given the builds
  * the pointer releases name (versions, or null). The website's Stable download is stable's build, its Beta download
  * beta's (desktop-channel.yml), so the person starts where they chose: not newer than stable → stable; newer, but not
@@ -164,7 +181,17 @@ function newer(a, b) {
 }
 
 /**
- * The newest desktop release of GitHub's release list that is newer than `current`, as {version, feed}, else null.
+ * The name a person reads for a release: its title says "Taskdesk desktop 0.3.3 (build 195)" (desktop-release.yml;
+ * docs/RELEASING.md, "Version names"), so "0.3.3 (build 195)"; a release from before names only its technical
+ * version, which then shows. The technical `version` stays what the updaters compare.
+ */
+function shownOf(release, version) {
+  const m = /^Taskdesk desktop (\d+\.\d+\.\d+(?: \(build \d+\))?)$/.exec(String(release?.name || '').trim());
+  return m ? m[1] : version;
+}
+
+/**
+ * The newest desktop release of GitHub's release list that is newer than `current`, as {version, shown, feed, size}, else null.
  * Only published releases tagged desktop-vX.Y.Z that carry a RELEASES file count (a release still uploading does not).
  */
 function pickRelease(releases, current, repo = REPO) {
@@ -177,7 +204,7 @@ function pickRelease(releases, current, repo = REPO) {
     if (!newer(version, current)) continue;
     // The full package Squirrel downloads: its size is the download's 100 % (Update Now's progress bar).
     const full = (r.assets || []).find((a) => /-full\.nupkg$/i.test(String(a?.name || '')));
-    if (!best || newer(version, best.version)) best = { version, feed: `https://github.com/${repo}/releases/download/${r.tag_name}`, size: Number(full?.size) || 0 };
+    if (!best || newer(version, best.version)) best = { version, shown: shownOf(r, version), feed: `https://github.com/${repo}/releases/download/${r.tag_name}`, size: Number(full?.size) || 0 };
   }
   return best;
 }
@@ -200,7 +227,7 @@ function macAssets(arch = process.arch) {
   return { zip: `Taskdesk-darwin-${a}.zip`, feed: `RELEASES-darwin-${a}.json` };
 }
 
-/** The newest desktop release newer than `current` that carries this architecture's Mac zip and feed: {version, feed, size}. */
+/** The newest desktop release newer than `current` that carries this architecture's Mac zip and feed: {version, shown, feed, size}. */
 function pickMacRelease(releases, current, repo = REPO, arch = process.arch) {
   let best = null;
   const names = macAssets(arch);
@@ -211,7 +238,7 @@ function pickMacRelease(releases, current, repo = REPO, arch = process.arch) {
     if (!zip || !(r.assets || []).some((a) => a?.name === names.feed)) continue;
     const version = `${m[1]}.${m[2]}.${m[3]}`;
     if (!newer(version, current)) continue;
-    if (!best || newer(version, best.version)) best = { version, feed: `https://github.com/${repo}/releases/download/${r.tag_name}/${names.feed}`, size: Number(zip.size) || 0 };
+    if (!best || newer(version, best.version)) best = { version, shown: shownOf(r, version), feed: `https://github.com/${repo}/releases/download/${r.tag_name}/${names.feed}`, size: Number(zip.size) || 0 };
   }
   return best;
 }
@@ -305,11 +332,24 @@ function handleSquirrelEvent(app, argv = process.argv) {
  * The updater of the installed Windows app. `state()`: idle | checking | downloading | ready | latest | error | off.
  * `now()` checks at once and, once the new version is downloaded, restarts into it.
  */
-function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onProgress = () => {}, repo = REPO, mac = false, channel = null }) {
+function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onProgress = () => {}, repo = REPO, mac = false, channel = null, beforeInstall = () => {}, installFailed = () => {}, isInstalled = null, every = EVERY, firstAfter = 60_000 }) {
+  // beforeInstall: called right before the app quits to install (Electron closes the windows before before-quit, and
+  // nothing may start the app again from then on: main.cjs quitGuard, mesh.portPlan). installFailed: the updater
+  // reported an error after that, so no quit follows and the app goes on (quitguard.cjs cancel).
+  let installing = false;
+  const install = () => {
+    installing = true;
+    try {
+      beforeInstall();
+    } catch {}
+    autoUpdater.quitAndInstall();
+  };
   // mac: the Mac app that carries its service (Squirrel.Mac, see pickMacRelease); else Windows (Squirrel.Windows).
-  const installed = mac ? process.platform === 'darwin' && app.isPackaged : process.platform === 'win32' && app.isPackaged && fs.existsSync(updateExe());
+  // `isInstalled`: the tests'.
+  const installed = isInstalled ?? (mac ? process.platform === 'darwin' && app.isPackaged : process.platform === 'win32' && app.isPackaged && fs.existsSync(updateExe()));
   let state = installed ? 'idle' : 'off';
-  let version = null;
+  let version = null; // the technical version (Squirrel's package names, the comparisons)
+  let shown = null; // what a person reads: "0.3.3 (build 195)" (shownOf)
   let installWhenReady = false;
   let busy = false;
   const releases = releaseSource({ fetch: (u, o) => net.fetch(u, o), repo });
@@ -338,13 +378,19 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
     if (v) version = v;
     if (s === 'downloading' && !mac) startWatch(); // Squirrel.Mac writes no packages folder to watch
     else stopWatch();
-    onChange(state, version);
+    onChange(state, shown || version);
   };
-  if (!installed) return { state: () => state, version: () => version, now: async () => 'off' };
+  if (!installed) return { state: () => state, version: () => version, shown: () => shown || version, now: async () => 'off' };
 
   autoUpdater.on('error', (err) => {
     busy = false;
     log('error', err?.message || err);
+    if (installing) {
+      installing = false;
+      try {
+        installFailed(err);
+      } catch {}
+    }
     set('error');
   });
   autoUpdater.on('update-not-available', () => {
@@ -356,7 +402,7 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
     busy = false;
     set('ready');
     log('downloaded', version);
-    if (installWhenReady) autoUpdater.quitAndInstall();
+    if (installWhenReady) install();
   });
 
   async function check() {
@@ -372,6 +418,7 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
       }
       log('new version', pick.version, 'from', pick.feed);
       version = pick.version;
+      shown = pick.shown || pick.version;
       size = pick.size || 0;
       autoUpdater.setFeedURL(mac ? { url: pick.feed, serverType: 'json' } : { url: pick.feed });
       autoUpdater.checkForUpdates(); // Squirrel downloads it; 'update-downloaded' follows
@@ -384,17 +431,18 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
     }
   }
 
-  setTimeout(check, 60_000); // not at the first second: the window comes first
-  setInterval(check, EVERY);
+  if (firstAfter !== null) setTimeout(check, firstAfter); // not at the first second: the window comes first
+  if (every !== null) setInterval(check, every); // `null`: the tests
 
   return {
     state: () => state,
     version: () => version,
+    shown: () => shown || version,
     // Update Now: a downloaded version starts at once; else check, and restart when the download is done.
     // Answers 'restarting', 'downloading', 'latest' or 'error'.
     now: async () => {
       if (state === 'ready') {
-        autoUpdater.quitAndInstall();
+        install();
         return 'restarting';
       }
       installWhenReady = true;
@@ -425,7 +473,7 @@ function linuxAsset(kind, arch = process.arch) {
 
 /**
  * The newest desktop release newer than `current` that carries `asset` and SHA256SUMS, as
- * {version, tag, url, sums, digest, page}, else null. `digest` is GitHub's "sha256:<hex>" of the asset, when known.
+ * {version, shown, tag, url, sums, digest, page}, else null. `digest` is GitHub's "sha256:<hex>" of the asset, when known.
  */
 function pickLinuxRelease(releases, current, asset, repo = REPO) {
   let best = null;
@@ -441,7 +489,7 @@ function pickLinuxRelease(releases, current, asset, repo = REPO) {
     if (best && !newer(version, best.version)) continue;
     const dl = `https://github.com/${repo}/releases/download/${r.tag_name}`;
     const digest = /^sha256:([0-9a-f]{64})$/.exec(String(file.digest || ''))?.[1] || null;
-    best = { version, tag: r.tag_name, url: file.browser_download_url || `${dl}/${asset}`, sums: sums.browser_download_url || `${dl}/SHA256SUMS`, digest, page: r.html_url || `https://github.com/${repo}/releases/tag/${r.tag_name}` };
+    best = { version, shown: shownOf(r, version), tag: r.tag_name, url: file.browser_download_url || `${dl}/${asset}`, sums: sums.browser_download_url || `${dl}/SHA256SUMS`, digest, page: r.html_url || `https://github.com/${repo}/releases/tag/${r.tag_name}` };
   }
   return best;
 }
@@ -520,6 +568,7 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
   const on = !!asset && (kind !== 'appimage' || (!!appImage && fs.existsSync(appImage)));
   let state = on ? 'idle' : 'off';
   let version = null;
+  let shown = null; // what a person reads (shownOf)
   let page = null;
   let busy = null;
   const releases = releaseSource({ fetch: (u, o) => net.fetch(u, o), repo, list: api });
@@ -527,7 +576,7 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
   let told = null;
   const set = (s) => {
     state = s;
-    onChange(state, version);
+    onChange(state, shown || version);
   };
   const fetch = (u, o) => net.fetch(u, o);
   const restart = () => {
@@ -548,12 +597,13 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
           return false;
         }
         version = pick.version;
+        shown = pick.shown || pick.version;
         page = pick.page;
         if (kind !== 'appimage') {
           set('available');
           if (told !== version) {
             told = version;
-            notify(version, page);
+            notify(shown, page);
           }
           return true;
         }
@@ -584,6 +634,7 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
   return {
     state: () => state,
     version: () => version,
+    shown: () => shown || version,
     page: () => page,
     check,
     restart,
@@ -608,4 +659,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
   };
 }
 
-module.exports = { channelOf, channelFile, updateChannel, startChannel, firstChannel, pointerTag, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, pointerTag, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

@@ -70,9 +70,13 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line);
   if (m.type === 'control_request' && m.request?.subtype === 'initialize') {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands: [], models: [], account: {}, output_style: 'default', available_output_styles: [] } } });
+  } else if (m.type === 'control_request' && m.request?.subtype === 'cancel_async_message' && fs.existsSync(L + '/' + unit + '.compacting')) {
+    // A compaction: Claude Code holds the queued messages and answers only when it is over, without giving them back.
+    const t = setInterval(() => { if (fs.existsSync(L + '/' + unit + '.compacting')) return; clearInterval(t); out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { cancelled: false } } }); }, 50);
   } else if (m.type === 'control_request' && m.request?.subtype === 'cancel_async_message') {
     const i = pending.findIndex((p) => p.uuid === m.request.message_uuid);
-    if (i >= 0) { ev('cancel:' + pending[i].message.content); pending.splice(i, 1); }
+    // Like Claude Code: a message taken back ends with a "cancelled" lifecycle before the answer comes.
+    if (i >= 0) { ev('cancel:' + pending[i].message.content); out({ type: 'command_lifecycle', command_uuid: pending[i].uuid, state: 'cancelled', session_id: sid, uuid: 'l-' + Math.random() }); pending.splice(i, 1); }
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { cancelled: i >= 0 } } });
   } else if (m.type === 'control_request' && m.request?.subtype === 'interrupt') {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
@@ -130,6 +134,7 @@ const events0 = (unit: string) => (fs.existsSync(path.join(log, `${unit}.events`
 const events = (unit: string, k: number) => events0(`${unit}.${k}`);
 const newTask = () => store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
 const userEv = (taskId: string, text: string) => store.getEvents(taskId).find((e) => e.kind === 'user' && e.text === text) as { id: string; queued?: boolean; sendingNow?: boolean };
+const dropNotes = (taskId: string) => store.getEvents(taskId).filter((e) => e.kind === 'status' && /did not get your last message/.test(e.text));
 const reads = (unit: string, k: number) => events(unit, k).filter((l) => l.startsWith('read:'));
 
 async function queueThree(t: { id: string }, unit: string) {
@@ -162,6 +167,7 @@ test('send now on the first queued message sends only that one; the others stay 
   fs.writeFileSync(path.join(log, `${unit}.1.release`), '');
   await until('B and C read', () => userEv(t.id, 'B').queued === false && userEv(t.id, 'C').queued === false);
   assert.deepEqual(reads(unit, 1).slice(1), ['read:B', 'read:C']);
+  assert.ok(!dropNotes(t.id).length, 'taking B and C back is no drop: no "did not get your last message"');
   stop(t.id);
 });
 
@@ -183,6 +189,26 @@ test('send now on a middle message sends it with the ones before it; later ones 
   stop(t.id);
 });
 
+test('send now on a message Claude Code holds (a compaction): answers at once, Send now goes away, no error', async () => {
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  await queueThree(t, unit);
+  fs.writeFileSync(path.join(log, `${unit}.0.compacting`), '');
+  const t0 = Date.now();
+  await sendNow(t.id, userEv(t.id, 'A').id);
+  assert.ok(Date.now() - t0 < 6000, `answered in ${Date.now() - t0} ms`);
+  const a = userEv(t.id, 'A');
+  assert.equal(a.queued, false, 'A no longer shows Send now');
+  assert.ok(!a.sendingNow);
+  // Pressed again (a stale button on another device): no error.
+  await sendNow(t.id, a.id);
+  fs.rmSync(path.join(log, `${unit}.0.compacting`));
+  fs.writeFileSync(path.join(log, `${unit}.0.release`), '');
+  await until('A read in the same session', () => reads(unit, 0).includes('read:A'));
+  assert.ok(!events0(`${unit}.0`).includes('interrupt'), 'no step was stopped');
+  stop(t.id);
+});
+
 test('cancel a message held behind a send now', async () => {
   const t = newTask();
   const unit = unitForTask(t.id);
@@ -195,6 +221,7 @@ test('cancel a message held behind a send now', async () => {
   await until('B read', () => userEv(t.id, 'B').queued === false);
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(reads(unit, 1).slice(1), ['read:B'], 'C was taken back');
+  assert.ok(!dropNotes(t.id).length, 'no "did not get your last message" for messages Taskdesk took back');
   stop(t.id);
 });
 

@@ -5,10 +5,10 @@ import { api, type ConnectorSettings, type McpRule } from './api.ts';
 import { I } from './icons.tsx';
 import { here } from './mode.ts';
 import { isMultiplayer } from './team.ts';
-import { CloseButton, Surface } from './surface.tsx';
+import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { ConnectorCatalog } from './ConnectorCatalog.tsx';
 import type { CatalogEntry } from './connectorCatalog.ts';
-import { Notice } from "./ui.tsx";
+import { Notice, Chip } from "./ui.tsx";
 import { useT, useTN } from './i18n.ts';
 
 function Chips({ all, on, onToggle }: { all: ConnectorSettings['servers']; on: string[]; onToggle: (name: string) => void }) {
@@ -17,22 +17,20 @@ function Chips({ all, on, onToggle }: { all: ConnectorSettings['servers']; on: s
   return (
     <div className="mcp-chips">
       {all.map((s) => (
-        <button
-          type="button"
+        <Chip on={on.includes(s.name)}
           key={s.name}
-          className={`mcp-chip ${on.includes(s.name) ? 'on' : ''}`}
+         
           title={s.local ? tr('{name}: runs on {where}, one process per session', { name: s.name, where: tr(here()) }) : tr('{name}: remote, no process on {where}', { name: s.name, where: tr(here()) })}
-          onClick={() => onToggle(s.name)}
-        >
+          onClick={() => onToggle(s.name)}>
           {on.includes(s.name) && <I.check />}
           {s.name}
           {s.local && <span className="mcp-local">{tr('local')}</span>}
-        </button>
+        </Chip>
       ))}
       {missing.map((n) => (
-        <button type="button" key={n} className="mcp-chip on missing" title={tr('{name} is not in Claude Code any more', { name: n })} onClick={() => onToggle(n)}>
+        <Chip on className="missing" key={n} title={tr('{name} is not in Claude Code any more', { name: n })} onClick={() => onToggle(n)}>
           {n} <span className="mcp-local">{tr('gone')}</span>
-        </button>
+        </Chip>
       ))}
     </div>
   );
@@ -151,6 +149,7 @@ export function Connectors({
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.key === 'Escape') onClose();
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save();
     };

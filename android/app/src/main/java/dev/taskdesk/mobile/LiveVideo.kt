@@ -51,8 +51,8 @@ class LiveVideo(context: Context) {
         view.webViewClient = object : WebViewClient() {
             // Only our own page (a made-up https origin: WebRTC needs a secure one); every other request is refused.
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse =
-                if (r.isForMainFrame && r.url.host == HOST) WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), PAGE.byteInputStream())
-                else WebResourceResponse("text/plain", "utf-8", 404, "Not here", emptyMap(), "".byteInputStream())
+                if (r.isForMainFrame && r.url.host == HOST) WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), PAGE.byteInputStream()) // i18n-ignore
+                else WebResourceResponse("text/plain", "utf-8", 404, "Not here", emptyMap(), "".byteInputStream()) // i18n-ignore
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = true
         }
         view.addJavascriptInterface(Bridge(), "tdrtc")

@@ -73,6 +73,21 @@
    "mark": "limit"
   },
   {
+   "name": "no model connected yet",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "limit",
+    "limitNoModel": true
+   },
+   "view": "input",
+   "needsYou": true,
+   "hasRun": false,
+   "kind": "limit",
+   "word": "noModel",
+   "mark": "limit"
+  },
+  {
    "name": "working",
    "task": {
     "busy": true,
@@ -98,6 +113,47 @@
    "kind": "work",
    "word": "now",
    "mark": "working"
+  },
+  {
+   "name": "a new task before its first turn",
+   "task": {
+    "busy": false,
+    "status": "working"
+   },
+   "view": "working",
+   "needsYou": false,
+   "hasRun": false,
+   "kind": "work",
+   "word": "now",
+   "mark": "working"
+  },
+  {
+   "name": "waiting for the orchestrator after a stop",
+   "task": {
+    "busy": false,
+    "status": "working",
+    "pending": "done"
+   },
+   "view": "working",
+   "needsYou": false,
+   "hasRun": false,
+   "kind": "work",
+   "word": "now",
+   "mark": "working"
+  },
+  {
+   "name": "between turns with a card open",
+   "task": {
+    "busy": false,
+    "status": "working",
+    "pending": "ask"
+   },
+   "view": "input",
+   "needsYou": true,
+   "hasRun": false,
+   "kind": "need",
+   "word": "yourTurn",
+   "mark": "question"
   },
   {
    "name": "a passkey approval",
@@ -127,9 +183,9 @@
    "view": "input",
    "needsYou": false,
    "hasRun": false,
-   "kind": "idle",
+   "kind": "work",
    "word": "room",
-   "mark": "done"
+   "mark": "working"
   },
   {
    "name": "waiting for room beats working",

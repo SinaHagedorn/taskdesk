@@ -17,8 +17,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: private-scan-${{ github.ref }}
-  cancel-in-progress: true
+  # A PR: a new push replaces its run. master (and every other event): a group per run, so no run there ever waits
+  # behind or is replaced by another one; every run finishes (scripts/merge-queue/README.md).
+  group: private-scan-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scan:

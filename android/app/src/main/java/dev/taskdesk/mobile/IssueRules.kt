@@ -16,12 +16,18 @@ object IssueRules {
     /** The board's Done lane shows the issues done in the last 14 days, unless "Show older". */
     const val RECENT_MS = 14 * 86_400_000.0
 
-    fun name(status: String) = NAMES[status] ?: status.replaceFirstChar { it.uppercase() }
-    fun priorityName(p: Int) = PRIORITIES.getOrElse(p) { PRIORITIES[0] }
+    /** A status's name in the app's language. */
+    fun name(status: String) = NAMES[status]?.let { tr(it) } ?: status.replaceFirstChar { it.uppercase() }
+    /** A priority's name in the app's language. */
+    fun priorityName(p: Int) = tr(PRIORITIES.getOrElse(p) { PRIORITIES[0] })
     fun closed(i: Issue) = i.status == "done" || i.status == "canceled"
 
     /** The board's lanes; the phone shows one at a time (segments Backlog · You · Agents · Done). */
-    enum class Lane(val label: String) { BACKLOG("Todo"), PEOPLE("I do it"), AGENTS("Agent does it"), DONE("Done") }
+    enum class Lane(private val en: String) {
+        BACKLOG("Todo"), PEOPLE("I do it"), AGENTS("Agent does it"), DONE("Done"); // i18n-ignore (English keys; `label` translates)
+
+        val label: String get() = tr(en)
+    }
 
     /** web/issues.ts laneOf: Done (also canceled), Agents (an agent does it), Backlog (nobody does it yet), else the
      *  people's lane (a person does it). */
@@ -45,34 +51,45 @@ object IssueRules {
     /** The manual order of a board lane (smaller first), newest first. */
     private val manual: Comparator<Issue> = Comparator { a, b -> a.order.compareTo(b.order).takeIf { it != 0 } ?: b.at.compareTo(a.at) }
 
-    /** The people's lane: by due date (as text, the web's localeCompare of `YYYY-MM-DD[THH:MM]`), the ones without after. */
-    private val byDue: Comparator<Issue> = Comparator { a, b ->
-        val x = a.due; val y = b.due
-        when {
-            x != null && y != null -> x.compareTo(y)
-            x != null -> -1
-            y != null -> 1
-            else -> manual.compare(a, b)
-        }
+    /** How open to-dos are ordered, like Linear's Display › Ordering (web/issues.ts ORDERINGS, `sorter`); Priority by
+     *  default. Done stays last done first. */
+    enum class OrderBy(private val en: String) {
+        PRIORITY("Priority"), MANUAL("Manual"), DUE("Due date"), CREATED("Created"), UPDATED("Updated"), TITLE("Title"); // i18n-ignore (English keys; `label` translates)
+
+        val label: String get() = tr(en)
     }
 
-    /** One lane's issues in the web board's order. */
-    fun lane(issues: List<Issue>, lane: Lane): List<Issue> {
-        val items = issues.filter { laneOf(it) == lane }
-        return when (lane) {
-            Lane.BACKLOG, Lane.AGENTS -> items.sortedWith(manual)
-            Lane.PEOPLE -> items.sortedWith(byDue)
-            Lane.DONE -> items.sortedWith(byDone)
+    /** The compare of an ordering (web/issues.ts `sorter`): ties go by priority, then the manual order. */
+    fun sorter(o: OrderBy): Comparator<Issue> = when (o) {
+        OrderBy.PRIORITY -> byPriority
+        OrderBy.MANUAL -> manual
+        OrderBy.DUE -> Comparator { a, b ->
+            val x = a.due; val y = b.due
+            when {
+                x != null && y != null && x != y -> x.compareTo(y)
+                x != null && y == null -> -1
+                x == null && y != null -> 1
+                else -> byPriority.compare(a, b)
+            }
         }
+        OrderBy.CREATED -> Comparator { a, b -> b.at.compareTo(a.at).takeIf { it != 0 } ?: manual.compare(a, b) }
+        OrderBy.UPDATED -> Comparator { a, b -> b.updatedAt.compareTo(a.updatedAt).takeIf { it != 0 } ?: manual.compare(a, b) }
+        OrderBy.TITLE -> Comparator { a, b -> String.CASE_INSENSITIVE_ORDER.compare(a.text, b.text).takeIf { it != 0 } ?: byPriority.compare(a, b) }
+    }
+
+    /** One lane's issues: Done last done first, the others in the chosen ordering (Priority by default). */
+    fun lane(issues: List<Issue>, lane: Lane, order: OrderBy = OrderBy.PRIORITY): List<Issue> {
+        val items = issues.filter { laneOf(it) == lane }
+        return if (lane == Lane.DONE) items.sortedWith(byDone) else items.sortedWith(sorter(order))
     }
 
     /** Done in the last 14 days (the Done lane without "Show older"). */
     fun recentDone(i: Issue, now: Double = System.currentTimeMillis().toDouble()) = now - (i.doneAt ?: i.updatedAt) < RECENT_MS
 
     /** The list view: one section per status with issues, in LIST_ORDER; done and canceled last done first. */
-    fun sections(issues: List<Issue>): List<Pair<String, List<Issue>>> = LIST_ORDER.mapNotNull { s ->
+    fun sections(issues: List<Issue>, order: OrderBy = OrderBy.PRIORITY): List<Pair<String, List<Issue>>> = LIST_ORDER.mapNotNull { s ->
         val rows = issues.filter { it.status == s }
-        if (rows.isEmpty()) null else s to rows.sortedWith(if (s == "done" || s == "canceled") byDone else byPriority)
+        if (rows.isEmpty()) null else s to rows.sortedWith(if (s == "done" || s == "canceled") byDone else sorter(order))
     }
 
     /** Search (web/issues.ts matches): every word must be in the key, the title, the notes or a label. */
@@ -84,7 +101,11 @@ object IssueRules {
     }
 
     /** Who: Mine (I do it or made it, like the web's Mine), Agents (an agent does it), All. */
-    enum class Who(val label: String) { MINE("Mine"), AGENTS("Agents"), ALL("All") }
+    enum class Who(private val en: String) {
+        MINE("Mine"), AGENTS("Agents"), ALL("All"); // i18n-ignore (English keys; `label` translates)
+
+        val label: String get() = tr(en)
+    }
 
     /** What shows: the who filter, the group chip (null: all) and the search. */
     fun filter(issues: List<Issue>, who: Who, group: String?, query: String, me: String): List<Issue> = issues.filter { i ->
@@ -98,7 +119,11 @@ object IssueRules {
     }
 
     /** The live state of the task an agent does an issue in, for its row. */
-    enum class AgentState(val text: String) { WORKING("Agent on it"), NEEDS("Agent needs you"), FINISHED("Agent finished"), IDLE("Agent idle") }
+    enum class AgentState(private val en: String) {
+        WORKING("Agent on it"), NEEDS("Agent needs you"), FINISHED("Agent finished"), IDLE("Agent idle"); // i18n-ignore (English keys; `text` translates)
+
+        val text: String get() = tr(en)
+    }
 
     fun agentState(task: TaskItem?): AgentState? = when {
         task == null -> null
@@ -110,9 +135,9 @@ object IssueRules {
 
     /** "You", a teammate's name, "Agent" or "Nobody yet". */
     fun assigneeName(a: String?, me: String, people: List<dev.taskdesk.mobile.api.IssuePerson>): String = when {
-        a.isNullOrEmpty() -> "Nobody yet"
-        a == "agent" -> "Agent"
-        a == me -> "You"
+        a.isNullOrEmpty() -> tr("Nobody yet")
+        a == "agent" -> tr("Agent")
+        a == me -> tr("You")
         else -> people.firstOrNull { it.id == a }?.name ?: a
     }
 

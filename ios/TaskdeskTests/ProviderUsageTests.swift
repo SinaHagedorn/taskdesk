@@ -20,13 +20,13 @@ final class ProviderUsageTests: XCTestCase {
         XCTAssertTrue(ProviderUsage.byVendor([provider("claude", kind: "claude")]).isEmpty)
     }
 
-    /// web/vendors.test.ts `vendorOrder`: ready sections first, then by name; Claude has no place of its own.
+    /// web/vendors.test.ts `vendorOrder`: Claude first, ready or not; then ready sections, then the rest, each by name.
     func testVendorOrderReadyFirstThenByName() {
         let sections: [(label: String, ready: Bool)] = [
             ("Claude", false), ("OpenAI", true), ("Google", true), ("Open source", false),
         ]
         let ordered = ProviderUsage.vendorOrder(sections, label: { $0.label }, ready: { $0.ready })
-        XCTAssertEqual(ordered.map { $0.label }, ["Google", "OpenAI", "Claude", "Open source"])
+        XCTAssertEqual(ordered.map { $0.label }, ["Claude", "Google", "OpenAI", "Open source"])
         let allReady = ProviderUsage.vendorOrder([("OpenAI", true), ("Claude", true)], label: { $0.0 }, ready: { $0.1 })
         XCTAssertEqual(allReady.map { $0.0 }, ["Claude", "OpenAI"])
     }

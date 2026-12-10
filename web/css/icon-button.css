@@ -1,0 +1,4 @@
+/* IconButton's glass variant (iconButtonClass(…, { glass })): controls that sit on a photo or video, like the
+   lightbox's zoom, close and next. A light see-through face that reads on any dark media, in both themes. */
+.icon-btn.glass { background: var(--glass); color: var(--on-glass); }
+.icon-btn.glass:hover, .icon-btn.glass.on { background: var(--glass-hover); color: var(--on-glass); }

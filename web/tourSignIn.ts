@@ -23,6 +23,8 @@ export function tourSignIn(output: string, provider: BrowserProvider): (SignIn &
     try {
       const url = new URL(link);
       if (provider === 'github' && url.pathname !== '/login/device') return false;
+      // Claude's sign-in is an OAuth page (claude.ai/oauth/authorize, claude.com/cai/oauth/…); never another page of claude.ai.
+      if (provider === 'claude' && !/\/oauth\//.test(url.pathname)) return false;
       return url.protocol === 'https:' && !url.username && !url.password && !url.port && AUTH_HOSTS[provider].includes(url.hostname);
     } catch {
       return false;

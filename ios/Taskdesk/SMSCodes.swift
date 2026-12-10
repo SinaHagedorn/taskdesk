@@ -88,13 +88,13 @@ enum SMSInbox {
 // Kept minimal on purpose: with a description, parameter descriptions, a parameter summary or isDiscoverable,
 // Xcode Cloud's "Preparing build for App Store Connect" step fails (Xcode 27.2, 01.12.2026, builds 1194–1199).
 struct KeepSMSCodeIntent: AppIntent {
-    static var title: LocalizedStringResource = "Keep SMS Code for Taskdesk"
+    static var title: LocalizedStringResource = "Keep SMS Code for Taskdesk" // i18n-ignore: the name the setup steps point to
     static var openAppWhenRun = false
 
-    @Parameter(title: "Message")
+    @Parameter(title: "Message") // i18n-ignore: AppIntent metadata (LocalizedStringResource)
     var message: String
 
-    @Parameter(title: "Sender")
+    @Parameter(title: "Sender") // i18n-ignore: AppIntent metadata (LocalizedStringResource)
     var sender: String?
 
     func perform() async throws -> some IntentResult {
@@ -112,8 +112,8 @@ struct KeepSMSCodeIntent: AppIntent {
               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let open = (o["sms"] as? [[String: Any]])?.first(where: { $0["state"] as? String == "pending" }) else { return }
         let c = UNMutableNotificationContent()
-        c.title = "Send the SMS code to \(open["site"] as? String ?? "the agent")?"
-        c.body = "\(from.map { "From \($0). " } ?? "")\(open["reason"] as? String ?? "")"
+        c.title = tr("Send the SMS code to {site}?", ["site": open["site"] as? String ?? tr("the agent")])
+        c.body = (from.map { tr("From {sender}.", ["sender": $0]) + " " } ?? "") + (open["reason"] as? String ?? "")
         c.sound = .default
         c.interruptionLevel = .timeSensitive
         c.userInfo = ["open": "vault"]
@@ -157,22 +157,22 @@ struct SMSSections: View {
             Section {
                 ForEach(open) { r in row(r) }
                 if let note { Label(note.text, systemImage: note.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(note.ok ? Color.green : Color.red).font(.subheadline) }
-            } header: { Text("Asks for an SMS code") } footer: {
-                Text("The code goes to Taskdesk only for this request, once, and is typed into the agent's tab; the agent never sees it.")
+            } header: { Text(tr("Asks for an SMS code")) } footer: {
+                Text(tr("The code goes to Taskdesk only for this request, once, and is typed into the agent's tab; the agent never sees it."))
             }
         }
         Section {
             let past = requests.filter { $0.state != "pending" }.prefix(5)
             ForEach(Array(past)) { r in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(r.site): \(stateText(r))").font(.subheadline)
-                    Text("\(r.taskTitle) · \(Date(timeIntervalSince1970: r.createdAt / 1000).formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary)
+                    Text("\(r.site): \(stateText(r))").font(.subheadline) // i18n-ignore
+                    Text("\(r.taskTitle) · \(Date(timeIntervalSince1970: r.createdAt / 1000).formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.shared.locale)))").font(.caption).foregroundStyle(.secondary) // i18n-ignore
                 }
             }
-            Button { showSetup.toggle() } label: { Label(showSetup ? "Hide the setup" : "Set up the Shortcuts automation", systemImage: "gearshape.2") }
+            Button { showSetup.toggle() } label: { Label(showSetup ? tr("Hide the setup") : tr("Set up the Shortcuts automation"), systemImage: "gearshape.2") }
             if showSetup { setup }
-        } header: { Text("SMS codes") } footer: {
-            Text("Agents can ask for a code that comes by SMS (smsTAN, bank TAN, sign-in code). With the automation the code is ready here when you open the request; without it, tap the code iOS suggests above the keyboard.")
+        } header: { Text(tr("SMS codes")) } footer: {
+            Text(tr("Agents can ask for a code that comes by SMS (smsTAN, bank TAN, sign-in code). With the automation the code is ready here when you open the request; without it, tap the code iOS suggests above the keyboard."))
         }
         .onAppear { fill(open) }
         .onChange(of: requests.map(\.id)) { _, _ in fill(requests.filter { $0.state == "pending" }) }
@@ -182,22 +182,22 @@ struct SMSSections: View {
 
     private var setup: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("1. Shortcuts › Automation › + › Message.")
-            Text("2. Message Contains: Code. Choose Run Immediately, then Next. (Add one more automation each for TAN and Bestätigung.)")
-            Text("3. New Blank Automation › add the action “Keep SMS Code for Taskdesk”.")
-            Text("4. Message: Shortcut Input › Content. Sender: Shortcut Input › Sender. Done.")
-            Text("The code stays on this phone for 10 minutes and goes to Taskdesk only when you send it here with \(Biometry.name).").foregroundStyle(.secondary)
+            Text(tr("1. Shortcuts › Automation › + › Message."))
+            Text(tr("2. Message Contains: Code. Choose Run Immediately, then Next. (Add one more automation each for TAN and Bestätigung.)"))
+            Text(tr("3. New Blank Automation › add the action “Keep SMS Code for Taskdesk”."))
+            Text(tr("4. Message: Shortcut Input › Content. Sender: Shortcut Input › Sender. Done."))
+            Text(tr("The code stays on this phone for 10 minutes and goes to Taskdesk only when you send it here with {biometry}.", ["biometry": Biometry.name])).foregroundStyle(.secondary)
         }
         .font(.footnote)
     }
 
     private func row(_ r: SMSRequest) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Code for \(r.site)").font(.subheadline.weight(.semibold))
+            Text(tr("Code for {site}", ["site": r.site])).font(.subheadline.weight(.semibold))
             Text(r.reason).font(.subheadline)
-            Text("\(r.taskTitle)\(r.from.map { " · SMS from \($0)" } ?? "")").font(.caption).foregroundStyle(.secondary)
-            if let s = senders[r.id] { Label("From the SMS of \(s)", systemImage: "message").font(.caption).foregroundStyle(.secondary) }
-            TextField("Code from the SMS", text: Binding(get: { codes[r.id] ?? "" }, set: { codes[r.id] = $0; auto.remove(r.id) }))
+            Text(r.taskTitle + (r.from.map { " · " + tr("SMS from {sender}", ["sender": $0]) } ?? "")).font(.caption).foregroundStyle(.secondary) // i18n-ignore
+            if let s = senders[r.id] { Label(tr("From the SMS of {sender}", ["sender": s]), systemImage: "message").font(.caption).foregroundStyle(.secondary) }
+            TextField(tr("Code from the SMS"), text: Binding(get: { codes[r.id] ?? "" }, set: { codes[r.id] = $0; auto.remove(r.id) }))
                 .textContentType(.oneTimeCode)
                 .keyboardType(.numberPad)
                 .font(.title3.monospacedDigit())
@@ -208,12 +208,12 @@ struct SMSSections: View {
                 Button {
                     Task { await approve(r) }
                 } label: {
-                    if busy == r.id { ProgressView() } else { Label("Send with \(Biometry.name)", systemImage: Biometry.name == "Touch ID" ? "touchid" : "faceid") }
+                    if busy == r.id { ProgressView() } else { Label(tr("Send with {biometry}", ["biometry": Biometry.name]), systemImage: Biometry.name == "Touch ID" ? "touchid" : "faceid") }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(busy != nil || SMSCode.clean(codes[r.id] ?? "").count < 3)
                 Spacer()
-                Button("Deny", role: .destructive) { Task { await deny(r) } }.buttonStyle(.bordered).disabled(busy != nil)
+                Button(tr("Deny"), role: .destructive) { Task { await deny(r) } }.buttonStyle(.bordered).disabled(busy != nil)
             }
         }
         .padding(.vertical, 4)
@@ -250,10 +250,10 @@ struct SMSSections: View {
 
     private func stateText(_ r: SMSRequest) -> String {
         switch r.state {
-        case "approved": return "sent\(r.sender.map { " (SMS from \($0))" } ?? ""), waits to be typed"
-        case "used": return "sent and typed"
-        case "denied": return "denied"
-        default: return "ran out"
+        case "approved": return r.sender.map { tr("sent (SMS from {sender}), waits to be typed", ["sender": $0]) } ?? tr("sent, waits to be typed")
+        case "used": return tr("sent and typed")
+        case "denied": return tr("denied")
+        default: return tr("ran out")
         }
     }
 }

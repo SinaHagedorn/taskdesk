@@ -128,12 +128,15 @@ struct QuoteBlock: View {
     var onTap: (() -> Void)? = nil
     var onRemove: (() -> Void)? = nil
 
+    /// `quote.label` in the app's language ("Agent", "You"; a name stays as it is).
+    private var shownLabel: String { quote.who == "the agent's message" || quote.who == "my message" ? tr(quote.label) : quote.label }
+
     var body: some View {
         HStack(alignment: .center, spacing: 0) {
             let main = HStack(spacing: 8) {
                 RoundedRectangle(cornerRadius: 1.5).fill(Palette.inkFaint).frame(width: 3)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(quote.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted).lineLimit(1)
+                    Text(shownLabel).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted).lineLimit(1)
                     Text(quote.excerpt).font(.caption).foregroundStyle(Palette.inkMuted).lineLimit(3).multilineTextAlignment(.leading)
                 }
                 .padding(.vertical, 5)
@@ -143,8 +146,8 @@ struct QuoteBlock: View {
             .contentShape(Rectangle())
             if let onTap {
                 Button(action: onTap) { main }.buttonStyle(.plain)
-                    .accessibilityLabel("Reply to \(quote.label): \(quote.excerpt)")
-                    .accessibilityHint("Shows this message")
+                    .accessibilityLabel(tr("Reply to {who}: {text}", ["who": shownLabel, "text": quote.excerpt]))
+                    .accessibilityHint(tr("Shows this message"))
             } else {
                 main
             }
@@ -154,7 +157,7 @@ struct QuoteBlock: View {
                         .frame(width: 32, height: 32).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Remove the quote")
+                .accessibilityLabel(tr("Remove the quote"))
             }
         }
         .padding(.leading, 6).padding(.trailing, onRemove == nil ? 10 : 2)

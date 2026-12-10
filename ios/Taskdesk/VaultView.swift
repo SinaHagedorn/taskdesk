@@ -40,13 +40,13 @@ struct VaultView: View {
             if let page {
                 let open = page.grants.filter { $0.state == "pending" }
                 if !open.isEmpty {
-                    Section("Asks for access") {
+                    Section(tr("Asks for access")) {
                         ForEach(open) { g in requestRow(g, page) }
                     }
                 }
                 let active = page.grants.filter { $0.state == "active" }
                 if !active.isEmpty {
-                    Section("Account access now") {
+                    Section(tr("Account access now")) {
                         ForEach(active) { g in activeRow(g, page) }
                     }
                 }
@@ -54,7 +54,7 @@ struct VaultView: View {
                 PasswordVaultsLink()
                 if let logins { WebLoginsSections(page: logins, reload: { await load(quiet: true) }) }
                 Section {
-                    if page.accounts.isEmpty { Text("None yet").foregroundStyle(.secondary) }
+                    if page.accounts.isEmpty { Text(tr("None yet")).foregroundStyle(.secondary) }
                     ForEach(page.accounts) { a in
                         HStack {
                             Image(systemName: VaultKeychain.has(a) && a.connector != nil ? "lock.fill" : "lock.slash").foregroundStyle(VaultKeychain.has(a) && a.connector != nil ? Color.green : Color.red)
@@ -63,7 +63,7 @@ struct VaultView: View {
                                 Text(accountLine(a)).font(.caption).foregroundStyle(.secondary)
                             }
                         }
-                        .swipeActions { Button("Remove", role: .destructive) { confirmRemove = a } }
+                        .swipeActions { Button(tr("Remove"), role: .destructive) { confirmRemove = a } }
                     }
                     ForEach(page.providers) { p in
                         Button {
@@ -71,33 +71,33 @@ struct VaultView: View {
                             addLabel = ""
                             adding = p
                         } label: {
-                            if busy == p.id { ProgressView() } else { Label("Add \(p.name)", systemImage: "plus") }
+                            if busy == p.id { ProgressView() } else { Label(tr("Add {name}", ["name": p.name]), systemImage: "plus") }
                         }
                         .disabled(busy != nil)
                     }
-                } header: { Text("Protected accounts") } footer: {
+                } header: { Text(tr("Protected accounts")) } footer: {
                     Text(page.providers.isEmpty
-                        ? "Taskdesk on the server has no sign-in set up for protected accounts yet."
-                        : "Each one is a connector like the others, with all its tools. The sign-in stays on this phone, behind \(Biometry.name); every task needs your approval here first.")
+                        ? tr("Taskdesk on the server has no sign-in set up for protected accounts yet.")
+                        : tr("Each one is a connector like the others, with all its tools. The sign-in stays on this phone, behind {biometry}; every task needs your approval here first.", ["biometry": Biometry.name]))
                 }
                 let past = page.grants.filter { $0.state != "pending" && $0.state != "active" }.prefix(10)
                 if !past.isEmpty {
-                    Section("Earlier") { ForEach(Array(past)) { g in pastRow(g, page) } }
+                    Section(tr("Earlier")) { ForEach(Array(past)) { g in pastRow(g, page) } }
                 }
             } else {
                 Section { ProgressView() }
             }
         }
-        .navigationTitle("Protected")
+        .navigationTitle(tr("Protected"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task { await load() }
         .onAppear { onScreen = true }
         .onDisappear { onScreen = false }
         .onReceive(timer) { _ in if onScreen { Task { await load(quiet: true) } } }
-        .confirmationDialog("Remove \(confirmRemove?.email ?? "")?", isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }), titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { if let a = confirmRemove { Task { await remove(a) } } }
-        } message: { Text("The sign-in is deleted from this phone and agents can no longer ask for it. To revoke it at the provider too, remove Taskdesk in the account's app permissions.") }
+        .confirmationDialog(tr("Remove {name}?", ["name": confirmRemove?.email ?? ""]), isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }), titleVisibility: .visible) {
+            Button(tr("Remove"), role: .destructive) { if let a = confirmRemove { Task { await remove(a) } } }
+        } message: { Text(tr("The sign-in is deleted from this phone and agents can no longer ask for it. To revoke it at the provider too, remove Taskdesk in the account's app permissions.")) }
         .sheet(item: $adding, onDismiss: {
             guard let a = pendingAdd else { return }
             pendingAdd = nil
@@ -109,27 +109,27 @@ struct VaultView: View {
         NavigationStack {
             Form {
                 Section {
-                    Toggle("Allow writing", isOn: $addWrite)
+                    Toggle(tr("Allow writing"), isOn: $addWrite)
                         .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
-                } footer: { Text(addWrite ? "Tasks can then ask to send mail, edit files or calendars, too. You still approve each task, and you see read and write apart." : "Tasks can only read. You can add it again later with writing.") }
+                } footer: { Text(addWrite ? tr("Tasks can then ask to send mail, edit files or calendars, too. You still approve each task, and you see read and write apart.") : tr("Tasks can only read. You can add it again later with writing.")) }
                 Section {
-                    TextField("e.g. private", text: $addLabel).textInputAutocapitalization(.never).autocorrectionDisabled()
-                } header: { Text("Name (optional)") } footer: { Text("The connector's name is \(p.id)-<name>; empty: from the address.") }
+                    TextField(tr("e.g. private"), text: $addLabel).textInputAutocapitalization(.never).autocorrectionDisabled()
+                } header: { Text(tr("Name (optional)")) } footer: { Text(tr("The connector's name is {id}-<name>; empty: from the address.", ["id": p.id])) }
             }
-            .navigationTitle("Add \(p.name)")
+            .navigationTitle(tr("Add {name}", ["name": p.name]))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { adding = nil } }
-                ToolbarItem(placement: .confirmationAction) { Button("Sign in") { pendingAdd = (p, addWrite, addLabel); adding = nil } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { adding = nil } }
+                ToolbarItem(placement: .confirmationAction) { Button(tr("Sign in")) { pendingAdd = (p, addWrite, addLabel); adding = nil } }
             }
         }
         .presentationDetents([.medium])
     }
 
     private func accountLine(_ a: VaultAccount) -> String {
-        if a.connector == nil { return "\(a.email) · from before connectors: add it again" }
-        if !VaultKeychain.has(a) { return "\(a.email) · sign-in not on this phone: add it again" }
-        return "\(a.email) · \(a.write == true ? "read and write" : "read only")"
+        if a.connector == nil { return "\(a.email) · " + tr("from before connectors: add it again") }
+        if !VaultKeychain.has(a) { return "\(a.email) · " + tr("sign-in not on this phone: add it again") }
+        return "\(a.email) · " + (a.write == true ? tr("read and write") : tr("read only"))
     }
 
     // MARK: - Rows
@@ -139,18 +139,18 @@ struct VaultView: View {
             HStack {
                 Text(page.name(g.account)).font(.subheadline.weight(.semibold))
                 Spacer()
-                Text(g.mode == "write" ? "READ AND WRITE" : "read only").font(.caption2.weight(.bold)).foregroundStyle(g.mode == "write" ? Color.red : Color.secondary)
+                Text(g.mode == "write" ? tr("READ AND WRITE") : tr("read only")).font(.caption2.weight(.bold)).foregroundStyle(g.mode == "write" ? Color.red : Color.secondary)
             }
             Text(g.reason).font(.body)
-            Text("\(g.taskTitle) · \(g.minutes) min").font(.caption).foregroundStyle(.secondary)
+            Text("\(g.taskTitle) · \(g.minutes) min").font(.caption).foregroundStyle(.secondary) // i18n-ignore
             HStack {
                 Button {
                     Task { await approve(g, page) }
                 } label: {
-                    if busy == g.id { ProgressView().frame(maxWidth: .infinity) } else { Label("Approve", systemImage: "faceid").frame(maxWidth: .infinity) }
+                    if busy == g.id { ProgressView().frame(maxWidth: .infinity) } else { Label(tr("Approve"), systemImage: "faceid").frame(maxWidth: .infinity) }
                 }
                 .buttonStyle(InkButtonStyle())
-                Button("Deny", role: .destructive) { Task { await act(g, "deny") } }.buttonStyle(.bordered)
+                Button(tr("Deny"), role: .destructive) { Task { await act(g, "deny") } }.buttonStyle(.bordered)
             }
             .disabled(busy != nil)
         }
@@ -161,13 +161,13 @@ struct VaultView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(page.name(g.account)).font(.subheadline.weight(.semibold))
-                if g.mode == "write" { Text("WRITE").font(.caption2.weight(.bold)).foregroundStyle(.red) }
+                if g.mode == "write" { Text(tr("WRITE")).font(.caption2.weight(.bold)).foregroundStyle(.red) }
                 Spacer()
                 if let until = g.until { Text(Date(timeIntervalSince1970: until / 1000), style: .timer).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
             }
             Text("\(g.taskTitle): \(g.reason)").font(.caption).foregroundStyle(.secondary)
             calls(g)
-            Button("End now", role: .destructive) { Task { await act(g, "end") } }.buttonStyle(.bordered)
+            Button(tr("End now"), role: .destructive) { Task { await act(g, "end") } }.buttonStyle(.bordered)
         }
         .padding(.vertical, 4)
     }
@@ -185,7 +185,7 @@ struct VaultView: View {
 
     @ViewBuilder private func calls(_ g: VaultGrant) -> some View {
         if g.calls.isEmpty {
-            Text("No calls yet").font(.caption).foregroundStyle(.secondary)
+            Text(tr("No calls yet")).font(.caption).foregroundStyle(.secondary)
         } else {
             ForEach(Array(g.calls.suffix(30).reversed().enumerated()), id: \.offset) { _, c in
                 HStack(alignment: .top) {
@@ -200,9 +200,9 @@ struct VaultView: View {
 
     private func stateText(_ g: VaultGrant) -> String {
         switch g.state {
-        case "denied": return "denied"
-        case "expired": return "not answered"
-        default: return g.calls.isEmpty ? "ended, nothing used" : "ended · \(g.calls.count) calls"
+        case "denied": return tr("denied")
+        case "expired": return tr("not answered")
+        default: return g.calls.isEmpty ? tr("ended, nothing used") : tr("ended · {n} calls", ["n": g.calls.count])
         }
     }
 
@@ -250,17 +250,17 @@ struct VaultView: View {
             let back = try await webAuth.authenticate(using: c.url!, callbackURLScheme: scheme, preferredBrowserSession: .ephemeral)
             let q = URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems ?? []
             guard q.first(where: { $0.name == "state" })?.value == state, let code = q.first(where: { $0.name == "code" })?.value else {
-                throw APIError.http(0, q.first(where: { $0.name == "error_description" })?.value ?? "The sign-in did not finish.")
+                throw APIError.http(0, q.first(where: { $0.name == "error_description" })?.value ?? tr("The sign-in did not finish."))
             }
             let t = try await VaultOAuth.token(p, ["grant_type": "authorization_code", "code": code, "redirect_uri": p.redirectUri, "code_verifier": verifier, "scope": scope])
             // A read-only account must stay read-only: the provider may hand out what the account granted before.
             if !write && !VaultOAuth.onlyReads(p.id, t.scope) { throw APIError.http(0, VaultOAuth.moreThanRead(p)) }
-            guard let refresh = t.refresh_token else { throw APIError.http(0, "The provider gave no lasting sign-in (refresh token).") }
-            guard let email = t.email else { throw APIError.http(0, "The provider did not say which address this is.") }
+            guard let refresh = t.refresh_token else { throw APIError.http(0, tr("The provider gave no lasting sign-in (refresh token).")) }
+            guard let email = t.email else { throw APIError.http(0, tr("The provider did not say which address this is.")) }
             let data = try await api.send("/api/vault/accounts", method: "POST", body: ["provider": p.id, "email": email, "write": write, "label": label], timeout: 60)
             let acc = try JSONDecoder().decode(VaultAdded.self, from: data).account
             try VaultKeychain.save(refresh, for: acc)
-            note = (true, "\(acc.connector ?? acc.email) is ready. Tasks ask here before they use it.")
+            note = (true, tr("{name} is ready. Tasks ask here before they use it.", ["name": acc.connector ?? acc.email]))
         } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
             return
         } catch { note = (false, error.localizedDescription) }
@@ -364,7 +364,7 @@ struct VaultPage: Codable {
     var mac: VaultMac?
     /// SMS code requests (SMSCodes.swift); nil from a Taskdesk before them.
     var sms: [SMSRequest]?
-    func name(_ account: String) -> String { accounts.first { $0.id == account }.map { $0.connector ?? $0.email } ?? "Removed connector" }
+    func name(_ account: String) -> String { accounts.first { $0.id == account }.map { $0.connector ?? $0.email } ?? tr("Removed connector") }
 }
 
 private struct VaultAdded: Codable { var account: VaultAccount }
@@ -399,7 +399,7 @@ enum VaultOAuth {
         "google": ("https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token"),
     ]
     static func endpoints(_ id: String) throws -> (authorize: String, token: String) {
-        guard let e = ENDPOINTS[id] else { throw APIError.http(0, "Unknown provider \(id).") }
+        guard let e = ENDPOINTS[id] else { throw APIError.http(0, tr("Unknown provider {id}.", ["id": id])) }
         return e
     }
 
@@ -411,7 +411,7 @@ enum VaultOAuth {
     ]
     private static let IDENTITY: Set<String> = ["openid", "email", "profile", "offline_access", "https://www.googleapis.com/auth/userinfo.email", "https://www.googleapis.com/auth/userinfo.profile"]
     static func readScopes(_ id: String) throws -> [String] {
-        guard let r = READ[id] else { throw APIError.http(0, "Unknown provider \(id).") }
+        guard let r = READ[id] else { throw APIError.http(0, tr("Unknown provider {id}.", ["id": id])) }
         return r
     }
     private static func norm(_ s: String) -> String {
@@ -423,8 +423,8 @@ enum VaultOAuth {
     /// connector with writing), and the provider puts every scope the account granted into each token.
     static func moreThanRead(_ p: VaultProvider) -> String {
         let name = p.name.components(separatedBy: " (").first ?? p.name
-        let where_ = p.id == "microsoft" ? " (account.live.com/consent/Manage, or myapps.microsoft.com for a work account)" : p.id == "google" ? " (myaccount.google.com/connections)" : ""
-        return "\(name) gave more than read access: this account once allowed Taskdesk to write (an earlier connection with writing, maybe on another phone), and \(name) now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Taskdesk's access in your \(name) account\(where_) and add it again."
+        let where_ = p.id == "microsoft" ? " (" + tr("account.live.com/consent/Manage, or myapps.microsoft.com for a work account") + ")" : p.id == "google" ? " (myaccount.google.com/connections)" : ""
+        return tr("{name} gave more than read access: this account once allowed Taskdesk to write (an earlier connection with writing, maybe on another phone), and {name} now puts that into every sign-in. Nothing was sent. Add it with writing, or first remove Taskdesk's access in your {name} account{where} and add it again.", ["name": name, "where": where_])
     }
     static func onlyReads(_ id: String, _ granted: String?) -> Bool {
         guard let read = READ[id], let granted else { return false }
@@ -470,9 +470,9 @@ enum VaultKeychain {
         case cancelled, missing, status(OSStatus)
         var errorDescription: String? {
             switch self {
-            case .cancelled: return "Cancelled."
-            case .missing: return "The sign-in is not on this phone. Remove the account and add it again."
-            case let .status(s): return "Keychain error \(s)."
+            case .cancelled: return tr("Cancelled.")
+            case .missing: return tr("The sign-in is not on this phone. Remove the account and add it again.")
+            case let .status(s): return tr("Keychain error {status}.", ["status": s])
             }
         }
     }

@@ -26,7 +26,7 @@ struct ApprovalsCard: View {
                         // The approval popup (ApprovalPrompt.swift) with this request in front, also after Later.
                         Task { await ApprovalCenter.shared.show((i.kind == "sms" ? "s:" : i.kind == "protected" ? "c:" : "l:") + i.id) }
                     } label: {
-                        Label(i.kind == "sms" ? "Enter the SMS code" : "Approve with \(Biometry.name)", systemImage: i.kind == "sms" ? "message" : "faceid").frame(maxWidth: .infinity)
+                        Label(i.kind == "sms" ? tr("Enter the SMS code") : tr("Approve with {biometry}", ["biometry": Biometry.name]), systemImage: i.kind == "sms" ? "message" : "faceid").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(InkButtonStyle())
                 }
@@ -57,15 +57,15 @@ struct ApprovalsCard: View {
             let kind = g["kind"] as? String ?? "login"
             let sites = (g["sites"] as? [String] ?? []).joined(separator: ", ")
             let lines = g["lines"] as? [String] ?? []
-            let title = kind == "change" ? "Change in 1Password?" : kind == "card" ? "Pay on \(sites)?" : "Login for \(sites)?"
+            let title = kind == "change" ? tr("Change in 1Password?") : kind == "card" ? tr("Pay on {sites}?", ["sites": sites]) : tr("Login for {sites}?", ["sites": sites])
             let detail = ([kind == "change" ? lines.first : nil, g["reason"] as? String].compactMap { $0 }).joined(separator: " · ")
             out.append(Item(id: g["id"] as? String ?? "", kind: kind, title: title, detail: detail))
         }
         for g in (o["grants"] as? [[String: Any]] ?? []) where pending(g) {
-            out.append(Item(id: g["id"] as? String ?? "", kind: "protected", title: "Protected account?", detail: g["reason"] as? String ?? ""))
+            out.append(Item(id: g["id"] as? String ?? "", kind: "protected", title: tr("Protected account?"), detail: g["reason"] as? String ?? ""))
         }
         for r in (o["sms"] as? [[String: Any]] ?? []) where pending(r) {
-            out.append(Item(id: r["id"] as? String ?? "", kind: "sms", title: "SMS code for \(r["site"] as? String ?? "")?", detail: r["reason"] as? String ?? ""))
+            out.append(Item(id: r["id"] as? String ?? "", kind: "sms", title: tr("SMS code for {site}?", ["site": r["site"] as? String ?? ""]), detail: r["reason"] as? String ?? ""))
         }
         if out != items { withAnimation(.snappy) { items = out } }
     }

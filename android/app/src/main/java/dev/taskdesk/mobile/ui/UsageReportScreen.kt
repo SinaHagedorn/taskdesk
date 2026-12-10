@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,7 +62,7 @@ fun UsageReportScreen(load: suspend (Int) -> UsageSummary, onBack: () -> Unit, o
     LaunchedEffect(days) {
         while (true) {
             val r = runCatching { load(days) }
-            r.onSuccess { s = it; error = null }.onFailure { error = it.message ?: "Could not load the usage." }
+            r.onSuccess { s = it; error = null }.onFailure { error = it.message ?: tr("Could not load the usage.") }
             // The classifier sorts new tasks in the background: look again shortly (like the web page).
             if (r.getOrNull()?.classifying != true) break
             delay(5000)
@@ -71,8 +72,8 @@ fun UsageReportScreen(load: suspend (Int) -> UsageSummary, onBack: () -> Unit, o
         containerColor = p.bg,
         topBar = {
             TopAppBar(
-                title = { Text("Cost", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                title = { Text(tr("Cost"), fontWeight = FontWeight.SemiBold) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
@@ -80,38 +81,38 @@ fun UsageReportScreen(load: suspend (Int) -> UsageSummary, onBack: () -> Unit, o
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item {
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(7, 14, 30).forEach { d -> FilterChip(selected = d == days, onClick = { days = d }, label = { Text("$d days") }) }
+                    listOf(7, 14, 30).forEach { d -> FilterChip(selected = d == days, onClick = { days = d }, label = { Text(tr("{n} days", "n" to d)) }) }
                 }
             }
             error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
             val sum = s
             if (sum == null) {
-                if (error == null) item { Text("Loading…", color = p.inkFaint, modifier = Modifier.padding(16.dp)) }
+                if (error == null) item { Text(tr("Loading…"), color = p.inkFaint, modifier = Modifier.padding(16.dp)) }
                 return@LazyColumn
             }
             item { Figures(sum) }
-            item { Section("Per day") { Daily(sum) } }
-            if (sum.scope == "all" && sum.people.size > 1) item { Section("Per person") { Bars(sum.people) { Color(0xff000000 or UsageRules.personColor(it)) } } }
-            if (sum.fees.isNotEmpty()) item { Section("Subscriptions", UsageRules.subscriptionNotes(sum)) { sum.fees.forEach { FeeLine(it) } } }
-            if (sum.paid.isNotEmpty()) item { Section("Paid per use") { Bars(sum.paid) } }
-            item { Section("Per kind", "Task turns: your tasks' own sessions. Workflow runs: scheduled runs.") { Bars(sum.kinds) } }
-            item { Section("Per category", if (sum.classifying) "Sorting new tasks…" else "A small model on OpenRouter sorts each task once.") { Bars(sum.categories) } }
+            item { Section(tr("Per day")) { Daily(sum) } }
+            if (sum.scope == "all" && sum.people.size > 1) item { Section(tr("Per person")) { Bars(sum.people) { Color(0xff000000 or UsageRules.personColor(it)) } } }
+            if (sum.fees.isNotEmpty()) item { Section(tr("Subscriptions"), UsageRules.subscriptionNotes(sum)) { sum.fees.forEach { FeeLine(it) } } }
+            if (sum.paid.isNotEmpty()) item { Section(tr("Paid per use")) { Bars(sum.paid) } }
+            item { Section(tr("Per kind"), tr("Task turns: your tasks' own sessions. Workflow runs: scheduled runs.")) { Bars(sum.kinds) } }
+            item { Section(tr("Per category"), if (sum.classifying) tr("Sorting new tasks…") else tr("A small model on OpenRouter sorts each task once.")) { Bars(sum.categories) } }
             item {
-                Section("Why the limits fill fast") {
-                    Line("Opus and Fable", "${UsageRules.pct(sum.stats.opusShare)} of cost")
-                    Line("Calls above 400k context", "${UsageRules.pct(sum.stats.over400kCalls)} of calls · ${UsageRules.pct(sum.stats.over400k)} of cost")
-                    Line("Average context per call", UsageRules.kTok(sum.stats.avgContext))
-                    Line("Cache hits", UsageRules.pct(sum.stats.cacheHit))
+                Section(tr("Why the limits fill fast")) {
+                    Line(tr("Opus and Fable"), tr("{share} of cost", "share" to UsageRules.pct(sum.stats.opusShare)))
+                    Line(tr("Calls above 400k context"), tr("{calls} of calls · {cost} of cost", "calls" to UsageRules.pct(sum.stats.over400kCalls), "cost" to UsageRules.pct(sum.stats.over400k)))
+                    Line(tr("Average context per call"), UsageRules.kTok(sum.stats.avgContext))
+                    Line(tr("Cache hits"), UsageRules.pct(sum.stats.cacheHit))
                     Bars(UsageRules.contextRows(sum))
                 }
             }
             if (sum.stats.parts != null) item {
-                Section("What the cost pays for", "A long session pays mostly for reading and writing its prompt cache, not for the answers.") {
+                Section(tr("What the cost pays for"), tr("A long session pays mostly for reading and writing its prompt cache, not for the answers.")) {
                     Bars(UsageRules.costParts(sum))
-                    sum.stats.night?.let { Line("Night work (00:00–07:00)", UsageRules.pct(it)) }
+                    sum.stats.night?.let { Line(tr("Night work (00:00–07:00)"), UsageRules.pct(it)) }
                 }
             }
-            item { Head2("Top tasks") }
+            item { Head2(tr("Top tasks")) }
             items(sum.top, key = { "t-" + it.id }) { t ->
                 // An id with ":" is a session outside Taskdesk: nothing to open.
                 val open = !t.id.contains(":")
@@ -121,8 +122,8 @@ fun UsageReportScreen(load: suspend (Int) -> UsageSummary, onBack: () -> Unit, o
                         Text(t.title, color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         Text(UsageRules.money(t.cost), color = p.ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
                     }
-                    val cat = sum.categories.firstOrNull { it.id == t.category }?.label ?: t.category
-                    Text("$cat · ${t.why} · ${t.calls.toLong()} calls · ${UsageRules.kTok(t.avgContext)} avg · ${UsageRules.pct(t.cacheHit)} cache hits", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                    val cat = tr(sum.categories.firstOrNull { it.id == t.category }?.label ?: t.category)
+                    Text("$cat · ${t.why} · " + tr("{n} calls · {ctx} avg · {hits} cache hits", "n" to t.calls.toLong(), "ctx" to UsageRules.kTok(t.avgContext), "hits" to UsageRules.pct(t.cacheHit)), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 }
                 HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
             }
@@ -134,20 +135,20 @@ fun UsageReportScreen(load: suspend (Int) -> UsageSummary, onBack: () -> Unit, o
 @Composable
 private fun Figures(s: UsageSummary) {
     val p = LocalPalette.current
-    val priceNote = s.prices?.fetched?.takeIf { it > 0 }?.let { "Prices from OpenRouter's model list, updated ${UsageRules.ago(it)}." } ?: "Built-in Claude prices: the price list was not fetched yet."
+    val priceNote = s.prices?.fetched?.takeIf { it > 0 }?.let { tr("Prices from OpenRouter's model list, updated {ago}.", "ago" to UsageRules.ago(it)) } ?: tr("Built-in Claude prices: the price list was not fetched yet.")
     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Figure(UsageRules.money(s.total.cost), "list price · " + if (s.scope == "all") "everyone" else "your tasks", Modifier.weight(1f))
+            Figure(UsageRules.money(s.total.cost), if (s.scope == "all") tr("list price · everyone") else tr("list price · your tasks"), Modifier.weight(1f))
             Figure(UsageRules.money(s.total.paid), UsageRules.paidNote(s), Modifier.weight(1f))
         }
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Figure("%,d".format(s.total.calls.toLong()), "model calls", Modifier.weight(1f))
+            Figure("%,d".format(s.total.calls.toLong()), tr("model calls"), Modifier.weight(1f))
             val c = s.change
-            if (c != null && c.afterHours >= 6) Figure("${UsageRules.money(c.beforePerDay)} → ${UsageRules.money(c.afterPerDay)}", "a day, before → since 3 Dec", Modifier.weight(1f))
+            if (c != null && c.afterHours >= 6) Figure("${UsageRules.money(c.beforePerDay)} → ${UsageRules.money(c.afterPerDay)}", tr("a day, before → since 3 Dec"), Modifier.weight(1f))
             else Spacer(Modifier.weight(1f))
         }
         Text(
-            "List price: what the tokens cost at list price; for Claude accounts it shows how fast the limits fill, not money. Actually paid: the subscriptions (${UsageRules.money(s.total.subscriptions)}, spread over the days) + calls paid per use (${UsageRules.money(s.total.perUse)}). $priceNote",
+            tr("List price: what the tokens cost at list price; for Claude accounts it shows how fast the limits fill, not money. Actually paid: the subscriptions ({subs}, spread over the days) + calls paid per use ({perUse}).", "subs" to UsageRules.money(s.total.subscriptions), "perUse" to UsageRules.money(s.total.perUse)) + " " + priceNote,
             style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(top = 10.dp),
         )
     }
@@ -193,7 +194,7 @@ private fun Bars(rows: List<UsageSummary.Share>, color: ((String) -> Color)? = n
     rows.forEach { r ->
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(r.label, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(tr(r.label), color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Text("${UsageRules.pct(r.share)} · ${UsageRules.money(r.cost)}", style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.padding(start = 8.dp))
             }
             Box(Modifier.padding(top = 3.dp).fillMaxWidth().height(5.dp).background(p.surfaceStrong, RoundedCornerShape(3.dp))) {
@@ -234,7 +235,8 @@ private fun FeeLine(f: UsageSummary.Fee) {
             Text(f.label, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text(if (f.monthly == null) "–" else UsageRules.money(f.inPeriod), color = p.ink, modifier = Modifier.padding(start = 8.dp))
         }
-        val parts = listOfNotNull(f.planName ?: f.plan ?: "Plan unknown", f.monthly?.let { "${UsageRules.money(it)} a month" }, if (f.source == "manual") "set by hand, may have changed" else null)
+        val parts = listOfNotNull(f.planName ?: f.plan ?: tr("Plan unknown"), f.monthly?.let { tr("{cost} a month", "cost" to UsageRules.money(it)) }, if (f.source == "manual") tr("set by hand, may have changed") else null)
         Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
     }
 }
+

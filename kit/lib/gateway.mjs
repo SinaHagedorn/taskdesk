@@ -263,6 +263,10 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, f = fetch, n
     if (c.oauthClient.secret && !clientSecret) throw new Error(`${name}: the OAuth app's secret is not stored: taskdesk secret set ${c.oauthClient.secret.replace(/^\$\{|\}$/g, '')}`)
   }
   if (!clientId) {
+    // CIMD (OAuth Client ID Metadata Documents, MCP's recommended way): the client id is the https address of a JSON
+    // document that names the redirect. The service fetches it, so it must be public: a tailnet name is not.
+    if (!m.registration_endpoint && m.client_id_metadata_document_supported === true)
+      throw new Error(`${name}: the service takes a client metadata document (CIMD) instead of a registration: publish one that names ${redirect} at a public https address, then add the connector with --client-id <that address> (docs/connectors.md#client-metadata-document)`)
     if (!m.registration_endpoint) throw new Error(`${name}: the service does not let apps register; no login possible this way`)
     const r = await f(m.registration_endpoint, {
       method: 'POST',

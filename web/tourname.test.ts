@@ -1,0 +1,14 @@
+// The welcome tour's "About you" offers the name Taskdesk guessed only when it looks like a person's first name.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { nameGuess } from './tourname.ts';
+
+test('a real name, a login name and a computer account', () => {
+  assert.equal(nameGuess('Alice Example'), 'Alice');
+  assert.equal(nameGuess('alice-example'), 'Alice');
+  assert.equal(nameGuess('j.doe'), 'J');
+  assert.equal(nameGuess('Managed via Tart'), '');
+  assert.equal(nameGuess('admin'), '');
+  assert.equal(nameGuess('user42'), '');
+  assert.equal(nameGuess(undefined), '');
+});
