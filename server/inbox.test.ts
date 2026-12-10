@@ -507,3 +507,11 @@ test('Done by the person puts the conversation\'s session away too; back from Do
   await api('POST', `/api/inbox/threads/${id}`, { state: 'done' });
   assert.equal(getTask(task)?.status, 'archived');
 });
+
+test('a reply that only turns on the person\'s choice gets the likeliest draft, not a wait card; nothing is sent before Send', () => {
+  const note = inboxThreadNote('Tim', { id: 'x2', people: ['Ann'] }, undefined, '');
+  assert.match(note, /no reason to wait: write the draft for the most likely answer/);
+  assert.match(note, /other answer into its \\"note\\"|other answer into its "note"/);
+  assert.match(note, /nothing goes out before Tim presses Send/);
+  assert.match(note, /cannot answer alone \(a fact only Tim knows, a price, contract or legal promise, missing access\)/);
+});
