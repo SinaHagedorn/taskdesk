@@ -113,9 +113,21 @@ test('card hints follow the app language', async () => {
   settings.saveSettings({ language: 'en' }, null);
 });
 
-test('repeatsAsk: the question or every choice in the text; card texts in German', () => {
+test('a question the agent text asked without its choices keeps the numbered list on the card', async () => {
+  sent.length = 0;
+  store.addEvent(task.id, { kind: 'assistant', text: 'Hi! Which routines should I set up?' } as never);
+  const ask = store.addEvent(task.id, { kind: 'ask', question: 'Which routines should I set up?', multi: true, options: [{ label: 'Morning briefing' }, { label: 'Evening check' }] } as never);
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].parts.join(''), /1\. Morning briefing\n2\. Evening check/);
+  store.patchEvent(task.id, ask.id, { answered: 'Evening check' });
+});
+
+test('repeatsAsk: every choice in the text, in the card\'s order; card texts in German', () => {
   const ev = { id: 'q', at: 1, kind: 'ask', question: 'Which routines should I set up?', options: [{ label: 'Morning briefing' }, { label: 'Mail follow-ups' }] } as Parameters<typeof ch.repeatsAsk>[0];
-  assert.equal(ch.repeatsAsk(ev, '**Which routines should I set up?** Pick several.'), true);
+  assert.equal(ch.repeatsAsk(ev, '**Which routines should I set up?** Pick several.'), false, 'the choices are only on the card');
+  assert.equal(ch.repeatsAsk(ev, '1. Mail follow-ups\n2. Morning briefing'), false, 'another order: the numbers would pick the wrong choice');
+  assert.equal(ch.repeatsAsk({ ...ev, options: [] }, '**Which routines should I set up?**'), true, 'no choices to lose');
   assert.equal(ch.repeatsAsk(ev, 'I can do:\n1. *Morning briefing* (7:30)\n2. Mail follow-ups'), true);
   assert.equal(ch.repeatsAsk(ev, 'Booked your train for Friday.'), false);
   assert.equal(ch.repeatsAsk(ev, 'Morning briefing is set.'), false, 'one choice alone is no copy');

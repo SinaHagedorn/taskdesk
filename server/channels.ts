@@ -364,15 +364,22 @@ export function cardDone(ev: DoneEv, buttons = false, lang: CardLang = 'en'): st
 const loose = (s: string) => s.toLowerCase().replace(/[*_`~#>\[\]()"'„“”‘’.,:;!?¿¡-]/g, ' ').replace(/\s+/g, ' ').trim();
 
 /**
- * Whether the agent's text already asks the card's question: it holds the question itself, or every choice of it.
- * The agent then wrote the question in its text and put it up with ask_user as well; both would reach the messenger.
+ * Whether the agent's text already asks the card's question: it holds every choice, in the card's order (a pick by
+ * number counts the card's choices), or the question itself when the card has none. With only the question in the text
+ * the card keeps its list: a messenger without buttons shows the choices nowhere else.
  */
 export function repeatsAsk(ev: AskEv, text: string): boolean {
   const t = loose(text);
   const q = loose(ev.question);
-  if (q.length >= 8 && t.includes(q)) return true;
+  const asked = q.length >= 8 && t.includes(q);
   const opts = ev.options.filter((o) => o.kind !== 'remind').map((o) => loose(o.label));
-  return opts.length >= 2 && opts.every((o) => o.length >= 3 && t.includes(o));
+  if (opts.length < 2 && !asked) return false;
+  let from = 0;
+  return opts.every((o) => {
+    const at = o.length >= 3 ? t.indexOf(o, from) : -1;
+    from = at + o.length;
+    return at >= 0;
+  });
 }
 
 /** The agent's text right before the event (only the orchestrator's and Taskdesk's own rows between), if any. */
