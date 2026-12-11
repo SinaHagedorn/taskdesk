@@ -667,6 +667,8 @@ struct PastAnswer: Hashable {
         if card.proposal != nil || wantsText { return false }
         if !asksSomething(text) { return false }
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The answers of a card with several questions repeat the questions (and their "?"): an answer.
+        if MultiAsk.isPagedAnswer(card, t) { return false }
         // A pick (also "option + note" with a "?" in the note) is an answer.
         let replies = options.filter { !$0.isRemind }.map { ($0.reply ?? $0.label).trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         if replies.contains(where: { t == $0 || t.hasPrefix($0 + "\n") }) { return false }

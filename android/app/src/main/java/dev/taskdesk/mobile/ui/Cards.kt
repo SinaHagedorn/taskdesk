@@ -201,23 +201,24 @@ private fun PagedQuestions(card: ChatEvent, send: (String) -> Unit) {
     fun update(f: (MultiAsk.PageState) -> MultiAsk.PageState) { states = states.mapIndexed { i, x -> if (i == at) f(x) else x } }
     fun next(skip: Boolean) {
         if (sent) return
-        if (skip) update { MultiAsk.PageState(skipped = true) }
+        val nextStates = if (skip) states.mapIndexed { i, x -> if (i == at) MultiAsk.PageState(skipped = true) else x } else states
+        if (skip) states = nextStates
         if (!last) { at += 1; return }
         sent = true
-        send(MultiAsk.text(pages, states))
+        send(MultiAsk.text(pages, nextStates))
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { Markdown(page.question, card = true) }
-        IconButton(onClick = { at -= 1 }, enabled = at > 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, tr("Previous question"), tint = p.ink) }
+        IconButton(onClick = { at -= 1 }, enabled = at > 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, tr("Previous question"), tint = if (at > 0) p.ink else p.inkFaint) }
         Text(tr("{n} of {count}", "n" to at + 1, "count" to pages.size), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
-        IconButton(onClick = { at += 1 }, enabled = !last) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr("Next question"), tint = p.ink) }
+        IconButton(onClick = { at += 1 }, enabled = !last) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr("Next question"), tint = if (!last) p.ink else p.inkFaint) }
     }
     val multi = page.multi == true
     @Composable
     fun row(k: Int, label: String, description: String?) {
         val on = if (k < 0) st.other != null else k in st.picked
         Row(
-            Modifier.fillMaxWidth().border(1.dp, if (on) p.ink else p.line, RoundedCornerShape(10.dp))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(1.dp, if (on) p.ink else p.line, RoundedCornerShape(10.dp))
                 .clickable { update { MultiAsk.pick(page, it, k) } }
                 .padding(start = 4.dp, top = 4.dp, bottom = 4.dp, end = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -235,7 +236,7 @@ private fun PagedQuestions(card: ChatEvent, send: (String) -> Unit) {
     if (st.other != null) {
         OutlinedTextField(
             value = st.other,
-            onValueChange = { v -> update { it.copy(other = v) } },
+            onValueChange = { v -> update { it.copy(other = v, skipped = false) } },
             placeholder = { Text(tr("Write your own answer")) },
             maxLines = 6,
             modifier = Modifier.fillMaxWidth().focusRequester(focus),

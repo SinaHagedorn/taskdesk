@@ -28,7 +28,7 @@ enum MultiAsk {
     static func pages(_ e: ChatEvent) -> [AskPage] { pages(question: e.question ?? "", options: e.options ?? [], multi: e.multi, more: e.more) }
 
     /// A card that shows as pages: it has `more` questions and options of its own (web Dock.tsx `paged`).
-    static func paged(_ e: ChatEvent) -> Bool { !(e.more ?? []).isEmpty && (e.options ?? []).contains { !$0.isRemind } }
+    static func paged(_ e: ChatEvent) -> Bool { !(e.more ?? []).isEmpty && (e.options ?? []).contains { !$0.isRemind } && e.proposal == nil }
 
     /// Picks option `i` (or Other, i = -1): a single-choice page keeps only it, a multi page toggles it.
     static func pick(_ page: AskPage, _ s: AskPageState, _ i: Int) -> AskPageState {
@@ -63,6 +63,13 @@ enum MultiAsk {
     static func text(_ pages: [AskPage], _ states: [AskPageState]) -> String {
         pages.enumerated().map { i, p in "\(i + 1). \(strip(p.question))\n→ \(answer(p, states[safe: i] ?? AskPageState()))" }.joined(separator: "\n\n")
     }
+
+    /// The message Submit sends for this card (`text`): it repeats the questions, so it holds a "?" but answers the
+    /// card; never a side question (web/multiask.ts `isPagedAnswer`).
+    static func isPagedAnswer(_ e: ChatEvent, _ text: String) -> Bool {
+        guard !(e.more ?? []).isEmpty else { return false }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("1. \(strip(e.question ?? ""))\n→ ")
+    }
 }
 
 /// The pages of a several-questions card in the dock: the question, "‹ 1 of 3 ›", the options as radio buttons or
@@ -89,10 +96,10 @@ struct DockPages: View {
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button { go(-1) } label: { Image(systemName: "chevron.left").frame(width: 32, height: 32).contentShape(Rectangle()) }
-                    .disabled(idx == 0).accessibilityLabel(tr("Previous question"))
+                    .disabled(idx == 0).opacity(idx == 0 ? 0.3 : 1).accessibilityLabel(tr("Previous question"))
                 Text(tr("{n} of {count}", ["n": idx + 1, "count": pages.count])).font(.caption.monospacedDigit()).foregroundStyle(Palette.inkMuted)
                 Button { go(1) } label: { Image(systemName: "chevron.right").frame(width: 32, height: 32).contentShape(Rectangle()) }
-                    .disabled(last).accessibilityLabel(tr("Next question"))
+                    .disabled(last).opacity(last ? 0.3 : 1).accessibilityLabel(tr("Next question"))
             }
             .foregroundStyle(Palette.ink)
             VStack(alignment: .leading, spacing: 6) {

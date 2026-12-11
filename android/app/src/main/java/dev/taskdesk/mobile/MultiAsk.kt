@@ -43,4 +43,9 @@ object MultiAsk {
     /** The one message to the agent: each question with its answer. */
     fun text(pages: List<AskPage>, states: List<PageState>): String =
         pages.mapIndexed { i, p -> "${i + 1}. ${strip(p.question)}\n→ ${answer(p, states.getOrNull(i) ?: PageState())}" }.joinToString("\n\n")
+
+    /** The message Submit sends for this card (`text`): it repeats the questions, so it holds a "?" but answers the
+     *  card; never a side question (web/multiask.ts `isPagedAnswer`). */
+    fun isPagedAnswer(e: ChatEvent, text: String): Boolean =
+        !e.more.isNullOrEmpty() && text.trim().startsWith("1. ${strip(e.question.orEmpty())}\n→ ")
 }

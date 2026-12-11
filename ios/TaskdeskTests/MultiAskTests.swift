@@ -24,6 +24,15 @@ final class MultiAskTests: XCTestCase {
         return try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url))
     }
 
+    /// The cases' card as the server's event (`ask` with an id, time and kind).
+    private func card(_ c: Cases) -> ChatEvent {
+        let url = Bundle(for: MultiAskTests.self).url(forResource: "multiask.cases", withExtension: "json")!
+        let raw = try! JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+        var ask = raw["ask"] as! [String: Any]
+        ask["id"] = "a1"; ask["at"] = 1; ask["kind"] = "ask"
+        return try! JSONDecoder().decode(ChatEvent.self, from: JSONSerialization.data(withJSONObject: ask))
+    }
+
     private func pages(_ c: Cases) -> [AskPage] { MultiAsk.pages(question: c.ask.question, options: c.ask.options, multi: nil, more: c.ask.more) }
 
     func testPages() throws {
@@ -55,6 +64,8 @@ final class MultiAskTests: XCTestCase {
         for k in c.answers {
             let states = k.states.map { AskPageState(picked: $0.picked, other: $0.other, skipped: $0.skipped) }
             XCTAssertEqual(MultiAsk.text(pages(c), states), k.text, k.name)
+            XCTAssertTrue(MultiAsk.isPagedAnswer(card(c), k.text), k.name)
+            XCTAssertFalse(PastAnswer.sideQuestion(card: card(c), text: k.text), k.name)
         }
     }
 

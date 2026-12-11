@@ -6,6 +6,7 @@ import dev.taskdesk.mobile.api.Option
 import dev.taskdesk.mobile.api.json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -27,6 +28,9 @@ class MultiAskTest {
         null,
         json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(AskPage.serializer()), ask["more"]!!),
     )
+
+    /** The cases' card as the server's event (`ask` with an id, time and kind). */
+    private val card = json.decodeFromJsonElement(ChatEvent.serializer(), JsonObject(ask + mapOf("id" to JsonPrimitive("a1"), "at" to JsonPrimitive(1), "kind" to JsonPrimitive("ask"))))
 
     private fun ints(o: JsonObject, k: String) = o[k]!!.jsonArray.map { it.jsonPrimitive.int }
     private fun str(o: JsonObject, k: String): String? = o[k]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
@@ -63,7 +67,10 @@ class MultiAskTest {
             val states = c["states"]!!.jsonArray.map { it.jsonObject }.map {
                 MultiAsk.PageState(ints(it, "picked"), str(it, "other"), it["skipped"]!!.jsonPrimitive.boolean)
             }
-            assertEquals(c["name"]!!.jsonPrimitive.content, c["text"]!!.jsonPrimitive.content, MultiAsk.text(pages, states))
+            val text = c["text"]!!.jsonPrimitive.content
+            assertEquals(c["name"]!!.jsonPrimitive.content, text, MultiAsk.text(pages, states))
+            assertTrue(MultiAsk.isPagedAnswer(card, text))
+            assertFalse(Cards.sideQuestion(card, text))
         }
     }
 
