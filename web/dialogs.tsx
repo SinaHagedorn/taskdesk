@@ -278,9 +278,11 @@ export function resetText(ms: number | null): string {
   if (left <= 0) return t('resets now');
   if (left < 24 * 3600_000) {
     const mins = Math.round(left / 60_000);
+    if (mins <= 0) return t('resets now');
     const h = Math.floor(mins / 60);
     const m = mins % 60;
-    return t('resets in {time}', { time: `${h ? `${h}h` : ''}${h && m ? ' ' : ''}${m || !h ? `${m}m` : ''}` });
+    const at = new Intl.DateTimeFormat(uiLocale(), { hour: 'numeric', minute: '2-digit' }).format(ms);
+    return t('resets in {time} · {at}', { time: `${h ? `${h}h` : ''}${h && m ? ' ' : ''}${m || !h ? `${m}m` : ''}`, at });
   }
   return t('resets {when}', { when: new Intl.DateTimeFormat(uiLocale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(ms) });
 }
