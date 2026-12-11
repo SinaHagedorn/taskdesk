@@ -145,3 +145,15 @@ test('githubReportPrompt: the repo, the guide, the masked report, a card before 
   assert.equal(br.reportRepo({}), 'taskdeskdev/taskdesk');
   assert.equal(br.reportRepo({ TASKDESK_REPORT_REPO: 'me/fork' }), 'me/fork');
 });
+
+test('githubReportPrompt: the person\'s "issue only" wins over the fix step; no check-back card after it', async () => {
+  const { githubReportPrompt } = await import('./prompts.ts');
+  for (const p of [
+    githubReportPrompt({ n: 'Alice', repo: 'r/r', kind: 'bug', note: '', report: '{}' }),
+    githubReportPrompt({ n: 'Alice', repo: 'r/r', kind: 'bug', note: '', report: '{}', approved: { title: 'T', body: 'B' } }),
+  ]) {
+    assert.match(p, /Skip this step when Alice's memory or rules say issue only/);
+    assert.match(p, /no card asking whether to check back on it later/);
+    assert.match(p, /Do not merge/);
+  }
+});
