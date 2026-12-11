@@ -3420,7 +3420,7 @@ export function App() {
       })),
       ...DONE_WINDOWS.map((w) => ({
         id: `todos-done-${w.id}`,
-        label: tr("To-dos: show done ones: {name}", { name: tr(w.name).toLowerCase() }),
+        label: tr("To-dos: show done ones: {name}", { name: tr(w.hint) }),
         group: "Tasks",
         // The person's own setting (`doneWindow`); the To-dos page reads it again when the service says it changed.
         run: () => {
