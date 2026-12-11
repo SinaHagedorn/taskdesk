@@ -429,6 +429,32 @@ test('the mirror: what the person does goes to Gmail and Slack, and the Gmail in
   assert.equal(th('b').state, 'done');
 });
 
+test('archived in Gmail: the conversation\'s idle session leaves Needs you too; back in the Gmail inbox brings it back (#1597)', async () => {
+  const { createTask, updateTask } = await import('./store.ts');
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'mirror-1597@example.com' })).body.source;
+  const now = Date.now();
+  const m = (ext: string) => ({ ext, people: ['Ann'], messages: [{ id: `${ext}a`, from: 'Ann', fromMe: false, at: 10, text: 'FYI' }] });
+  sync.applyResults(null, [{ id: src.id, ok: true, cursor: '1', threads: [m('f1'), m('f2')], inbox: ['f1', 'f2'], unread: [], inboxComplete: true }], now);
+  const th = (ext: string) => inbox.readInbox(null).threads.find((t) => t.source === src.id && t.ext === ext)!;
+  // Two listed sessions in Needs you: one idle (sorted FYI, no draft), one with a card that waits for the person.
+  const idle = createTask({ prompt: 'x', cwd: dir, channel: 'inbox', title: 'Ann' } as never);
+  const asks = createTask({ prompt: 'x', cwd: dir, channel: 'inbox', title: 'Ann 2' } as never);
+  inbox.linkThreadTask(null, th('f1').id, idle.id);
+  inbox.linkThreadTask(null, th('f2').id, asks.id);
+  updateTask(idle.id, { status: 'input', listed: true });
+  updateTask(asks.id, { status: 'input', listed: true, asking: true });
+  await api('POST', `/api/inbox/threads/${th('f1').id}`, { state: 'fyi' }, agentCtx);
+  // Both archived in Gmail: Done here; the idle session goes to the archive, the one that asks stays.
+  sync.applyResults(null, [{ id: src.id, ok: true, cursor: '2', threads: [], inbox: [], unread: [], inboxComplete: true }], now + 60_000);
+  assert.deepEqual([th('f1').state, th('f2').state], ['done', 'done']);
+  assert.equal(getTask(idle.id)!.status, 'archived');
+  assert.notEqual(getTask(asks.id)!.status, 'archived');
+  // Moved back into the Gmail inbox: the session comes back with it.
+  sync.applyResults(null, [{ id: src.id, ok: true, cursor: '3', threads: [], inbox: ['f1'], unread: [], inboxComplete: true }], now + 120_000);
+  assert.equal(th('f1').state, 'needs');
+  assert.equal(getTask(idle.id)!.status, 'input');
+});
+
 test('answered: a reply in one Slack thread of a DM does not close the DM', () => {
   const at = (n: number) => n * 1000;
   const m = (id: string, n: number, fromMe = false, reply?: string) => ({ id, from: fromMe ? 'Me' : 'J', fromMe, at: at(n), text: 'x', reply });

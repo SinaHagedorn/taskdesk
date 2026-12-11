@@ -144,7 +144,7 @@ import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } 
 import { SideHide } from "./SideHide.tsx";
 import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, KeptUnsent, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
-import { stepFromLeft, upNext } from "./inbox.ts";
+import { doneInInbox, stepFromLeft, upNext } from "./inbox.ts";
 
 /**
  * The desktop app's Update Now (electron/main.cjs `update:now`). Mac: brings the Mac's Taskdesk copy to the newest
@@ -2967,6 +2967,8 @@ export function App() {
   // Only a task that is put away (`away`: Archive, a merge, a reminder) moves on to that task at once, with autoNext on.
   const listRef = useRef(list);
   listRef.current = list;
+  const inboxRef = useRef(inbox);
+  inboxRef.current = inbox;
   const decided = useCallback((from: Task, what: string, undoable: boolean, away = false, keepBox = false) => {
     // The task is decided: the reply box lets go, so the keys are shortcuts again (→ Next task, Z Undo) without esc.
     // Not after a typed reply (`keepBox`): the cursor stays in the box for the next message, like a chat app.
@@ -2977,7 +2979,9 @@ export function App() {
     setLeftId(from.id);
     leftAt.current = listRef.current.findIndex((t) => t.id === from.id);
     const now = Date.now();
-    const next = upNext(filterTasks(tasksRef.current, whoRef.current).filter((t) => viewOf(t, now) === "input"), from.id);
+    // A conversation's session whose conversation is done in the Inbox is skipped unless a card of it waits (#1597).
+    const done = doneInInbox(inboxRef.current?.threads, now);
+    const next = upNext(filterTasks(tasksRef.current, whoRef.current).filter((t) => viewOf(t, now) === "input" && (t.asking || !done.has(t.id))), from.id);
     if (next && away && autoNextRef.current) {
       // Straight on to the next task; Undo (Z) brings the decided one back.
       setTab("input");

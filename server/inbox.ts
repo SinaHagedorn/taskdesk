@@ -580,13 +580,17 @@ export function markMirrored(person: string | null, id: string, now = Date.now()
  * The Gmail inbox, mirrored: a conversation archived in Gmail is Done here, one moved back into the Gmail inbox opens
  * here again (a snooze ends with it), and read / unread follow Gmail. Not for a thread Taskdesk changed in Gmail a moment
  * ago (`MIRROR_QUIET`: the list may be older than that change). `complete`: the whole inbox was listed (else nothing is
- * taken as archived). Returns how many threads changed.
+ * taken as archived). Returns how many threads changed, the threads archived in Gmail just now (`done`: their sessions go to the
+ * archive too, like after the person's Done here) and those moved back into the Gmail inbox (`back`: their sessions come
+ * back with them; inboxsync.ts).
  */
-export function applyMirror(person: string | null, sourceId: string, m: { inbox: string[]; unread: string[]; complete: boolean; unreadComplete?: boolean }, now = Date.now()): number {
+export function applyMirror(person: string | null, sourceId: string, m: { inbox: string[]; unread: string[]; complete: boolean; unreadComplete?: boolean }, now = Date.now()): { changed: number; done: InboxThread[]; back: InboxThread[] } {
   const data = readInbox(person);
   const inbox = new Set(m.inbox);
   const unread = new Set(m.unread);
   let n = 0;
+  const done: InboxThread[] = [];
+  const back: InboxThread[] = [];
   for (const t of data.threads) {
     if (t.source !== sourceId) continue;
     if (t.mirroredAt && now - t.mirroredAt < MIRROR_QUIET) continue;
@@ -595,18 +599,22 @@ export function applyMirror(person: string | null, sourceId: string, m: { inbox:
     if (inbox.has(t.ext)) {
       if (t.state === 'done' || t.snoozeUntil) {
         t.snoozeUntil = undefined;
-        if (t.state === 'done') t.state = t.draft ? 'draft' : 'needs';
+        if (t.state === 'done') {
+          t.state = t.draft ? 'draft' : 'needs';
+          back.push(t);
+        }
       }
       // Read state only from a whole list of the unread ones (a cut list would mark the rest read).
       if (m.unreadComplete ?? m.complete) t.unread = unread.has(t.ext);
     } else if (m.complete && t.state !== 'done' && !t.snoozeUntil) {
       t.state = 'done';
       t.unread = false;
+      done.push(t);
     }
     if (JSON.stringify([t.state, t.unread, t.snoozeUntil]) !== before) n++;
   }
   if (n) save(person, data);
-  return n;
+  return { changed: n, done, back };
 }
 
 export type { ThreadState };

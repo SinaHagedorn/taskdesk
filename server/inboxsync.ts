@@ -7,7 +7,7 @@
 import { composeMail, fetchThread, gmailAction, mirrorAction, readable, readAgenda, readMail, runSync, searchMail, sendReply, type AgendaInput, type AgendaEvent, type ComposeInput, type ComposeResult, type FetchedThread, type GmailLabel, type SearchHit, type MailMessage, type MailInput, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
 import { slackReplyTarget, type InboxThread } from '../web/inbox-rules.ts';
 import { answeredToDone, applyMirror, markMirrored, readInbox, retireAgent, setSourceSync, upsertThread } from './inbox.ts';
-import { getTask } from './store.ts';
+import { getTask, updateTask } from './store.ts';
 import { isNudged, settleFollowUps } from './inboxsend.ts';
 import { send } from './runner.ts';
 import { managerRound } from './inboxmanager.ts';
@@ -18,6 +18,26 @@ import type { InboxSource } from '../web/inbox-rules.ts';
 
 export const syncOn = (env: NodeJS.ProcessEnv = process.env) => env.TASKDESK_INBOX_SYNC !== 'off';
 export const syncEvery = (env: NodeJS.ProcessEnv = process.env) => Math.max(30_000, Number(env.TASKDESK_INBOX_SYNC_MS) || 120_000);
+
+/**
+ * A conversation archived in Gmail (the person's own Done there, applyMirror): its session goes to the archive too, so
+ * it does not wait in Needs you or open as the next task (#1597). Not while it works or a card waits for the person;
+ * it comes back with the conversation (routes/inbox.ts toThread, followSession).
+ */
+export function archiveIdleSession(t: Pick<InboxThread, 'task'>): boolean {
+  const task = t.task ? getTask(t.task) : undefined;
+  if (!task || task.status === 'archived' || task.busy || task.status === 'working' || task.asking) return false;
+  updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
+  return true;
+}
+
+/** Moved back into the Gmail inbox: the session put away with it comes back (like back from Done in the Inbox). */
+export function unarchiveSession(t: Pick<InboxThread, 'task'>): boolean {
+  const task = t.task ? getTask(t.task) : undefined;
+  if (!task || task.status !== 'archived') return false;
+  updateTask(task.id, { status: 'input', pending: null });
+  return true;
+}
 
 /** The channels a run reads: mail and Slack with a connector; one the kit found no adapter for waits until its
  *  connector changes. Pure, tested. */
@@ -359,7 +379,12 @@ export function applyResults(person: string | null, results: SyncResult[], now =
       }
     }
     // The mirror: archived or read in Gmail is the same here (inbox.ts applyMirror).
-    if (r.inbox) applyMirror(person, src.id, { inbox: r.inbox, unread: r.unread ?? [], complete: !!r.inboxComplete, unreadComplete: !!r.unreadComplete }, now);
+    // Archived in Gmail is the person's Done: the conversation's own session leaves Needs you too (#1597).
+    if (r.inbox) {
+      const m = applyMirror(person, src.id, { inbox: r.inbox, unread: r.unread ?? [], complete: !!r.inboxComplete, unreadComplete: !!r.unreadComplete }, now);
+      for (const t of m.done) archiveIdleSession(t);
+      for (const t of m.back) unarchiveSession(t);
+    }
     // A thread that could not be written is read again next time: the cursor stays.
     // Gmail's quota can end a run early: the threads it did not read wait in `pending` (the cursor still moves on).
     const pending = failed ? [...(src.sync?.pending ?? []), ...(r.pending ?? [])].filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i) : (r.pending ?? []);
