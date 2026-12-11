@@ -352,6 +352,8 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var input: AskInputSpec?
     /// The person may tick several options and send them together (else one choice).
     var multi: Bool?
+    /// More questions on the same card (ask_user `more`): one page each, answered together (MultiAsk.swift).
+    var more: [AskPage]?
     /// ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet.
     var deciding: Bool?
     /// Tool events use `input` for a string (the tool's input): that decodes as an empty spec instead of failing the whole chat.

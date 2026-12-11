@@ -230,6 +230,8 @@ targets:
         buildPhase: resources
       - path: ../web/cardfold.cases.json  # the open card's fold, the same cases as web/dock.test.ts
         buildPhase: resources
+      - path: ../web/multiask.cases.json  # a card with several questions (Other, Skip, the answer), the same cases as web/multiask.test.ts
+        buildPhase: resources
       - path: ../server/shown.cases.json  # signed approval texts and their lines (server/itemlogins.test.ts)
         buildPhase: resources
       - path: ../server/pushseal.cases.json  # a notification sealed by server/pushrelay.ts (server/pushrelay.test.ts)

@@ -41,6 +41,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.Cards
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import dev.taskdesk.mobile.MultiAsk
 import dev.taskdesk.mobile.api.ChatEvent
 
 /** What the open card can do (Store's actions for the open task). */
@@ -56,7 +65,7 @@ class CardActions(
     val openUrl: (String) -> Unit,
     /** The server browser's live view, on the card's sign-in page (null: what is open). */
     val openBrowser: (String?) -> Unit = {},
-    /** The card's form sent: its text as the answer to the card. */
+    /** The card's form sent, or a card with several questions (`more`): the text as one answer to the card (MultiAsk.text). */
     val answer: (ChatEvent, String) -> Unit = { _, _ -> },
 )
 
@@ -101,14 +110,16 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
     val multi = card.multi == true && !proposal
     var ticked by rememberSaveable(card.id) { mutableStateOf(listOf<Int>()) }
     val opts = card.options.orEmpty()
+    val paged = MultiAsk.paged(card)
     RaisedCard(if (proposal) tr("Taskdesk suggests") else tr("Needs you"), strong = true) {
-        Markdown(card.question.orEmpty(), card = true)
+        if (!paged) Markdown(card.question.orEmpty(), card = true)
         card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
+        if (paged) PagedQuestions(card) { a.answer(card, it) }
         card.fields?.takeIf { it.isNotEmpty() }?.let { CardForm(card.id, it) { text -> a.answer(card, text) } }
-        if (Cards.wantsText(card) && card.fields.isNullOrEmpty()) Text(card.input?.placeholder?.let { tr("Answer below: {hint}", "hint" to it) } ?: tr("Answer in the reply box below."), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
+        if (!paged && Cards.wantsText(card) && card.fields.isNullOrEmpty()) Text(card.input?.placeholder?.let { tr("Answer below: {hint}", "hint" to it) } ?: tr("Answer in the reply box below."), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
         val choices = opts.mapIndexedNotNull { i, o -> if (o.isRemind) null else i to o }
         val markFirst = card.approval == null && choices.size > 1 && choices.none { RECOMMEND.containsMatchIn(it.second.label + (it.second.description ?: "")) }
-        if (choices.isNotEmpty()) {
+        if (!paged && choices.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(0.5.dp, p.line, RoundedCornerShape(10.dp))) {
                 choices.forEachIndexed { idx, (i, o) ->
                     val on = i in ticked
@@ -171,6 +182,71 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
         }
         card.browser?.let { u -> LiveBrowserButton(u) { a.openBrowser(u) } }
         Links(card, a)
+    }
+}
+
+/** The pages of a several-questions card (ask_user `more`), like the web's and the iPhone's: the question, "‹ 1 of 3 ›",
+ *  radio buttons or tick boxes, Other with a text field, Skip, and Next / Submit. Submit sends once. */
+@Composable
+private fun PagedQuestions(card: ChatEvent, send: (String) -> Unit) {
+    val p = LocalPalette.current
+    val pages = remember(card.id) { MultiAsk.pages(card) }
+    var at by rememberSaveable(card.id) { mutableStateOf(0) }
+    var states by remember(card.id) { mutableStateOf(List(pages.size) { MultiAsk.PageState() }) }
+    var sent by rememberSaveable(card.id) { mutableStateOf(false) }
+    val page = pages[at.coerceIn(0, pages.size - 1)]
+    val st = states.getOrNull(at) ?: MultiAsk.PageState()
+    val last = at == pages.size - 1
+    val focus = remember { FocusRequester() }
+    fun update(f: (MultiAsk.PageState) -> MultiAsk.PageState) { states = states.mapIndexed { i, x -> if (i == at) f(x) else x } }
+    fun next(skip: Boolean) {
+        if (sent) return
+        if (skip) update { MultiAsk.PageState(skipped = true) }
+        if (!last) { at += 1; return }
+        sent = true
+        send(MultiAsk.text(pages, states))
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { Markdown(page.question, card = true) }
+        IconButton(onClick = { at -= 1 }, enabled = at > 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, tr("Previous question"), tint = p.ink) }
+        Text(tr("{n} of {count}", "n" to at + 1, "count" to pages.size), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+        IconButton(onClick = { at += 1 }, enabled = !last) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr("Next question"), tint = p.ink) }
+    }
+    val multi = page.multi == true
+    @Composable
+    fun row(k: Int, label: String, description: String?) {
+        val on = if (k < 0) st.other != null else k in st.picked
+        Row(
+            Modifier.fillMaxWidth().border(1.dp, if (on) p.ink else p.line, RoundedCornerShape(10.dp))
+                .clickable { update { MultiAsk.pick(page, it, k) } }
+                .padding(start = 4.dp, top = 4.dp, bottom = 4.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (multi) Checkbox(checked = on, onCheckedChange = { update { MultiAsk.pick(page, it, k) } })
+            else RadioButton(selected = on, onClick = { update { MultiAsk.pick(page, it, k) } })
+            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                Text(label, fontWeight = FontWeight.Medium, color = p.ink)
+                description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
+            }
+        }
+    }
+    page.options.forEachIndexed { k, o -> row(k, o.label, o.description) }
+    row(-1, tr("Other"), null)
+    if (st.other != null) {
+        OutlinedTextField(
+            value = st.other,
+            onValueChange = { v -> update { it.copy(other = v) } },
+            placeholder = { Text(tr("Write your own answer")) },
+            maxLines = 6,
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        )
+        LaunchedEffect(at) { runCatching { focus.requestFocus() } }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+        OutlinedButton(onClick = { next(skip = true) }, enabled = !sent) { Text(tr("Skip")) }
+        Button(onClick = { next(skip = false) }, enabled = MultiAsk.answered(st) && !sent) {
+            Text(if (sent) tr("Sent") else if (last) tr("Submit") else tr("Next##step"))
+        }
     }
 }
 

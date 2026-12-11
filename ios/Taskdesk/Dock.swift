@@ -93,7 +93,8 @@ struct BellChips: View {
 }
 
 /// A question card in the dock: question, context (3 lines), the options (tap = send, single choice unless `multi`),
-/// remind chips, commands with Run, the server browser button, links and media. No text field: the reply box answers.
+/// remind chips, commands with Run, the server browser button, links and media. No text field: the reply box answers;
+/// a card with several questions (`more`) shows them as pages with Other and its text field (DockPages).
 struct DockAskCard: View {
     let event: ChatEvent
     /// Shared server: the owner of a teammate's task ("Needs Alice").
@@ -108,20 +109,24 @@ struct DockAskCard: View {
     var remindOption: ((Int) -> Void)? = nil
     /// Runs a command of the card (`card-command`); returns what happened, or throws.
     var run: ((Int) async throws -> String)? = nil
-    /// Sends the card's form (ask_user `fields`) as one answer.
+    /// Sends the card's form (ask_user `fields`), or all answers of a card with several questions (`more`, MultiAsk.text), as one answer.
     var answer: ((String) -> Void)? = nil
     @State private var picked: [Int] = Picks.demo
     @State private var ran: [Int: String] = [:]
 
     private var options: [Indexed<Option>] { (event.options ?? []).enumerated().filter { !$0.element.isRemind }.map { Indexed(id: $0.offset, value: $0.element) } }
     private var reminds: [RemindItem] { (event.options ?? []).enumerated().filter { $0.element.isRemind }.map { RemindItem(id: $0.offset, label: $0.element.label, at: $0.element.at) } }
-    private var multi: Bool { event.multi == true && options.count > 1 }
+    /// Several questions (ask_user `more`): one page each, sent together (DockPages; web Dock.tsx `paged`).
+    private var paged: Bool { answer != nil && MultiAsk.paged(event) }
+    private var multi: Bool { !paged && event.multi == true && options.count > 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CardHead(icon: event.approval != nil ? "lock.fill" : "questionmark", title: event.approval != nil ? (owner.map { tr("Needs {name}'s passkey", ["name": $0]) } ?? tr("Needs your passkey")) : (owner.map { tr("Needs {what}", ["what": $0]) } ?? tr("Needs you")), strong: true)
-            Text(Markdown.inline(event.question ?? "")).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
-                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            if !paged {
+                Text(Markdown.inline(event.question ?? "")).font(.body.weight(.semibold)).foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }
             if let c = event.context, !c.isEmpty {
                 Markdown(text: c, card: true).font(.subheadline).foregroundStyle(Palette.inkMuted)
             }
@@ -129,7 +134,9 @@ struct DockAskCard: View {
             MediaList(paths: event.mediaPaths)
             if let page = event.browser, !page.isEmpty { LiveBrowserButton(url: page) }
             if let a = event.approval { ApprovalButton(approval: a, open: event.answered != true && event.closed == nil) }
-            if !options.isEmpty {
+            if paged, let answer {
+                DockPages(event: event, send: answer)
+            } else if !options.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     VStack(spacing: 0) {
                         ForEach(Array(options.enumerated()), id: \.element.id) { idx, item in
