@@ -88,3 +88,42 @@ test('a short line right after an open question does not go out; a real text doe
   await settle();
   assert.equal(sent.at(-1)!.parts[0], 'Pasta it is.');
 });
+
+test('a question the agent text just asked goes out once: the card adds only its hint and buttons', async () => {
+  sent.length = 0;
+  store.addEvent(task.id, { kind: 'assistant', text: 'Hi! Which routines should I set up? You can pick several:\n1. Morning briefing\n2. Evening check' } as never);
+  const ask = store.addEvent(task.id, { kind: 'ask', question: 'Which routines should I set up?', multi: true, options: [{ label: 'Morning briefing' }, { label: 'Evening check' }] } as never);
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.doesNotMatch(sent[1].parts.join(''), /Which routines|Morning briefing/);
+  assert.match(sent[1].parts.join(''), /Tap one, or write several numbers/);
+  assert.deepEqual(sent[1].choices, [{ label: 'Morning briefing' }, { label: 'Evening check' }], 'the buttons still pick');
+  store.patchEvent(task.id, ask.id, { answered: 'Evening check' });
+});
+
+test('card hints follow the app language', async () => {
+  const settings = await import('./settings.ts');
+  settings.saveSettings({ language: 'de' }, null);
+  sent.length = 0;
+  const ask = store.addEvent(task.id, { kind: 'ask', question: 'Welche?', multi: true, options: [{ label: 'A' }, { label: 'B' }] } as never);
+  await settle();
+  assert.match(sent[0].parts.join(''), /Tippe auf eine, oder schreib mehrere Nummern/);
+  assert.doesNotMatch(sent[0].parts.join(''), /Tap|Answer/);
+  store.patchEvent(task.id, ask.id, { answered: 'A' });
+  settings.saveSettings({ language: 'en' }, null);
+});
+
+test('repeatsAsk: the question or every choice in the text; card texts in German', () => {
+  const ev = { id: 'q', at: 1, kind: 'ask', question: 'Which routines should I set up?', options: [{ label: 'Morning briefing' }, { label: 'Mail follow-ups' }] } as Parameters<typeof ch.repeatsAsk>[0];
+  assert.equal(ch.repeatsAsk(ev, '**Which routines should I set up?** Pick several.'), true);
+  assert.equal(ch.repeatsAsk(ev, 'I can do:\n1. *Morning briefing* (7:30)\n2. Mail follow-ups'), true);
+  assert.equal(ch.repeatsAsk(ev, 'Booked your train for Friday.'), false);
+  assert.equal(ch.repeatsAsk(ev, 'Morning briefing is set.'), false, 'one choice alone is no copy');
+  assert.match(ch.cardAsk({ ...ev, multi: true }, false, 'de'), /Antworte mit einer oder mehreren Nummern \(z\. B\. 1, 3\), oder schreib/);
+  assert.match(ch.cardAsk({ ...ev, multi: true }, false), /Answer with one or more numbers/);
+  const repeat = ch.cardAsk(ev, false, 'en', true);
+  assert.doesNotMatch(repeat, /Which routines|Morning/);
+  assert.match(repeat, /^_Answer with a number, or write\._$/);
+  const done = { id: 'd', at: 1, kind: 'done', summary: 'Fertig.', nextSteps: [{ label: 'X', kind: 'here' }] } as Parameters<typeof ch.cardDone>[0];
+  assert.match(ch.cardDone(done, false, 'de'), /\*\*Weiter:\*\*[\s\S]*Antworte mit einer Nummer/);
+});

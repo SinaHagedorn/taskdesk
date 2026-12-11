@@ -25,6 +25,7 @@ import { isMultiplayer, getPerson } from './people.ts';
 import { DATA_DIR, getEvents, getTask, listTasks, onChange, type ChatEvent, type Task } from './store.ts';
 import { joinVoice, saveVoice, voiceResult } from './voice.ts';
 import { agentEntry, appendChat } from './chatlog.ts';
+import { getSettings, languageOf } from './settings.ts';
 import { uploadsDir } from './routes/media.ts';
 
 export type ChannelId = 'whatsapp' | 'telegram' | 'slack' | 'discord' | 'email' | 'imessage';
@@ -277,51 +278,126 @@ export function picks(text: string, n: number): number[] | null {
   return nums.length && nums.every((x) => x >= 1 && x <= n) ? nums : null;
 }
 
-/** A question card as one message (markdown). With `buttons` the hint says to tap. */
-export function cardAsk(ev: AskEv, buttons = false): string {
-  // Bold only a plain question: markdown inside it would break the outer ** ("**a **b** c**").
-  const lines = [`❓ ${/[*_`]/.test(ev.question) ? ev.question : `**${ev.question}**`}`];
-  if (ev.context) lines.push('', ev.context);
+/** The card texts a person reads on the messenger, in their app language (Settings › Language). */
+const CARD_TEXT = {
+  en: {
+    tap: 'Tap a choice',
+    number: 'Answer with a number',
+    own: 'or answer in your own words',
+    write: 'or write',
+    multiTap: 'Tap one, or write several numbers (e.g. 1, 3)',
+    multi: 'Answer with one or more numbers (e.g. 1, 3), or write',
+    commands: 'Commands run from the Taskdesk app.',
+    passkey: 'A passkey approval',
+    passkeyWaits: 'waits in the Taskdesk app.',
+    signIn: 'A sign-in waits in the Taskdesk live view',
+    next: 'Next:',
+    nextTap: 'Tap a step to go on.',
+    nextNumber: 'Reply with a number (or several) to go on.',
+  },
+  de: {
+    tap: 'Tippe auf eine Auswahl',
+    number: 'Antworte mit einer Nummer',
+    own: 'oder antworte in eigenen Worten',
+    write: 'oder schreib',
+    multiTap: 'Tippe auf eine, oder schreib mehrere Nummern (z. B. 1, 3)',
+    multi: 'Antworte mit einer oder mehreren Nummern (z. B. 1, 3), oder schreib',
+    commands: 'Befehle laufen in der Taskdesk-App.',
+    passkey: 'Eine Passkey-Freigabe',
+    passkeyWaits: 'wartet in der Taskdesk-App.',
+    signIn: 'Eine Anmeldung wartet in der Live-Ansicht von Taskdesk',
+    next: 'Weiter:',
+    nextTap: 'Tippe auf einen Schritt, um weiterzumachen.',
+    nextNumber: 'Antworte mit einer Nummer (oder mehreren), um weiterzumachen.',
+  },
+} as const;
+export type CardLang = keyof typeof CARD_TEXT;
+
+/** The hint under a question card's choices. */
+function askHint(ev: AskEv, buttons: boolean, t: (typeof CARD_TEXT)[CardLang]): string {
+  const how = buttons ? t.tap : t.number;
+  return ev.input ? `_${how} ${t.own}._` : ev.multi ? `_${buttons ? t.multiTap : t.multi}._` : `_${how}, ${t.write}._`;
+}
+
+/**
+ * A question card as one message (markdown). With `buttons` the hint says to tap. `repeat`: the agent's text just
+ * before already asked it with the same choices, so the question and the list are left out (only the hint and what
+ * waits elsewhere stay), and the person does not read the same question twice.
+ */
+export function cardAsk(ev: AskEv, buttons = false, lang: CardLang = 'en', repeat = false): string {
+  const t = CARD_TEXT[lang];
+  const lines: string[] = [];
   const opts = ev.options.filter((o) => o.kind !== 'remind');
-  if (opts.length) {
-    lines.push('');
-    opts.forEach((o, i) => lines.push(`${i + 1}. ${o.label}${o.description ? ` – ${o.description}` : ''}`));
-    const how = buttons ? 'Tap a choice' : 'Answer with a number';
-    lines.push('', ev.input ? `_${how} or answer in your own words._` : ev.multi ? `_${buttons ? 'Tap one, or write several numbers (e.g. 1, 3)' : 'Answer with one or more numbers (e.g. 1, 3), or write'}._` : `_${how}, or write._`);
+  if (!repeat) {
+    // Bold only a plain question: markdown inside it would break the outer ** ("**a **b** c**").
+    lines.push(`❓ ${/[*_`]/.test(ev.question) ? ev.question : `**${ev.question}**`}`);
+    if (ev.context) lines.push('', ev.context);
+    if (opts.length) {
+      lines.push('');
+      opts.forEach((o, i) => lines.push(`${i + 1}. ${o.label}${o.description ? ` – ${o.description}` : ''}`));
+    }
   }
+  if (opts.length) lines.push('', askHint(ev, buttons, t));
   for (const c of ev.commands ?? []) lines.push('', `▶ ${c.label}:`, '```' + c.command + '```');
-  if (ev.commands?.length) lines.push('_Commands run from the Taskdesk app._');
-  if (ev.approval) lines.push('', `🔑 ${ev.approval.label ?? 'A passkey approval'} waits in the Taskdesk app.`);
-  if (ev.browser) lines.push('', `🔐 A sign-in waits in the Taskdesk live view: ${ev.browser}`);
+  if (ev.commands?.length) lines.push(`_${t.commands}_`);
+  if (ev.approval) lines.push('', `🔑 ${ev.approval.label ?? t.passkey} ${t.passkeyWaits}`);
+  if (ev.browser) lines.push('', `🔐 ${t.signIn}: ${ev.browser}`);
   for (const l of ev.links ?? []) lines.push(`🔗 ${l.label}: ${l.url}`);
-  return lines.join('\n');
+  return lines.join('\n').trim();
 }
 
 /** A done card as one message (markdown). */
-export function cardDone(ev: DoneEv, buttons = false): string {
+export function cardDone(ev: DoneEv, buttons = false, lang: CardLang = 'en'): string {
+  const t = CARD_TEXT[lang];
   const lines = [`✅ ${ev.summary}`];
   const steps = (ev.nextSteps ?? []).filter((s) => s.kind !== 'remind');
   if (steps.length) {
-    lines.push('', '**Next:**');
+    lines.push('', `**${t.next}**`);
     steps.forEach((s, i) => lines.push(`${i + 1}. ${s.label}${s.description ? ` – ${s.description}` : ''}`));
-    lines.push('', buttons ? '_Tap a step to go on._' : '_Reply with a number (or several) to go on._');
+    lines.push('', `_${buttons ? t.nextTap : t.nextNumber}_`);
   }
   for (const l of ev.links ?? []) lines.push(`🔗 ${l.label}: ${l.url}`);
   return lines.join('\n');
 }
 
+/** Text compared loosely: lower case, no markdown marks, no punctuation, single spaces. */
+const loose = (s: string) => s.toLowerCase().replace(/[*_`~#>\[\]()"'„“”‘’.,:;!?¿¡-]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * Whether the agent's text already asks the card's question: it holds the question itself, or every choice of it.
+ * The agent then wrote the question in its text and put it up with ask_user as well; both would reach the messenger.
+ */
+export function repeatsAsk(ev: AskEv, text: string): boolean {
+  const t = loose(text);
+  const q = loose(ev.question);
+  if (q.length >= 8 && t.includes(q)) return true;
+  const opts = ev.options.filter((o) => o.kind !== 'remind').map((o) => loose(o.label));
+  return opts.length >= 2 && opts.every((o) => o.length >= 3 && t.includes(o));
+}
+
+/** The agent's text right before the event (only the orchestrator's and Taskdesk's own rows between), if any. */
+export function textBefore(events: ChatEvent[], id: string): string | null {
+  const i = events.findIndex((e) => e.id === id);
+  for (let j = (i < 0 ? events.length : i) - 1; j >= 0; j--) {
+    const e = events[j];
+    if (e.kind === 'orchestrator' || e.kind === 'activity' || e.hidden) continue;
+    return e.kind === 'assistant' ? e.text : null;
+  }
+  return null;
+}
+
 /** What an event of the chat task sends (markdown, media, a card's choices), or null. */
-export function outgoingMd(ev: ChatEvent, buttons = false): { text: string; media: string[]; choices?: { label: string }[]; card?: string } | null {
+export function outgoingMd(ev: ChatEvent, buttons = false, lang: CardLang = 'en', before: string | null = null): { text: string; media: string[]; choices?: { label: string }[]; card?: string } | null {
   if (ev.hidden) return null;
   if (ev.kind === 'assistant') return ev.text.trim() ? { text: ev.text, media: [] } : null;
   if (ev.kind === 'ask') {
     if (ev.deciding || ev.proposal) return null;
     const opts = ev.options.filter((o) => o.kind !== 'remind');
-    return { text: cardAsk(ev, buttons), media: ev.media ?? [], ...(opts.length ? { choices: opts.map((o) => ({ label: o.label })), card: ev.id } : {}) };
+    return { text: cardAsk(ev, buttons, lang, !!before && repeatsAsk(ev, before)), media: ev.media ?? [], ...(opts.length ? { choices: opts.map((o) => ({ label: o.label })), card: ev.id } : {}) };
   }
   if (ev.kind === 'done') {
     const steps = (ev.nextSteps ?? []).filter((s) => s.kind !== 'remind');
-    return { text: cardDone(ev, buttons), media: ev.media ?? [], ...(steps.length ? { choices: steps.map((s) => ({ label: s.label })), card: ev.id } : {}) };
+    return { text: cardDone(ev, buttons, lang), media: ev.media ?? [], ...(steps.length ? { choices: steps.map((s) => ({ label: s.label })), card: ev.id } : {}) };
   }
   if (ev.kind === 'error') return { text: `⚠️ ${ev.text}`, media: [] };
   return null;
@@ -631,7 +707,9 @@ export function startChannels() {
     // A short line right after an open question ("Waiting for your pick."): the question is the message.
     if (m.event.kind === 'assistant' && m.event.text.trim().length < 100 && afterOpenAsk(getEvents(task.id), m.event.id)) return;
     const c = replyChannel(person);
-    const out = outgoingMd(m.event, !!c?.buttons);
+    // The card's question already went out as the agent's text just before: only the hint (and buttons) follow.
+    const before = m.event.kind === 'ask' ? textBefore(getEvents(task.id), m.event.id) : null;
+    const out = outgoingMd(m.event, !!c?.buttons, languageOf(getSettings(person).language), before);
     if (!out) return;
     remember(m.event.id);
     // The same messenger the text was made for (buttons or numbers), even if `via` changes meanwhile.
