@@ -4,7 +4,7 @@ import { json, readBody, requestHost, route } from './router.ts';
 import { caps, isServer, publicHosts } from '../mode.ts';
 import { browserRoutes, browserStatus, hasProfile, importInto, issueTicket, ownedProfile, sensitiveStatus, setBrowserRoute, setSensitive } from '../browser.ts';
 import { listSites, macBrowserStatus, openChrome, preview as previewLogin, saveConf as saveMacBrowser, sendToServer, startShare, stopShare } from '../macbrowser.ts';
-import { bridgeWsUrl, chromeBridgeOnline, chromeStoreUrl, pairOffer, chromeBridgeStatus, extensionExtra, extensionFiles, extensionZip, getOrCreateBridgeToken, listChromeTabs, reloadBridgeExtension, rotateBridgeToken, shareChromeTab, unshareChromeTab } from '../chromebridge.ts';
+import { bridgeWsUrl, relayBridgeUrl, chromeBridgeOnline, chromeStoreUrl, pairOffer, chromeBridgeStatus, extensionExtra, extensionFiles, extensionZip, getOrCreateBridgeToken, listChromeTabs, reloadBridgeExtension, rotateBridgeToken, shareChromeTab, unshareChromeTab } from '../chromebridge.ts';
 import { getTask } from '../store.ts';
 import { can } from '../authz.ts';
 import { installChromeOnMac, macStatus } from '../macchannel.ts';
@@ -104,7 +104,10 @@ export function register(router: Router) {
       }
       if (method === 'POST' && parts[2] === 'code' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can connect Chrome, in Settings › Your computer.' });
-        return json(res, 200, pairOffer(ctx.person, wssUrl));
+        // The desktop app on a server's Taskdesk network relays the extension through this computer (Chrome has no
+        // route to the server's name there, electron/chromerelay.cjs): the offer then names that relay.
+        const body = await readBody(req);
+        return json(res, 200, pairOffer(ctx.person, relayBridgeUrl(body.relay) || wssUrl));
       }
       if (method === 'POST' && parts[2] === 'reload' && parts.length === 3) {
         if (agent) return json(res, 403, { error: 'Only the person can reload the Chrome extension, in Settings › Your computer.' });

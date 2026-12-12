@@ -124,6 +124,9 @@ const calls = {
     ipcRenderer.on('oauth-callback:done', on);
     return () => ipcRenderer.removeListener('oauth-callback:done', on);
   },
+  // Chrome on a server reached through its Taskdesk network: the address of this app's relay for the extension
+  // (chromerelay.cjs), ws://127.0.0.1:<port>/chromebridge, or null when the app is not on such a network.
+  chromeRelay: () => ipcRenderer.invoke('chrome-relay:url'),
   // The page's language (web/i18n.ts, at start and on every change): the app's menus and dialogs follow it (i18n.cjs).
   setLanguage: (lang) => ipcRenderer.send('app:lang', String(lang)),
 };

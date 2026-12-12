@@ -33,6 +33,7 @@ const serverVersion = require('./serverversion.cjs');
 const linux = require('./linux.cjs');
 const mesh = require('./mesh.cjs');
 const oauthListen = require('./oauthcallback.cjs');
+const chromeRelayLib = require('./chromerelay.cjs');
 const joinhandover = require('./joinhandover.cjs');
 const setupClaim = require('./setupclaim.cjs');
 const setupPageMod = require('./setuppage.cjs');
@@ -402,6 +403,35 @@ ipcMain.handle('oauth-callback:cancel', (e) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   stopOauthWait();
 });
+// The Chrome extension on a server reached through its Taskdesk network: Chrome cannot reach the server's name there,
+// so this app relays the extension's pairing and bridge to the server through its helper (chromerelay.cjs). Started on
+// the first Connect (Settings › Your computer) and, once used (its port file exists), at every start, so the paired
+// extension finds it again; kept for the app's life; null without the network.
+const CHROME_RELAY_FILE = path.join(app.getPath('userData'), 'chrome-relay.json');
+let chromeRelay = null;
+function startChromeRelay() {
+  if (!MESH) return Promise.resolve(null);
+  chromeRelay ??= chromeRelayLib
+    .start({
+      proxy: () => (meshNode ? { listen: meshNode.listen, secret: meshNode.secret } : null),
+      ensure: ensureMesh,
+      portFile: CHROME_RELAY_FILE,
+      log: (l) => console.log('[chrome]', l),
+    })
+    .catch((err) => {
+      chromeRelay = null;
+      throw err;
+    });
+  return chromeRelay;
+}
+ipcMain.handle('chrome-relay:url', async (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const r = await startChromeRelay();
+  return r ? r.url : null;
+});
+if (MESH && chromeRelayLib.readPort(CHROME_RELAY_FILE)) {
+  app.whenReady().then(() => startChromeRelay().catch((err) => console.log('[chrome] relay:', err.message)));
+}
 // Chrome's Secure DNS in "secure" mode (a public resolver, no fallback) cannot find a tailnet name (*.ts.net is not in
 // public DNS): the approval window then stays empty. Say so once per app start, with the setting that fixes it.
 let secureDnsWarned = false;

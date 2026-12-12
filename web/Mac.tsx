@@ -206,7 +206,11 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
     setBusy("code");
     setMsg(null);
     try {
-      const o = await api.chromeBridgeCode();
+      // In the desktop app on a server's Taskdesk network Chrome cannot reach the server: the extension pairs and
+      // connects through the app's relay on this computer instead (electron/chromerelay.cjs).
+      const relayOf = (window as Window & { taskdeskApp?: { chromeRelay?: () => Promise<string | null> } }).taskdeskApp?.chromeRelay;
+      const relay = relayOf ? await relayOf().catch(() => null) : null;
+      const o = await api.chromeBridgeCode(relay ? { relay } : {});
       const opened = !!o.connectUrl && !!window.open(o.connectUrl, "_blank", "noopener");
       setOffer({ pasteCode: o.pasteCode, opened });
       setSteps(null);

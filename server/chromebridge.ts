@@ -1003,6 +1003,17 @@ export function bridgeWsUrl(host: string): string {
   return `${local ? 'ws' : 'wss'}://${clean}/chromebridge`;
 }
 
+/**
+ * The desktop app's relay for the extension (electron/chromerelay.cjs, a server reached only over its Taskdesk
+ * network): ws://127.0.0.1:<port>/chromebridge, else ''. Only that loopback shape, so a pairing offer never names
+ * another host.
+ */
+export function relayBridgeUrl(v: unknown): string {
+  const s = typeof v === 'string' ? v.trim() : '';
+  const m = /^ws:\/\/127\.0\.0\.1:(\d{4,5})\/chromebridge$/.exec(s);
+  return m && Number(m[1]) >= 1024 && Number(m[1]) <= 65535 ? s : '';
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Pairing the Chrome Web Store extension (one build for every server): the person's Settings click makes a one-time
 // code; the extension's own confirm page (connect.html) trades it for the person's bridge token at /chromebridge/pair.

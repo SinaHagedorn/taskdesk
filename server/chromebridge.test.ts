@@ -292,6 +292,15 @@ test('pairOffer: paste code holds server and code; connect link only with a stor
   else process.env.TASKDESK_CHROME_EXTENSION_ID = before;
 });
 
+test('relayBridgeUrl: only the desktop app relay on 127.0.0.1, never another host', () => {
+  assert.equal(cb.relayBridgeUrl('ws://127.0.0.1:41234/chromebridge'), 'ws://127.0.0.1:41234/chromebridge');
+  for (const bad of ['', null, 42, 'wss://127.0.0.1:41234/chromebridge', 'ws://localhost:41234/chromebridge', 'ws://evil.example.com/chromebridge', 'ws://127.0.0.1:80/chromebridge', 'ws://127.0.0.1:99999/chromebridge', 'ws://127.0.0.1:41234/other', 'ws://127.0.0.1:41234/chromebridge?x=1']) {
+    assert.equal(cb.relayBridgeUrl(bad), '', String(bad));
+  }
+  const o = cb.pairOffer('erin', cb.relayBridgeUrl('ws://127.0.0.1:41234/chromebridge') || 'wss://td.example.com/chromebridge');
+  assert.equal(o.server, 'ws://127.0.0.1:41234/chromebridge');
+});
+
 test('/chromebridge/pair: only a Chrome extension origin, CORS for it, code traded once', async () => {
   cb._resetPairCodes();
   const ctx = { person: 'frank' } as unknown as Parameters<typeof cb.handleChromeBridgePair>[2];

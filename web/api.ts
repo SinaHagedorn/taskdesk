@@ -985,7 +985,7 @@ const rawApi = {
   chromeBridge: () => call<ChromeBridgeStatus>('GET', '/api/chromebridge'),
   chromeBridgeInstall: (body: { openChrome?: boolean; mac?: string } = {}) => call<{ ok: boolean; dir: string; openedChrome: boolean; hasChrome: boolean; reloaded: boolean; status: ChromeBridgeStatus }>('POST', '/api/chromebridge/install', body),
   chromeBridgeReload: () => call<{ ok: boolean }>('POST', '/api/chromebridge/reload'),
-  chromeBridgeCode: () => call<ChromeBridgeOffer>('POST', '/api/chromebridge/code'),
+  chromeBridgeCode: (body: { relay?: string } = {}) => call<ChromeBridgeOffer>('POST', '/api/chromebridge/code', body),
   chromeBridgeRotate: () => call<{ ok: boolean; status: ChromeBridgeStatus }>('POST', '/api/chromebridge/rotate'),
   chromeBridgeDownload: async () => {
     const res = await fetch('/api/chromebridge/download', { headers: { 'x-taskdesk': '1' } });
