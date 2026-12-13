@@ -39,7 +39,7 @@ import {
   connections,
   hasKit,
 } from '../accounts.ts';
-import type { Ctx } from '../ctx.ts';
+import { byAgent, type Ctx } from '../ctx.ts';
 import type http from 'node:http';
 /** Anthropic's installer for Claude Code (into ~/.local/bin), the command scripts/install.sh names. */
 export const CLAUDE_INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash';
@@ -191,7 +191,7 @@ export async function finishOpenRouter(person: string | null, flow: { provider: 
 
 /** Register the requester before returning the id so their terminal socket can attach. */
 export function openAccountTerminal(ctx: Ctx, options: Parameters<typeof openTerminal>[0]): string {
-  const id = openTerminal(options);
+  const id = openTerminal({ ...options, person: !byAgent(ctx) });
   trackTerminal(id, ctx.person);
   return id;
 }

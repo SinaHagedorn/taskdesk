@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import readline from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { can, capsOf, foreignSession, unsupported, type Engine } from './engines.ts';
 import { execFileSync } from 'node:child_process';
 import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -5629,30 +5630,34 @@ function quietNight(t: Task, job: WorkflowJob, lastRun: number | undefined, now:
  *  card does not stop it: the run goes on in the background and the card stays (waitsWhileRun). */
 const freeForRun = (t: Task) => !running.has(t.id) && !t.busy && !t.remindAt && (t.pending === null || t.pending === 'reply' || t.pending === 'done' || t.pending === 'ask');
 
-async function gated(t: Task, job: WorkflowJob) {
+export async function gated(t: Task, job: WorkflowJob, check = runGate, launch = startRun) {
   const owner = isMultiplayer() && t.owner ? (getPerson(t.owner) ?? null) : null;
   if (isMultiplayer() && !owner) return;
-  const result = await runGate(job.gate!, t.cwd, owner, t.id, undefined, job.id);
+  const result = await check(job.gate!, t.cwd, owner, t.id, undefined, job.id);
+  const now = getTask(t.id);
+  const current = now?.workflow?.jobs.find((j) => j.id === job.id);
+  // A pause, deletion or schedule edit can land while the old gate is still running.
+  if (!now || !current || current.paused || current.cron !== job.cron || current.tz !== job.tz ||
+    current.gate !== job.gate || current.prompt !== job.prompt || current.fresh !== job.fresh ||
+    current.model !== job.model || !isDeepStrictEqual(current.connectors, job.connectors)) return;
   const d = gateDecision(result);
   // Care (care.ts): a gate that errors or times out is a failure (the run still starts with a note).
   const gf = gateFailure(result);
   if (gf) careFailure(t, { kind: gf, job: job.id, cron: job.cron, text: `${gf === 'gate-timeout' ? 'The gate did not finish in time' : `The gate exited with ${result.code}`}: ${(result.err || result.out).trim().slice(-800) || '(no output)'}` });
   bumpTally(t.id, job.id, 'checks');
-  const now = getTask(t.id);
-  if (!now?.workflow) return;
   const at = Date.now();
   const patchJob = (p: Partial<WorkflowJob>) => {
     const cur = getTask(t.id)?.workflow;
     if (cur) updateTask(t.id, { workflow: { jobs: cur.jobs.map((j) => (j.id === job.id ? { ...j, ...p } : j)) } });
   };
   if (!d.run) {
-    patchJob({ lastCheckAt: at, skips: (job.skips ?? 0) + 1 });
+    patchJob({ lastCheckAt: at, skips: (current.skips ?? 0) + 1 });
     return;
   }
   // The gate took a while: the person or another turn may have come first.
-  if (!freeForRun(now) || !now.workflow.jobs.some((j) => j.id === job.id)) return;
+  if (!freeForRun(now)) return;
   patchJob({ lastCheckAt: at, lastRunAt: at, skips: 0 });
-  startRun(t.id, job, d.note);
+  launch(t.id, current, d.note);
 }
 
 /** Care (care.ts): records a failure in the task owner's log and queues the immediate repair when it is due. */

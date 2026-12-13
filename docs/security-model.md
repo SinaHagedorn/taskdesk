@@ -12,7 +12,7 @@ Everything below is the boundary around the agents: who can reach Taskdesk, and 
 
 | Setup | Who the agents run as | Who can reach the UI and API |
 | --- | --- | --- |
-| **Single-user Mac** (path A) | your own macOS user | only this Mac: `127.0.0.1:5270`, `Host` check and an `x-taskdesk` header, so web pages cannot call it |
+| **Single-user Mac** (path A) | your own macOS user | only this Mac: `127.0.0.1:5270`, `Host` check and an `x-taskdesk` header, so web pages cannot call it; a local process acts as you only when it is yours, not an agent's ([local-callers.md](local-callers.md)) |
 | **Single-user server** (path B, one person) | the service's Unix user `taskdesk`; all agents share it, its files and its keys | only your tailnet, through `tailscale serve` on a unix socket (or the Taskdesk network, same rule) |
 | **Multiplayer server** (`people.json`) | one Linux user per person (`td-<person>`), started through the root wrapper `taskdesk-as`; a person's agents cannot read another person's home | only the tailnet or the Taskdesk network; each request acts as the login that `tailscale serve` names |
 
@@ -23,6 +23,7 @@ More about each:
 - **Published pages** (optional, on a server with the Taskdesk network): a page an agent showed with `widget` can be made public by the person's own click (Publish in its full screen; agents cannot publish). Anyone with its link opens it in any browser. They are served by their own unit, `taskdesk-pages.service` (`server/pagesd.ts`, set up by `scripts/server/pages.sh`), on the server's public address on port 8443 with the network's certificate. It serves only `/p/<key>/` and `/p/<key>/v<n>` (the key is 128 random bits), sees only the published folder (the rest of `/srv/taskdesk` and `/home` are hidden from it), gets no secrets, and sends each page with a sandbox CSP without `allow-same-origin`, no referrer and noindex. Unpublish (or deleting the task) deletes every version. The web UI and the API stay behind the network as before.
 - **Incognito tasks** (multiplayer server) run in a box of their own: an empty home, their own uid, no `/home`, `/opt`, `/var`, `/run`, `/usr/local`, no localhost and no tailnet, no connectors, no Taskdesk tools, no memory or CLAUDE.md. Deleting the task deletes the box.
 - **The iPhone listener** binds to the Tailscale address only, needs a bearer token and allows a fixed list of calls (no terminals, commands, accounts or settings).
+- **Local callers** (a computer, a single-user server): the API's `127.0.0.1` port is open to every local process, so Taskdesk asks the kernel which process sent a request. One that Taskdesk started (an agent, its tools, an agent's terminal) or that carries a task's `TASKDESK_TASK` acts as an agent, with the same refusals as the agents' `api` tool; only the desktop app, a browser and your own terminals act as you. Not a sandbox: see [local-callers.md](local-callers.md) for the rule and its limits.
 - **A single-user server is not a multi-user boundary.** All agents there share one Unix user. Use the multiplayer setup when more than one person uses the server.
 
 ## Keys and tokens

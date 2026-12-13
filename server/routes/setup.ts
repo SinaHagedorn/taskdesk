@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Router } from './router.ts';
 import { DEMO, json, readBody, route } from './router.ts';
-import type { Ctx } from '../ctx.ts';
+import { byAgent, type Ctx } from '../ctx.ts';
 import { canAttachTerminal, ctxPerson, personHome, trackTerminal } from '../authz.ts';
 import { githubDeviceOf } from '../ghdevice.ts';
 import { MODE, isServer } from '../mode.ts';
@@ -423,7 +423,7 @@ export function register(router: Router) {
     const star = (await readBody(req).catch(() => ({} as Record<string, unknown>))).star === true;
     const person = ctx.person ?? null;
     forgetGithubLogin(who);
-    const id = openTerminal({ cwd: homeOf(ctx), command: ghLoginCommand(), onExit: (code) => {
+    const id = openTerminal({ cwd: homeOf(ctx), command: ghLoginCommand(), person: !byAgent(ctx), onExit: (code) => {
       forgetGithubLogin(who);
       broadcast({ type: 'setup-items', ...(person ? { person } : {}) });
       if (star && code === 0 && getSettings(person).githubStar !== 'starred') void starRepo(who).then((ok) => { if (ok) saveSettings({ githubStar: 'starred' }, person); });

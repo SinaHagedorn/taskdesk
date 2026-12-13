@@ -33,7 +33,7 @@ import { handleEngineMcp } from './enginemcp.ts';
 import { runMigrations } from './migrate.ts';
 import { DATA_DIR, broadcast, getTask, indexPrs, isHiddenTask, listTasks, onChange } from './store.ts';
 import { syncOfferCard } from './handover.ts';
-import { attachTerminal } from './terminal.ts';
+import { attachTerminal, isPersonTerminal, personTerminalPids } from './terminal.ts';
 import { startMobile } from './mobile.ts';
 import { startSigninReturn } from './signinreturn.ts';
 import { notifyPerson, notifyTodo, startPush } from './push.ts';
@@ -45,8 +45,10 @@ import { computerSample, setComputerSource, startLoadHistory } from './loadhisto
 import { startCleanup } from './cleanup.ts';
 import { isServer } from './mode.ts';
 import { handleLiveView, planBrowsers, startBrowsers, stopBrowsers } from './browser.ts';
-import { LOCAL_CTX, type Ctx } from './ctx.ts';
-import { forwardedHost, fromThisMachine, localRefused, resolveCtx, viaUnixSocket } from './identity.ts';
+import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
+import { checksLocalCaller, forwardedHost, fromThisMachine, localRefused, resolveCtx, viaUnixSocket, withLocalCaller } from './identity.ts';
+import { callerOf, ownCgroup, type Rules } from './localcaller.ts';
+import { profileDir as macChromeProfile } from './macbrowser.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
@@ -184,6 +186,17 @@ function ctxOf(req: http.IncomingMessage, opts: { allowLocal?: boolean } = {}): 
   }
   return resolveCtx(req, opts);
 }
+
+/** Who is a local caller (identity.ts withLocalCaller, localcaller.ts). Browsers Taskdesk runs for agents keep their
+ *  profiles in its data folder (the server browser, the re-login Chrome) or in the Taskdesk Chrome profile. */
+const AGENT_DIRS = [DATA_DIR, macChromeProfile()];
+let agentCgroups: string[] = [];
+void ownCgroup().then((cg) => {
+  // The service's own unit, and the browser host's next to it (its Chromes are the agents' server browser).
+  if (cg) agentCgroups = [cg, path.posix.join(path.posix.dirname(cg), 'taskdesk-browser.service')];
+});
+const callerRules = (): Rules => ({ self: process.pid, personTerminals: personTerminalPids(), knownTask: (id) => !!getTask(id), agentDirs: AGENT_DIRS, agentCgroups });
+const exactCtx = (req: http.IncomingMessage, ctx: Ctx) => withLocalCaller(req, ctx, callerRules);
 
 const isLoopback = (req: http.IncomingMessage) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
 
@@ -397,7 +410,10 @@ const onRequest: http.RequestListener = (req, res) => {
       json(res, 403, { error: 'Forbidden' });
       return;
     }
-    api(ctx, req, res, url).catch((err) => failed(res, err));
+    // A local process (a computer, a single-user server) acts as the person only when it is theirs (identity.ts).
+    exactCtx(req, ctx)
+      .then((c) => api(c, req, res, url))
+      .catch((err) => failed(res, err));
     return;
   }
   // Server mode: the UI too only under a known name (the Mac serves it to any Host, as before).
@@ -492,6 +508,12 @@ function handleMcpRequest(req: http.IncomingMessage, res: http.ServerResponse, u
     .catch((err) => json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: err instanceof Error ? err.message : String(err) } }));
 }
 const server = http.createServer(onRequest);
+// Each connection on the TCP port is looked up once, starting as it opens (localcaller.ts); keep-alive spares new ones.
+server.on('connection', (sock: net.Socket) => {
+  if (checksLocalCaller({ socket: sock } as http.IncomingMessage)) void callerOf(sock, callerRules);
+});
+server.keepAliveTimeout = 60_000;
+server.headersTimeout = 65_000;
 
 const wss = new WebSocketServer({ noServer: true });
 const browserWss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
@@ -560,11 +582,18 @@ const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Dupl
     socket.destroy();
     return;
   }
-  const ctx = ctxOf(req);
-  if (ctx === 'forbidden') {
+  const first = ctxOf(req);
+  if (first === 'forbidden') {
     socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
     return;
   }
+  // A local process acts as the person only when it is theirs (identity.ts), here too.
+  exactCtx(req, first)
+    .then((ctx) => upgradeAs(ctx, req, socket, head, url))
+    .catch(() => socket.destroy());
+};
+
+function upgradeAs(ctx: Ctx, req: http.IncomingMessage, socket: import('node:stream').Duplex, head: Buffer, url: URL) {
   // Per-share origin WebSocket upgrades (`<id>.share.*`): route strictly to the shared port, never Taskdesk's `/ws`.
   const shareHostId = parseShareHost(requestHost(req), meshName());
   if (shareHostId) {
@@ -642,12 +671,13 @@ const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Dupl
       });
     } else if (url.pathname.startsWith('/pty/')) {
       const id = url.pathname.slice(5);
-      // A terminal runs code as its owner: only they see its output and type into it.
-      if (!canAttachTerminal(ctx, id)) ws.close(4403, 'forbidden');
+      // A terminal runs code as its owner: only they see its output and type into it. One the person opened runs as
+      // the person (localcaller.ts): an agent may not type into it.
+      if (!canAttachTerminal(ctx, id) || (byAgent(ctx) && isPersonTerminal(id))) ws.close(4403, 'forbidden');
       else attachTerminal(id, ws);
     } else ws.close();
   });
-};
+}
 server.on('upgrade', onUpgrade);
 
 // Heartbeat of the app windows' sockets. A window whose network went away (sleep, Wi-Fi switch, VPN down) leaves a

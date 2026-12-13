@@ -11,7 +11,8 @@
 import type http from 'node:http';
 import os from 'node:os';
 import type { Ctx } from './ctx.ts';
-import { LOCAL_CTX } from './ctx.ts';
+import { LOCAL_AGENT, LOCAL_CTX } from './ctx.ts';
+import { type Caller, type Rules, callerOf } from './localcaller.ts';
 import { isServer } from './mode.ts';
 import { isMultiplayer, personByLogin } from './people.ts';
 
@@ -98,3 +99,30 @@ export function fromThisMachine(req: http.IncomingMessage, addrs = localAddrs())
   return last === '127.0.0.1' || last === '::1' || addrs.has(last);
 }
 const localAddrs = () => new Set(Object.values(os.networkInterfaces()).flatMap((l) => (l ?? []).map((i) => i.address.replace(/%.*$/, ''))));
+
+/**
+ * Single-user (a computer, a one-person server): the API's 127.0.0.1 port is open to every process of this machine,
+ * the agents' own `curl` included. A request there is the person only when its process is the person's own
+ * (localcaller.ts: the desktop app, a browser, their own terminal); one started by Taskdesk or carrying a task's
+ * TASKDESK_TASK acts as an agent, like the `api` tool (`via` = its task, else LOCAL_AGENT), so every "only the person"
+ * rule holds for it too. Multiplayer is unchanged (only the serve socket names a person there), unix sockets too
+ * (serve, the admin socket). TASKDESK_LOCAL_CALLERS=off: the old rule, for an emergency. docs/local-callers.md.
+ */
+export function checksLocalCaller(req: http.IncomingMessage, env = process.env): boolean {
+  return !isMultiplayer() && !viaUnixSocket(req) && env.TASKDESK_LOCAL_CALLERS !== 'off';
+}
+
+/** The Ctx of a caller: the person (and this service itself) are LOCAL_CTX, an agent the `api` tool's single-user Ctx. */
+export const ctxOfCaller = (c: Caller): Ctx => (c.kind === 'agent' ? { ...LOCAL_CTX, via: c.task ?? LOCAL_AGENT } : LOCAL_CTX);
+
+const logged = new WeakSet<object>();
+/** `ctx` (resolveCtx's answer) made exact for a local caller. */
+export async function withLocalCaller(req: http.IncomingMessage, ctx: Ctx, rules: () => Rules): Promise<Ctx> {
+  if (ctx !== LOCAL_CTX || !checksLocalCaller(req)) return ctx;
+  const c = await callerOf(req.socket, rules);
+  if (c.kind === 'agent' && (c.failed || !logged.has(req.socket))) {
+    logged.add(req.socket);
+    console.log(`[callers] a local call from pid ${c.pid ?? '?'} acts as an agent${c.task ? ` (task ${c.task})` : ''}: ${c.why}`);
+  }
+  return ctxOfCaller(c);
+}
