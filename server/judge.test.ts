@@ -196,7 +196,7 @@ test('In the messenger chat a plain question is the message: no card nudge (it w
   const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', channel: 'whatsapp', createdBy: { kind: 'person', person: 'sam' } });
   void send(task.id, 'ship it when CI is green', 'continue', 'person', undefined, { person: 'sam' });
   await until('the task waits for the person', () => turns(task.id) === 1 && store.getTask(task.id)!.status === 'input' && !isRunning(task.id), 15_000);
-  await wait(1500);
+  await wait(1500); // allow: negative check that no second turn (a card nudge) follows
   assert.equal(turns(task.id), 1, 'not sent back for a card');
   const notes = store.getEvents(task.id).filter((e) => e.kind === 'orchestrator').map((e) => (e as { action: string }).action);
   assert.deepEqual(notes, ['escalate']);
