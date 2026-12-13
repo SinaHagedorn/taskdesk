@@ -15,6 +15,8 @@ const data = path.join(dir, 'data');
 const log = path.join(dir, 'log');
 const work = path.join(dir, 'work');
 for (const d of [data, log, work]) fs.mkdirSync(d);
+// Keys exported in the shell that runs the tests would go along as the session's secrets (runas.ts SECRET_KEYS).
+for (const k of ['GH_TOKEN', 'ANTHROPIC_API_KEY', 'CODEX_API_KEY']) delete process.env[k];
 process.env.TASKDESK_DATA = data;
 process.env.HOME = dir; // the service user's ~/.claude (old sessions)
 process.env.TASKDESK_PEOPLE_HOME = log;

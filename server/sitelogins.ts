@@ -580,9 +580,11 @@ export function putVault(person: string, input: { /** Taskdesk's own vaults (pws
   const slug = input.slug !== undefined && input.manager === 'taskdesk' ? input.slug : slugOf(name);
   if (!SLUG.test(slug)) throw new Error('Bad vault name.');
   const c = cfgOf(person);
+  const had = c.vaults.find((x) => x.slug === slug);
+  // Another vault whose name gives the same id (every name in Cyrillic, Japanese, … gives "vault"): never replace it.
+  if (had && had.manager !== 'taskdesk' && input.manager !== 'taskdesk' && had.name.toLowerCase() !== name.toLowerCase()) throw new Error(`"${had.name}" is set up already with the same id as "${name}" (${slug}). Rename one of them in your password manager, or remove "${had.name}" first (POST /api/site-logins/remove).`);
   // Set up again by the person: no longer removed.
   if (c.removed?.[slug] !== undefined) delete c.removed[slug];
-  const had = c.vaults.find((x) => x.slug === slug);
   if (had && had.tier !== tier) throw new Error(`${had.name} is ${had.tier === 'free' ? 'free' : 'on request'} now. To change its tier, remove it first (POST /api/site-logins/remove), then set it up again.`);
   if (input.manager !== undefined && !isManagerId(input.manager)) throw new Error('Unknown password manager.');
   let manager: ManagerId = (input.manager as ManagerId | undefined) ?? 'onepassword';

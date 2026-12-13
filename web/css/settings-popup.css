@@ -1,7 +1,8 @@
-/* settings-popup: on a wide screen Settings is a window over the app (the app stays visible behind a dimmed
-   backdrop; a click on it or esc closes). Under 700 px it stays full screen (web/css/settings-phone.css). */
+/* settings-popup: on a wide screen Settings is a large window over the app (up to 1360 px wide, the full height less
+   a margin). The app stays visible behind a dimmed backdrop; a click on it or esc closes. Under 700 px it stays full
+   screen (web/css/settings-phone.css). */
 .settings-scrim { position: fixed; inset: 0; z-index: 44; /* design-lint: allow just under .settings (45, styles.css): the app's dialogs (50 and up) still open over Settings */ background: var(--scrim); animation: set-scrim-in 160ms ease-out; }
-.settings.popup { inset: auto; top: 50%; left: 50%; width: min(1040px, calc(100vw - 64px)); height: min(740px, calc(100vh - 64px)); transform: translate(-50%, -50%); border-radius: var(--radius-bubble); overflow: hidden; box-shadow: var(--shadow-dialog), 0 0 0 1px var(--line); animation: set-pop-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.settings.popup { inset: auto; top: 50%; left: 50%; width: min(1360px, calc(100vw - 64px)); height: calc(100vh - 64px); transform: translate(-50%, -50%); border-radius: var(--radius-bubble); overflow: hidden; box-shadow: var(--shadow-dialog), 0 0 0 1px var(--line); animation: set-pop-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 /* The window's title bar: a centred title and a close button, no back link (the app is right behind it). */
 .settings.popup .settings-top { height: 44px; padding: 0 8px 0 16px; }
 .settings.popup .settings-top h1 { text-align: center; padding-left: 64px; }

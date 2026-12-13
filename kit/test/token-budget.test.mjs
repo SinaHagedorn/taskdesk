@@ -330,9 +330,10 @@ test('doctor budget: CLAUDE.md with imports, MEMORY.md, sessions that did not co
   fs.writeFileSync(ok, [assistant(200000), boundary(220000), assistant(30000)].join('\n'))
   fs.writeFileSync(bad, [assistant(200000), assistant(330000)].join('\n'))
   const settings = { modelSettings: { 'claude-opus-5-5': { autoCompactWindow: 400000 } } }
-  const missed = missedCompactions([ok, bad], { pct: '55', settings })
+  const missed = missedCompactions([ok, bad], { pct: '55', settings, env: {} })
   assert.deepEqual(missed.map(m => [path.basename(m.file), m.pct, m.limit]), [['bad.jsonl', 83, 65]])
-  assert.deepEqual(missedCompactions([bad], { pct: undefined, settings }), [])
+  assert.deepEqual(missedCompactions([bad], { pct: undefined, settings, env: {} }), [])
+  assert.deepEqual(missedCompactions([bad], { pct: '55', settings, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '500000' } }).map(m => [m.pct, m.window]), [[66, 500000]], 'the variable wins here too')
   fs.rmSync(home, { recursive: true, force: true })
 })
 
@@ -347,7 +348,9 @@ test('doctor budget lines in a fresh home: no crash, hooks off, MCP counted, mis
   fs.mkdirSync(proj, { recursive: true })
   fs.writeFileSync(path.join(proj, 'abcdef12-session.jsonl'), [assistant(100000), assistant(340000)].join('\n'))
   const code = `import('${path.join(KIT, 'lib', 'budget.mjs')}').then(m => console.log(m.budgetLines({ cwd: '/w' }).join('\\n')))`
-  const r = spawnSync(process.execPath, ['-e', code], { env: { ...process.env, HOME: home, TASKDESK_KIT_HOME: kitHome }, encoding: 'utf8' })
+  // Not the compact window of the shell that runs the tests (a Claude Code or Taskdesk session sets it).
+  const { CLAUDE_CODE_AUTO_COMPACT_WINDOW, CLAUDE_CODE_DISABLE_1M_CONTEXT, ...env } = process.env
+  const r = spawnSync(process.execPath, ['-e', code], { env: { ...env, HOME: home, TASKDESK_KIT_HOME: kitHome }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /CLAUDE\.md: none/)
   assert.match(r.stdout, /MCP: +1 of 2 registered server\(s\) on; off: b/)

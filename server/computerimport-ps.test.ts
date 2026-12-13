@@ -9,9 +9,11 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
 
 const ci = await import('./computerimport.ts');
+const { readFilePs } = await import('./winfileps.ts');
 const { connectorsFromClaude, memoryFromClaudeFiles, sameAsScan } = await import('../kit/lib/wincomputer.mjs');
 const { shellFor, onPath } = createRequire(import.meta.url)('../electron/computeragent.cjs');
 
@@ -121,6 +123,18 @@ for (const sh of shells) {
       const mem = memoryFromClaudeFiles(got.memory, { tmp: os.tmpdir() });
       assert.deepEqual(Object.keys(mem.files).sort(), ['MEMORY.md', 'old.md', 'tea.md']);
       assert.match(Buffer.from((mem.files['tea.md'] as { content: string }).content, 'base64').toString('utf8'), /Grüße/);
+      // A password export file of that PC, read the same way (server/winfile.ts): the bytes as they are.
+      const t2 = 'cd'.repeat(10);
+      const pw = run(readFilePs(t2, '~/Downloads/bitwarden_export.json', 30 * 1024 * 1024));
+      assert.equal(pw.status, 0, pw.stderr);
+      const ch2 = ci.chunksOf(pw.stdout, t2);
+      assert.ok(ch2, pw.stdout);
+      let p64 = '';
+      for (let i = 0; i < ch2!.count; i++) p64 += fs.readFileSync(path.join(ch2!.dir, `part${i}.txt`), 'utf8');
+      assert.equal(zlib.gunzipSync(Buffer.from(p64, 'base64')).toString('utf8'), '{}');
+      assert.equal(run(ci.cleanupPs(t2)).status, 0);
+      const big = run(readFilePs(t2, '~/.gitconfig', 10));
+      assert.equal(big.status, 3, 'larger than allowed: refused on the PC');
       const clean = run(ci.cleanupPs(token));
       assert.equal(clean.status, 0, clean.stderr);
       assert.equal(fs.existsSync(ch!.dir), false);

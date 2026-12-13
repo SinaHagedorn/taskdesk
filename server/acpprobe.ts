@@ -137,6 +137,8 @@ export function acpRun(spec: AcpAgentSpec, person: string | null | undefined, ar
 
 export type ProbeResult = { ok: boolean; signedOut?: boolean; error?: string; models: { id: string; label: string }[]; /** The sign-in's plan and usage (spec `plan`) */ plan?: AcpPlan };
 const probes = new Map<string, { at: number; r: ProbeResult }>();
+/** Probes on their way, by the same key: a check that comes in meanwhile waits for it instead of starting the agent again. */
+const probing = new Map<string, Promise<ProbeResult>>();
 /** The sign-in methods each agent named in its last `initialize` (loginmethods.ts), for the wizard's Sign in step. */
 const auths = new Map<string, AcpAuthMethod[]>();
 /** Per agent and person: one person's probe never decides the commands another person's wizard offers. */
@@ -155,6 +157,17 @@ export async function probe(spec: AcpAgentSpec, person: string | null | undefine
   const key = probeKey(spec.id, person, env);
   const hit = probes.get(key);
   if (hit && Date.now() - hit.at < 10 * 60_000) return hit.r;
+  // The web asks for the providers and the setup at once (and another device may too): one agent for all of them.
+  const running = probing.get(key);
+  if (running) return running;
+  const run = probeNow(spec, person, key, timeout, env).finally(() => {
+    if (probing.get(key) === run) probing.delete(key);
+  });
+  probing.set(key, run);
+  return run;
+}
+
+async function probeNow(spec: AcpAgentSpec, person: string | null | undefined, key: string, timeout: number, env?: Record<string, string>): Promise<ProbeResult> {
   // An agent with a sign-in check of its own: no session without a sign-in (Kiro would open a browser login).
   if (spec.status && !env) {
     const st = await acpRun(spec, person, spec.status);
@@ -214,4 +227,6 @@ export function mayProbe(spec: AcpAgentSpec, person: string | null | undefined):
 /** A sign-in or a finished turn: the next status check probes again (only for `person` when given). */
 export const forgetProbe = (agent: string, person?: string | null) => {
   for (const k of [...probes.keys()]) if (probeKeyOf(k, agent, person)) probes.delete(k);
+  // A probe still on its way started before the sign-in: the next check starts a fresh one.
+  for (const k of [...probing.keys()]) if (probeKeyOf(k, agent, person)) probing.delete(k);
 };

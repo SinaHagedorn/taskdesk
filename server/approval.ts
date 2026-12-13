@@ -107,7 +107,7 @@ function waiting(events: ChatEvent[]): Open[] {
   return events.filter((e): e is Open => {
     if (e.kind !== 'ask') return false;
     const a = (e as { approval?: Approval }).approval;
-    return !!a && !a.done && !a.expired && !e.answered && !e.closed && !e.deciding;
+    return !!a && !a.done && !a.expired && !e.hidden && !e.answered && !e.closed && !e.deciding;
   });
 }
 
@@ -132,7 +132,7 @@ export function expiredByTime(events: ChatEvent[], now = Date.now()): Open[] {
 export function openApproval(events: ChatEvent[]): string | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
-    if (e.kind !== 'ask' || e.answered || e.closed || e.deciding) continue;
+    if (e.kind !== 'ask' || e.hidden || e.answered || e.closed || e.deciding) continue;
     const a = (e as { approval?: Approval }).approval;
     if (a) return a.label ?? e.question;
   }

@@ -2,6 +2,7 @@
 // one code covered, signed by that pairing's iPhone key, with the copies the phone sealed itself), the pairing code, sealing to both keys, first approval wins, deny wins over a later
 // approval, the Mac's end (its dialog queue, a newer revision, dismiss) and the login_list site filter. Fake keys,
 // fake 1Password, a fake helper: no real secret anywhere.
+import './testkeychain.ts'; // first: this test keeps its keys in its own files, never in the Keychain (#1883)
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

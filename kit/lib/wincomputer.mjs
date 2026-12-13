@@ -30,18 +30,26 @@ const keyLike = v => typeof v === 'string' && v.length >= 24 && !/\s/.test(v)
 const PROGRAM = /^[a-z0-9._-]+$/
 /** A Windows path in a command or an argument: it names a file of that PC, which the server does not have. */
 const WIN_PATH = /^([a-zA-Z]:[\\/]|\\\\)|\\/
+/** A path of a Mac or Linux computer in an argument (also after `--flag=`): a file the server does not have. `/c`-style
+ *  switches are no path. */
+const POSIX_PATH = /^(?:--?[A-Za-z0-9_.-]+=)?(~\/|\.\.?\/|\/(?![A-Za-z]$))/
+/** Programs the server has itself: a command given with its full path on the computer (`/opt/homebrew/bin/npx`,
+ *  `C:\Program Files\nodejs\npx.cmd`) starts the server's own. */
+const RUNNERS = new Set(['npx', 'uvx', 'uv', 'node', 'python', 'python3', 'bunx', 'bun', 'deno', 'docker', 'pipx'])
 /** Connectors that drive the PC itself (Cua Driver): they stay there. */
-const THIS_PC = /cua-driver|computer-use|windows-mcp/i
+const THIS_PC = /cua-driver|computer-use|windows-mcp|chrome-devtools/i
 
 const sorted = a => [...a].sort((x, y) => x.localeCompare(y))
 const upper = s => s.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '')
 
-/** `cmd /c npx …` → npx …; `npx.cmd` → npx. The rest as is. */
+/** `cmd /c npx …` → npx …; `npx.cmd` → npx; a runner with its full path (`/opt/homebrew/bin/npx`, `C:\…\npx.cmd`) → npx.
+ *  Any other path stays as it is (a file of that computer). */
 export function plainCommand(command, args) {
   let cmd = String(command ?? '').trim()
   let a = Array.isArray(args) ? args.map(x => String(x)) : []
-  if (/^(cmd|cmd\.exe)$/i.test(cmd) && /^\/c$/i.test(a[0] ?? '') && a[1]) [cmd, a] = [a[1], a.slice(2)]
-  if (!/[\\/]/.test(cmd)) cmd = cmd.replace(/\.(cmd|exe|bat|ps1)$/i, '').toLowerCase()
+  const base = c => c.split(/[\\/]/).pop().replace(/\.(cmd|exe|bat|ps1)$/i, '').toLowerCase()
+  if (/^(cmd|cmd\.exe)$/i.test(base(cmd)) && /^\/c$/i.test(a[0] ?? '') && a[1]) [cmd, a] = [a[1], a.slice(2)]
+  if (!/[\\/]/.test(cmd) || RUNNERS.has(base(cmd))) cmd = base(cmd)
   return { cmd, args: a }
 }
 
@@ -54,10 +62,11 @@ export function plainCommand(command, args) {
  * → { connectors, secrets, keys, signIn, stay, missing, run } (run: what each local connector starts, with
  *   placeholders, the same in the scan and the import: the import refuses one whose run changed since the scan)
  */
-export function connectorsFromClaude(servers, { values = false } = {}) {
+export function connectorsFromClaude(servers, { values = false, takenKeys = [] } = {}) {
   const connectors = {}
   const secrets = {}
-  const owner = {}
+  // takenKeys: key names in use already (the kit's own connectors on a Mac or Linux computer): a new key gets a number.
+  const owner = Object.fromEntries(takenKeys.map(k => [k, '\u0000taken']))
   const signIn = []
   const stay = []
   const missing = []
@@ -121,7 +130,7 @@ export function connectorsFromClaude(servers, { values = false } = {}) {
       continue
     }
     const { cmd, args: rawArgs } = plainCommand(s.command, s.args)
-    if (!cmd || WIN_PATH.test(cmd) || rawArgs.some(a => WIN_PATH.test(a)) || THIS_PC.test([cmd, ...rawArgs].join(' '))) {
+    if (!cmd || /[\\/]/.test(cmd) || rawArgs.some(a => WIN_PATH.test(a) || POSIX_PATH.test(a)) || THIS_PC.test([cmd, ...rawArgs].join(' '))) {
       stay.push(name)
       continue
     }
@@ -136,7 +145,7 @@ export function connectorsFromClaude(servers, { values = false } = {}) {
     connectors[name] = { type: 'stdio', command: cmd, args, env, ...(PROGRAM.test(cmd) ? { requires: [cmd] } : {}) }
     run[name] = [cmd, ...args]
   }
-  return { connectors, secrets, keys: sorted(Object.keys(owner)), signIn: sorted(signIn), stay: sorted(stay), missing: sorted(new Set(missing)), run }
+  return { connectors, secrets, keys: sorted(Object.keys(owner).filter(k => owner[k] !== '\u0000taken')), signIn: sorted(signIn), stay: sorted(stay), missing: sorted(new Set(missing)), run }
 }
 
 /** The import's connectors: only those the person saw in the scan, a local one only when it starts the same as then. */
@@ -146,7 +155,9 @@ export function sameAsScan(conv, scan) {
   for (const [n, c] of Object.entries(conv.connectors)) {
     // A local one only when it starts the same, a URL one only at the URL the scan showed (keys as placeholders, the
     // same on both sides; a scan from before urls were kept: by name).
-    const same = c.type === 'stdio' ? JSON.stringify(scan?.run?.[n]) === JSON.stringify(conv.run[n]) : !scan?.url || scan.url[n] === c.url
+    const local = c.type === 'stdio' || typeof c.command === 'string'
+    const runs = [String(c.command ?? ''), ...(Array.isArray(c.args) ? c.args.map(String) : [])]
+    const same = local ? JSON.stringify(scan?.run?.[n]) === JSON.stringify(runs) : !scan?.url || scan.url[n] === c.url
     if (names.has(n) && same) out.connectors[n] = c
     else out.changed.push(n)
   }

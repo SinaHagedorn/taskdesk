@@ -109,12 +109,19 @@ function parseDay(s: string, now: Date): { day: Date; rest: string; time?: [numb
   return null;
 }
 
+/** First year on or after year that contains February 29, including across a non-leap century. */
+function leapDay(year: number): Date {
+  let day = new Date(year, 1, 29);
+  while (day.getMonth() === 2) day = new Date(++year, 1, 29);
+  return day;
+}
+
 function dateRest(now: Date, month: number, date: number, rest: string[], year?: number) {
   let y = year;
   // "2026 9": a year after the day
   if (y === undefined && /^\d{4}$/.test(rest[0] ?? '')) y = Number(rest.shift());
   if (month < 0 || month > 11 || date < 1 || date > 31) return null;
-  const day = new Date(y ?? now.getFullYear(), month, date);
+  const day = y === undefined && month === 1 && date === 29 ? leapDay(now.getFullYear()) : new Date(y ?? now.getFullYear(), month, date);
   if (day.getMonth() !== month) return null; // 31.2.
   return { day, rest: rest.join(' '), calendar: true, year: y !== undefined };
 }
@@ -125,8 +132,8 @@ export function parseWhen(text: string, nowMs = Date.now()): number | null {
   if (!s) return null;
   const now = new Date(nowMs);
 
-  // Relative: "2h", "30 min", "2 days", "a week", "3 months", "2 days 9am" (that day at 9).
-  const rel = s.match(/^(?:in )?(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|couple|few)(?: of)? ?(m|mins?|minutes?|minuten?|h|hrs?|hours?|stunden?|std|d|days?|tage?n?|w|wks?|weeks?|wochen?|mo|mos|months?|monate?n?)(?: (.+))?$/);
+  // Relative: "2h", "30 min", "2 days", "a week", "3 months", "2 days 9am" (that day at 9), "in a couple of days".
+  const rel = s.match(/^(?:in )?(?:a (?=couple |few ))?(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|couple|few)(?: of)? ?(m|mins?|minutes?|minuten?|h|hrs?|hours?|stunden?|std|d|days?|tage?n?|w|wks?|weeks?|wochen?|mo|mos|months?|monate?n?)(?: (.+))?$/);
   if (rel) {
     const n = NUMBERS[rel[1]] ?? Number(rel[1]);
     const u = rel[2];
@@ -156,8 +163,9 @@ export function parseWhen(text: string, nowMs = Date.now()): number | null {
     let d = at(day.day, ...t);
     // A date without a year that has passed means next year ("24.12." in January is fine either way).
     if (d.getTime() <= nowMs && day.calendar && !day.year) {
-      d = new Date(d);
-      d.setFullYear(d.getFullYear() + 1);
+      const year = d.getFullYear() + 1;
+      if (d.getMonth() === 1 && d.getDate() === 29) d = at(leapDay(year), ...t);
+      else d.setFullYear(year);
     }
     return d.getTime() > nowMs ? d.getTime() : null;
   }
@@ -309,11 +317,12 @@ export function remindAtOf(at: string, nowMs = Date.now()): number | null {
     const unit = rel[2].toLowerCase();
     const ms = unit === 'w' ? 7 * DAY : unit === 'd' ? DAY : unit === 'h' ? HOUR : 60_000;
     if (!(n > 0)) return null;
-    // Whole days or weeks land at 9:00 that day, not at the clock time of the click (+1w at 17:49 is a week from now
-    // at 9:00); minutes and hours count from the click.
+    // Whole days or weeks land at 9:00 that calendar day, not at the clock time of the click (+1w at 17:49 is a week
+    // from now at 9:00); minutes and hours count from the click. Calendar days, not n × 24 hours: on the night the
+    // clocks jump forward, +1d at 23:30 is 24 hours later on the day after tomorrow (as with "1 day 9am").
     if ((unit === 'd' || unit === 'w') && Number.isInteger(n)) {
-      const d = new Date(nowMs + n * ms);
-      d.setHours(9, 0, 0, 0);
+      const d = addDays(new Date(nowMs), n * (unit === 'w' ? 7 : 1));
+      d.setHours(9);
       return d.getTime();
     }
     return nowMs + Math.round(n * ms);

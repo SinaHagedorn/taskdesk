@@ -78,8 +78,9 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
       compact?.removeEventListener('abort', abort);
       clearTimeout(timer);
       lines.close();
-      child.kill();
-      resolve(result);
+      // thread/resume makes this app server the thread's writer until its process is gone: the turn that comes right
+      // after (`codex exec resume`) would fail with "thread … already has an active writer" while it still stops.
+      void stopAppServer(child).then(() => resolve(result));
     };
     // Revert rewrites Codex's stored history, and a turn lookup decides a rewind point: give them time to answer (a
     // slow start through the run-as wrapper), so we never give up after Codex already changed the thread.
@@ -134,5 +135,24 @@ async function threadOperation(child: ChildProcess, threadId: string, operation:
     compact?.addEventListener('abort', abort, { once: true });
     if (compact?.aborted) return finish();
     send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'taskdesk', version: '1' }, capabilities: null } });
+  });
+}
+
+/** Ends a Codex app server and waits until its process is gone: Codex lets go of a thread's writer lock only then.
+ *  One that ignores the stop is killed hard after `graceMs`; a process that never started, or a wrapper that never says
+ *  it ended, lets go after one second more, so a helper never holds up the turn for long. */
+export function stopAppServer(child: ChildProcess, graceMs = 2000): Promise<void> {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(hard);
+      clearTimeout(cap);
+      child.off('exit', done);
+      resolve();
+    };
+    const hard = setTimeout(() => child.kill('SIGKILL'), graceMs);
+    const cap = setTimeout(done, graceMs + 1000);
+    child.once('exit', done);
+    child.kill();
   });
 }

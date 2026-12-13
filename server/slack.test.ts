@@ -1,5 +1,6 @@
 // The Slack adapter against a fake Slack (Web API + a Socket Mode WebSocket): connecting the app, linking a user with a
 // one-time code, strangers ignored, buttons that carry their card, Disconnect; plus the mrkdwn and the text rules.
+import './testkeychain.ts'; // first: this test keeps its keys in its own files, never in the Keychain (#1883)
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { until } from './testuntil.ts';

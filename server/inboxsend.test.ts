@@ -322,3 +322,47 @@ test('a send that hangs: unsure after the timeout, never sent again, and the oth
   hangThread = '';
   release?.();
 });
+
+test('a rejected send cannot go out when the outbox becomes writable again', async () => {
+  const key = 'write-failure';
+  const input = { key, kind: 'reply', thread: await thread('write-failure'), body: { text: 'Wait for my retry.' }, sendAt: now + 60_000 };
+  const before = sent.length;
+  // Block the atomic write without changing permissions (also works when running as root).
+  const tmp = path.join(dir, 'data', `inbox-out.json.${process.pid}.tmp`);
+  fs.mkdirSync(tmp);
+  try {
+    assert.equal((await api('POST', '/api/inbox/outbox', input)).status, 400);
+  } finally {
+    fs.rmdirSync(tmp);
+  }
+  // Another successful write must not persist the rejected send either.
+  out.setUndoSeconds(null, 10);
+  now += 60_000;
+  await out.tickOut(null);
+  assert.equal(sent.length, before);
+  out.resetOutboxCache();
+  assert.ok(!out.readOut(null).items.some((i) => i.id === key));
+  const retry = await out.createSend(null, { ...input, sendAt: now + 60_000 });
+  assert.equal(retry.created, true);
+  now += 60_000;
+  await out.tickOut(null);
+  assert.equal(sent.length, before + 1);
+});
+
+test('a failed restore leaves a cancelled send cancelled', async () => {
+  const key = 'restore-failure';
+  await out.createSend(null, { key, kind: 'reply', thread: await thread('restore-failure'), body: { text: 'Stay cancelled.' }, sendAt: now + 60_000 });
+  await out.cancelSend(null, key);
+  const tmp = path.join(dir, 'data', `inbox-out.json.${process.pid}.tmp`);
+  fs.mkdirSync(tmp);
+  try {
+    await assert.rejects(out.restoreSend(null, key), { code: 'EISDIR' });
+  } finally {
+    fs.rmdirSync(tmp);
+  }
+  const before = sent.length;
+  now += 60_000;
+  await out.tickOut(null);
+  assert.equal(sent.length, before);
+  assert.equal(out.readOut(null).items.find((i) => i.id === key)?.state, 'cancelled');
+});

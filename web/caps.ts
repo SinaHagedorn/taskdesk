@@ -63,7 +63,7 @@ export type Feature =
   | 'awake' // ⇧W keep awake: the computer
   | 'mac' // ⇧D your computer: a server
   | 'private' // ⌥⌘P private sessions: the desktop app showing a server
-  | 'iphone' // ⇧I Connect phone: the phone listener (or the linked server)
+  | 'iphone' // ⇧I Connect phone: the phone listener, the linked server, or the Taskdesk network
   | 'browser' // ⇧B server browser, or the Taskdesk Chrome of a Mac linked to a server
   | 'voice' // ⌃⌥R voice messages: transcription is set up
   | 'update' // ⇧U update now
@@ -82,7 +82,7 @@ export function has(f: Feature, c: Caps): boolean {
     case 'private':
       return c.electron && c.server;
     case 'iphone':
-      return c.mobile;
+      return c.mobile || c.mesh === true;
     case 'browser':
       return c.server || c.serverLinked;
     case 'voice':
@@ -96,7 +96,7 @@ export function has(f: Feature, c: Caps): boolean {
     case 'passwords':
       return c.server;
     case 'memory':
-      return c.mobile;
+      return c.mobile || c.mesh === true;
     case 'mesh':
       return c.mesh === true;
   }

@@ -8,6 +8,8 @@ paths:
   - "kit/lib/secrets.mjs"
   - "kit/lib/vaultlink.mjs"
   - "server/secrets.test.ts"
+  - "server/testkeychain.ts"
+  - "server/testkeychain.test.ts"
   - "kit/test/vaultlink.test.mjs"
   - "web/Secrets.tsx"
   - "web/secretlist.ts"
@@ -27,4 +29,5 @@ Secrets (Settings › Secrets, docs/secrets.md): keys for programs and agents ar
 - Secrets never reach the phones' vault payloads (`phoneVaultsOf`) or website `itemsOf`.
 - Messenger tokens: `MESSENGER_KEYS` in `server/channels.ts`; `secret.json` keeps the rest.
 - Tests: `server/secrets.test.ts`, `kit/test/vaultlink.test.mjs`; `server/modelready.test.ts` runs the apiKeyHelper through a real kit link.
+- Tests never touch the system Keychain (#1883): a server test that saves or reads keys outside server mode (vaults, messenger tokens, voice keys) imports `server/testkeychain.ts` first. It pins the file store (`TASKDESK_KIT_SECRETS=file`) and refuses macOS's `security` tool; a test that still tries it fails. Without it a test on a Mac wrote vault keys into the login Keychain, or, with a temporary HOME, made macOS ask to create a new keychain.
 - UI: `web/Secrets.tsx` (G K; list logic `web/secretlist.ts`, tested), links back from Connectors and AI models with `SecretLink` (`web/secretlink.tsx`). The shared count is `GET /api/secrets/needs` (`needsOf`: the page's own needs, connectors, a total with a connector's missing key once); a key change and the move refresh the connectors' state first. A model provider's readiness check notes the key's check (`noteSecretCheck`): one result on both pages. Phones: a read-only pointer only.

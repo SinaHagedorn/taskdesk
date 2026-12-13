@@ -1,5 +1,6 @@
 // Vault names: a Taskdesk vault renamed keeps its slug (pwstore.ts renameVault); a connected vault renamed in
 // 1Password shows its new name after the next list read (sitelogins.ts syncItemVaults, setPhoneList, byName).
+import './testkeychain.ts'; // first: this test keeps its keys in its own files, never in the Keychain (#1883)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

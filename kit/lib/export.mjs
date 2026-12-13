@@ -20,7 +20,7 @@ import { CONFIG_DIR, HOME, KIT, PROGRAM_NAME, readJson, tryRun, writeJson } from
 import { isProxyGateway, mayCall, meshGatewayBase, onMesh, proxyHeaders, readLive, sshDest } from './meshlive.mjs'
 import { INDEX, localSide, mergeIndex, planSync, remoteSide, saveMemoryConfig, sshRemote, syncSides, targetOf } from './memsync.mjs'
 import { MEMORY_NAME, listMemory, readMemory, writeMemory } from './memory-io.mjs'
-import { memoryFromClaudeFiles } from './wincomputer.mjs'
+import { connectorsFromClaude, memoryFromClaudeFiles } from './wincomputer.mjs'
 
 /** HTTP connectors that log in with OAuth in Claude Code (no key of ours in their headers). */
 export const isOAuth = c => (c.type === 'http' || c.type === 'sse') && !secretsOf(c).length
@@ -88,16 +88,14 @@ export function claudeServers(claudeJson = {}, taken = {}) {
  * connectors: the kit's; claudeJson: ~/.claude.json (for connectors added outside the kit); secret(name) → value;
  * google: { file name → content } of the Google login folder; creds: Claude Code's credentials item (parsed).
  */
-export function collect({ connectors, claudeJson = {}, secret, google = {}, logins = {}, settings = {}, marketplaces = {}, claudeMd = null, addendum = '', withLogins = true, projects = false }) {
+export function collect({ connectors, claudeJson = {}, secret, google = {}, logins = {}, settings = {}, marketplaces = {}, claudeMd = null, addendum = '', withLogins = true }) {
   const out = { connectors: structuredClone(connectors), secrets: {}, google: {}, logins: {}, settings: {}, claudeMd: null }
   const report = { missing: [], signIn: [], extra: [] }
-  // HTTP servers registered in Claude Code by hand (e.g. a second Stripe login), with projects also each project's own
-  // (the import from a computer): the same, as a URL connector. origin: the name Claude Code keeps its login under.
-  const origin = {}
-  for (const [name, s, orig] of claudeServers(projects ? claudeJson : { mcpServers: claudeJson.mcpServers }, out.connectors)) {
+  // HTTP servers registered in Claude Code by hand (e.g. a second Stripe login): the same, as a URL connector. (The
+  // import from a computer takes every kind of them, computerBundle.)
+  for (const [name, s] of Object.entries(claudeJson.mcpServers ?? {})) {
     if (out.connectors[name] || !(s.type === 'http' || s.type === 'sse') || !s.url || s.headers || s.headersHelper) continue
     out.connectors[name] = { source: 'url', type: s.type, url: s.url, login: 'login' }
-    origin[name] = orig
     report.extra.push(name)
   }
   for (const c of Object.values(out.connectors)) {
@@ -120,8 +118,7 @@ export function collect({ connectors, claudeJson = {}, secret, google = {}, logi
   const norm = u => (u ?? '').replace(/\/+$/, '')
   for (const [name, c] of Object.entries(out.connectors)) {
     if (!isOAuth(c)) continue
-    // A renamed one (a project's, name-2): only a login that names its URL; one without could be the other's.
-    const mine = withLogins ? Object.entries(logins).filter(([k, v]) => k.split('|')[0] === (origin[name] ?? name) && (!origin[name] || origin[name] === name || v?.serverUrl) && v?.accessToken && (!v.serverUrl || norm(v.serverUrl) === norm(c.url))) : []
+    const mine = withLogins ? Object.entries(logins).filter(([k, v]) => k.split('|')[0] === name && v?.accessToken && (!v.serverUrl || norm(v.serverUrl) === norm(c.url))) : []
     mine.sort(([, a], [, b]) => (b.expiresAt ?? 0) - (a.expiresAt ?? 0))
     if (mine.length) out.logins[name] = { serverUrl: c.url, ...mine[0][1] }
     else report.signIn.push(name)
@@ -263,7 +260,7 @@ export function gatherLocal({ withLogins = true, names: namesOnly = false } = {}
   } catch {}
   const connectors = loadConnectors()
   const claudeJson = readJson(path.join(HOME, '.claude.json'), {})
-  const names = [...new Set([...Object.keys(connectors), ...claudeServers(claudeJson).map(([, , n]) => n)])]
+  const names = [...new Set([...Object.keys(connectors), ...Object.keys(claudeJson.mcpServers ?? {})])]
   let claudeMd = null
   try {
     claudeMd = fs.readFileSync(path.join(HOME, '.claude', 'CLAUDE.md'), 'utf8')
@@ -558,11 +555,21 @@ export function computerBundle({ names = false, parts = COMPUTER_PARTS, home = H
     const local = gatherLocal({ withLogins: false, names })
     // Connectors that drive this computer itself (Cua Driver, its Chrome) stay here; Google login files never go.
     const connectors = Object.fromEntries(Object.entries(local.connectors).filter(([, c]) => !thisMachine(c)))
-    const { bundle, report } = collect({ ...local, connectors, google: {}, withLogins: false, claudeMd: null, projects: true })
+    const { bundle, report } = collect({ ...local, claudeJson: {}, connectors, google: {}, withLogins: false, claudeMd: null })
     delete bundle.secrets[GATEWAY_TOKEN]
+    // Claude Code's own servers (user-wide and each project's) and Claude's desktop app's, those the kit does not have:
+    // the same rule as from a Windows PC (kit/lib/wincomputer.mjs), keys into the key store under the connector's name.
+    // Their values are read here also for the scan, which shows only names.
+    const servers = Object.fromEntries(claudeServers(claudeConfigs(home), local.connectors).map(([n, s]) => [n, s]))
+    const kitKeys = Object.values(local.connectors).flatMap(c => secretsOf(c))
+    const conv = connectorsFromClaude(servers, { values: true, takenKeys: [...kitKeys, GATEWAY_TOKEN] })
+    const all = { ...bundle.connectors, ...conv.connectors }
+    const secrets = { ...bundle.secrets, ...conv.secrets }
+    const missing = [...new Set([...report.missing, ...conv.missing])].sort()
+    const signIn = [...new Set([...report.signIn, ...conv.signIn])].sort()
     out.connectors = names
-      ? { names: Object.keys(bundle.connectors).sort(), keys: Object.keys(bundle.secrets).sort(), missing: report.missing.sort(), signIn: report.signIn, stay: Object.keys(local.connectors).filter(n => !connectors[n]).sort(), run: runOf(bundle.connectors) }
-      : { connectors: bundle.connectors, secrets: bundle.secrets, signIn: report.signIn, missing: report.missing.sort() }
+      ? { names: Object.keys(all).sort(), keys: [...new Set([...Object.keys(bundle.secrets), ...conv.keys])].sort(), missing, signIn, stay: [...Object.keys(local.connectors).filter(n => !connectors[n]), ...conv.stay].sort(), run: runOf(all), url: urlsOf(all) }
+      : { connectors: all, secrets, signIn, missing }
   }
   if (parts.includes('memory')) {
     const dir = storeDir(home)
@@ -583,6 +590,27 @@ export function computerBundle({ names = false, parts = COMPUTER_PARTS, home = H
     out.claudeMd = text == null ? null : names ? { bytes: Buffer.byteLength(text) } : { text }
   }
   return out
+}
+
+/** Each URL connector's URL (keys as placeholders): the import takes it only at the URL the scan showed. */
+export const urlsOf = cs => Object.fromEntries(Object.entries(cs).flatMap(([n, c]) => (c && typeof c.url === 'string' ? [[n, c.url]] : [])))
+
+/** Claude's own MCP setup on this computer: Claude's desktop app first, then Claude Code (its name wins), with Claude
+ *  Code's projects. The desktop app's file: macOS Application Support, Linux the XDG config folder. */
+export function claudeConfigs(home = HOME, platform = process.platform, env = process.env) {
+  const readJson = (f, fb) => {
+    try {
+      return JSON.parse(fs.readFileSync(f, 'utf8'))
+    } catch {
+      return fb
+    }
+  }
+  const dir = env.CLAUDE_CONFIG_DIR && path.isAbsolute(env.CLAUDE_CONFIG_DIR) ? env.CLAUDE_CONFIG_DIR : null
+  const cc = (dir && readJson(path.join(dir, '.claude.json'), null)) || readJson(path.join(home, '.claude.json'), {})
+  const desktopDir = platform === 'darwin' ? path.join(home, 'Library', 'Application Support', 'Claude') : path.join(env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(home, '.config'), 'Claude')
+  const desktop = readJson(path.join(desktopDir, 'claude_desktop_config.json'), {})
+  const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
+  return { mcpServers: { ...obj(desktop?.mcpServers), ...obj(cc?.mcpServers) }, projects: obj(cc?.projects) }
 }
 
 /** What each local (stdio) connector starts: command and arguments, so the person sees what would run on the server. */

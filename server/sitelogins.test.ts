@@ -1,5 +1,6 @@
 // Website logins from 1Password: tiers, host matching (anti-phishing), approvals per task + site, bundling, sealed
 // tokens (ECIES with a fake phone key), the approval flow and that no secret reaches a log, a file or the agent.
+import './testkeychain.ts'; // first: this test keeps its keys in its own files, never in the Keychain (#1883)
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -650,6 +651,20 @@ test('review fixes: tier changes need a remove first; at most a few requests per
   const base = Date.now();
   for (let i = 0; i < sl.MAX_REQUESTS_10MIN; i++) sl.requestLogin({ person: 'alice', taskId: 't30', taskTitle: 'x', reason: `reason ${i}`, site: `s${i}.de`, host: `s${i}.de`, vaults: ['privat-auf-anfrage'] }, base + i * (sl.BUNDLE_MS + 1));
   assert.throws(() => sl.requestLogin({ person: 'alice', taskId: 't30', taskTitle: 'x', reason: 'again', site: 'x.de', host: 'x.de', vaults: ['privat-auf-anfrage'] }, base + 9 * 60_000 - 1), /times in 10 minutes/);
+});
+
+test('a vault whose name gives the id of another (Cyrillic, Japanese, …) is refused, never replaces it', async () => {
+  await setup();
+  const first = `ops_${'C'.repeat(60)}`;
+  const second = `ops_${'D'.repeat(60)}`;
+  const token = path.join(process.env.TASKDESK_SECRETS_DIR!, 'onepassword', 'alice', 'vault');
+  sl.putVault('alice', { name: 'Личное', account: 'x', tier: 'free', token: first });
+  assert.throws(() => sl.putVault('alice', { name: 'Работа', account: 'y', tier: 'free', token: second }), /"Личное" is set up already with the same id as "Работа"/);
+  assert.equal(sl.vaultsOf('alice').find((v) => v.slug === 'vault')?.name, 'Личное');
+  assert.equal(fs.readFileSync(token, 'utf8'), first, 'the first vault keeps its token');
+  // The same vault set up again still replaces it.
+  sl.putVault('alice', { name: 'Личное', account: 'x', tier: 'free', token: second });
+  assert.equal(fs.readFileSync(token, 'utf8'), second);
 });
 
 test('the browser scrubs a filled password from everything agents get (evaluate, the sent form)', async () => {

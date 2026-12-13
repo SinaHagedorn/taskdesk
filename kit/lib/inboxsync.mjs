@@ -6,7 +6,7 @@
 //     threads with new mail, threads.get reads them whole. Promotions and Social stay out; Updates, Forums and
 //     automatic senders come as `auto` (the Inbox shows them as FYI and starts no research).
 //   - Slack (a connector of recipe slack): the connector's user token; search.messages since the cursor, kept to DMs,
-//     group DMs and @mentions of the person from someone else (their own replies too, in conversations the Inbox has);
+//     group DMs and @mentions of the person from someone else, and replies in conversations the Inbox has;
 //     then the DM's recent history or the thread's replies.
 // Tokens stay in this process (a cached Google access token in ~/.cache/taskdesk/inbox-sync, mode 600); nothing logs them.
 import fs from 'node:fs'
@@ -487,15 +487,15 @@ export const threadTsOf = hit => {
   }
 }
 
-/** The search hits that are for the person: DMs and group DMs, and @mentions; newer than the cursor. Their own
- *  messages only in a conversation the Inbox already has (`known`, its ext keys): an answer written in Slack itself
- *  must show there too (and lets the Inbox see who wrote last). */
+/** DMs, group DMs and @mentions start conversations. In a known thread, replies from either side count
+ *  without another mention: an answer can close the thread and the next incoming message can reopen it. */
 export function slackHits(matches, me, cursor, known = new Set()) {
   return (matches ?? []).filter(m => {
     if (!m?.ts || !m.channel?.id) return false
     if (cursor && Number(m.ts) <= Number(cursor)) return false
     if (!m.user) return false
-    if (m.user === me) return known.has(slackKey(m)) || (Boolean(m.channel.is_im || m.channel.is_mpim) && known.has(m.channel.id))
+    if (known.has(slackKey(m))) return true
+    if (m.user === me) return Boolean(m.channel.is_im || m.channel.is_mpim) && known.has(m.channel.id)
     return Boolean(m.channel.is_im || m.channel.is_mpim || String(m.text ?? '').includes(`<@${me}>`))
   })
 }

@@ -35,6 +35,7 @@ import { keyCode } from '../sealed.ts';
 import { macHasCap } from '../macchannel.ts';
 import { computerTrusted } from '../loginsonmac.ts';
 import { FORMATS, type ImportFormat, parseImport } from '../pwimport.ts';
+import { OWN_FILES, WIN_FILE, readWindowsFile, recycleWindowsFile } from '../winfile.ts';
 import { checkMoveItems, copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, moveItems, overviewOf, putItem, renameVault, restoreItem, revealItem, itemCode, setLevel, splitSuggestionsOf, stopSync, storedVaults, syncDue, macShareNeeds } from '../pwstore.ts';
 
 // What an agent may do here (the setup agent makes the person's first vault, only while there is none, and imports into it, after the person said
@@ -59,14 +60,23 @@ const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 // An agent reads a file there only where it may run commands without asking (like run_on_mac without a card).
 export async function readMacFile(person: string | null, taskId: string, macPath: unknown, mac?: unknown, agent = false): Promise<{ name: string; data: Buffer }> {
   const p = typeof macPath === 'string' ? macPath.trim() : '';
-  if (!p || p.length > 1024 || !(p.startsWith('/') || p.startsWith('~/')) || /[\0\n]/.test(p)) throw new Error('macPath: an absolute path on the computer (or ~/…).');
+  if (!p || p.length > 1024 || !(p.startsWith('/') || p.startsWith('~/') || WIN_FILE.test(p)) || /[\0\n\r]/.test(p)) throw new Error('macPath: an absolute path on the computer (or ~/…).');
   // Taskdesk's own files there (the guard and logins keys, tokens, private sessions) are never read this way.
-  if (/(^|\/)\.taskdesk(\/|$)/.test(p)) throw new Error('Taskdesk\'s own files on the computer stay there.');
+  if (OWN_FILES.test(p)) throw new Error('Taskdesk\'s own files on the computer stay there.');
   const m = resolveMac(person, typeof mac === 'string' ? mac : null);
   if (!m.ok) throw new Error(m.error);
   if (!m.online) throw new Error(`${m.name} is not connected.`);
-  if (computerPlatform(person, m.id) === 'windows') throw new Error('Import from the computer works on a Mac or Linux computer; on Windows pick the file in Settings › Passwords.');
   if (agent && !macAutoRuns(person)) throw new Error('Commands on the computer ask first here (Run without asking is off): ask the person to import the file in Settings › Passwords, or to turn on Run without asking.');
+  // A Windows PC: PowerShell and file.read in parts (server/winfile.ts); the same limits.
+  if (computerPlatform(person, m.id) === 'windows') {
+    if (!WIN_FILE.test(p)) throw new Error('macPath: a path on the PC (C:\\…, or ~\\…).');
+    try {
+      return await readWindowsFile({ person, taskId, mac: m.id, by: `read ${p} for a password import` }, p, MAX_FILE);
+    } catch (e) {
+      throw new Error(`Could not read ${p} on the computer: ${(e as Error).message}.`);
+    }
+  }
+  if (!(p.startsWith('/') || p.startsWith('~/'))) throw new Error('macPath: an absolute path on the computer (or ~/…).');
   const file = p.startsWith('~/') ? `"$HOME"/${sq(p.slice(2))}` : sq(p);
   const script = `f=${file}; [ -f "$f" ] || { echo "not a file" >&2; exit 2; }; [ "$(wc -c < "$f")" -le ${MAX_FILE} ] || { echo "larger than 30 MB" >&2; exit 3; }; cat -- "$f"`;
   const r = await execOnMac(person, { script, cwd: '~', taskId, label: `read ${p} for a password import`, timeoutMs: 120_000, maxBytes: MAX_FILE, mac: m.id });
@@ -75,11 +85,12 @@ export async function readMacFile(person: string | null, taskId: string, macPath
 }
 
 /** After a full import (`deleteAfter: true`): the plaintext export file goes to the computer's Trash (macOS ~/.Trash,
- *  Linux `gio trash`), so no readable copy of the passwords stays on its disk. Returns why not, or null when it went. */
+ *  Linux `gio trash`, Windows the Recycle Bin), so no readable copy of the passwords stays on its disk. Returns why not, or null when it went. */
 async function trashMacFile(person: string | null, taskId: string, macPath: string, mac?: unknown): Promise<string | null> {
   const m = resolveMac(person, typeof mac === 'string' ? mac : null);
   if (!m.ok || !m.online) return 'the computer is not connected';
   const p = macPath.trim();
+  if (computerPlatform(person, m.id) === 'windows') return recycleWindowsFile({ person, taskId, mac: m.id, by: `move ${p} to the Recycle Bin after the password import` }, p).catch((e) => (e as Error).message);
   const file = p.startsWith('~/') ? `"$HOME"/${sq(p.slice(2))}` : sq(p);
   const script = `f=${file}; [ -f "$f" ] || exit 2; if [ -d "$HOME/.Trash" ]; then mv -- "$f" "$HOME/.Trash/$(date +%s)-$(basename -- "$f")"; elif command -v gio >/dev/null 2>&1; then gio trash -- "$f"; else exit 4; fi`;
   const r = await execOnMac(person, { script, cwd: '~', taskId, label: `move ${p} to the Trash after the password import`, timeoutMs: 60_000, maxBytes: 4096, mac: m.id });

@@ -223,10 +223,13 @@ const DROP = /^(ANTHROPIC_[A-Z_]+|CLAUDE_CONFIG_DIR|CLAUDECODE|CLAUDE_CODE_OAUTH
 /** What the server may set for a process (macagent.ts ENV_OK). */
 const ENV_OK = /^(ANTHROPIC_MODEL|ANTHROPIC_API_KEY|CLAUDE_CODE_[A-Z_]+|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_TASK|TASKDESK_BOT_LEVEL)$/;
 
-function baseEnv(home) {
+/** kitPath: the folder of the app's own `taskdesk` (the Linux app carries it, like the Mac's service; only the
+ *  wrapper's folder, so the person's own node and npm stay the ones commands get): first on the PATH, so the server's
+ *  scripts find the command line on every computer that has the app. */
+function baseEnv(home, kitPath = []) {
   const env = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !DROP.test(k)) env[k] = v;
-  if (process.platform !== 'win32') env.PATH = [path.join(home, '.local', 'bin'), '/usr/local/bin', process.env.PATH || '/usr/bin:/bin'].join(':');
+  if (process.platform !== 'win32') env.PATH = [...kitPath, path.join(home, '.local', 'bin'), '/usr/local/bin', process.env.PATH || '/usr/bin:/bin'].join(':');
   env.TASKDESK_MAC_CHANNEL_RUN = '1';
   return env;
 }
@@ -253,7 +256,7 @@ function killTree(p, signal = 'SIGTERM') {
  * The agent. `confirm({task, command, kind})` asks the person on this computer and resolves true (allowed for the
  * task) or false; `refused` are files file.read/file.write never touch (the app's own data).
  */
-function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, headers = () => ({}), cua = () => null, device = null } = {}) {
+function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, headers = () => ({}), cua = () => null, device = null, kitPath = [] } = {}) {
   const AGENT = randomUUID();
   const status = { state: 'off', server: server || null, error: null, since: null, runs: 0 };
   const jobs = new Map();
@@ -408,7 +411,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     return new Promise((resolve) => {
       const win = process.platform === 'win32';
       // Its own process group (a timeout stops all of it); on Windows no console window of its own.
-      const p = spawn(bin, args, { cwd, env: baseEnv(home), stdio: ['ignore', 'pipe', 'pipe'], detached: !win, windowsHide: true });
+      const p = spawn(bin, args, { cwd, env: baseEnv(home, kitPath), stdio: ['ignore', 'pipe', 'pipe'], detached: !win, windowsHide: true });
       let out = '';
       let late = false;
       const add = (d) => {
@@ -453,7 +456,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
           procs.delete(id);
           return send({ t: 'exit', id, code: null, error: ok.error });
         }
-        const env = baseEnv(home);
+        const env = baseEnv(home, kitPath);
         if (m.env && typeof m.env === 'object') for (const [k, v] of Object.entries(m.env)) if (typeof v === 'string' && ENV_OK.test(k)) env[k] = v;
         // Cua Driver sends no telemetry from Taskdesk's runs.
         if (argv[0] === 'cua-driver' && !script) Object.assign(env, { CUA_DRIVER_RS_TELEMETRY_ENABLED: '0', DO_NOT_TRACK: '1' });
@@ -706,4 +709,4 @@ function confirmText({ task, command, kind, purpose }) {
   };
 }
 
-module.exports = { claudeOfConfig, claudeHere, commandPreview, PURPOSES, platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, toolSpawn, checkFileAction, jobText, taskOf, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS };
+module.exports = { baseEnv, claudeOfConfig, claudeHere, commandPreview, PURPOSES, platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, toolSpawn, checkFileAction, jobText, taskOf, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS };

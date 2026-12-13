@@ -10,6 +10,8 @@ import path from 'node:path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-joinhandover-'));
 const data = path.join(dir, 'data');
 fs.mkdirSync(path.join(data, 'events'), { recursive: true });
+// A Claude token exported in the shell that runs the tests would count as the server's Claude login.
+delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
 process.env.TASKDESK_DATA = data;
 process.env.HOME = dir;
 process.env.TASKDESK_MODE = 'server';

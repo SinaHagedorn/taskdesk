@@ -3,6 +3,7 @@
 // fields live in a cross-origin iframe (a stand-in for Stripe Elements on js.stripe.com), a field that only takes real
 // typing, the pay button only with submit, a lookalike top page gets nothing, and an agent reading the field gets
 // the number scrubbed. Fake card numbers only (test numbers), fake 1Password.
+import './testkeychain.ts'; // first: this test keeps its keys in its own files, never in the Keychain (#1883)
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

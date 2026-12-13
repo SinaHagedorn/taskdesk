@@ -40,6 +40,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 const { listTasks } = await import('./store.ts');
+const { updateThread } = await import('./inbox.ts');
 const api = async (method: 'GET' | 'POST', p: string, body?: Record<string, unknown>, ctx: typeof LOCAL_CTX = LOCAL_CTX) => (await callApi(ctx, method, p, body)) as { status: number; body: any };
 
 test('search: known threads over whole threads, Gmail\'s own search with known hits named; open adds a far thread to the Archive', async () => {
@@ -59,6 +60,15 @@ test('search: known threads over whole threads, Gmail\'s own search with known h
   assert.deepEqual((await api('GET', '/api/inbox/search?q=')).body, { q: '', local: [], remote: [], errors: [] });
   // Agents may search too (read only).
   assert.equal((await api('GET', '/api/inbox/search?q=contract', undefined, { ...LOCAL_CTX, via: 'agent-task' })).status, 200);
+
+  const later = () => api('GET', '/api/inbox/search?q=' + encodeURIComponent('contract in:later'));
+  assert.deepEqual((await later()).body.remote, [], 'unsnoozed and unknown hits do not enter Later');
+  updateThread(null, k.id, { snoozeUntil: Date.now() + 60_000 }, 'person');
+  const snoozed = await later();
+  assert.deepEqual(snoozed.body.local, [k.id]);
+  assert.deepEqual(snoozed.body.remote.map((h: { known?: string }) => h.known), [k.id]);
+  updateThread(null, k.id, { snoozeUntil: null }, 'person');
+  assert.deepEqual((await later()).body.remote, [], 'a thread that is no longer snoozed drops out');
 
   const tasks = listTasks().length;
   const o = await api('POST', '/api/inbox/open', { source: src.id, ext: 'far1' });

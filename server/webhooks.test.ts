@@ -413,8 +413,79 @@ describe('HTTP trigger & management routes', () => {
         currentCtx = { person: null, actor: { kind: 'system' } };
         const rDel = await fetch(`${baseUrl}/api/webhooks/${body.webhook.id}`, { method: 'DELETE' });
         assert.equal(rDel.status, 200);
+
+        // Malformed percent-encoding in :id returns 400 instead of throwing URIError
+        const rBadPatch = await fetch(`${baseUrl}/api/webhooks/%E0%A4%A`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ allowReply: true }),
+        });
+        assert.equal(rBadPatch.status, 400);
+        const rBadDel = await fetch(`${baseUrl}/api/webhooks/%ZZ`, { method: 'DELETE' });
+        assert.equal(rBadDel.status, 400);
       },
     );
+  });
+
+  test('corrupt or non-array webhooks.json refuses writes without wiping the file and returns 500/503 over HTTP', async () => {
+    const file = path.join(tmpDir, 'webhooks.json');
+    for (const bad of ['[{"id":"truncated"', '{"not":"an array"}']) {
+      fs.writeFileSync(file, bad, 'utf8');
+
+      assert.throws(() => webhooks.listWebhooks(null), webhooks.WebhookStoreError);
+      assert.throws(() => webhooks.createWebhook(null, { name: 'New Hook' }), webhooks.WebhookStoreError);
+      assert.throws(() => webhooks.updateWebhook(null, 'id1', { allowReply: true }), webhooks.WebhookStoreError);
+      assert.throws(() => webhooks.revokeWebhook(null, 'id1'), webhooks.WebhookStoreError);
+      // Original file on disk must remain untouched (never wiped to [newHook] or [])
+      assert.equal(fs.readFileSync(file, 'utf8'), bad);
+    }
+
+    const router = new Router();
+    routes.register(router);
+    const ctx: import('./ctx.ts').Ctx = { person: null, actor: { kind: 'system' } };
+    const origError = console.error;
+    console.error = () => {};
+    try {
+      assert.doesNotThrow(() => webhooks.recordWebhookUse('id1'));
+      assert.equal(fs.readFileSync(file, 'utf8'), '{"not":"an array"}');
+      await withServer(
+        (req, res) => {
+          const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+          if (url.pathname.startsWith('/webhook')) {
+            void routes.handleIncomingWebhook(req, res, url);
+            return;
+          }
+          void router.handle(ctx, req, res, url);
+        },
+        async (baseUrl) => {
+          assert.equal((await fetch(`${baseUrl}/api/webhooks`)).status, 500);
+          const rPost = await fetch(`${baseUrl}/api/webhooks`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name: 'Should Not Wipe' }),
+          });
+          assert.equal(rPost.status, 500);
+          const rPatch = await fetch(`${baseUrl}/api/webhooks/id1`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ allowReply: true }),
+          });
+          assert.equal(rPatch.status, 500);
+          assert.equal((await fetch(`${baseUrl}/api/webhooks/id1`, { method: 'DELETE' })).status, 500);
+
+          const rHook = await fetch(`${baseUrl}/webhook/tdwh_${'a'.repeat(43)}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ text: 'hello' }),
+          });
+          assert.equal(rHook.status, 503);
+        },
+      );
+    } finally {
+      console.error = origError;
+    }
+
+    assert.equal(fs.readFileSync(file, 'utf8'), '{"not":"an array"}');
   });
 });
 

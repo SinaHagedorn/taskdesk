@@ -103,7 +103,7 @@ export function ImportSessions({ tour = false, onDone, onSkip, onBack, bindKeys,
       else if (k === 'ArrowUp' || k === 'k') setCursor((c) => Math.max(c - 1, 0));
       else if ((k === ' ' || k === 'x') && rows[cursor]) toggle(rows[cursor].key);
       else if (k === 'a') allOrNone();
-      else if (k === 'Enter') bring(picked);
+      else if (k === 'Enter' && picked.size) bring(picked);
       else if (k === 'Escape') setPicking(false);
       else return false;
       return true;

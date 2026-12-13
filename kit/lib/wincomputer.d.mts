@@ -9,7 +9,7 @@ export type WinConnectors = {
   run: Record<string, string[]>;
 };
 export function plainCommand(command: unknown, args: unknown): { cmd: string; args: string[] };
-export function connectorsFromClaude(servers: unknown, opts?: { values?: boolean }): WinConnectors;
+export function connectorsFromClaude(servers: unknown, opts?: { values?: boolean; takenKeys?: string[] }): WinConnectors;
 export type ClaudeMemoryFile = { dir: string; name: string; mtimeMs: number; content: string };
 export function memoryFromClaudeFiles(files: unknown, opts?: { tmp?: string }): { list: unknown; files: Record<string, unknown> };
 export const MASK: string;

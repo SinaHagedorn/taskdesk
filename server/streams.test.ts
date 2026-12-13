@@ -37,7 +37,7 @@ fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [perso
 import type { ChatEvent } from './store.ts';
 const store = await import('./store.ts');
 const s = await import('./streams.ts');
-const { taskdeskTools } = await import('./tools.ts');
+const { taskdeskTools, callApi, resolveSelfPath } = await import('./tools.ts');
 const { register } = await import('./routes/tasks.ts');
 const { Router } = await import('./routes/router.ts');
 const { Readable } = await import('node:stream');
@@ -352,6 +352,35 @@ test('Mac card: only the owner answers; Don’t run tells the agent; Always swit
   assert.equal(mc.macAuto('ann').on, true);
   assert.equal(mc.macAuto('bob').on, false);
   mc.setMacAuto('ann', false);
+});
+
+test('An agent never answers its own Mac or move card: not through api, not with Always', async () => {
+  const mc = await import('./macchannel.ts');
+  fs.writeFileSync(path.join(data, 'mac.json'), JSON.stringify({ macs: { ann: { id: 'nMac', name: 'anns-mac', pairedAt: 1 } }, pending: {} }));
+  const t = work('Agent on the Mac');
+  // The task's own agent (multiplayer actor) and the single-user form (actor system, via the task): both are the agent.
+  const agents = [
+    { person: 'ann', actor: { kind: 'agent' as const, taskId: t.id, person: 'ann' }, via: t.id },
+    { person: 'ann', actor: { kind: 'person' as const, person: 'ann' }, via: t.id },
+  ];
+  const self = (picked: string, askId: string, ctx: (typeof agents)[number]) =>
+    callApi(ctx as never, 'POST', resolveSelfPath('/api/tasks/self/reply', t.id), { text: picked, askId, mode: 'continue' });
+  const macCard = mc.askMacCard(t.id, 'Check macOS', { label: 'Command', command: 'sw_vers', where: 'mac' }, true);
+  assert.equal((await post(t.id, 'place', { place: 'my-mac' }, agents[0])).status, 202);
+  const moveCard = cards(t.id).find((x) => x.proposal?.kind === 'move')!;
+  for (const ctx of agents) {
+    for (const [picked, card] of [['mac-run', macCard], ['mac-always', macCard], ['move', moveCard], ['move-always', moveCard]] as const) {
+      assert.equal((await self(picked, card.id, ctx)).status, 403, `${picked} by the agent`);
+    }
+  }
+  assert.equal(mc.macAuto('ann').on, false, 'Always stays off');
+  assert.equal(store.getTask(t.id)?.place, undefined, 'not moved');
+  assert.ok(!(store.getEvents(t.id).find((e) => e.id === macCard.id) as AskEv).answered, 'the Mac card stays open');
+  assert.ok(!(store.getEvents(t.id).find((e) => e.id === moveCard.id) as AskEv).answered, 'the move card stays open');
+  // The owner's own click still works.
+  assert.equal((await reply(t.id, 'mac-run', macCard.id)).status, 200);
+  assert.equal(mc.macAuto('ann').on, false);
+  patchAnswered(t.id, moveCard.id);
 });
 
 test('Move to the Mac: a card while the setting is off, at once (and logged) while it is on', async () => {

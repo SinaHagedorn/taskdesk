@@ -2,8 +2,9 @@
 // settings schema and its checks, the add call's body, reuse of a one-per-person provider, the sign-in methods.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import type { CatalogEntry } from './api.ts';
-import { MAIN_KINDS, addBody, backAction, configProblems, entryKey, existingOf, fieldsOf, initialValues, linkHost, linkProvider, mergeProvider, methodsFor, moreCount, nextStep, prevStep, reuses, stepsOf, suggestedName, updateBody, visibleEntries } from './providerwizard.ts';
+import { MAIN_KINDS, addBody, backAction, configProblems, entryKey, existingOf, fieldProblem, fieldsOf, initialValues, linkHost, linkProvider, mergeProvider, methodsFor, moreCount, nextStep, prevStep, reuses, stepsOf, suggestedName, updateBody, visibleEntries } from './providerwizard.ts';
 
 const e = (kind: CatalogEntry['kind'], label: string, more: Partial<CatalogEntry> = {}): CatalogEntry => ({ kind, label, hint: '', multi: false, ...more });
 const CATALOG: CatalogEntry[] = [
@@ -55,6 +56,32 @@ test('settings: local addresses only on this computer, a custom endpoint needs h
   assert.deepEqual(configProblems('anthropic', { baseUrl: 'http://127.0.0.1:4000', auth: 'none', key: 'bad name' }), []);
   assert.deepEqual(fieldsOf('codex'), []);
   assert.deepEqual(fieldsOf('acp'), []);
+});
+
+test('fieldProblem flags only the failing field, and ProviderWizard binds aria-invalid per field', () => {
+  const byId = (kind: Parameters<typeof fieldsOf>[0], id: string) => {
+    const f = fieldsOf(kind).find((x) => x.id === id);
+    assert.ok(f, `${kind} has field ${id}`);
+    return f;
+  };
+  const missingUrl = initialValues('anthropic');
+  assert.ok(fieldProblem('anthropic', byId('anthropic', 'baseUrl'), missingUrl));
+  assert.equal(fieldProblem('anthropic', byId('anthropic', 'key'), missingUrl), null);
+  assert.equal(fieldProblem('anthropic', byId('anthropic', 'models'), missingUrl), null);
+
+  const badKey = { baseUrl: 'https://gw.example.com', auth: 'key', key: 'BAD NAME' };
+  assert.equal(fieldProblem('anthropic', byId('anthropic', 'baseUrl'), badKey), null);
+  assert.ok(fieldProblem('anthropic', byId('anthropic', 'key'), badKey));
+  assert.equal(fieldProblem('anthropic', byId('anthropic', 'models'), badKey), null);
+
+  const badOllama = { baseUrl: 'https://example.com' };
+  assert.ok(fieldProblem('ollama', byId('ollama', 'baseUrl'), badOllama));
+  assert.equal(fieldProblem('ollama', byId('ollama', 'models'), badOllama), null);
+
+  const src = fs.readFileSync(new URL('./ProviderWizard.tsx', import.meta.url), 'utf8');
+  const ariaInvalid = src.match(/aria-invalid=\{[^\n]+\}/)?.[0] ?? '';
+  assert.match(ariaInvalid, /fieldProblem\(/);
+  assert.doesNotMatch(ariaInvalid, /configProblems\(/);
 });
 
 test('the add call: defaults stay defaults (anyone may add the first of a kind), the rest as typed', () => {

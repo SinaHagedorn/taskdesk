@@ -68,29 +68,47 @@ function toPublic(r: WebhookRecord): PublicWebhook {
   return pub;
 }
 
-function loadRecords(): WebhookRecord[] {
-  try {
-    const raw = fs.readFileSync(storePath(), 'utf8');
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (r): r is WebhookRecord =>
-          !!r &&
-          typeof r === 'object' &&
-          typeof r.id === 'string' &&
-          (r.person === null || typeof r.person === 'string') &&
-          typeof r.name === 'string' &&
-          typeof r.prefix === 'string' &&
-          typeof r.tokenHash === 'string' &&
-          /^[0-9a-f]{64}$/.test(r.tokenHash) &&
-          typeof r.createdAt === 'number' &&
-          typeof r.useCount === 'number',
-      )
-      .map((r) => ({ ...r, allowReply: r.allowReply === true }));
-  } catch {
-    return [];
+/** Thrown when `<DATA_DIR>/webhooks.json` exists on disk but cannot be read or parsed. */
+export class WebhookStoreError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WebhookStoreError';
   }
+}
+
+function loadRecords(): WebhookRecord[] {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(storePath(), 'utf8');
+  } catch (e) {
+    // Only a missing file starts empty; a file that does not read must not be overwritten by the next save.
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw new WebhookStoreError(`The webhooks file does not read: ${(e as Error).message}`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    throw new WebhookStoreError(`The webhooks file is not valid JSON: ${(e as Error).message}`);
+  }
+  if (!Array.isArray(parsed)) {
+    throw new WebhookStoreError('The webhooks file is not a JSON array.');
+  }
+  return parsed
+    .filter(
+      (r): r is WebhookRecord =>
+        !!r &&
+        typeof r === 'object' &&
+        typeof r.id === 'string' &&
+        (r.person === null || typeof r.person === 'string') &&
+        typeof r.name === 'string' &&
+        typeof r.prefix === 'string' &&
+        typeof r.tokenHash === 'string' &&
+        /^[0-9a-f]{64}$/.test(r.tokenHash) &&
+        typeof r.createdAt === 'number' &&
+        typeof r.useCount === 'number',
+    )
+    .map((r) => ({ ...r, allowReply: r.allowReply === true }));
 }
 
 function saveRecords(records: WebhookRecord[]): void {
@@ -191,7 +209,13 @@ export function verifyWebhookToken(token: string): WebhookRecord | null {
 }
 
 export function recordWebhookUse(id: string, now = Date.now()): void {
-  const records = loadRecords();
+  let records: WebhookRecord[];
+  try {
+    records = loadRecords();
+  } catch (e) {
+    console.error(`[webhooks] ${(e as Error).message}`);
+    return;
+  }
   const rec = records.find((r) => r.id === id);
   if (!rec) return;
   rec.lastUsedAt = now;

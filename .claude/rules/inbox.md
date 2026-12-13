@@ -7,6 +7,8 @@ paths:
   - "server/inboxsync.ts"
   - "kit/lib/inboxsync.mjs"
   - "server/inbox.ts"
+  - "server/inboxsend.ts"
+  - "server/inboxsend.test.ts"
   - "server/routes/inbox.ts"
   - "web/inbox-rules.ts"
   - "server/inbox.test.ts"
@@ -18,6 +20,9 @@ The Inbox (docs/inbox.md): every message other people send the person, in one li
 
 New mail uses the same recipient separators for address parsing, contact suggestions and validation (`splitAddressList` in `web/mailview.ts`). A comma inside a quoted display name stays part of that recipient, including while the name is still being typed.
 
+Slack follow-ups: `slackHits` accepts replies from either side in a thread already in this source's `known` keys. The other person's reply can reopen an answered thread without another mention. Match the whole thread key, never the channel alone (`server/inbox.test.ts`).
+
 See also (notes that name the same files; read them before you change shared rules): `cards-web`.
 
+Send timing (`server/inboxsend.ts`): the clock reads the cached outbox. Creating or restoring a waiting send publishes it to that cache only after the atomic write succeeds. A rejected request must never send later. Tests in `server/inboxsend.test.ts`.
 Instant actions: Send (reply, forward, new mail, send later), Archive, Later, Trash, Star and Read/Unread act on the first frame and do the work in the background. Send clears the compose, hides the thread and opens the next one; the toast (`SendingToast`, `web/SendTiming.tsx`) shows the undo window at once, and Undo (Z) brings back the thread with its draft and cancels the held send (also while the first `POST /api/inbox/outbox` is still in flight). A reply with an undo window moves the thread to `done` locally at once and mirrors the archive to the mailbox only when the send goes out (`server/inboxsend.ts`), so Undo never touches the mailbox. With undo off, `POST /api/inbox/outbox` starts the send in the background and returns `sending`. Tests `server/inboxsend.test.ts`, `web/sendlater.test.ts`.

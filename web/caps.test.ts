@@ -28,3 +28,18 @@ test('a Mac linked to a server shows its Taskdesk Chrome', () => {
   assert.equal(has('browser', make({ serverLinked: true })), true);
   assert.equal(has('browser', make({ serverLinked: false })), false);
 });
+
+test('a mesh-only server (no Tailscale listener) still offers Phone app and ⇧I', () => {
+  const c = make({ ...serverCaps({ mobile: false, mesh: true }), server: true });
+  assert.equal(has('iphone', c), true);
+  assert.equal(has('memory', c), true);
+  assert.equal(helpRowShown('⇧I', c), true);
+  assert.equal(helpRowShown('⇧J  (Memory, on a phone)', c), true);
+});
+
+test('a server with neither phone listener nor mesh hides Phone app and ⇧I', () => {
+  const c = make({ ...serverCaps({ mobile: false, mesh: false }), server: true });
+  assert.equal(has('iphone', c), false);
+  assert.equal(has('memory', c), false);
+  assert.equal(helpRowShown('⇧I', c), false);
+});

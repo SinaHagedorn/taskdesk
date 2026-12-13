@@ -2,6 +2,7 @@
 // that hands over exactly the approved items (snapshots opened on the phone), the signed release and change texts the
 // Mac checks itself (wrong key, wrong grant, replay, expired), and changes made with op without a secret on its
 // command line.
+import './testkeychain.ts'; // first: this test keeps its keys in its own files, never in the Keychain (#1883)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -1,7 +1,10 @@
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import { codexRewindPoint, compactCodexThread, compactRequest, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
+import { codexRewindPoint, compactCodexThread, compactRequest, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread, stopAppServer } from './codexcontext.ts';
 
 function appServer() {
   const script = `
@@ -133,4 +136,54 @@ test('no rewind point without a recorded turn or on an older thread of the task'
   assert.equal(codexRewindPoint({ threadId: 'thread' }, 'thread'), null);
   assert.equal(codexRewindPoint({ threadId: 'old-thread', turnId: 't1' }, 'thread'), null);
   assert.equal(codexRewindPoint({ threadId: 'thread', turnId: 't1' }, null), null);
+});
+
+/** An app server that, like Codex 0.175+, holds the thread's writer lock from thread/resume until its process is gone,
+ *  and takes a moment to stop (it writes the thread out first). */
+function lockingServer(lock: string, stopMs: number) {
+  const script = `
+    const fs = require('node:fs');
+    const lines = require('node:readline').createInterface({ input: process.stdin });
+    const reply = (value) => console.log(JSON.stringify(value));
+    process.on('SIGTERM', () => setTimeout(() => { fs.rmSync(${JSON.stringify(lock)}, { force: true }); process.exit(0); }, ${stopMs}));
+    lines.on('line', (line) => {
+      const { id, method } = JSON.parse(line);
+      if (method === 'thread/resume') fs.writeFileSync(${JSON.stringify(lock)}, String(process.pid), { flag: 'wx' });
+      if (method === 'thread/turns/list') return reply({ id, result: { data: [{ id: 'previous', status: 'completed' }] } });
+      if (id) reply({ id, result: {} });
+      if (method === 'thread/resume') reply({ method: 'thread/tokenUsage/updated', params: { threadId: 'thread', tokenUsage: { last: { totalTokens: 5 }, modelContextWindow: 100 } } });
+    });
+  `;
+  return spawn(process.execPath, ['-e', script], { stdio: 'pipe' });
+}
+
+test('a Codex thread lookup returns only once its app server is gone, so the next Codex process gets the thread', async () => {
+  const lock = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'td-codex-lock-')), 'thread.lock');
+  try {
+    const child = lockingServer(lock, 300);
+    // runCodex looks up the last turn, then starts `codex exec resume` on the same thread at once.
+    assert.equal((await lastCodexTurn(child, 'thread'))?.id, 'previous');
+    assert.ok(child.exitCode !== null || child.signalCode !== null, 'the app server has exited');
+    assert.equal(fs.existsSync(lock), false, 'the thread is free for the turn');
+    // The same for the context read after a turn.
+    const again = lockingServer(lock, 300);
+    assert.deepEqual(await readCodexContext(again, 'thread'), { used: 5, capacity: 100 });
+    assert.equal(fs.existsSync(lock), false);
+  } finally {
+    fs.rmSync(path.dirname(lock), { recursive: true, force: true });
+  }
+});
+
+test('an app server that ignores the stop is killed hard; one that never started is no wait', async () => {
+  const stuck = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); console.log('ready'); setInterval(() => {}, 1000)"], { stdio: 'pipe' });
+  await new Promise((r) => stuck.stdout.once('data', r));
+  const started = Date.now();
+  await stopAppServer(stuck, 100);
+  assert.equal(stuck.signalCode, 'SIGKILL');
+  assert.ok(Date.now() - started < 1000, 'killed hard after the grace time');
+  const missing = spawn(path.join(os.tmpdir(), 'td-no-such-codex'), [], { stdio: 'pipe' });
+  missing.on('error', () => {});
+  const t = Date.now();
+  await stopAppServer(missing, 5000);
+  assert.ok(Date.now() - t < 1000, 'no wait for a process that never ran');
 });

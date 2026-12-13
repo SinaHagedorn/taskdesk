@@ -13,7 +13,7 @@ import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sd
 import { DATA_DIR } from './store.ts';
 import { slug as folderSlug } from './folderpick.ts';
 import { placeGhToken } from './accounts.ts';
-import { hubName } from './mode.ts';
+import { hubName, isServer } from './mode.ts';
 import { privateMode } from './private.ts';
 import { currentPerson, personDir } from './settings.ts';
 
@@ -50,6 +50,10 @@ export type PlaceStatus = {
 
 /** The machine the service runs on (id 'mac' also in server mode, so stored tasks keep working). */
 export const MAC: Place = { id: 'mac', name: hubName() };
+
+/** The machine Taskdesk runs on as the owner inside a sentence: "this computer's" outside server mode, "<host>'s" on a server. */
+const hubOwns = () => (isServer() ? `${hubName()}'s` : "this computer's");
+
 /** The places file of the person in scope (multiplayer), else the one of this Taskdesk. */
 function placesFile() {
   const person = currentPerson();
@@ -245,7 +249,7 @@ export async function prepareFolder(p: Place, localCwd: string, log: (text: stri
     `${placeGhToken() ?? ''}\n`,
   );
   if (r.code !== 0) {
-    throw new Error(`Could not clone ${origin} on ${p.name}: ${r.err.trim().slice(0, 300)}\nCheck that this Mac's GitHub login (\`gh auth status\`) can read it, or move this task back to This Mac.`);
+    throw new Error(`Could not clone ${origin} on ${p.name}: ${r.err.trim().slice(0, 300)}\nCheck that ${hubOwns()} GitHub login (\`gh auth status\`) can read it, or move this task back to ${hubName()}.`);
   }
   return dir;
 }
@@ -591,7 +595,7 @@ export function syncMirror(p: Place, log: (text: string) => void, force = false)
       if (c.code !== 0) log(`Setup on ${p.name}: ${c.err.trim().slice(0, 200)}`);
       s.at = Date.now();
     } catch (e) {
-      log(`Could not bring this Mac's Claude setup to ${p.name}: ${(e as Error).message}. The session runs with the last copy.`);
+      log(`Could not bring ${hubOwns()} Claude setup to ${p.name}: ${(e as Error).message}. The session runs with the last copy.`);
     } finally {
       s.running = null;
     }

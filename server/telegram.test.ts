@@ -1,5 +1,6 @@
 // The Telegram adapter against a fake Bot API: connecting a bot, linking an account with a one-time code, the
 // allowlist, Disconnect; plus the text rules of the shared chat core (channels.ts) that Telegram leans on.
+import './testkeychain.ts'; // first: this test keeps its keys in its own files, never in the Keychain (#1883)
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { until } from './testuntil.ts';
@@ -115,6 +116,17 @@ test('chunks: a code block cut in two stays a code block in both parts', () => {
   assert.ok(parts[1].startsWith('```sh\n'));
   // Nothing lost: the numbers in order, once each.
   assert.equal(parts.join('\n').replace(/```(sh)?/g, '').match(/\d+/g)!.length, 1300);
+});
+
+test('chunks: a cut with no space or line end near it never splits an emoji in two', () => {
+  // Japanese has no spaces: the cut falls at the limit, here right inside the 😀.
+  const text = 'あ'.repeat(3799) + '😀' + 'い'.repeat(100);
+  const parts = ch.chunks(text, 3800);
+  assert.equal(parts.length, 2);
+  assert.ok(parts.every((p) => !/[\uD800-\uDBFF]$|^[\uDC00-\uDFFF]/.test(p)));
+  assert.equal(parts.join(''), text);
+  assert.equal(ch.clip('1. Ship it 🚀', 12), '1. Ship it ');
+  assert.equal(ch.clip('1. Ship it 🚀', 13), '1. Ship it 🚀');
 });
 
 test('a question with markdown of its own is not wrapped in bold', () => {

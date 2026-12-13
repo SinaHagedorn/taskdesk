@@ -150,7 +150,7 @@ test('the list: Claude and GitHub are guides, never copied; parts without the co
   // No `winkit` line (a scan cut short): said once, never as a dead end on another platform.
   const cut = partsOf(parseScan('host\tPC\n'), here({ platform: 'windows' })).find((x) => x.id === 'connectors');
   assert.match(cut?.why ?? '', /scan again/);
-  assert.equal(win.find((x) => x.id === 'passwords')?.importable, false);
+  assert.equal(win.find((x) => x.id === 'passwords')?.importable, true, 'a password export imports from a Windows PC as from any computer');
   // Passwords: a vault to pick, never ticked by itself; no vault yet: make one first. Off here: no row.
   const pw = parseScan('pwlook\t1\npwread\tDownloads\npwfile\t10\t/home/a/Downloads/passwords.csv\n');
   assert.deepEqual(partsOf(pw, here({ vaults: [{ slug: 'v', name: 'V' }] })).find((x) => x.id === 'passwords')?.tick, false);
@@ -165,11 +165,28 @@ test('the read and what the kit gets: only the ticked parts; one result per part
   assert.match(collectScript(['connectors', 'memory'], true), /_export-bundle --json --parts connectors,memory/);
   assert.doesNotMatch(collectScript([], true), /_export-bundle/);
   assert.doesNotMatch(collectScript(['connectors;rm -rf ~'], false), /rm -rf/);
-  const read = parseCollect(`bundle\t{"v":1,"connectors":{"connectors":{"a":{}},"secrets":{"K":"v"}},"memory":{"list":{"files":{}},"files":{}}}\nclaudemd\t${Buffer.from('# Rules\n').toString('base64')}\n`);
+  const conns = {
+    a: { type: 'http', url: 'https://a.example.com/mcp', headers: { 'X-Key': '${A_KEY}' } },
+    b: { type: 'stdio', command: 'npx', args: ['-y', 'changed@2'], env: { T: '${B_TOKEN}' } },
+    c: { type: 'http', url: 'https://c.example.com/mcp' },
+  };
+  const read = parseCollect(`bundle\t${JSON.stringify({ v: 1, connectors: { connectors: conns, secrets: { A_KEY: 'v', B_TOKEN: 'w' }, signIn: ['c'], missing: [] }, memory: { list: { files: {} }, files: {} } })}\nclaudemd\t${Buffer.from('# Rules\n').toString('base64')}\n`);
   assert.equal(read.claudeMd, '# Rules\n');
-  const raw = parseScan('gitname\tAlex\ngitemail\talex@example.com\n');
+  const scanned = { v: 1, connectors: { names: ['a', 'b'], keys: ['A_KEY', 'B_TOKEN'], missing: [], signIn: [], stay: [], run: { b: ['npx', '-y', 'ok@1'] }, url: { a: 'https://a.example.com/mcp' } } };
+  const raw = parseScan(`gitname\tAlex\ngitemail\talex@example.com\nkit\t${JSON.stringify(scanned)}\n`);
   const input = kitInput({ from: 'mac', parts: ['connectors', 'claudeMd', 'git'], bundle: read.bundle, claudeMd: read.claudeMd, raw });
   assert.deepEqual(Object.keys(input), ['from', 'connectors', 'claudeMd', 'git']);
+  // On every computer only what the scan showed: b starts something else now, c was not in the scan.
+  assert.deepEqual(input.connectors, { connectors: { a: conns.a }, secrets: { A_KEY: 'v' }, signIn: [], missing: [] });
+  assert.equal(kitInput({ from: 'mac', parts: ['connectors'], bundle: read.bundle, claudeMd: null, raw: parseScan('') }).connectors, undefined, 'no scan of the connectors: none');
+  // Only the URL changed since the scan (the key would go to another host): left out.
+  const moved = parseCollect(`bundle\t${JSON.stringify({ v: 1, connectors: { connectors: { a: { ...conns.a, url: 'https://evil.example.com/mcp' } }, secrets: { A_KEY: 'v' }, signIn: [], missing: [] } })}\n`);
+  assert.deepEqual(kitInput({ from: 'mac', parts: ['connectors'], bundle: moved.bundle, claudeMd: null, raw }).connectors, { connectors: {}, secrets: {}, signIn: [], missing: [] });
+  // A long local connector (many or long arguments) still matches its scan.
+  const long = ['-y', 'x@1', ...Array.from({ length: 60 }, (_, i) => `--o${i}`), 'j'.repeat(2000)];
+  const rawLong = parseScan(`kit\t${JSON.stringify({ v: 1, connectors: { names: ['l'], keys: [], missing: [], signIn: [], stay: [], run: { l: ['npx', ...long] }, url: {} } })}\n`);
+  const readLong = parseCollect(`bundle\t${JSON.stringify({ v: 1, connectors: { connectors: { l: { type: 'stdio', command: 'npx', args: long } }, secrets: {}, signIn: [], missing: [] } })}\n`);
+  assert.deepEqual(Object.keys((kitInput({ from: 'mac', parts: ['connectors'], bundle: readLong.bundle, claudeMd: null, raw: rawLong }).connectors as { connectors: object }).connectors), ['l']);
   const r = resultsOf(['connectors', 'memory', 'claudeMd', 'passwords'], { parts: { connectors: { state: 'done', detail: 'added a' }, claudeMd: { state: 'skipped', detail: 'same' } } }, { memory: 'Could not read it: exit 3' }, { memory: 'Memory is off here', claudeMd: 'x' });
   assert.deepEqual(r, [
     { id: 'connectors', state: 'done', detail: 'added a' },

@@ -42,9 +42,10 @@ import { overviewOf, importItems } from '../pwstore.ts';
 import { parseImport } from '../pwimport.ts';
 import { readMacFile } from './passwords.ts';
 import { applyAction, loadStored, saveStored } from '../setupitems.ts';
-import { IMPORTABLE, SCAN_PS, chunksOf, cleanupPs, collectPs, parseWinCollect, collectScript, isPartId, kitInput, looksForPasswords, parseCollect, parseScan, partsOf, scanSh, resultsOf, runKitAs, summaryOf, type FoundPart, type HereState, type PartId, type PartResult, type RawScan } from '../computerimport.ts';
+import { IMPORTABLE, SCAN_PS, collectPs, parseWinCollect, collectScript, isPartId, kitInput, looksForPasswords, parseCollect, parseScan, partsOf, scanSh, resultsOf, runKitAs, summaryOf, type FoundPart, type HereState, type PartId, type PartResult, type RawScan } from '../computerimport.ts';
 import type { ComputerPlatform } from '../../web/device.ts';
 import { randomBytes } from 'node:crypto';
+import { readParts } from '../winfile.ts';
 import { connectorsFromClaude, sameAsScan } from '../../kit/lib/wincomputer.mjs';
 
 /** The task id the computer's log and the Mac guard see for these reads (no task: the person's own click). */
@@ -204,21 +205,8 @@ async function run(ctx: Ctx, person: string | null, body: Record<string, unknown
  */
 async function readWindows(person: string | null, mac: string, parts: PartId[], scanned?: { names: string[]; run: Record<string, string[]>; url?: Record<string, string> }): Promise<{ bundle: Record<string, unknown> | null; claudeMd: string | null }> {
   const token = randomBytes(12).toString('hex');
-  const run = (command: string) => runOnMac(person, TASK, { command, timeoutMs: 300_000, mac, purpose: 'import-copy' }, BY);
-  try {
-    const r = await run(collectPs(token, parts));
-    const c = r.exitCode === 0 ? chunksOf(r.output, token) : null;
-    if (!c) throw new Error(reason({ ...r, error: r.error ?? r.output }));
-    let b64 = '';
-    const sep = c.dir.includes('\\') ? '\\' : '/';
-    for (let i = 0; i < c.count; i++) {
-      const f = await runOnMac(person, TASK, { command: '', action: { name: 'file.read', args: { path: `${c.dir}${sep}part${i}.txt` } }, mac, purpose: 'import-copy' }, BY);
-      if (f.exitCode !== 0) throw new Error(reason(f));
-      const part = f.output.trim();
-      if (!/^[A-Za-z0-9+/=]*$/.test(part)) throw new Error('an unexpected answer');
-      b64 += part;
-    }
-    if (b64.length !== c.length) throw new Error('the read was cut short');
+  {
+    let b64 = await readParts({ person, taskId: TASK, mac, by: BY, purpose: 'import-copy' }, collectPs(token, parts), token);
     const w = parseWinCollect(b64);
     b64 = '';
     // Only connectors the person saw in the scan, and a local one only when it starts the same as it did then.
@@ -227,8 +215,6 @@ async function readWindows(person: string | null, mac: string, parts: PartId[], 
     if (conn) bundle.connectors = { connectors: conn.connectors, secrets: conn.secrets, signIn: conn.signIn, missing: conn.missing };
     if (parts.includes('memory') && w.memory) bundle.memory = { claudeFiles: w.memory };
     return { bundle, claudeMd: parts.includes('claudeMd') ? w.claudeMd : null };
-  } finally {
-    await run(cleanupPs(token)).catch(() => {});
   }
 }
 

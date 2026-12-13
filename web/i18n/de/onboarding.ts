@@ -423,7 +423,6 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Look for an export file": "Nach Exportdatei suchen",
   "Look again": "Erneut nachsehen",
   "Looking…": "Wird gesucht…",
-  "On Windows pick the file in Settings › Passwords": "Unter Windows wähle die Datei in Einstellungen › Passwörter",
   "Make a vault first": "Erstelle zuerst einen Tresor",
   "Skipped": "Übersprungen",
   "Failed": "Fehlgeschlagen",

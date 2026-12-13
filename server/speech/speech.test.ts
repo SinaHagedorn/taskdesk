@@ -1,5 +1,6 @@
 // The pure rules of server/speech (catalog, prefs, cloud requests, words) and the model store's download (resume,
 // checksum) against a fake fetch.
+import '../testkeychain.ts'; // first: this test keeps its keys in its own files, never in the Keychain (#1883)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';

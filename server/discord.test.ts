@@ -1,6 +1,7 @@
 // The Discord adapter against a fake Discord (REST API + a Gateway WebSocket): connecting the bot, linking a user with
 // a one-time code, strangers and servers ignored, buttons that carry their card, slash commands, Disconnect; plus the
 // text rules.
+import './testkeychain.ts'; // first: this test keeps its keys in its own files, never in the Keychain (#1883)
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { until } from './testuntil.ts';

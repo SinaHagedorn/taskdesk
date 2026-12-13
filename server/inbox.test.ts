@@ -455,6 +455,47 @@ test('archived in Gmail: the conversation\'s idle session leaves Needs you too; 
   assert.equal(getTask(idle.id)!.status, 'input');
 });
 
+test('Slack sync: an incoming reply without another mention reopens only its known thread', async () => {
+  const { runSync } = await import('../kit/lib/inboxsync.mjs');
+  const source = (account: string) => inbox.addSource(null, { channel: 'slack', account, connector: 'slack-test' }).source;
+  const src = source('Work'), other = source('Other');
+  const root = '1796680000.1', mine = '1796681000.1', latest = '1796690000.1';
+  const ext = 'C1:' + root;
+  const { id } = inbox.upsertThread(null, { source: src.id, ext, messages: [
+    { id: root, from: 'U1', at: Number(root) * 1000, text: 'Ping @ME' },
+    { id: mine, from: 'ME', fromMe: true, at: Number(mine) * 1000, text: 'Yes', reply: root },
+  ] });
+  assert.ok(inbox.answeredToDone(null).some(t => t.id === id));
+  const kit = fs.mkdtempSync(path.join(dir, 'sync-'));
+  fs.writeFileSync(path.join(kit, 'connectors.json'), JSON.stringify({ connectors: { 'slack-test': { recipe: 'slack', env: { SLACK_USER_TOKEN: 'test' } } } }));
+  const hit = (thread: string, ts: string) => ({ user: 'U1', ts, text: 'One more question', channel: { id: 'C1' }, permalink: 'https://example.com/?thread_ts=' + thread });
+  const follow = hit(root, latest);
+  const reads: string[] = [];
+  const fetcher: typeof fetch = async url => {
+    const u = new URL(String(url));
+    switch (u.pathname) {
+      case '/api/auth.test': return Response.json({ ok: true, user_id: 'ME' });
+      case '/api/search.messages': return Response.json({ ok: true, messages: { matches: [follow, hit('1796685000.1', '1796689999.1')] } });
+      case '/api/conversations.replies':
+        reads.push(u.searchParams.get('ts')!);
+        return Response.json({ ok: true, messages: [{ user: 'U1', ts: root, text: 'Ping <@ME>' }, { user: 'ME', ts: mine, text: 'Yes' }, follow] });
+      case '/api/users.info': return Response.json({ ok: true, user: { name: u.searchParams.get('user') } });
+      default: throw new Error(u.pathname);
+    }
+  };
+  const sources = sync.syncSources([src, other], inbox.readInbox(null).threads).map(s => ({ ...s, cursor: '1796689000.1' }));
+  const { results } = await runSync({ sources }, { fetcher, dir: kit });
+  assert.ok(results.every(r => r.ok));
+  assert.deepEqual(reads, [root]);
+  sync.applyResults(null, results);
+  const updated = inbox.findThread(null, id)!;
+  assert.deepEqual([updated.state, updated.messages.at(-1)?.id, updated.messages.length], ['needs', latest, 3]);
+  assert.equal(inbox.readInbox(null).threads.some(t => t.source === other.id), false);
+  const stale = await runSync({ sources: [{ ...sources[0], cursor: '1796690400.1' }] }, { fetcher, dir: kit });
+  assert.deepEqual(stale.results[0].threads, [], 'past the five-minute overlap');
+  assert.deepEqual(reads, [root]);
+});
+
 test('answered: a reply in one Slack thread of a DM does not close the DM', () => {
   const at = (n: number) => n * 1000;
   const m = (id: string, n: number, fromMe = false, reply?: string) => ({ id, from: fromMe ? 'Me' : 'J', fromMe, at: at(n), text: 'x', reply });

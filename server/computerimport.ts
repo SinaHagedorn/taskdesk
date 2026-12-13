@@ -35,7 +35,7 @@ import { gunzipSync } from 'node:zlib';
 import fs from 'node:fs';
 import path from 'node:path';
 import { cleanEnv } from './env.ts';
-import { connectorsFromClaude } from '../kit/lib/wincomputer.mjs';
+import { connectorsFromClaude, sameAsScan } from '../kit/lib/wincomputer.mjs';
 import type { ComputerPlatform } from '../web/device.ts';
 
 export type PartId = 'claude' | 'connectors' | 'memory' | 'claudeMd' | 'git' | 'github' | 'passwords';
@@ -169,7 +169,7 @@ export function chunksOf(out: string, token: string): { dir: string; count: numb
   const [, dir, n, len] = line.split('\t');
   const count = Number(n);
   const length = Number(len);
-  if (!dir || !/^([a-zA-Z]:\\|\\\\|\/)/.test(dir) || !dir.replace(/[\\/]+$/, '').endsWith(`td-import-${token}`) || !(count >= 1 && count <= 64) || !(length > 0)) return null;
+  if (!dir || !/^([a-zA-Z]:\\|\\\\|\/)/.test(dir) || !dir.replace(/[\\/]+$/, '').endsWith(`td-import-${token}`) || !(count >= 1 && count <= 256) || !(length > 0)) return null;
   return { dir: dir.replace(/[\\/]+$/, ''), count, length };
 }
 
@@ -191,10 +191,10 @@ export function parseWinCollect(b64: string): { servers: unknown; claudeMd: stri
   return { servers, claudeMd, memory };
 }
 
-/** The scan's `winkit` line → the kit's names, as `_export-bundle --names` says them on a Mac or Linux. Pure. */
 /** Each URL connector's URL, keys as placeholders: the read must bring the same (sameAsScan). */
 const urlsOf = (cs: Record<string, { url?: unknown }>) => Object.fromEntries(Object.entries(cs).flatMap(([n, c]) => (typeof c?.url === 'string' ? [[n, c.url]] : [])));
 
+/** The scan's `winkit` line → the kit's names, as `_export-bundle --names` says them on a Mac or Linux. Pure. */
 export function winKitNamesOf(line: string): KitNames | 'none' {
   try {
     const j = JSON.parse(line) as { v?: unknown; servers?: unknown; notes?: unknown };
@@ -231,7 +231,16 @@ export function claudeStatus(out: string): { loggedIn: boolean | null; email: st
 function runsOf(r: unknown): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   if (!r || typeof r !== 'object') return out;
-  for (const [n, a] of Object.entries(r as Record<string, unknown>).slice(0, 500)) if (Array.isArray(a)) out[n] = a.slice(0, 40).map((x) => String(x).slice(0, 300));
+  // Whole (the import compares them with what it reads, sameAsScan); the list shortens them itself (newCommands).
+  for (const [n, a] of Object.entries(r as Record<string, unknown>).slice(0, 500)) if (Array.isArray(a) && a.length <= 1000) out[n] = a.map((x) => String(x).slice(0, 100_000));
+  return out;
+}
+
+/** Each URL connector's URL as the scan said it (keys as placeholders): the import takes it only at the same one. */
+function scanUrls(u: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!u || typeof u !== 'object') return out;
+  for (const [n, v] of Object.entries(u as Record<string, unknown>).slice(0, 500)) if (typeof v === 'string' && v.length <= 8000) out[n] = v;
   return out;
 }
 
@@ -260,7 +269,7 @@ export function newCommands(run: Record<string, string[]>, skip: string[] = []):
   return Object.entries(run)
     .filter(([n, a]) => !skip.includes(n) && a.length > 0 && !!a[0] && !known.has(a.join('\u0000')))
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([n, a]) => `${n}: ${a.map(shownArg).join(' ')}`.slice(0, 300));
+    .map(([n, a]) => `${n}: ${a.slice(0, 40).map((x) => shownArg(x.slice(0, 300))).join(' ')}`.slice(0, 300));
 }
 
 /** The kit's names, or 'old' when that line is no JSON of ours (a command line from before `_export-bundle`). */
@@ -272,7 +281,7 @@ export function kitNamesOf(line: string): KitNames | 'none' | 'old' {
     const strs = (a: unknown) => (Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string').slice(0, 500) : []);
     const c = j.connectors;
     return {
-      ...(c ? { connectors: { names: strs(c.names), keys: strs(c.keys), missing: strs(c.missing), signIn: strs(c.signIn), stay: strs(c.stay), run: runsOf(c.run) } } : {}),
+      ...(c ? { connectors: { names: strs(c.names), keys: strs(c.keys), missing: strs(c.missing), signIn: strs(c.signIn), stay: strs(c.stay), run: runsOf(c.run), ...(c.url !== undefined ? { url: scanUrls(c.url) } : {}) } } : {}),
       ...(j.memory ? { memory: { notes: Number(j.memory.notes) || 0 } } : {}),
     };
   } catch {
@@ -422,7 +431,6 @@ export function partsOf(raw: RawScan, here: HereState): FoundPart[] {
     else if (!raw.pwFiles.length && raw.pwDenied.length && !raw.pwRead.length) out.push({ id: 'passwords', title: 'Password export', detail: 'Not allowed to look in Downloads, Desktop or Documents', importable: false, tick: false, look: 'again', ...allowHow });
     else if (!raw.pwFiles.length && raw.pwDenied.length) out.push({ id: 'passwords', title: 'Password export', detail: 'No export file in the folders Taskdesk was allowed to look in', importable: false, tick: false, look: 'again', ...allowHow });
     else if (!raw.pwFiles.length) out.push({ id: 'passwords', title: 'Password export', detail: 'No export file of a password manager in Downloads, Desktop or Documents', importable: false, tick: false, none: true, ...(mac ? { look: 'again' as const } : {}) });
-    else if (win) out.push({ id: 'passwords', title: 'Password export', detail: few(raw.pwFiles.map((f) => f.name), 3), importable: false, tick: false, why: 'On Windows pick the file in Settings › Passwords', guide: { label: 'Open passwords', open: 'passwords' } });
     else if (!here.vaults.length) out.push({ id: 'passwords', title: 'Password export', detail: few(raw.pwFiles.map((f) => f.name), 3), importable: false, tick: false, why: 'Make a vault first', guide: { label: 'Open passwords', open: 'passwords' }, files: raw.pwFiles });
     else out.push({ id: 'passwords', title: 'Password export', detail: `${raw.pwFiles.length === 1 ? raw.pwFiles[0].name : plural(raw.pwFiles.length, 'file')}: into a vault you pick. Delete the file on your computer afterwards.`, importable: true, tick: false, files: raw.pwFiles, vaults: here.vaults });
   }
@@ -455,12 +463,23 @@ export function parseCollect(out: string): { bundle: Record<string, unknown> | n
   return { bundle, claudeMd };
 }
 
+/** The read's connectors, only those the scan showed: a local one only when it starts the same, a URL one only at the
+ *  same URL (every computer alike; the file may change between the scan and the read). Pure. */
+export function scannedOnly(conn: unknown, raw: RawScan): Record<string, unknown> | null {
+  const c = conn as { connectors?: unknown; secrets?: unknown; signIn?: unknown; missing?: unknown } | null;
+  if (!c || typeof c.connectors !== 'object' || !c.connectors || typeof raw.kit !== 'object' || !raw.kit.connectors) return null;
+  const arr = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  const kept = sameAsScan({ connectors: c.connectors as Record<string, Record<string, unknown>>, secrets: (c.secrets && typeof c.secrets === 'object' ? c.secrets : {}) as Record<string, string>, signIn: arr(c.signIn), missing: arr(c.missing), keys: [], stay: [], run: {} }, raw.kit.connectors);
+  return { connectors: kept.connectors, secrets: kept.secrets, signIn: kept.signIn, missing: kept.missing };
+}
+
 /** What goes to the server's kit (`_import-from-computer`) for the ticked parts. Pure. */
 export function kitInput(o: { from: string; parts: PartId[]; bundle: Record<string, unknown> | null; claudeMd: string | null; raw: RawScan }): Record<string, unknown> {
   const want = (p: PartId) => o.parts.includes(p);
+  const conn = want('connectors') ? scannedOnly(o.bundle?.connectors, o.raw) : null;
   return {
     from: o.from,
-    ...(want('connectors') && o.bundle?.connectors ? { connectors: o.bundle.connectors } : {}),
+    ...(conn ? { connectors: conn } : {}),
     ...(want('memory') && o.bundle?.memory ? { memory: o.bundle.memory } : {}),
     ...(want('claudeMd') && o.claudeMd !== null ? { claudeMd: { text: o.claudeMd } } : {}),
     ...(want('git') && (o.raw.gitName || o.raw.gitEmail) ? { git: { name: o.raw.gitName ?? '', email: o.raw.gitEmail ?? '' } } : {}),
