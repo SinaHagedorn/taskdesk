@@ -6,8 +6,9 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const SCRIPTS = path.dirname(new URL(import.meta.url).pathname)
+const SCRIPTS = path.dirname(fileURLToPath(import.meta.url))
 const HELPER = path.join(SCRIPTS, 'update-channel.sh')
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'td-channel-'))
 const GIT_ENV = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }

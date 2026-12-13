@@ -68,7 +68,8 @@ export function closeAtStart(): number {
   } catch (e) {
     console.log(`[approvals] Mac requests: ${(e as Error).message}`);
   }
-  const ids = new Set([...openLoginTaskIds(), ...openGrantTaskIds(), ...openSmsTaskIds(), ...openMacTaskIds()]);
+  // A store that cannot be read counts as none here: it must not stop the service at start (sitelogins.ts load throws).
+  const ids = openApprovalTaskIds();
   for (const id of ids) {
     const t = getTask(id);
     const workflow = t?.workflow?.jobs?.some((j) => !j.paused);

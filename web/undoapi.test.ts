@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { history, undoLast } from "./undo.ts";
 import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { AT_CLICK, NO_STEP, UNDO_TABLE, withUndo } from "./undoapi.ts";
 
 const calls: string[] = [];
@@ -54,7 +55,7 @@ test("withUndo: every entry names a call that exists", async () => {
 // Every action adds an undo step (Tim, 09.12.2026): each change call the web makes is in the table, records its step at
 // the click (AT_CLICK) or changes nothing to take back (NO_STEP). A new call fails here until it is in one of them.
 test("every change call the web makes has an undo step", () => {
-  const dir = new URL(".", import.meta.url).pathname;
+  const dir = fileURLToPath(new URL(".", import.meta.url));
   const apiSrc = readFileSync(`${dir}api.ts`, "utf8");
   const changes = new Set([...apiSrc.matchAll(/^\s{2}(\w+):\s*\([^\n]*?call(?:<[^\n]*?>)?\(\s*["'](?:POST|DELETE|PUT|PATCH)/gm)].map((m) => m[1]));
   const used = new Set<string>();

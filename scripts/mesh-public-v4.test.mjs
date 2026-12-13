@@ -8,8 +8,9 @@ import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const LIB = path.join(path.dirname(new URL(import.meta.url).pathname), 'server', 'lib.sh')
+const LIB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server', 'lib.sh')
 
 async function runLib(call, { routeSrc = '' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mesh-ip-'))

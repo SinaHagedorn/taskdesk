@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { normalize, logosOf } from './phone-logos.mjs';
 
 test('the phone apps’ logos match web/Logo.tsx (run node scripts/phone-logos.mjs after a change)', () => {
-  execFileSync(process.execPath, [new URL('./phone-logos.mjs', import.meta.url).pathname, '--check'], { stdio: 'pipe' });
+  execFileSync(process.execPath, [fileURLToPath(new URL('./phone-logos.mjs', import.meta.url)), '--check'], { stdio: 'pipe' });
 });
 
 test('normalize: arc flags written together come apart, implicit repeats stay', () => {

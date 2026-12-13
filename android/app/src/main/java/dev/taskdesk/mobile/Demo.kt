@@ -390,7 +390,7 @@ object Demo {
             url == "/api/tasks" -> {
                 // "Start with an agent" on an issue (`todo: {id}`): the agent's task does it.
                 @Suppress("UNCHECKED_CAST") val issue = ((b["todo"] as? Map<String, Any?>)?.get("id"))?.let { id -> s.issues.firstOrNull { it["id"] == id } }
-                val prompt = (b["prompt"] as? String).orEmpty().ifBlank { (issue?.get("text") as? String) ?: "New task" }
+                val prompt = (b["prompt"] as? String).orEmpty().ifBlank { (issue?.get("text") as? String) ?: "New task" } // i18n-ignore: demo data, English like the demo's other tasks
                 // The app picks the id (it opens the task at once); the same id again is the same task.
                 (b["id"] as? String)?.let { want -> s.tasks.firstOrNull { it["id"] == want }?.let { return encode(it) } }
                 val cwd = (b["cwd"] as? String)?.takeIf { it.isNotBlank() && it != "auto" } ?: s.projects.firstOrNull { it["id"] == b["projectId"] }?.get("cwd") as? String ?: (S + "api")

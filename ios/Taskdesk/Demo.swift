@@ -343,14 +343,14 @@ enum Demo {
         case "/api/voice", "/api/dictate", "/api/dictate/cleanup": throw Failure(code: 400, message: tr("Voice is off in the demo."))
         case "/api/tasks":
             if let todo = b["todo"] as? Obj, let id = todo["id"] as? String, let i = s.issues.firstIndex(where: { $0["id"] as? String == id }) {
-                let t = newTask(s, now, s.issues[i]["text"] as? String ?? "New task", b["cwd"])
+                let t = newTask(s, now, s.issues[i]["text"] as? String ?? "New task", b["cwd"]) // i18n-ignore: demo data, English like the demo's other tasks
                 s.issues[i].merge(["assignee": "agent", "status": "progress", "agentTask": t["id"] ?? NSNull()]) { _, x in x }
                 return encode(t)
             }
             if let todo = b["todo"] as? Obj, let id = todo["id"] as? String, let i = s.todos.firstIndex(where: { $0["id"] as? String == id }) {
-                return encode(newTask(s, now, s.todos[i]["text"] as? String ?? "New task", b["cwd"]))
+                return encode(newTask(s, now, s.todos[i]["text"] as? String ?? "New task", b["cwd"])) // i18n-ignore: demo data
             }
-            let t = newTask(s, now, (b["prompt"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "New task", b["cwd"])
+            let t = newTask(s, now, (b["prompt"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "New task", b["cwd"]) // i18n-ignore: demo data
             // New task in a project: it goes into it.
             if let pid = b["projectId"] as? String, var info = s.projects, var member = info["taskProjects"] as? [String: String], let id = t["id"] as? String {
                 member[id] = pid
@@ -392,7 +392,7 @@ enum Demo {
         if p.count >= 2, p[1] == "todos" {
             let id = p.count > 2 ? p[2] : nil
             if method == "DELETE" { s.todos.removeAll { $0["id"] as? String == id } }
-            else if id == "groups" { return encode(["id": "g\(s.n + 1)", "name": b["name"] ?? "Group", "color": "#6b46c1"]) }
+            else if id == "groups" { return encode(["id": "g\(s.n + 1)", "name": b["name"] ?? "Group", "color": "#6b46c1"]) } // i18n-ignore: demo data
             else if id == nil { s.n += 1; var t: Obj = ["id": "o\(s.n)", "at": now]; t.merge(b) { _, x in x }; s.todos.append(t) }
             else if let i = s.todos.firstIndex(where: { $0["id"] as? String == id }) { s.todos[i].merge(b) { _, x in x } }
             return ok
@@ -487,7 +487,7 @@ enum Demo {
     private static func newTask(_ s: State, _ now: Double, _ prompt: String, _ cwd: Any?) -> Obj {
         s.n += 1
         let id = "t\(s.n)"
-        let t: Obj = ["id": id, "title": String((prompt.split(separator: "\n").first ?? "New task").prefix(48)), "cwd": cwd as? String ?? dir + "api",
+        let t: Obj = ["id": id, "title": String((prompt.split(separator: "\n").first ?? "New task").prefix(48)), "cwd": cwd as? String ?? dir + "api", // i18n-ignore: demo data
                       "status": "working", "busy": true, "updatedAt": now, "now": ["text": "Reading the code"]]
         s.tasks.insert(t, at: 0)
         s.events[id] = [["id": "u\(s.n)", "at": now, "kind": "user", "text": prompt, "by": "person", "mode": "continue"]]

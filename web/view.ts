@@ -58,6 +58,9 @@ export const botAway = (t: ViewTask & { bot?: unknown }, view: View, botsOn: boo
 export const quietAway = (t: ViewTask & { quiet?: boolean }, view: View) =>
   !!t.quiet && (view === 'input' || view === 'working') && !t.asking && !['ask', 'error', 'limit', 'stopped'].includes(t.pending ?? '');
 
+/** Needs the person in Scheduled (its badge and the sidebar's count): `needsYou`, without the nightly care task's quiet report. */
+export const needsYouShown = (t: ViewTask & { quiet?: boolean }, now = Date.now()) => needsYou(t) && !quietAway(t, viewOf(t, now));
+
 /** The people side of a task (multiplayer): its owner, and for a Bot its team, manager and who it asks. */
 export type PeopleTask = { owner?: string; followers?: string[]; bot?: { team?: string[]; manager?: string | null; notify?: 'manager' | 'team' } | null };
 

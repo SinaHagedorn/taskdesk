@@ -775,7 +775,7 @@ struct TaskChat: View {
     /// The small Archive under a plain reply: quiet, not a card.
     private var replyArchiveRow: some View {
         Button { archive() } label: {
-            Label(ArchiveWord.shown(task?.archiveLabel ?? "Archive"), systemImage: "archivebox").font(.footnote.weight(.medium))
+            Label(ArchiveWord.shown(task?.archiveLabel ?? "Archive"), systemImage: "archivebox").font(.footnote.weight(.medium)) // i18n-ignore: the English key; ArchiveWord.shown translates it
                 .padding(.horizontal, 12).frame(height: 30)
                 .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
                 .foregroundStyle(Palette.inkMuted)
@@ -864,7 +864,7 @@ struct TaskChat: View {
         } else if let p = dockProposal {
             SuggestBar(event: p) { i in pickProposal(p, i) }
         } else if let d = dockDone {
-            DockDoneCard(event: d, canArchive: own && task?.status != "archived", archiveLabel: task?.archiveLabel ?? "Archive", note: hasNote,
+            DockDoneCard(event: d, canArchive: own && task?.status != "archived", archiveLabel: task?.archiveLabel ?? "Archive", note: hasNote, // i18n-ignore: the English key; DockDoneCard shows it through ArchiveWord.shown
                          archive: { archive() }, next: { i in pickNext(i, d) }, nextMany: { idx in pickNextMany(idx, d) },
                          tick: { i, done in tickTodo(i, done) }, explain: { i in explain(d.id, i) },
                          remind: own ? { i in remindFrom(["step": i], at: d.nextSteps?[safe: i]?.at) } : nil)

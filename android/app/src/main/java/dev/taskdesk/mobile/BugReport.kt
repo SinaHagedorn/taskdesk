@@ -21,7 +21,7 @@ object ErrorLog {
     private val entries = ArrayDeque<Entry>()
 
     fun add(message: String, error: Throwable? = null, now: Long = System.currentTimeMillis()) = synchronized(this) {
-        val msg = message.lineSequence().firstOrNull().orEmpty().trim().take(300).ifEmpty { error?.javaClass?.simpleName ?: "Error" }
+        val msg = message.lineSequence().firstOrNull().orEmpty().trim().take(300).ifEmpty { error?.javaClass?.simpleName ?: "Error" } // i18n-ignore: a log line for the bug report, not UI
         val last = entries.lastOrNull()
         if (last != null && last.message == msg) {
             entries[entries.size - 1] = last.copy(at = now, count = last.count + 1)

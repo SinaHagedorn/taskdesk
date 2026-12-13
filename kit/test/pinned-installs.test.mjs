@@ -1,6 +1,7 @@
 // pinned-installs hook: installs outside a lockfile need an exact version that is out for 3 days.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
 import { check, tooYoung } from '../hooks/pinned-installs.mjs'
 
 const loose = command => check({ tool_name: 'Bash', tool_input: { command } }).loose
@@ -65,7 +66,7 @@ test('a security fix names its CVE and may skip the wait (still pinned)', async 
   const { execFileSync } = await import('node:child_process')
   const run = command => {
     try {
-      execFileSync(process.execPath, [new URL('../hooks/pinned-installs.mjs', import.meta.url).pathname], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), env: { ...process.env, TASKDESK_KIT_MIN_RELEASE_DAYS: '100000' } })
+      execFileSync(process.execPath, [fileURLToPath(new URL('../hooks/pinned-installs.mjs', import.meta.url))], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), env: { ...process.env, TASKDESK_KIT_MIN_RELEASE_DAYS: '100000' } })
       return 0
     } catch (e) {
       return e.status

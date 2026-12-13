@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createECDH, generateKeyPairSync, sign } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-items-'));
 process.env.TASKDESK_DATA = dir;
@@ -613,7 +614,7 @@ test('the phone token is only taken sealed to the phone key, and never for an on
 
 test('vaultops.cjs runs on the iPhone too: its hash in ios/ makes every change start a TestFlight build', async () => {
   const { createHash } = await import('node:crypto');
-  const root = path.join(path.dirname(new URL(import.meta.url).pathname), '..');
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
   const want = fs.readFileSync(path.join(root, 'ios/vaultops.cjs.sha256'), 'utf8').trim();
   const got = createHash('sha256').update(fs.readFileSync(path.join(root, 'server/vaultops.cjs'))).digest('hex');
   assert.equal(want, got, 'server/vaultops.cjs changed: run `sha256sum server/vaultops.cjs | cut -d" " -f1 > ios/vaultops.cjs.sha256`');

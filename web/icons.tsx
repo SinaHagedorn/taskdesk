@@ -236,11 +236,18 @@ export const I = {
       <path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M12 18v-6M9.5 14.5L12 12l2.5 2.5" />
     </Svg>
   ),
-  // The preview's element picker: a mouse pointer on a dashed box (like the Claude desktop app's).
+  // Pick an element: a pointer that clicks.
   pick: () => (
     <Svg>
-      <path d="M9 3H5a2 2 0 0 0-2 2v4M3 13v2M13 3h2M19 3a2 2 0 0 1 2 2v2M3 19a2 2 0 0 0 2 2h4"/>
-      <path d="M12 12l3.6 9 1.4-3.9 3.9-1.4z" />
+      <path d="M14 4.1 12 6M5.1 8l-2.9-.8M6 12l-1.9 2M7.2 2.2 8 5.1" />
+      <path d="M9.04 9.69a.5.5 0 0 1 .65-.65l11 4.5a.5.5 0 0 1-.07.95l-4.35 1.04a1 1 0 0 0-.74.74l-1.04 4.35a.5.5 0 0 1-.95.07z" />
+    </Svg>
+  ),
+  // A screenshot of the page.
+  camera: () => (
+    <Svg>
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z" />
+      <circle cx="12" cy="13" r="3" />
     </Svg>
   ),
   artifact: () => (

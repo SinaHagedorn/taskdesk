@@ -4,8 +4,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const SCRIPT = path.join(path.dirname(new URL(import.meta.url).pathname), 'person-gateway.sh')
+const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'person-gateway.sh')
 const run = user => spawnSync('bash', [SCRIPT, user], { encoding: 'utf8' })
 
 test('refuses any user that is not td-<person> or the service user', () => {

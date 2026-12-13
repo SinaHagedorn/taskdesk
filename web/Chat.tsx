@@ -28,6 +28,7 @@ import {
 import { remindAtOf } from "./when.ts";
 import { pickName, splitPicks, type PickedShown } from "./picker.ts";
 import { ArtifactCards, artifactsIn, isArtifact, PICKED_EVENT, type PickedDetail } from "./Artifact.tsx";
+import { SHOT_EVENT, type ShotDetail } from "./ShotToast.tsx";
 import { I } from "./icons.tsx";
 import { Badge, Button, Chip, Dialog, IconButton, Kbd } from "./ui.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
@@ -2068,6 +2069,15 @@ export function Chat(props: {
     window.addEventListener(PICKED_EVENT, on);
     return () => window.removeEventListener(PICKED_EVENT, on);
   }, [task.id, addFiles, addPick]);
+  // A screenshot from the preview or the server browser ("Attach to chat"): an image chip like a pasted one.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<ShotDetail>).detail;
+      if (d?.taskId === task.id && d.file) addFiles([d.file]);
+    };
+    window.addEventListener(SHOT_EVENT, on);
+    return () => window.removeEventListener(SHOT_EVENT, on);
+  }, [task.id, addFiles]);
   // Dropped or pasted files need the reply box, so it opens for them: only when files come in. Files already there
   // never reopen it, so esc folds a box with an attachment (it reopened at once and esc did nothing).
   const fileCount = useRef(files.items.length);

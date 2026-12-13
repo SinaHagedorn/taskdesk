@@ -160,6 +160,12 @@ export function jsonCachedBy(req: http.IncomingMessage, res: http.ServerResponse
 
 const BODY_LIMIT = 1024 * 1024;
 
+/** The caller's mistake: answered with 400. */
+class BadRequest extends Error {}
+
+/** Answers a route's error. */
+export const failed = (res: http.ServerResponse, err: unknown) => json(res, err instanceof BadRequest ? 400 : 500, { error: err instanceof Error ? err.message : String(err) });
+
 export async function readBody(req: http.IncomingMessage, limit = BODY_LIMIT): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let bytes = 0;
@@ -173,7 +179,16 @@ export async function readBody(req: http.IncomingMessage, limit = BODY_LIMIT): P
     chunks.push(buf);
   }
   const raw = Buffer.concat(chunks).toString('utf8');
-  return raw ? JSON.parse(raw) : {};
+  if (!raw) return {};
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    throw new BadRequest('The request is not valid JSON.');
+  }
+  // Arrays pass: the MCP endpoint takes a batch.
+  if (!body || typeof body !== 'object') throw new BadRequest('The request must be a JSON object.');
+  return body as Record<string, unknown>;
 }
 
 export function expandHome(p: string, home = os.homedir()) {

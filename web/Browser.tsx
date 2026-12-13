@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
 import { agoText } from './ago.ts';
 import { api, wsUrl, type MacBrowserStatus, type SiteInfo } from './api.ts';
+import { ShotToast, shotFile } from './ShotToast.tsx';
 import { CloseButton, Surface } from './surface.tsx';
 import { tabForUrl } from './tabpick.ts';
 import { isTyping } from './typing.ts';
@@ -13,6 +14,8 @@ import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { t, uiLocale, useT } from './i18n.ts';
+import { Omnibox } from './Omnibox.tsx';
+import type { HistEntry } from './omnibox.ts';
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
@@ -89,6 +92,10 @@ export function ServerBrowser({
   pickingRef.current = picking;
   const [picked, setPicked] = useState<Picked | null>(null);
   const [notes, setNotes] = useState<PickNote[]>([]);
+  // The screenshot button (⇧⌘S): the page in view as a PNG from the server; a note in the corner offers what to do with it.
+  const [shot, setShot] = useState<File | null>(null);
+  const [shooting, setShooting] = useState(false);
+  const [flashKey, setFlashKey] = useState(0);
   const pickAt = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   // Take over / hand back: the agents wait while the person has the tab; handing back sends an optional note.
   const [handNote, setHandNote] = useState('');
@@ -239,6 +246,21 @@ export function ServerBrowser({
   const send = useCallback((m: object) => {
     if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify(m));
   }, []);
+  // The address bar's history: the profile's own (Chrome's history on the server), asked over the live view.
+  const asks = useRef(new Map<number, (list: HistEntry[]) => void>());
+  const closedTabs = useRef<string[]>([]);
+  const shownTabs = useRef<{ id: string; url: string }[]>([]);
+  const askSeq = useRef(0);
+  const historyFor = useCallback(
+    (q: string) =>
+      new Promise<HistEntry[]>((done) => {
+        const id = ++askSeq.current;
+        asks.current.set(id, done);
+        send({ t: 'suggest', id, q });
+        setTimeout(() => asks.current.delete(id) && done([]), 3000);
+      }),
+    [send],
+  );
 
   // On a phone, Fit is the mobile site (the server browser then presents itself as phone Chrome); off is the desktop site.
   const sendFit = useCallback(
@@ -360,12 +382,20 @@ export function ServerBrowser({
               videoEndedOn.current = null;
               startVideo(s);
             }
+            // Tabs that closed (by anyone): ⌘⇧T opens them again, newest first, like a browser.
+            const before = stateRef.current?.tabs ?? [];
+            const now = new Set((m as State).tabs.map((x) => x.id));
+            for (const gone of before) if (!now.has(gone.id) && /^https?:/.test(gone.url)) closedTabs.current = [gone.url, ...closedTabs.current].slice(0, 25);
             stateRef.current = m as State;
             setState(m as State);
-            rememberUrl(taskRef.current, (m as State).url);
-            if (document.activeElement !== addr.current) setAddress(m.url === 'about:blank' ? '' : m.url);
+            setAddress(m.url === 'about:blank' ? '' : m.url);
           } else if (m.t === 'error') setError(m.text);
           else if (m.t === 'pins') setPins(m.list as Pin[]);
+          else if (m.t === 'suggest') {
+            const done = asks.current.get(m.id as number);
+            asks.current.delete(m.id as number);
+            done?.(Array.isArray(m.list) ? (m.list as HistEntry[]) : []);
+          }
           else if (m.t === 'downloads') setDownloads(m.list as Download[]);
           else if (m.t === 'file') saveFile(m.name as string, m.data as string);
           else if (m.t === 'steps') setSteps(m.steps as Step[]);
@@ -375,6 +405,12 @@ export function ServerBrowser({
           } else if (m.t === 'cursor') {
             // The remote page's pointer shape (a hand over links, a text cursor in fields), like Chrome.
             if (stage.current && typeof m.c === 'string' && /^[a-z-]+$/.test(m.c)) stage.current.style.setProperty('--bp-cursor', m.c);
+          } else if (m.t === 'shot') {
+            setShooting(false);
+            if (typeof m.data === 'string' && m.data) {
+              setFlashKey((k) => k + 1);
+              setShot(shotFile(m.data));
+            } else setError(tr('No screenshot: no page is open.'));
           } else if (m.t === 'picked') {
             if (m.info) setPicked({ info: m.info as PickInfo, shot: (m.shot as string | null) ?? null, at: pickAt.current });
             else setError(tr('Nothing to pick there.'));
@@ -637,6 +673,14 @@ export function ServerBrowser({
     } else send({ t: 'mouse', type: 'mouseReleased', ...pos(e), button: e.button === 2 ? 'right' : 'left', clickCount: e.detail || 1 });
   };
 
+  const takeShot = () => {
+    setShot(null);
+    setShooting(true);
+    send({ t: 'shot' });
+    setTimeout(() => setShooting(false), 10_000);
+  };
+  const takeShotRef = useRef(takeShot);
+  takeShotRef.current = takeShot;
   const togglePick = (on = !pickingRef.current) => {
     setPicking(on);
     setPicked(null);
@@ -686,6 +730,32 @@ export function ServerBrowser({
         e.preventDefault();
         e.stopPropagation();
         send({ t: 'closetab', id: stateRef.current.active });
+      } else if (inPane && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 't') {
+        // Like Chrome: ⌘T a new tab, ⌘⇧T the last closed tab again (only with the focus in the browser).
+        e.preventDefault();
+        e.stopPropagation();
+        const task = taskRef.current;
+        if (!e.shiftKey) send({ t: 'newtab', task });
+        else {
+          const url = closedTabs.current.shift();
+          if (url) send({ t: 'newtab', url, task });
+        }
+      } else if (inPane && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
+        // Like Chrome: ⌘1–⌘8 that tab, ⌘9 the last one.
+        const list = shownTabs.current;
+        const tab = e.key === '9' ? list[list.length - 1] : list[Number(e.key) - 1];
+        if (!tab) return;
+        e.preventDefault();
+        e.stopPropagation();
+        send({ t: 'tab', id: tab.id });
+      } else if (inPane && e.ctrlKey && e.key === 'Tab') {
+        // Like Chrome: ⌃Tab the next tab, ⌃⇧Tab the one before.
+        const list = shownTabs.current;
+        if (list.length < 2) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const at = list.findIndex((x) => x.id === stateRef.current?.active);
+        send({ t: 'tab', id: list[(at + (e.shiftKey ? -1 : 1) + list.length) % list.length].id });
       } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'l' && (inPane || !docked)) {
         e.preventDefault();
         e.stopPropagation();
@@ -697,6 +767,10 @@ export function ServerBrowser({
         e.stopPropagation();
         if (e.key.toLowerCase() === 'y') toggleStepsRef.current();
         else toggleFilesRef.current();
+      } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.code === 'KeyS' && (inPane || !docked)) {
+        e.preventDefault();
+        e.stopPropagation();
+        takeShotRef.current();
       } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'c' && (inPane || !docked)) {
         e.preventDefault();
         e.stopPropagation();
@@ -725,6 +799,7 @@ export function ServerBrowser({
 
   // Only the open task's tabs (all tabs when no task is open); the active tab always shows.
   const tabs = (state?.tabs ?? []).filter((t) => !taskId || t.task === taskId || t.id === state?.active);
+  shownTabs.current = tabs;
   const myDownloads = downloads.filter((d) => !taskId || !d.task || d.task === taskId).reverse();
   const dlNew = myDownloads.filter((d) => !dlSeen.has(d.id)).length;
   const sendDownload = async (d: Download) => {
@@ -767,37 +842,17 @@ export function ServerBrowser({
         <IconButton onClick={() => send({ t: 'reload' })} tip={tr('Reload')} label={tr('Reload')}>
           ↻
         </IconButton>
-        <Input
-          ref={addr}
+        <Omnibox
+          inputRef={addr}
           className="bp-address"
           value={address}
-          placeholder={tr('Search or type an address')}
-          list="bp-suggest"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          inputMode="url"
-          onChange={(e) => setAddress(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault(); // handled: not also the app's ↵ (it would open the reply box)
-              send({ t: 'nav', url: address, task: taskId });
-              stage.current?.focus({ preventScroll: true });
-            } else if (e.key === 'Escape') {
-              e.preventDefault();
-              setAddress(state?.url ?? '');
-              stage.current?.focus({ preventScroll: true });
-            }
-          }}
+          tabs={tabs}
+          history={historyFor}
+          searchLabel={(q) => tr('Search DuckDuckGo for “{q}”', { q })}
+          onGo={(text, row) => send(row?.tab ? { t: 'tab', id: row.tab } : { t: 'nav', url: text, task: taskId })}
+          onForget={(url) => send({ t: 'forget', url })}
+          onDone={() => stage.current?.focus({ preventScroll: true })}
         />
-        <datalist id="bp-suggest">
-          {[...new Set([...taskHistory(taskId), ...tabs.map((t) => t.url)])]
-            .filter((u) => /^https?:/.test(u))
-            .slice(0, 20)
-            .map((u) => (
-              <option key={u} value={u} />
-            ))}
-        </datalist>
         {/* Only on touch screens: a computer has its own keyboard. */}
         {!docked && coarse && (
           <Button size="sm" onClick={() => kbd.current?.focus()} tip={tr('Open the keyboard (phone)')}>
@@ -825,13 +880,23 @@ export function ServerBrowser({
             {tr('Steps')} <span className="bp-count">{mySteps.length}</span>
           </Button>
         )}
-        <Button
-          variant={picking ? 'primary' : 'outline'} size="sm" className="bp-opt"
+        <IconButton
+          on={picking}
+          className={picking ? 'on' : undefined}
           onClick={() => togglePick()}
-          tip={tr('Pick an element and tell the agent what to change · ⌘⇧C')}
+          tip={picking ? tr('Stop picking · esc') : tr('Pick an element and tell the agent what to change · ⌘⇧C')}
+          label={picking ? tr('Stop picking') : tr('Pick an element')}
         >
-          {tr('Pick')}
-        </Button>
+          <I.pick />
+        </IconButton>
+        <IconButton
+          disabled={shooting || !state?.active}
+          onClick={takeShot}
+          tip={tr('Screenshot of what the page shows · ⇧⌘S')}
+          label={tr('Screenshot')}
+        >
+          <I.camera />
+        </IconButton>
         <Button
           variant={fit ? 'primary' : 'outline'} size="sm" className="bp-opt"
           onClick={() => {
@@ -903,6 +968,7 @@ export function ServerBrowser({
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
+        {flashKey > 0 && <div key={flashKey} className="shot-flash" onAnimationEnd={() => setFlashKey(0)} />}
         {/* Over the page, never above it: a banner coming and going must not change the page's size (Fit lays it out again). */}
         <div className="bp-overlay top">
           {state?.fileChooser && (
@@ -1158,6 +1224,7 @@ export function ServerBrowser({
         {error && framed ? <Notice tone="danger" inline as="span">{error}</Notice> : <span>{error ? tr('Not connected') : state && !state.running ? tr('The server browser is not running.') : state?.title || tr(status)}</span>}
         <span className="hint">{tr(docked ? 'Click into the page to type.' : 'Click into the page first. Sign-ins stay in the server’s profile; never in Taskdesk.')}</span>
       </div>
+      {shot && <ShotToast file={shot} taskId={taskId} onClose={() => setShot(null)} />}
     </aside>
   );
 }
@@ -1172,31 +1239,6 @@ export function toolLabel(tool: string | undefined): string {
     list_pages: 'looking at the tabs', handle_dialog: 'answering a dialog', emulate: 'changing the view', resize_page: 'resizing the page',
   };
   return words[name] ? t(words[name]) : name ? name.replace(/_/g, ' ') : t('using this browser');
-}
-
-/** Addresses this task visited (newest first), for the address bar's suggestions. */
-const HISTORY_KEY = 'browserHistory';
-function taskHistory(task: string | null): string[] {
-  try {
-    const all = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}') as Record<string, string[]>;
-    return task ? all[task] ?? [] : [];
-  } catch {
-    return [];
-  }
-}
-function rememberUrl(task: string | null, url: string) {
-  if (!task || !/^https?:/.test(url)) return;
-  try {
-    const all = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}') as Record<string, string[]>;
-    const list = [url, ...(all[task] ?? []).filter((u) => u !== url)].slice(0, 30);
-    all[task] = list;
-    // Keep the 40 most recent tasks.
-    const keys = Object.keys(all);
-    for (const k of keys.slice(0, Math.max(0, keys.length - 40))) if (k !== task) delete all[k];
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(all));
-  } catch {
-    // storage full or off: no suggestions
-  }
 }
 
 /** The tab's sign-in lock: open while the login is empty, closed once filled. */

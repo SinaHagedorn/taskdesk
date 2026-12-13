@@ -29,12 +29,13 @@ import { PERSON_ONLY, SECURITY_ACTIONS, proposeSecurity, requestSecurity, securi
 import { knownBuilds, phoneChannels, trackReport, type Platform, type Source } from '../track.ts';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { noteDevice, seenDevices, type SeenDevice } from '../devices.ts';
 
 /** The origin of the running checkout (its own repository, so a fork compares against itself). */
 function originOf(): string | null {
   try {
-    return execFileSync('git', ['-c', 'safe.directory=*', '-C', new URL('../..', import.meta.url).pathname, 'remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim() || null;
+    return execFileSync('git', ['-c', 'safe.directory=*', '-C', fileURLToPath(new URL('../..', import.meta.url)), 'remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim() || null;
   } catch {
     return null;
   }

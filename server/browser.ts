@@ -9,6 +9,7 @@
 // Optional: the Mac's Taskdesk Chrome profile, when the person shares it over an SSH reverse tunnel to a Unix socket
 // (macbrowser.ts starts it on the Mac). Agents reach it as `browser_mac` through the same loopback endpoint.
 // Nothing here logs typed text, pasted keys, cookie values or storage values.
+import { hide, suggestFor } from './browserhistory.ts';
 import { macFocusFilter } from './macfocus.ts';
 import { attachBridgeClient, bridgeFill, bridgeTaskSig, bridgeTaskTab, chromeBridgeOnline, onChromeBridgeChange, verifyBridgeTaskSig } from './chromebridge.ts';
 import crypto from 'node:crypto';
@@ -748,8 +749,8 @@ export const PICK_JS = `(() => {
   if (window.__tdPick) return;
   const box = document.createElement('div');
   const tag = document.createElement('div');
-  Object.assign(box.style, { position: 'fixed', pointerEvents: 'none', zIndex: '2147483647', border: '2px solid #e5484d', background: 'rgba(229,72,77,0.10)', borderRadius: '2px', display: 'none', boxSizing: 'border-box' });
-  Object.assign(tag.style, { position: 'absolute', left: '-2px', top: '-22px', font: '11px/18px -apple-system, system-ui, sans-serif', background: '#e5484d', color: '#fff', padding: '0 6px', borderRadius: '3px', whiteSpace: 'nowrap' });
+  Object.assign(box.style, { position: 'fixed', pointerEvents: 'none', zIndex: '2147483647', border: '2px solid #2f6feb', background: 'rgba(47,111,235,0.10)', borderRadius: '3px', display: 'none', boxSizing: 'border-box' });
+  Object.assign(tag.style, { position: 'absolute', left: '-2px', top: '-26px', font: '600 11px/18px -apple-system, system-ui, sans-serif', background: '#2f6feb', color: '#fff', padding: '2px 7px', borderRadius: '6px', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(0,0,0,.25)' });
   box.appendChild(tag);
   const at = (x, y) => { box.style.display = 'none'; const e = document.elementFromPoint(x, y); return e && e !== document.documentElement ? e : null; };
   const name = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + [...e.classList].slice(0, 2).map((c) => '.' + c).join('');
@@ -775,7 +776,7 @@ export const PICK_JS = `(() => {
       const r = e.getBoundingClientRect();
       Object.assign(box.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
       tag.textContent = name(e) + '  ' + Math.round(r.width) + '×' + Math.round(r.height);
-      tag.style.top = r.top < 24 ? '100%' : '-22px';
+      tag.style.top = r.top < 28 ? 'calc(100% + 4px)' : '-26px';
     },
     hide() { box.style.display = 'none'; },
     info(x, y) {
@@ -1729,6 +1730,20 @@ export class LiveView {
         }
         return;
       }
+      // The address bar: suggestions from the profile's history (answered at once, never behind clicks), and a page
+      // removed from them (Shift+Delete).
+      if (m?.t === 'suggest') {
+        const id = m.id;
+        void suggestFor(DATA_DIR, this.profile, path.join(BROWSER_DIR, 'profiles', this.profile), String(m.q ?? '')).then(
+          (list) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ t: 'suggest', id, list })),
+          () => {},
+        );
+        return;
+      }
+      if (m?.t === 'forget') {
+        hide(DATA_DIR, this.profile, m.url);
+        return;
+      }
       if (m?.t === 'size' && m.ack === true) v.acks = true;
       // Pointer moves come many per second (a phone reports up to 120): while one is handled, only the newest waits
       // and goes next, so no backlog builds up behind a slow page and the finger's last position is never lost (it
@@ -2092,6 +2107,12 @@ export class LiveView {
       case 'reload':
         if (!s) return;
         return this.cdp.call('Page.reload', {}, s);
+      case 'shot': {
+        // The screenshot button: what is in view now, as a PNG (the stream's frames are JPEGs, smaller and blurred).
+        if (!s) return v.ws.send(JSON.stringify({ t: 'shot', data: null }));
+        const shot = await this.cdp.call<{ data: string }>('Page.captureScreenshot', { format: 'png' }, s, 8_000).catch(() => null);
+        return v.ws.send(JSON.stringify({ t: 'shot', data: shot?.data ?? null }));
+      }
       case 'pick': {
         // The element picker: an outline at the point (hover), off, or the element's facts and picture (click).
         if (!s) return;

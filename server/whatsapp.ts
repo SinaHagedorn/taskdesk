@@ -20,6 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import type { Ctx } from './ctx.ts';
 import { DATA_DIR, type ChatEvent } from './store.ts';
@@ -411,7 +412,7 @@ async function connect(person: string | null, opts: { pair?: string | null } = {
 }
 
 /** The Taskdesk icon as the agent number's profile picture, once per link (`avatar` in the config). */
-const ICON = path.join(path.dirname(new URL(import.meta.url).pathname), '../ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png');
+const ICON = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png');
 async function setAvatar(person: string | null, sock: Socket) {
   const me = sock.user?.id;
   if (!me || readConfig(person).avatar === me || !fs.existsSync(ICON)) return;

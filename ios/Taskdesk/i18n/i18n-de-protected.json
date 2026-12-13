@@ -244,6 +244,7 @@
   "Allow": "Erlauben",
   "Refuse": "Ablehnen",
   "Forget": "Vergessen",
+  "A computer": "Ein Computer",
   "{name} is paired. It can run your tasks now.": "{name} ist gekoppelt. Er kann jetzt deine Aufgaben ausführen.",
   "Refused. {name} stops asking.": "Abgelehnt. {name} fragt nicht mehr.",
   "Forgotten. {name} may ask again.": "Vergessen. {name} darf wieder fragen.",

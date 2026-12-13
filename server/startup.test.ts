@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 test('startup gives old tasks to the first admin when people.json exists', async () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-startup-'));

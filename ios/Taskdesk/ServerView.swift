@@ -209,11 +209,11 @@ struct ServerView: View {
     /// to this app's channel (an admin; the desktop app follows the server); or move this app: store, beta or the team's test.
     @ViewBuilder private func trackSection(_ t: TrackReport) -> some View {
         Section {
-            Label(t.warning ?? "This app is not on the server's channel.", systemImage: "exclamationmark.triangle.fill")
+            Label(t.warning ?? tr("This app is not on the server's channel."), systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(Color.orange).font(.subheadline)
             ForEach(Array(t.actions.enumerated()), id: \.offset) { _, a in
                 if a.kind == "switch", let c = a.channel {
-                    Button(a.label) { Task { await ask(["channel": c], done: "Channel: \(ServerInfo.channelName(c)). The server and the desktop app follow it from the next check.") } }
+                    Button(a.label) { Task { await ask(["channel": c], done: tr("Channel: {name}. The server and the desktop app follow it from the next check.", ["name": ServerInfo.channelName(c)])) } }
                         .disabled(busy || store.offline || update?.admin != true)
                 } else if let u = a.url, let url = URL(string: u) {
                     Button(a.label) { openURL(url) }

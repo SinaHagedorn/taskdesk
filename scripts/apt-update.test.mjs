@@ -6,8 +6,9 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const SCRIPT = path.join(path.dirname(new URL(import.meta.url).pathname), 'server', 'apt-update.sh')
+const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server', 'apt-update.sh')
 const SYNC = `E: Failed to fetch http://security.ubuntu.com/ubuntu/dists/noble-security/main/binary-amd64/Packages.xz  File has unexpected size (1309512 != 1309572). Mirror sync in progress? [IP: 192.0.2.24 80]
 E: Some index files failed to download. They have been ignored, or old ones used instead.`
 

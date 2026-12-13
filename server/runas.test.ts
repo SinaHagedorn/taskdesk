@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { type ChildProcess, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, tmpKeyForTask, tmpKeyOfUnit, unitForTask, withRefusal, wrapperHasAccounts, wrapperHasAgentKeys, wrapperHasEngineRelay, wrapperHasRelay, wrapperHasTaskTmp, wrapperRefusal } from './runas.ts';
 
@@ -310,7 +311,7 @@ test('the wrapper\'s secret shim: the same rule as runas.ts, in bash (deploy/tas
 });
 
 test('wrapperHasAgentKeys: the deployed wrapper has the agent-key shim; an older one does not', () => {
-  assert.equal(wrapperHasAgentKeys(new URL('../deploy/taskdesk-as', import.meta.url).pathname), true);
+  assert.equal(wrapperHasAgentKeys(fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url))), true);
   const old = path.join(os.tmpdir(), `td-old-wrapper-${process.pid}`);
   fs.writeFileSync(old, "SECRET_SHIM='n=$1; shift; i=0'\n");
   assert.equal(wrapperHasAgentKeys(old), false);
@@ -371,7 +372,7 @@ test('task /tmp: runAsCommand passes --tmp only to a wrapper that knows it, neve
   } finally {
     process.env.TASKDESK_RUNAS_WRAPPER = old;
   }
-  assert.equal(wrapperHasTaskTmp(new URL('../deploy/taskdesk-as', import.meta.url).pathname), true, 'the wrapper of this checkout has it');
+  assert.equal(wrapperHasTaskTmp(fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url))), true, 'the wrapper of this checkout has it');
   assert.equal(wrapperHasTaskTmp('/nonexistent/taskdesk-as'), false);
 });
 
@@ -383,6 +384,6 @@ test('accounts: another Codex or Antigravity sign-in goes to the wrapper as --ac
   assert.throws(() => runAsCommand(person, 'claude', [], { cwd: '/', account: 'codex-2', unit: 'td-x' }), /bad account/);
   for (const bad of ['', 'Codex', '../x', 'a--b', '-a', 'a'.repeat(41), 'a b']) assert.throws(() => runAsCommand(person, 'codex', [], { cwd: '/', account: bad, unit: 'td-x' }), /bad account/, bad);
   assert.ok(!runAsCommand(person, 'codex', [], { cwd: '/', unit: 'td-x' }).args.includes('--account'));
-  assert.equal(wrapperHasAccounts(new URL('../deploy/taskdesk-as', import.meta.url).pathname), true);
+  assert.equal(wrapperHasAccounts(fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url))), true);
   assert.equal(wrapperHasAccounts('/nonexistent/taskdesk-as'), false);
 });

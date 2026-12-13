@@ -256,6 +256,7 @@ export function crashRetryDelay(error: string | undefined, tries: number, max = 
   return null;
 }
 const crashTries = new Map<string, number>();
+const crashTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** A provider other than Claude's own login (a custom Anthropic-compatible endpoint, OpenRouter, …) refused the key.
  *  Claude Code prints it as its last text ("Failed to authenticate. API Error: 401 API key is invalid, expired, or
@@ -3904,11 +3905,15 @@ async function settleTurn(taskId: string, run: Run) {
       const why = lost ? `The ${engine} session of this task is gone; Taskdesk starts a new one with the conversation so far.` : outcome.error.replace(/\.?$/, '.');
       addEvent(taskId, { kind: 'status', text: `${why} Trying again in ${secs} s (${tries}/${CRASH_RETRIES}).` });
       updateTask(taskId, { status: 'working', pending: null });
-      setTimeout(() => {
+      clearTimeout(crashTimers.get(taskId));
+      const timer = setTimeout(() => {
+        crashTimers.delete(taskId);
         const t = getTask(taskId);
         if (!t || t.status === 'archived' || running.has(taskId) || t.status !== 'working') return;
         void send(taskId, lost ? 'Continue where you stopped.' : `The ${engine} process stopped unexpectedly. Check where you stopped and continue.`, 'continue', 'system');
-      }, secs * 1000).unref();
+      }, secs * 1000);
+      timer.unref();
+      crashTimers.set(taskId, timer);
       return;
     }
     crashTries.delete(taskId);
@@ -4490,9 +4495,22 @@ export function stop(taskId: string, by?: ActBy) {
   // A voice message still transcribing (#1301): its transcription ends now (the engine stops, as with Cancel), and
   // `send` hands it to no session (stoppedSince); the bubble says Stopped and offers Transcribe again.
   for (const e of getEvents(taskId)) if (e.kind === 'user' && e.voice?.state === 'pending') cancelVoice(e.voice.id, STOPPED);
+  const retry = crashTimers.get(taskId);
+  if (retry) {
+    clearTimeout(retry);
+    crashTimers.delete(taskId);
+  }
+  crashTries.delete(taskId);
   judging.get(taskId)?.abort();
   const run = running.get(taskId);
-  if (!run) return;
+  if (!run) {
+    // Also stop a task waiting on a crash-retry countdown or a disconnected Mac (no active run).
+    if (!judging.has(taskId) && getTask(taskId)?.status === 'working') {
+      stoppedRow(taskId);
+      updateTask(taskId, { status: 'input', pending: 'stopped', macWait: null });
+    }
+    return;
+  }
   run.inbox.settle();
   run.inbox.unread.clear();
   run.inbox.late.length = 0;

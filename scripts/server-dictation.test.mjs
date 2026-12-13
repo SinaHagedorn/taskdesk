@@ -6,8 +6,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const SCRIPT = new URL('./server/dictation.sh', import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL('./server/dictation.sh', import.meta.url));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-dict-sh-'));
 // dictation.sh runs on the Linux server only and uses GNU mv and dd, which a Mac does not have.
 const skip = process.platform === 'darwin' && 'needs the GNU tools of the Linux server';

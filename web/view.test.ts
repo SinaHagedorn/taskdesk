@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { botAway, needsYou, quietAway, viewOf, type View, type ViewTask } from './view.ts';
+import { botAway, needsYou, needsYouShown, quietAway, viewOf, type View, type ViewTask } from './view.ts';
 
 type Case = { name: string; task: Omit<ViewTask, 'remindAt' | 'workflow'> & { remindIn?: number; workflow?: boolean; bot?: boolean }; view: string };
 const { cases } = JSON.parse(fs.readFileSync(new URL('./view.cases.json', import.meta.url), 'utf8')) as { cases: Case[] };
@@ -78,4 +78,14 @@ test('quietAway: the nightly care task is out of Needs you and Working unless it
   const err = quiet(report, { pending: 'error' });
   assert.equal(quietAway(err, viewOf(err, NOW)), false, 'a failure shows');
   assert.equal(quietAway(report, viewOf(report, NOW)), false, 'a normal task is never hidden');
+});
+
+test('needsYouShown: Scheduled does not count the nightly care task as needing the person until it has something', () => {
+  // The task as it is made on a fresh install: its intro as a report, the first run tonight (server retro.ts).
+  const report = taskOf({ status: 'input', busy: false, pending: 'done', workflow: true });
+  const quiet = (t: ViewTask, extra: Partial<ViewTask> = {}) => ({ ...t, ...extra, quiet: true });
+  assert.equal(needsYouShown(quiet(report), NOW), false, 'the quiet report');
+  assert.equal(needsYouShown(quiet(report, { pending: 'ask', asking: true }), NOW), true, 'the morning card');
+  assert.equal(needsYouShown(quiet(report, { pending: 'error' }), NOW), true, 'a failure');
+  assert.equal(needsYouShown(report, NOW), true, 'any other workflow with a report');
 });

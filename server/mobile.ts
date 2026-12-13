@@ -24,7 +24,7 @@ import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
 import { SHARE_PREFIX, servePhoneShare } from './meshshare.ts';
-import { jsonCached, jsonCachedBy, requestUrl } from './routes/router.ts';
+import { failed, jsonCached, jsonCachedBy, requestUrl } from './routes/router.ts';
 import { toWire } from './publictask.ts';
 import { closeStreamsFor, openStream, recheckStreams } from './mobilestream.ts';
 import { idempotent, IDEMPOTENT_SERVER_HEADER, tapBody } from './idempotency.ts';
@@ -726,7 +726,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
           return api(ctx, req, res, url);
         });
       })
-      .catch((err) => json(res, 500, { error: err instanceof Error ? err.message : String(err) }));
+      .catch((err) => failed(res, err));
   };
 }
 

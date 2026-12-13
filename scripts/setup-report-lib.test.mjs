@@ -7,8 +7,9 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const LIB = path.join(path.dirname(new URL(import.meta.url).pathname), 'server', 'lib.sh')
+const LIB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server', 'lib.sh')
 
 function run(dir, withEnvFile) {
   const claim = path.join(dir, 'claim')
