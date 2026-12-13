@@ -1,0 +1,4 @@
+/* setup-rail-divider: loaded after styles.css (main.tsx imports every file in web/css).
+   The setup checklist beside the setup session (SetupRail): open items on top, the finished ones (done, later, not
+   wanted) below this line as their own list (railGroups in web/setupItems.ts). */
+.sr-divider { border: 0; border-top: 1px solid var(--line); margin: -4px 6px; }

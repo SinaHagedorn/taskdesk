@@ -71,6 +71,8 @@ test('infoPlistEdits: the main executable is Taskdesk (the release checks it wit
   assert.equal(e.CFBundleURLTypes.t, 'json');
   assert.ok(e.NSMicrophoneUsageDescription.v.length > 10);
   assert.ok(e.NSAppleEventsUsageDescription.v.length > 10);
+  // The local network alert says why (#1283).
+  assert.match(e.NSLocalNetworkUsageDescription.v, /local network/);
   for (const [, t] of infoPlistEdits('1.2.3')) assert.ok(['string', 'json'].includes(t));
 });
 

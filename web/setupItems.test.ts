@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SetupChecklist, SetupItemView } from "./api.ts";
-import { SETUP_BOX_DAYS, nextOpen, progress, progressLine, setupBoxShown, showSetup, stateLine, withBrowser } from "./setupItems.ts";
+import { SETUP_BOX_DAYS, nextOpen, progress, progressLine, railGroups, setupBoxShown, showSetup, stateLine, withBrowser } from "./setupItems.ts";
 
 const item = (id: string, state: SetupItemView["state"], extra: Partial<SetupItemView> = {}): SetupItemView => ({ id, title: id, about: "", optional: false, manual: { label: "", steps: [] }, you: "", state, ...extra });
 
@@ -23,8 +23,18 @@ test("notifications granted in this browser count as done", () => {
 test("state lines say who did it", () => {
   assert.equal(stateLine(item("a", "done", { by: "agent", detail: "3 repos" })), "Done by the setup agent · 3 repos");
   assert.equal(stateLine(item("a", "done", { by: "person" })), "Done by you");
+  assert.equal(stateLine(item("a", "running", { detail: "Hardening server" })), "Running in background · Hardening server");
   assert.equal(stateLine(item("a", "todo", { optional: true })), "Optional");
   assert.equal(nextOpen([item("a", "todo"), item("b", "done"), item("c", "todo")], 0), 2);
+});
+
+test("running background items stay counted as open until done", () => {
+  const items = [item("security", "running", { detail: "Hardening" }), item("model", "done")];
+  assert.deepEqual(progress(items), { done: 1, total: 2, open: 1, skipped: 0, declined: 0 });
+  assert.equal(showSetup({ platform: "server", items, open: 1, agentTask: null }), true);
+  const g = railGroups(items);
+  assert.deepEqual(g.open.map((i) => i.id), ["security"]);
+  assert.deepEqual(g.finished.map((i) => i.id), ["model"]);
 });
 
 test("forDevice: every computer can pair; this device's steps come first", async () => {
@@ -56,4 +66,13 @@ test("the sidebar's Set up item: hides when nothing is open, when hidden, or 14 
   assert.equal(setupBoxShown({ ...base, onboardedAt: null }), true);
   assert.equal(setupBoxShown({ ...base, closed: true, onboardedAt: now - 30 * day, forced: true }), true);
   assert.equal(setupBoxShown({ ...base, open: 0, apps: 0, forced: true }), false);
+});
+
+test("the rail: open items on top, everything finished below, each in the server's order", () => {
+  const items = [item("model", "done"), item("github", "done"), item("security", "todo"), item("logins", "todo"), item("place", "done"), item("x", "na"), item("iphone", "skipped"), item("mail", "todo"), item("whatsapp", "declined")];
+  const g = railGroups(items);
+  assert.deepEqual(g.open.map((i) => i.id), ["security", "logins", "mail"]);
+  assert.deepEqual(g.finished.map((i) => i.id), ["model", "github", "place", "iphone", "whatsapp"]);
+  assert.deepEqual(railGroups([item("a", "todo")]), { open: [item("a", "todo")], finished: [] });
+  assert.deepEqual(railGroups([item("a", "done")]).open, []);
 });

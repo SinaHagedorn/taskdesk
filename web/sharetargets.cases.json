@@ -1,62 +1,49 @@
 {
   "cases": [
     {
-      "name": "newest change first",
+      "name": "no search: every session, in the list's order",
       "query": "",
       "tasks": [
-        { "id": "a", "title": "Old", "status": "input", "updatedAt": 100 },
-        { "id": "b", "title": "New", "status": "working", "updatedAt": 300 },
-        { "id": "c", "title": "Middle", "status": "input", "updatedAt": 200 }
+        { "id": "b", "title": "New" },
+        { "id": "a", "title": "Old" },
+        { "id": "c", "title": "Middle" }
       ],
-      "ids": ["b", "c", "a"]
-    },
-    {
-      "name": "viewAt wins over updatedAt",
-      "query": "",
-      "tasks": [
-        { "id": "a", "title": "A", "status": "input", "updatedAt": 500, "viewAt": 100 },
-        { "id": "b", "title": "B", "status": "input", "updatedAt": 200 }
-      ],
-      "ids": ["b", "a"]
-    },
-    {
-      "name": "no archived tasks, hidden chats or side chats",
-      "query": "",
-      "tasks": [
-        { "id": "a", "title": "Archived", "status": "archived", "updatedAt": 900 },
-        { "id": "w", "title": "WhatsApp", "status": "input", "updatedAt": 800, "channel": "whatsapp" },
-        { "id": "s", "title": "Side", "status": "input", "updatedAt": 700, "sideOf": "m" },
-        { "id": "m", "title": "Main", "status": "input", "updatedAt": 100 }
-      ],
-      "ids": ["m"]
-    },
-    {
-      "name": "pinned first, the oldest pin first (as the list's Pinned group)",
-      "query": "",
-      "tasks": [
-        { "id": "a", "title": "A", "status": "input", "updatedAt": 900 },
-        { "id": "p1", "title": "P1", "status": "input", "updatedAt": 100, "pinned": 10 },
-        { "id": "p2", "title": "P2", "status": "input", "updatedAt": 50, "pinned": 20 }
-      ],
-      "ids": ["p1", "p2", "a"]
+      "ids": ["b", "a", "c"]
     },
     {
       "name": "search: every word, any case, title or folder",
       "query": "invoice TAX",
       "tasks": [
-        { "id": "a", "title": "Tax invoice for March", "status": "input", "updatedAt": 100 },
-        { "id": "b", "title": "Invoice", "cwd": "/home/x/Source/tax-2025", "status": "input", "updatedAt": 200 },
-        { "id": "c", "title": "Invoice only", "status": "input", "updatedAt": 300 }
+        { "id": "c", "title": "Invoice only" },
+        { "id": "b", "title": "Invoice", "cwd": "/home/x/Source/tax-2025" },
+        { "id": "a", "title": "Tax invoice for March" }
       ],
       "ids": ["b", "a"]
+    },
+    {
+      "name": "the folder is the last part of the path",
+      "query": "source",
+      "tasks": [
+        { "id": "a", "title": "A", "cwd": "/home/x/Source/app" },
+        { "id": "b", "title": "B", "cwd": "/home/x/Source/" }
+      ],
+      "ids": ["b"]
     },
     {
       "name": "search with only spaces lists everything",
       "query": "   ",
       "tasks": [
-        { "id": "a", "title": "A", "status": "input", "updatedAt": 1 }
+        { "id": "a", "title": "A" }
       ],
       "ids": ["a"]
+    },
+    {
+      "name": "nothing matches",
+      "query": "zebra",
+      "tasks": [
+        { "id": "a", "title": "A" }
+      ],
+      "ids": []
     }
   ]
 }

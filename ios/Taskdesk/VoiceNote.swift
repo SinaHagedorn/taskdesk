@@ -69,8 +69,8 @@ final class VoiceNote: ObservableObject {
     }
 }
 
-/// The mic in place of the send button: tap to start recording. With `send`, the second tap (now ↑) sends the voice
-/// message; without it, the second tap (a red ■) stops, and the text goes into the box to read and edit first.
+/// The mic in place of the send button: tap to start recording. Without `send`, the second tap (a red ■) stops, and
+/// the text goes into the box to read and edit first (DictationJobs); with it, the second tap (now ↑) sends at once.
 struct VoiceMicButton: View {
     @ObservedObject var voice: VoiceNote
     @ObservedObject var dictation: Dictation
@@ -81,19 +81,16 @@ struct VoiceMicButton: View {
     /// The second tap without `send`: stop, transcribe and put the text into the box.
     let stop: () -> Void
 
-    /// Prepared at appear, so the first tap clicks at once.
-    @State private var press = UIImpactFeedbackGenerator(style: .medium)
-
     private var recording: Bool { voice.phase != .idle }
 
     var body: some View {
         Button {
             if recording {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                Haptics.light()
                 if let send { send() } else { stop() }
             } else {
                 guard !dictation.busy else { return }
-                press.impactOccurred(intensity: 0.9)
+                Haptics.medium()
                 prepare()
                 withAnimation(.spring(response: 0.22, dampingFraction: 0.7)) { voice.begin(); voice.phase = .locked }
                 Task { await dictation.start(); if case .failed = dictation.state { voice.reset() } }
@@ -121,7 +118,7 @@ struct VoiceMicButton: View {
             .contentShape(Rectangle().inset(by: -8))
         }
         .buttonStyle(.plain)
-        .onAppear { press.prepare(); Dictation.prewarm() }
+        .onAppear { Haptics.prepare(.medium); Dictation.prewarm() } // ready, so the first tap clicks at once
         .accessibilityLabel(recording ? (send != nil ? tr("Send voice message") : tr("Stop recording")) : tr("Record a voice reply"))
     }
 }
@@ -194,19 +191,11 @@ private struct LockPill: View {
 struct VoiceRecordingBar: View {
     @ObservedObject var voice: VoiceNote
     @ObservedObject var dictation: Dictation
-    /// Where Send sends the recording at once: the I-beam that turns it into text in the box instead (the old way).
-    var edit: (() -> Void)? = nil
+    /// ✓ at the pill's end: stop; the speech is transcribed and cleaned up and comes into the box to edit.
+    var done: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !dictation.live.isEmpty {
-                Text(dictation.live)
-                    .font(.footnote).foregroundStyle(Palette.inkMuted)
-                    .lineLimit(3).truncationMode(.head)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
-                    .transition(.opacity)
-            }
             if voice.phase == .locked {
                 locked.transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
             } else { holding }
@@ -228,36 +217,38 @@ struct VoiceRecordingBar: View {
         .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
     }
 
-    /// Hands-free: bin, time and live waveform; with `edit` an I-beam at the end to get the text into the box first.
+    /// Hands-free, one pill: × deletes the recording, red dot and time, the live waveform, and ✓ (with `done`) puts the
+    /// text into the box to edit.
     private var locked: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Button {
-                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                Haptics.warning()
                 dictation.cancel()
                 withAnimation { voice.reset() }
             } label: {
-                Image(systemName: "trash").font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.danger)
+                Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.inkMuted)
                     .frame(width: 34, height: 34)
             }
+            .buttonStyle(.plain)
             .accessibilityLabel(tr("Delete recording"))
             RecordClock(started: voice.started)
             LiveWaveform(live: voice.live)
-            if let edit {
+            if let done {
                 Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    edit()
+                    Haptics.light()
+                    done()
                 } label: {
-                    Image(systemName: "character.cursor.ibeam").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.inkMuted)
-                        .frame(width: 30, height: 30)
-                        .background(Palette.surfaceHover, in: Circle())
+                    Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.onInk)
+                        .frame(width: Composer.knob - 6, height: Composer.knob - 6)
+                        .background(Palette.ink, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(tr("Edit as text"))
-                .accessibilityHint(tr("Stops the recording and puts the text into the box, to edit before sending"))
+                .accessibilityLabel(tr("Done"))
+                .accessibilityHint(tr("Stops the recording; the text comes into the box to edit"))
             }
         }
         .frame(height: Composer.row)
-        .padding(.leading, 2).padding(.trailing, 6)
+        .padding(.leading, 2).padding(.trailing, 3)
         .background(Palette.surface, in: Capsule())
         .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
     }
@@ -330,10 +321,13 @@ struct VoiceObserving<Content: View>: View {
     let dictation: Dictation
     @ViewBuilder var content: () -> Content
     @State private var state: Dictation.State = .idle
+    @State private var live = ""
 
     var body: some View {
-        let _ = state
-        content().onReceive(dictation.$state.removeDuplicates()) { state = $0 }
+        let _ = (state, live)
+        content()
+            .onReceive(dictation.$state.removeDuplicates()) { state = $0 }
+            .onReceive(dictation.$live.removeDuplicates()) { live = $0 }
     }
 }
 
@@ -360,7 +354,15 @@ struct VoiceBubble: View {
     /// The message's text without its attachments: the typed part, and once done also the transcript.
     let text: String
     let fill: Color
-    @EnvironmentObject private var store: Store
+    /// Cancel or Transcribe again was tapped and its call runs: the button is off.
+    var busy = false
+    /// Cancel while it transcribes (POST voice-cancel) and Transcribe again once it failed, was cancelled or heard
+    /// nothing (POST voice-retry); `look` says which one shows (#1254, as on the web).
+    var cancel: (() -> Void)? = nil
+    var retry: (() -> Void)? = nil
+    // The player's play/pause state only: its time (10 times a second while one plays) is observed by the playing
+    // bubble's clock and bar alone (VoicePlayer.progress), so the other bubbles do not redraw. The store is not observed
+    // either (its api only, on a tap).
     @ObservedObject private var player = VoicePlayer.shared
 
     /// Sent and on Taskdesk: it can be played (a message still on its way has no id yet).
@@ -369,25 +371,63 @@ struct VoiceBubble: View {
 
     private var pending: Bool { voice.state == "pending" }
 
+    /// The bubble's line and its button, the same rule as web/voice.ts `voiceBubble` and Android's `VoiceRules`
+    /// (web/voicebubble.cases.json, `VoiceBubbleTests`). A message still on its way (no id yet) has no button.
+    enum Note: String { case transcribing, empty, cancelled, stopped, failed, text }
+    enum Action: String { case cancel, retry }
+    static func look(_ v: ChatEvent.VoiceInfo) -> (note: Note, action: Action?) {
+        let note: Note
+        switch v.state {
+        case "pending": note = .transcribing
+        case "empty": note = .empty
+        case "failed": note = v.error == "Cancelled" ? .cancelled : v.error == "Stopped" ? .stopped : .failed
+        default: note = .text
+        }
+        let onService = !v.id.isEmpty && v.id != "local"
+        let action: Action? = !onService ? nil : note == .transcribing ? .cancel : note == .text ? nil : .retry
+        return (note, action)
+    }
+
     var body: some View {
+        let look = Self.look(voice)
         VStack(alignment: .leading, spacing: 6) {
-            header
-            switch voice.state {
-            case "pending":
+            // Dictated text sent before it was ready: looks like a voice message while it is written down, then it is a
+            // plain message.
+            if voice.asText != true || pending { header }
+            switch look.note {
+            case .transcribing:
                 if !text.isEmpty { words(text) }
                 VoiceTranscribing()
-            case "empty":
+            case .empty:
                 if !text.isEmpty { words(text) }
                 note(tr("Nothing heard"), icon: "speaker.slash")
-            case "failed":
+            case .cancelled:
                 if !text.isEmpty { words(text) }
-                note(tr("Could not transcribe. The agent got the recording."), icon: "exclamationmark.triangle")
-            default:
+                note(tr("Cancelled · the agent has the audio"), icon: "xmark.circle")
+            case .stopped:
+                if !text.isEmpty { words(text) }
+                note(tr("Stopped · not sent to the agent"), icon: "stop.circle")
+            case .failed:
+                if !text.isEmpty { words(text) }
+                note(voice.asText == true ? tr("Could not transcribe") : tr("Could not transcribe. The agent got the recording."), icon: "exclamationmark.triangle")
+            case .text:
                 words(text.isEmpty ? voice.text ?? "" : text)
+            }
+            if let action = look.action, let run = action == .cancel ? cancel : retry {
+                Button(action: run) {
+                    Label(action == .cancel ? tr("Cancel") : tr("Transcribe again"), systemImage: action == .cancel ? "xmark" : "arrow.clockwise")
+                }
+                .font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(Palette.surfaceStrong, in: Capsule())
+                .buttonStyle(.plain)
+                .disabled(busy)
+                .opacity(busy ? 0.5 : 1)
+                .accessibilityHint(action == .cancel ? tr("Stops transcribing; the agent gets the recording and the task goes on") : tr("Transcribes the recording again; the agent gets the text"))
             }
         }
         .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 10)
-        .frame(minWidth: 172, alignment: .leading)
+        .frame(minWidth: voice.asText == true && !pending ? 0 : 172, alignment: .leading)
         .background(fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .animation(.easeOut(duration: 0.25), value: voice.state)
     }
@@ -397,8 +437,8 @@ struct VoiceBubble: View {
             HStack(spacing: 6) {
                 if playable {
                     Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        player.toggle(voice.id, api: store.api)
+                        Haptics.light()
+                        player.toggle(voice.id, api: Store.live?.api)
                     } label: {
                         Group {
                             if mine && player.loading {
@@ -427,21 +467,15 @@ struct VoiceBubble: View {
                 Text(tr("Voice message")).font(.caption.weight(.semibold)).foregroundStyle(Palette.info)
                 Spacer(minLength: 10)
                 if voice.seconds > 0 {
-                    Text(Self.clock(mine && (player.playing || player.time > 0) ? player.time : voice.seconds, min: mine ? 0 : 1))
-                        .font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint)
+                    if mine {
+                        VoiceClock(progress: player.progress, playing: player.playing, seconds: voice.seconds)
+                    } else {
+                        Text(Self.clock(voice.seconds, min: 1)).font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint)
+                    }
                 }
             }
             // While it plays: how far, as a thin bar under the head.
-            if mine && (player.playing || player.time > 0) {
-                GeometryReader { g in
-                    Capsule().fill(Palette.info.opacity(0.18))
-                        .overlay(alignment: .leading) {
-                            Capsule().fill(Palette.info).frame(width: g.size.width * min(1, player.time / max(0.1, player.duration)))
-                        }
-                }
-                .frame(height: 3)
-                .transition(.opacity)
-            }
+            if mine { VoiceProgressBar(progress: player.progress, playing: player.playing, duration: player.duration) }
             if mine, let e = player.error { Text(e).font(.caption2).foregroundStyle(Palette.danger) }
         }
         .animation(.easeOut(duration: 0.2), value: mine && player.playing)
@@ -476,6 +510,7 @@ struct VoiceBubble: View {
             e(3, "", .init(id: "v3", seconds: 41, state: "failed", error: "timeout")),
             e(4, "About the invoice:", .init(id: "v4", seconds: 9, state: "pending")),
             e(5, "", .init(id: "v5", seconds: 72, state: "pending")),
+            e(6, "", .init(id: "v6", seconds: 12, state: "failed", error: "Cancelled")),  // i18n-ignore: the server's error code
         ]
     }
     #endif
@@ -489,7 +524,13 @@ final class VoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var current: String?
     @Published private(set) var playing = false
     @Published private(set) var loading = false
-    @Published private(set) var time: Double = 0
+    /// How far the voice message plays, in its own object: it changes 10 times a second, and only the playing bubble's
+    /// clock and bar observe it (all bubbles observe the player).
+    let progress = VoiceProgress()
+    private(set) var time: Double {
+        get { progress.time }
+        set { if progress.time != newValue { progress.time = newValue } }
+    }
     @Published private(set) var duration: Double = 1
     @Published private(set) var error: String?
 
@@ -499,7 +540,7 @@ final class VoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     func toggle(_ id: String, api: API?) {
         if current == id, let p = player {
-            if p.isPlaying { p.pause(); playing = false; stopTicker() } else { start(p) }
+            if p.isPlaying { p.pause(); playing = false; stopTicker(); MediaAudio.shared.end(.voiceNote) } else { start(p) }
             return
         }
         stop()
@@ -537,10 +578,9 @@ final class VoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     private func start(_ p: AVAudioPlayer) {
-        let session = AVAudioSession.sharedInstance()
-        // Plays through the speaker also with the silent switch on, as voice messages do.
-        try? session.setCategory(.playback, mode: .spokenAudio)
-        try? session.setActive(true)
+        // Plays through the speaker also with the silent switch on, as voice messages do. The shared session: a video
+        // that plays at the same time keeps it, and neither ends the other's sound (MediaAudio).
+        MediaAudio.shared.begin(.voiceNote)
         p.play()
         playing = true
         stopTicker()
@@ -554,6 +594,7 @@ final class VoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     func stop() {
         player?.stop()
+        MediaAudio.shared.end(.voiceNote)
         player = nil
         playing = false
         loading = false
@@ -572,7 +613,43 @@ final class VoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
             self.playing = false
             self.time = 0
             self.stopTicker()
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            MediaAudio.shared.end(.voiceNote)
+        }
+    }
+}
+
+/// The playing voice message's time (VoicePlayer.progress).
+@MainActor
+final class VoiceProgress: ObservableObject {
+    @Published fileprivate(set) var time: Double = 0
+}
+
+/// The playing bubble's clock: its time while it plays (or paused part way), else its length.
+private struct VoiceClock: View {
+    @ObservedObject var progress: VoiceProgress
+    let playing: Bool
+    let seconds: Double
+    var body: some View {
+        Text(VoiceBubble.clock(playing || progress.time > 0 ? progress.time : seconds, min: 0))
+            .font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint)
+    }
+}
+
+/// The playing bubble's thin bar of how far it played.
+private struct VoiceProgressBar: View {
+    @ObservedObject var progress: VoiceProgress
+    let playing: Bool
+    let duration: Double
+    var body: some View {
+        if playing || progress.time > 0 {
+            GeometryReader { g in
+                Capsule().fill(Palette.info.opacity(0.18))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(Palette.info).frame(width: g.size.width * min(1, progress.time / max(0.1, duration)))
+                    }
+            }
+            .frame(height: 3)
+            .transition(.opacity)
         }
     }
 }

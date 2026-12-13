@@ -68,6 +68,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -178,27 +181,61 @@ fun TaskListScreen(
     /** The archive comes in pages (Store.loadArchive): more wait, and how to load the next one. */
     archiveMore: Boolean = false,
     onArchiveMore: () -> Unit = {},
+    /** "Share to…" (SharePickerScreen.kt): the list picks where a share goes. A row or a Bot is the pick (`onOpen`),
+     *  New task sits on top, a search filters the rows; no swipes, no menus. */
+    pick: ListPick? = null,
+    /** Transition banner (ServerInfo.tailscaleNotice): the pairing is over Tailscale; null: none. Remove with the
+     *  Tailscale code (TAS-298). */
+    tailscaleNotice: String? = null,
+    /** Two saved servers or more: the current one's name under the title, a tap lists them to switch (or add one). */
+    servers: ServerChoice? = null,
 ) {
     val p = LocalPalette.current
     val segments = Segment.shown(workingChip)
     // Shared server: Mine or Everyone (web/team.ts filterTasks); a teammate's tasks show only under Everyone.
     val shown = TeamRule.filter(tasks, who, viewer)
     val everyone = viewer.shared && who == Who.ALL
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val want = if (pick != null) dev.taskdesk.mobile.ShareTargets.words(query) else emptyList()
     Scaffold(
         containerColor = p.bg,
         floatingActionButton = {
-            androidx.compose.material3.ExtendedFloatingActionButton(onClick = onNew, containerColor = p.ink, contentColor = p.onInk,
+            if (pick == null) androidx.compose.material3.ExtendedFloatingActionButton(onClick = onNew, containerColor = p.ink, contentColor = p.onInk,
                 icon = { Icon(Icons.Filled.Add, null) }, text = { Text(tr("New task"), fontWeight = FontWeight.SemiBold) })
         },
         topBar = {
-            TopAppBar(
-                title = { Text(tr("Tasks"), fontWeight = FontWeight.SemiBold) },
+            if (pick != null) TopAppBar(
+                title = { Text(tr("Share to…"), fontWeight = FontWeight.SemiBold) },
+                navigationIcon = { IconButton(onClick = pick.onCancel) { Icon(Icons.Filled.Close, tr("Cancel")) } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
+            ) else TopAppBar(
+                title = { if (servers != null) ServerSwitcher(servers) else Text(tr("Tasks"), fontWeight = FontWeight.SemiBold) },
                 actions = { QuickLinkButton() },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
+        Column(Modifier.padding(pad).fillMaxSize().then(if (pick != null) Modifier.imePadding() else Modifier)) {
+            // "Share to…": what was shared, New task right on top, then the search; the list's own views below.
+            if (pick != null) {
+                pick.header()
+                if (query.isBlank()) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onNew).padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Add, null, tint = p.ink)
+                        Spacer(Modifier.width(12.dp))
+                        Text(tr("New task"), fontWeight = FontWeight.SemiBold, color = p.ink)
+                    }
+                    HorizontalDivider(color = p.line)
+                }
+                androidx.compose.material3.OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text(tr("Search tasks")) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp),
+                )
+            }
             val labels = segments.map { s ->
                 val count = if (s == Segment.ACTIVE) shown.count { ViewRule.viewOf(it) == View.INPUT } else 0
                 val label = Segment.label(s, workingChip)
@@ -228,6 +265,7 @@ fun TaskListScreen(
                     }
                 }
             }
+            if (pick == null && tailscaleNotice != null) TailscaleNote(tailscaleNotice)
             // The first read after coming to the front (the iPhone's "Updating…"), else offline or the last error.
             if (updating && !offline && tasks.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = p.inkMuted, strokeWidth = 1.5.dp)
@@ -235,11 +273,12 @@ fun TaskListScreen(
                 Text(tr("Updating…"), color = p.inkMuted, style = MaterialTheme.typography.labelMedium)
             } else if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             else if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            val rows = listFor(shown, segment, workingChip = workingChip).filter { it.second.id !in hidden }
+            val found = { t: TaskItem -> dev.taskdesk.mobile.ShareTargets.matches(t.title, t.cwd, want) }
+            val rows = listFor(shown, segment, workingChip = workingChip).filter { it.second.id !in hidden && found(it.second) }
             val pinWho = viewer.person ?: ""
-            val sections = sectionsWithPins(rows, shown.filter { it.id !in hidden }, segment, pinWho)
+            val sections = sectionsWithPins(rows, shown.filter { it.id !in hidden && found(it) }, segment, pinWho)
             // The Bots section, under Active (the iPhone's): each Bot with its state; a tap opens its chat.
-            val botRows = if (segment == Segment.ACTIVE) bots else emptyList()
+            val botRows = if (segment == Segment.ACTIVE) bots.filter { dev.taskdesk.mobile.ShareTargets.matches(it.bot.name.ifBlank { it.title }, null, want) } else emptyList()
             val botFolds = rememberBotFolds()
             PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize()) {
@@ -251,7 +290,7 @@ fun TaskListScreen(
                     if (loaded && sections.all { it.rows.isEmpty() } && botRows.isEmpty()) item(key = "empty") {
                         Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                when (segment) {
+                                if (want.isNotEmpty()) tr("No task matches “{query}”.", "query" to query.trim()) else when (segment) {
                                     Segment.ACTIVE -> if (everyone) tr("Nothing waits for anyone.") else tr("Nothing needs you.")
                                     Segment.WORKING -> tr("No agent at work.")
                                     Segment.LATER -> tr("No reminders.")
@@ -273,12 +312,12 @@ fun TaskListScreen(
                         }
                         items(s.rows, key = { it.second.id }) { (v, t) ->
                             // Archive and remind are the owner's: a teammate's task has no swipes and no menu.
-                            val own = onRowAction != null && TeamRule.isMine(t, viewer) && !offline
-                            val pin = if (offline || t.status == "archived") null else onPin
+                            val own = pick == null && onRowAction != null && TeamRule.isMine(t, viewer) && !offline
+                            val pin = if (pick != null || offline || t.status == "archived") null else onPin
                             val unread = Unread.isUnread(t, pinWho)
-                            val seen = if (offline || t.status == "archived") null else onSeen
+                            val seen = if (pick != null || offline || t.status == "archived") null else onSeen
                             SwipeRow(t, if (own) onRowAction else null, Pins.isPinned(t, pinWho), pin, unread, seen) { menu ->
-                                TaskRow(t, v, unread = unread, owner = dev.taskdesk.mobile.PeopleRules.teammate(t, viewer, people), onClick = { onOpen(t.id) }, onLongClick = menu)
+                                TaskRow(t, v, unread = unread, owner = dev.taskdesk.mobile.PeopleRules.rowOwner(t, viewer, people, everyone), onClick = { onOpen(t.id) }, onLongClick = menu)
                             }
                             HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
                         }
@@ -297,6 +336,17 @@ fun TaskListScreen(
         }
     }
 }
+
+/** Transition banner: this phone reaches the server over Tailscale, which the next release drops; says to join the
+ *  Taskdesk network (ServerInfo.tailscaleNotice). A line like the list's offline and error lines, above the task list
+ *  and at the top of Settings › Server. Remove with the Tailscale code (TAS-298). */
+@Composable
+internal fun TailscaleNote(text: String) {
+    Text(text, color = LocalPalette.current.inkMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+}
+
+/** The task list as "Share to…" (SharePickerScreen.kt): what was shared on top, New task (`onNew`), Close. */
+class ListPick(val header: @Composable () -> Unit, val onCancel: () -> Unit)
 
 /**
  * A row with the iPhone's swipe actions: swipe left for Archive (To Workflows for a workflow, Unarchive in Archive),
@@ -448,6 +498,22 @@ internal fun rowWave(ms: Long, dot: Int): Float {
     return (tri * tri * (3 - 2 * tri)).toFloat()
 }
 
+/** Three waving dots: the app's one sign that an agent works (a task row's mark, the chat's Working line). The wave
+ * runs on the wall clock, not on each view's own start, so every working sign waves in step (web `RowMark`: 1.6 s, a
+ * dot every 0.2 s). */
+@Composable
+fun WorkWave(modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { withFrameNanos { now = System.currentTimeMillis() } } }
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+        for (i in 0..2) {
+            val w = rowWave(now, i)
+            Box(Modifier.offset(y = (-3f * w).dp).size(5.dp).background(p.live.copy(alpha = 0.3f + 0.7f * w), CircleShape))
+        }
+    }
+}
+
 /** The status icon at the start of a task row (web/rowstatus.ts `rowMark`; the desktop's Lucide icons, drawn with the
  * nearest Material ones): a circle ? when it is the person's turn, a key for a passkey, a circled check when done, an
  * alert circle for an error, a gauge for a limit, three waving dots while it works. No filled disc. */
@@ -456,16 +522,7 @@ private fun RowMark(mark: RowStatus.Mark) {
     val p = LocalPalette.current
     val box = Modifier.size(26.dp)
     if (mark == RowStatus.Mark.WORKING) {
-        // The wave runs on the wall clock, not on each row's own start, so every working row waves in step
-        // (web `RowMark`: 1.6 s, a dot every 0.2 s).
-        var now by remember { mutableStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(Unit) { while (true) { withFrameNanos { now = System.currentTimeMillis() } } }
-        Row(box, horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-            for (i in 0..2) {
-                val w = rowWave(now, i)
-                Box(Modifier.offset(y = (-3f * w).dp).size(5.dp).background(p.live.copy(alpha = 0.3f + 0.7f * w), CircleShape))
-            }
-        }
+        WorkWave(box)
         return
     }
     val (icon, tint) = when (mark) {
@@ -520,15 +577,23 @@ internal fun ago(at: Long, now: Long = System.currentTimeMillis()): String {
     return DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString()
 }
 
-/** Whose task it is, on a shared server: the initial in the person's color, then the name (the iPhone's OwnerBadge). */
+/** Whose task it is, on a shared server: the person's profile picture (else the initial in their color), then the name
+ *  (the iPhone's OwnerBadge). */
 @Composable
 fun OwnerBadge(person: dev.taskdesk.mobile.api.PersonItem, showName: Boolean = true) {
     val p = LocalPalette.current
     val color = person.color?.takeIf { it.length == 7 && it.startsWith("#") }?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: p.inkMuted
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = tr("{name}'s task", "name" to person.name) }) {
-        Box(Modifier.size(16.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
-            Text(person.initial, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 10.sp)
+        Box(Modifier.size(16.dp).clip(CircleShape).background(color, CircleShape), contentAlignment = Alignment.Center) {
+            val media = dev.taskdesk.mobile.ui.LocalMedia.current
+            // A picture that does not load leaves the initial (MediaLoader.avatar, kept per address).
+            val pic by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, person.avatar) {
+                value = person.avatar?.let { media.avatar(it) }
+            }
+            val shown = pic
+            if (shown != null) androidx.compose.foundation.Image(shown, null, Modifier.size(16.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            else Text(person.initial, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 10.sp)
         }
         if (showName) Text(person.name, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = p.inkMuted, maxLines = 1)
     }
@@ -542,3 +607,40 @@ private fun sectionHead(head: String): String {
 
 /** A swipe's word of rowActionsOf (tested in English) in the app's language; "Archive" is the verb there. */
 private fun rowActionLabel(label: String): String = if (label == "Archive") tr("Archive##verb") else tr(label)
+
+/** The task list's title with the current server's name under it; a tap lists the saved servers (a check on the
+ *  current one) and "Add server…" (web/servers.ts serverLabels). */
+@Composable
+private fun ServerSwitcher(servers: ServerChoice) {
+    val p = LocalPalette.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.clip(RoundedCornerShape(8.dp)).clickable { open = true }.padding(end = 4.dp)
+                .semantics { contentDescription = tr("Server: {name}. Switch server", "name" to (servers.currentLabel ?: "")) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text(tr("Tasks"), fontWeight = FontWeight.SemiBold)
+                servers.currentLabel?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+            }
+            Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, null, tint = p.inkMuted, modifier = Modifier.size(20.dp))
+        }
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            servers.entries.forEach { e ->
+                val here = e.id == servers.current
+                DropdownMenuItem(
+                    text = { Text(e.label, fontWeight = if (here) FontWeight.SemiBold else null, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                    leadingIcon = { if (here) Icon(Icons.Filled.Check, tr("Current")) else Spacer(Modifier.size(24.dp)) },
+                    onClick = { open = false; if (!here) servers.onSwitch(e.id) },
+                )
+            }
+            HorizontalDivider(color = p.line)
+            DropdownMenuItem(
+                text = { Text(tr("Add server…")) },
+                leadingIcon = { Icon(Icons.Filled.Add, null) },
+                onClick = { open = false; servers.onAdd() },
+            )
+        }
+    }
+}

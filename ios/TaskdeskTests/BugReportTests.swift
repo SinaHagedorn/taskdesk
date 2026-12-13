@@ -94,4 +94,15 @@ final class BugReportTests: XCTestCase {
         XCTAssertEqual(SuggestBar.result(e, 1), BugReport.sentText("sent"))
         XCTAssertEqual(SuggestBar.result(e, 2), "No more bug report offers")
     }
+
+    /// #1322: a chat that does not load goes into the error log, and says whether it was the first load.
+    func testChatLoadLogLine() {
+        struct Offline: Error {}
+        let first = ChatLoad.logLine(taskId: "t1", loaded: false, error: Offline())
+        XCTAssertTrue(first.hasPrefix("Chat t1 did not load (first load): "))
+        let later = ChatLoad.logLine(taskId: "t1", loaded: true, error: Offline())
+        XCTAssertTrue(later.hasPrefix("Chat t1 did not load: "))
+        let bad = DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "x"))
+        XCTAssertTrue(ChatLoad.logLine(taskId: "t2", loaded: true, error: bad).hasPrefix("Chat t2 did not decode: "))
+    }
 }

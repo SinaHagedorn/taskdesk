@@ -9,6 +9,7 @@ test('a real name, a login name and a computer account', () => {
   assert.equal(nameGuess('j.doe'), 'J');
   assert.equal(nameGuess('Managed via Tart'), '');
   assert.equal(nameGuess('admin'), '');
+  assert.equal(nameGuess('Admin'), '', 'a new server\'s first person (#1282)');
   assert.equal(nameGuess('user42'), '');
   assert.equal(nameGuess(undefined), '');
 });

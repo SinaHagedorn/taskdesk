@@ -54,6 +54,158 @@ keep_setting() {
   printf '%s\n' "${val:-$def}"
 }
 
+# backup_time FILE: the time of the daily backup as HH:MM, from BACKUP_TIME in FILE (backup.env, read here, never run):
+# quoted or not and with or without the leading zero, as taskdesk-backup's shell reads it. Without it: 03:15. A value
+# that is no time of day (24:00, 7.30) keeps 03:15 and says so on stderr: systemd refuses it, the timer has no next run.
+backup_time() {
+  local t=""
+  [ -r "$1" ] && t="$(sed -n 's/^BACKUP_TIME=//p' "$1" | tail -1 | tr -d "'\"")"
+  if [[ $t =~ ^([01]?[0-9]|2[0-3]):([0-5][0-9])$ ]]; then
+    printf '%02d:%s\n' "$((10#${BASH_REMATCH[1]}))" "${BASH_REMATCH[2]}"
+    return
+  fi
+  [ -z "$t" ] || warn "BACKUP_TIME=$t in $1 is not a time of day (00:00 to 23:59): the backup runs at 03:15" >&2
+  echo 03:15
+}
+
+# le_lines < JOURNAL: Headscale's ACME lines, without the noise of TLS handshakes that carry no answer of Let's
+# Encrypt ("http: TLS handshake error from …: acme/autocert: missing certificate", EOF): mesh.sh's own check of the
+# certificate makes one every few seconds, so they filled the newest lines and hid Let's Encrypt's own error (#1198).
+le_lines() {
+  local line lc keep='acme|certificate|tls' real='urn:ietf|acme:error|acme: error|too many|unable to|authoriz|timeout|connection'
+  while IFS= read -r line || [ -n "$line" ]; do
+    lc="${line,,}"
+    [[ $lc =~ $keep ]] || continue
+    if [[ $lc == *"tls handshake error"* ]] && ! [[ $lc =~ $real ]]; then continue; fi
+    printf '%s\n' "$line"
+  done
+}
+
+# Why Let's Encrypt gave mesh.sh no certificate, from Headscale's newest ACME log lines (whole lines: the words that
+# matter can sit past any cut, #1198). le_kind LOG prints one of: ratelimit (5 certificates per exact name in 7 days,
+# reached by reinstalls on one IP, as the default <ip>.sslip.io name stays the same; another name helps), failedauth
+# (5 failed tries per name in an hour, after a closed port), limit (another rate limit), connection (Let's Encrypt
+# could not reach 443/tcp: a firewall in front of the server; its words: acme:error:connection or :tls, "Timeout
+# during connect (likely firewall problem)", "Connection refused", "Error getting validation data"), passing (an error
+# Let's Encrypt gives a new account or order in its first minutes and Headscale gets past by itself:
+# accountDoesNotExist, "No such authorization", badNonce, a 5xx; #1327), other, none (no ACME error in the log).
+le_kind() {
+  local log conn='acme:error:(connection|tls)|timeout (during|after) connect|connection (refused|reset)|no route to host|firewall|error getting validation data|i/o timeout'
+  local pass='acme:error:(accountdoesnotexist|badnonce|serverinternal|ordernotready)|no such authorization|no such order|service unavailable|acme: error: 50[0-9] '
+  log="$(printf '%s\n' "$1" | le_lines)"
+  log="${log,,}"
+  if [[ $log == *"too many certificates"* ]]; then echo ratelimit
+  elif [[ $log == *"too many failed authorizations"* ]]; then echo failedauth
+  elif [[ $log == *"error:ratelimited"* ]]; then echo limit
+  elif [[ $log =~ $conn ]]; then echo connection
+  elif [[ $log =~ $pass ]]; then echo passing
+  elif [[ $log =~ acme:error:|acme:\ |autocert ]]; then echo other
+  else echo none
+  fi
+}
+
+# le_other_name HOST IP: another public DNS name for IP with its own Let's Encrypt limit: <ip>.nip.io, or the dotted
+# <ip>.sslip.io when HOST already is that.
+le_other_name() {
+  local host="$1" ip="${2:-<public IPv4>}" other
+  other="$ip.nip.io"
+  [ "$host" != "$other" ] || other="$ip.sslip.io"
+  printf '%s\n' "$other"
+}
+
+# le_retry_after LOG: the time Let's Encrypt names in "retry after 2026-12-12 09:12:03 UTC", as "2026-12-12 09:12 UTC".
+le_retry_after() {
+  printf '%s\n' "$1" | sed -n 's/.*[Rr]etry after \([0-9]\{4\}-[0-9][0-9]-[0-9][0-9]\)[ T]\([0-9][0-9]:[0-9][0-9]\)[0-9:.]* *\(UTC\|Z\).*/\1 \2 UTC/p' | tail -1
+}
+
+# fw_fix: how to open the ports in the firewall in front of this server, for its provider: the same words the setup
+# page shows (electron/setupclaim.cjs PROVIDERS, through setup-report.mjs fix; TASKDESK_PROVIDER picks one).
+fw_fix() {
+  local fix="" def="Open 443/tcp, 8444/tcp, 3478/udp and 41642/udp in the firewall in front of the server (the cloud provider's firewall, security group or cloud firewall), from anywhere."
+  if [ -f "$SETUP_REPORT" ] && have node; then fix="$(timeout 10 node "$SETUP_REPORT" fix 2>/dev/null || true)"; fi
+  printf '%s\n' "${fix:-$def}"
+}
+
+# le_problem HOST IP LOG: the message for the person. A limit of Let's Encrypt is named as one; a connection error
+# points to a blocked port. A failed-authorization limit reports the pause; when the log names no clear reason the
+# blocked port is still the first thing to check (a firewall in front of the server leaves no connection error in
+# Headscale's log, #1198). Every 443/tcp message ends in how to open it at this server's provider (fw_fix).
+le_problem() {
+  local host="$1" ip="$2" log="$3" other when type fix
+  other="$(le_other_name "$host" "$ip")"
+  when="$(le_retry_after "$log")"
+  local blocked="443/tcp is blocked from outside this server: a firewall in front of it (the provider's cloud firewall or security group, which ufw on the server cannot see) lets nothing in."
+  case "$(le_kind "$log")" in
+    ratelimit)
+      printf '%s\n' "Let's Encrypt has issued too many certificates for $host this week (5 per name in 7 days; every install on this IP uses the same name). Install again with another name, e.g. TASKDESK_MESH_HOST=$other, or wait until ${when:-the 7 days are over}." ;;
+    limit)
+      printf '%s\n' "A rate limit of Let's Encrypt stops the certificate for $host. Install again with another name, e.g. TASKDESK_MESH_HOST=$other, or wait${when:+ until $when}." ;;
+    failedauth)
+      fix="$(fw_fix)"
+      printf '%s\n' "Let's Encrypt paused certificate requests for $host after 5 failed authorization attempts in an hour. Headscale tries again by itself${when:+ after $when}. If the provider firewall still blocks 443/tcp, check its rules: $fix" ;;
+    connection)
+      fix="$(fw_fix)"
+      printf '%s\n' "$blocked Let's Encrypt could not reach it for a certificate for $host. $fix Headscale tries again by itself." ;;
+    passing)
+      fix="$(fw_fix)"
+      type="$(printf '%s\n' "$log" | grep -oiE 'acme:error:[a-z]+|no such authorization|no such order' | tail -1 | sed 's/.*://' || true)"
+      printf '%s\n' "Let's Encrypt has given no certificate for $host yet; it still answers Headscale's tries with a passing error${type:+ ($type)}. When that lasts, 443/tcp is most likely blocked from outside this server by a firewall in front of it (the provider's cloud firewall or security group, which ufw cannot see). $fix Headscale tries again by itself." ;;
+    other)
+      type="$(printf '%s\n' "$log" | grep -oiE 'acme:error:[a-z]+' | tail -1 | sed 's/.*://' || true)"
+      if [ -n "$type" ]; then
+        printf '%s\n' "Let's Encrypt refused a certificate for $host ($type); Headscale's line is below. Headscale tries again by itself."
+      else
+        fix="$(fw_fix)"
+        printf '%s\n' "Let's Encrypt has given no certificate for $host; Headscale's line is below. Most often 443/tcp is blocked from outside this server by a firewall in front of it (the provider's cloud firewall or security group, which ufw cannot see). $fix Headscale tries again by itself."
+      fi ;;
+    *)
+      fix="$(fw_fix)"
+      printf '%s\n' "Let's Encrypt has given no certificate for $host, and Headscale's log names no reason. Most often 443/tcp is blocked from outside this server by a firewall in front of it (the provider's cloud firewall or security group, which ufw cannot see). $fix Headscale tries again by itself." ;;
+  esac
+}
+
+# le_final KIND: 0 when waiting longer does not help (a limit of Let's Encrypt, a closed port, an error such as caa).
+# A passing error and none (no ACME line yet) are worth waiting for.
+le_final() { case "$1" in passing|none) return 1 ;; *) return 0 ;; esac; }
+
+# le_wait HOST [FIRST] [MAX] [SINCE]: waits for the certificate (the caller's cert_ok) and returns 0 once it is there.
+# After FIRST seconds (90) it reads Headscale's newest ACME lines (the caller's acme_log SINCE) and gives up (1) at
+# once on a final answer (le_final); while Let's Encrypt only gives passing errors it keeps waiting, every try a bit
+# longer apart (5 s up to 20 s), up to MAX seconds in all (TASKDESK_CERT_WAIT, 600), with a line every 30 s here and on
+# the setup page, so the setup shows "waiting" and not "stopped" (#1327: the certificate came 10 s after the install
+# had given up).
+le_wait() {
+  local host="$1" first="${2:-90}" max="${3:-${TASKDESK_CERT_WAIT:-600}}" since="${4:-}" waited=0 pause=5 said=0 kind why
+  while :; do
+    cert_ok && return 0
+    if [ "$waited" -ge "$first" ]; then
+      kind="$(le_kind "$(acme_log "$since")")"
+      le_final "$kind" && return 1
+      [ "$waited" -lt "$max" ] || return 1
+      if [ $((waited - said)) -ge 30 ] || [ "$said" = 0 ]; then
+        said="$waited"
+        why="no answer yet"
+        [ "$kind" != passing ] || why="a passing error of Let's Encrypt, Headscale tries again by itself"
+        info "still waiting for the Let's Encrypt certificate for $host (${waited}s of up to ${max}s; $why)"
+        setup_report info "current=Waiting for the Let's Encrypt certificate for $host ($why)"
+      fi
+      [ "$pause" -ge 20 ] || pause=$((pause + 5))
+    fi
+    sleep "$pause"
+    waited=$((waited + pause))
+  done
+}
+
+# le_fallback HOST DEFAULT CHOSEN IP LOG: the name mesh.sh switches to by itself when Let's Encrypt's limit per name is
+# used up for the default name (<ip with dashes>.sslip.io): <ip>.nip.io. Nothing when the person chose the name
+# (CHOSEN=1: TASKDESK_MESH_HOST given or kept in mesh.conf), for any other problem, or without a public IPv4.
+le_fallback() {
+  local host="$1" def="$2" chosen="$3" ip="$4" log="$5"
+  [ "$chosen" = 0 ] && [ -n "$ip" ] && [ -n "$def" ] && [ "$host" = "$def" ] || return 0
+  [ "$(le_kind "$log")" = ratelimit ] || return 0
+  le_other_name "$host" "$ip"
+}
+
 # run CMD...: runs it, or prints it in a dry run.
 run() {
   if dry; then printf '    would run: %s\n' "$*"; return 0; fi

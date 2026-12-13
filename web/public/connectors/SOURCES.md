@@ -3,9 +3,9 @@
 Brand logos for the Connectors page (`web/connectorCatalog.ts`, `logoOf`). Each logo is the trademark of its owner
 and is shown only to name that service.
 
-- svgl (MIT, github.com/pheralb/svgl): google, ms365 (Microsoft), slack, notion, atlassian, todoist, figma,
-  canva, github, linear, gitlab, sentry, vercel, cloudflare, supabase, posthog, attio, brave, clickup, datadog,
-  dropbox, firecrawl, framer, neon, paypal, postman, prisma, railway, upstash, webflow, zoom.
+- svgl (MIT, github.com/pheralb/svgl): google, ms365 (Microsoft), slack, notion, atlassian, todoist, canva,
+  github, linear, gitlab, sentry, vercel, cloudflare, supabase, posthog, attio, brave, clickup, datadog,
+  firecrawl, framer, neon, paypal, postman, prisma, railway, upstash, webflow, zoom.
 - Simple Icons 16.39.0 (CC0, simpleicons.org), filled with the brand colour: airtable, hubspot, intercom, asana,
   box, circleci, elevenlabs, mailchimp, make, miro, mixpanel, mongodb, netlify, pagerduty, resend, square, wix;
   calcom (its "Cal" on the black app tile) and stripe (its S on the purple tile).

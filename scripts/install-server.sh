@@ -31,8 +31,8 @@
 #   WITH_LIMITS=1       scripts/server/limits.sh: memory ceilings for Taskdesk, the agents, Docker and each person
 #   WITH_AUTO_REBOOT=1  scripts/server/auto-reboot.sh: reboots for updates in a quiet window, never while agents work
 #   WITH_BACKUP=1       scripts/server/backup.sh: daily restic backup to a bucket (configured in /etc/taskdesk/backup.env)
-# Speech to text is on by default (WITH_DICTATION=0 skips it): whisper.cpp built from a pinned release and its model,
-# checked by SHA-256, so the mic in every app works without any key. A cloud key in the env file is an optional upgrade.
+#   WITH_DICTATION=1    whisper.cpp built from a pinned release and its model (checked by SHA-256). Off by default:
+#                       too slow without a fast GPU; speech to text runs on the person's device or with a cloud key.
 # Always on (CPU_PRIORITY=0 skips it): scripts/server/cpu.sh, CPU and disk weights so the app stays quick while agents
 # build and test.
 # Browser exits (VPN or proxy for the server browser only) are added one by one: scripts/server/browser-exit.sh.
@@ -149,16 +149,20 @@ if [ "$ROOT" != "$APP" ] && git -c safe.directory="$ROOT" -C "$ROOT" rev-parse -
   g() { git -c safe.directory="$ROOT" -c safe.directory="$ROOT/.git" -C "$ROOT" "$@"; }
   DEPLOY_HEAD="$(g rev-parse HEAD)"
   if [ "${DEPLOY_BRANCH:-0}" != 1 ]; then
+    # shellcheck source=scripts/update-channel.sh
+    . "$ROOT/scripts/update-channel.sh"
     TRUNK="$(g symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)"
     [ -n "$TRUNK" ] || TRUNK=master
     why=""
     if [ -n "$(g status --porcelain --untracked-files=no 2>/dev/null)" ]; then
       why="the checkout $ROOT has uncommitted changes"
-    elif [ "${TASKDESK_DEPLOY_TRUNK:-0}" != 1 ] && ! g merge-base --is-ancestor HEAD "refs/remotes/origin/$TRUNK" 2>/dev/null; then
-      why="$(g rev-parse --short HEAD) in $ROOT is not on origin/$TRUNK (an unmerged branch, or fetch first)"
+    elif [ "${TASKDESK_DEPLOY_TRUNK:-0}" != 1 ] \
+      && ! g merge-base --is-ancestor HEAD "refs/remotes/origin/$TRUNK" 2>/dev/null \
+      && ! td_on_release_branch g HEAD; then
+      why="$(g rev-parse --short HEAD) in $ROOT is not on origin/$TRUNK or origin/release/X.Y (an unmerged branch, or fetch first)"
     elif [ -f "$DEPLOYED_FILE" ]; then
       live="$(cat "$DEPLOYED_FILE")"
-      if g cat-file -e "$live^{commit}" 2>/dev/null && ! g merge-base --is-ancestor "$live" HEAD; then
+      if g cat-file -e "$live^{commit}" 2>/dev/null && ! td_update_is_forward g "$live" HEAD; then
         why="$(g rev-parse --short HEAD) is older than the live $(g rev-parse --short "$live") (pull first)"
       fi
     fi
@@ -187,20 +191,104 @@ if [ "${WITH_HARDEN:-0}" = 1 ]; then
   [ "${PIPESTATUS[0]}" = 0 ] || fail "scripts/server/harden.sh failed (see above)"
 fi
 
-step "System packages"
-apt_update
-apt_get install -y -qq ca-certificates curl gnupg git jq rsync sudo unzip build-essential python3 ffmpeg procps qrencode xvfb xdotool >/dev/null
-ok "git, curl, jq, rsync, build tools, ffmpeg, qrencode"
+# Background jobs: downloads that need nothing from each other run side by side with the main steps (the Chrome
+# package, the 1Password, Bitwarden and Antigravity CLIs, Claude Code, Playwright's Chromium, Go, speech to text). Each
+# job writes its own log; the step that needs the job's result waits for it (bg_wait) and prints that log as one
+# block, so the install log keeps its order. A failed job fails or warns in its step exactly as the same work did when
+# it ran in line: no error is lost. Jobs still running when the install stops (an error) are stopped with it.
+JOBS="$(mktemp -d /tmp/taskdesk-install.XXXXXX)"
+declare -A JOB_PID=()
+bg_start() {  # bg_start NAME CMD...: CMD (a command or function) in the background, with set -e, output into its own log
+  local name="$1"
+  shift
+  ( set -euo pipefail; "$@" ) >"$JOBS/$name.log" 2>&1 </dev/null &
+  JOB_PID[$name]=$!
+}
+bg_wait() {  # bg_wait NAME: waits for the job, prints its log, returns its exit code (0 for a job that never started)
+  local name="$1" rc=0
+  [ -n "${JOB_PID[$name]:-}" ] || return 0
+  wait "${JOB_PID[$name]}" || rc=$?
+  unset "JOB_PID[$name]"
+  cat "$JOBS/$name.log"
+  return "$rc"
+}
+kill_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done; kill "$1" 2>/dev/null || true; }
+bg_stop() { local p; for p in "${JOB_PID[@]}"; do kill_tree "$p"; done; rm -rf "$JOBS"; }
+trap bg_stop EXIT
 
-step "Node $NODE_MAJOR and pnpm"
+step "System packages"
+# Every apt repository that is missing goes in first (NodeSource, GitHub CLI, Docker, Tailscale), then one
+# `apt-get update` and one `apt-get install` for everything: each repository used to bring its own update and install.
+# --no-install-recommends leaves out desktop extras (video drivers, GTK themes, man pages); the recommends the tools
+# here use are named: xauth, xfonts-base and libgl1-mesa-dri for Xvfb, openssh-client and less for git, pigz and
+# xz-utils for Docker.
+if ! have curl || [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
+  apt_update
+  apt_get install -y -qq --no-install-recommends ca-certificates curl >/dev/null
+fi
+install -d -m 0755 /etc/apt/keyrings
+apt_key() {  # apt_key URL FILE: a repository's signing key, swapped in at once
+  if curl -fsSL --retry 3 -o "$2.new" "$1" && chmod 0644 "$2.new" && mv -f "$2.new" "$2"; then return 0; fi
+  rm -f "$2.new"
+  return 1
+}
+PKGS=(ca-certificates curl gnupg git jq rsync sudo unzip build-essential python3 ffmpeg procps qrencode xvfb xauth xfonts-base
+  libgl1-mesa-dri xdotool openssh-client less fonts-liberation fonts-noto-color-emoji fonts-noto-core)
+# cmake: scripts/server/dictation.sh builds whisper.cpp with it (speech to text, below).
+[ "${WITH_DICTATION:-0}" != 1 ] || PKGS+=(cmake)
+have keepassxc-cli || PKGS+=(keepassxc)
 node_ok() { have node && node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)'; }
 if ! node_ok; then
-  install -d -m 0755 /etc/apt/keyrings
-  curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
-  echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_$NODE_MAJOR.x nodistro main" >/etc/apt/sources.list.d/nodesource.list
-  apt_update
-  apt_get install -y -qq nodejs >/dev/null
+  apt_key https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key /etc/apt/keyrings/nodesource.asc || fail "NodeSource's signing key did not download."
+  echo "deb [signed-by=/etc/apt/keyrings/nodesource.asc] https://deb.nodesource.com/node_$NODE_MAJOR.x nodistro main" >/etc/apt/sources.list.d/nodesource.list
+  PKGS+=(nodejs)
 fi
+if ! have gh; then
+  apt_key https://cli.github.com/packages/githubcli-archive-keyring.gpg /etc/apt/keyrings/githubcli-archive-keyring.gpg || fail "The GitHub CLI's signing key did not download."
+  echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" >/etc/apt/sources.list.d/github-cli.list
+  PKGS+=(gh)
+fi
+DOCKER_NEW=0
+if [ "${SKIP_DOCKER:-0}" != 1 ] && ! have docker; then
+  apt_key https://download.docker.com/linux/ubuntu/gpg /etc/apt/keyrings/docker.asc || fail "Docker's signing key did not download."
+  echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME:-noble} stable" >/etc/apt/sources.list.d/docker.list
+  PKGS+=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin pigz xz-utils)
+  DOCKER_NEW=1
+fi
+# Tailscale's own repository, the way its install script sets it up on Ubuntu and Debian; anything else (or a release
+# Tailscale has no repository for yet) runs that script in the Tailscale step below.
+TS_NEW=0
+if [ "${SKIP_TAILSCALE:-0}" != 1 ] && ! have tailscale; then
+  TS_NEW=script
+  case "${ID:-}" in ubuntu | debian)
+    if [ -n "${VERSION_CODENAME:-}" ] \
+      && apt_key "https://pkgs.tailscale.com/stable/$ID/$VERSION_CODENAME.noarmor.gpg" /usr/share/keyrings/tailscale-archive-keyring.gpg; then
+      echo "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/$ID $VERSION_CODENAME main" >/etc/apt/sources.list.d/tailscale.list
+      PKGS+=(tailscale)
+      TS_NEW=apt
+    fi ;;
+  esac
+fi
+apt_update
+apt_get install -y -qq --no-install-recommends "${PKGS[@]}" >/dev/null
+ok "git, curl, jq, rsync, build tools, ffmpeg, qrencode, keepassxc-cli, fonts"
+# The folders the units and tmpfiles below go to (a container without systemd has none of them).
+install -d -m 0755 /etc/systemd/system /etc/tmpfiles.d
+
+# Downloads that need only curl and unzip: in the background from here on (waited for in their steps below).
+cli_job() { "$ROOT/scripts/$1" | sed 's/^/  /'; }
+bg_start op cli_job install-op.sh
+bg_start bw cli_job install-bw.sh
+bg_start agy cli_job install-agy.sh
+# Google Chrome stable on amd64 (its .deb adds Google's apt repo, so updates come with apt); installed in the server
+# browser step. Google builds no Linux arm64 Chrome: there Taskdesk uses Playwright's Chromium.
+CHROME_DEB=""
+if [ "$ARCH" = amd64 ] && ! have google-chrome-stable; then
+  CHROME_DEB="$JOBS/google-chrome-stable_current_amd64.deb"
+  bg_start chrome curl -fsSL --retry 3 -o "$CHROME_DEB" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+fi
+
+step "Node $NODE_MAJOR and pnpm"
 node_ok || fail "Node $(node -v 2>/dev/null) is too old: Taskdesk needs 22.18 or newer."
 [ "$(command -v node)" = /usr/bin/node ] || warn "node is $(command -v node); deploy/taskdesk.service starts /usr/bin/node."
 ok "Node $(node -v)"
@@ -209,39 +297,13 @@ if ! have pnpm || [ "$(pnpm -v 2>/dev/null)" != "$PNPM_VERSION" ]; then npm inst
 ok "pnpm $(pnpm -v)"
 
 step "GitHub CLI"
-if ! have gh; then
-  install -d -m 0755 /etc/apt/keyrings
-  curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg
-  chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
-  echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" >/etc/apt/sources.list.d/github-cli.list
-  apt_update
-  apt_get install -y -qq gh >/dev/null
-fi
 ok "$(gh --version | head -1)"
-
-step "1Password CLI (website logins)"
-"$ROOT/scripts/install-op.sh" | sed 's/^/  /' || warn "1Password CLI not installed: website logins from 1Password stay off"
-
-step "Bitwarden CLI and keepassxc-cli (website logins from Bitwarden or KeePass)"
-"$ROOT/scripts/install-bw.sh" | sed 's/^/  /' || warn "Bitwarden CLI not installed: website logins from Bitwarden stay off"
-if command -v keepassxc-cli >/dev/null; then ok "keepassxc-cli there"; else apt_get install -y -qq --no-install-recommends keepassxc >/dev/null && ok "keepassxc-cli installed" || warn "keepassxc-cli not installed: website logins from KeePass stay off"; fi
-
-step "Antigravity CLI (Google Antigravity engine)"
-"$ROOT/scripts/install-agy.sh" | sed 's/^/  /' || warn "Antigravity CLI not installed: the Google Antigravity provider stays off"
 
 step "Docker CE"
 if [ "${SKIP_DOCKER:-0}" = 1 ]; then
   warn "skipped (SKIP_DOCKER=1)"
-elif ! have docker; then
-  install -d -m 0755 /etc/apt/keyrings
-  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-  chmod a+r /etc/apt/keyrings/docker.asc
-  echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME:-noble} stable" >/etc/apt/sources.list.d/docker.list
-  apt_update
-  apt_get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin >/dev/null
-  systemd_up && systemctl enable --now docker >/dev/null 2>&1 || true
-  ok "$(docker --version)"
 else
+  if [ "$DOCKER_NEW" = 1 ] && systemd_up; then systemctl enable --now docker >/dev/null 2>&1 || true; fi
   ok "$(docker --version)"
 fi
 getent group docker >/dev/null || groupadd docker
@@ -249,11 +311,14 @@ getent group docker >/dev/null || groupadd docker
 step "Tailscale"
 if [ "${SKIP_TAILSCALE:-0}" = 1 ]; then
   warn "skipped (SKIP_TAILSCALE=1)"
-elif ! have tailscale; then
+elif [ "$TS_NEW" = script ]; then
   TS_LOG="$(mktemp)"
   wait_apt
   curl -fsSL https://tailscale.com/install.sh | sh >"$TS_LOG" 2>&1 || { cat "$TS_LOG"; fail "Tailscale did not install."; }
   rm -f "$TS_LOG"
+  ok "Tailscale installed (not signed in: see the steps at the end)"
+elif [ "$TS_NEW" = apt ]; then
+  if systemd_up; then systemctl enable --now tailscaled >/dev/null 2>&1 || true; fi
   ok "Tailscale installed (not signed in: see the steps at the end)"
 else
   ok "Tailscale $(tailscale version 2>/dev/null | head -1)"
@@ -321,19 +386,23 @@ chown root:root "$ENV_FILE"
 chmod 0600 "$ENV_FILE"
 ok "$USER_NAME, $BASE/{app,data,work,repos}, $ENV_FILE (0600)"
 
-step "Claude Code CLI"
-if [ ! -x "$HOME_DIR/.local/bin/claude" ]; then
-  as_user bash -c 'curl -fsSL https://claude.ai/install.sh | bash' >/dev/null
-fi
-[ -x "$HOME_DIR/.local/bin/claude" ] || fail "Claude Code did not install to $HOME_DIR/.local/bin/claude."
-# The version every task runs (deploy/claude-code-version, bumped with the SDK by the weekly Claude Code check): the
-# SDK and the binary move together, and nothing younger than 3 days goes in (CLAUDE.md, supply chain).
-CC_WANT="$(tr -d '[:space:]' < "$ROOT/deploy/claude-code-version" 2>/dev/null || true)"
-CC_HAVE="$(as_user "$HOME_DIR/.local/bin/claude" --version 2>/dev/null | awk '{print $1}')"
-if [ -n "$CC_WANT" ] && [ "$CC_WANT" != "$CC_HAVE" ]; then
-  as_user "$HOME_DIR/.local/bin/claude" install "$CC_WANT" >/dev/null 2>&1 || warn "Claude Code $CC_WANT did not install; tasks stay on $CC_HAVE."
-fi
-ok "Claude Code $(as_user "$HOME_DIR/.local/bin/claude" --version 2>/dev/null | head -1)"
+# Claude Code downloads in the background while the app builds; the Claude Code step below waits for it.
+claude_job() {
+  if [ ! -x "$HOME_DIR/.local/bin/claude" ]; then
+    as_user bash -c 'curl -fsSL https://claude.ai/install.sh | bash' >/dev/null
+  fi
+  [ -x "$HOME_DIR/.local/bin/claude" ] || { echo "Claude Code did not install to $HOME_DIR/.local/bin/claude." >&2; return 1; }
+  # The version every task runs (deploy/claude-code-version, bumped with the SDK by the weekly Claude Code check): the
+  # SDK and the binary move together, and nothing younger than 3 days goes in (CLAUDE.md, supply chain).
+  local want have_v
+  want="$(tr -d '[:space:]' < "$ROOT/deploy/claude-code-version" 2>/dev/null || true)"
+  have_v="$(as_user "$HOME_DIR/.local/bin/claude" --version 2>/dev/null | awk '{print $1}')"
+  if [ -n "$want" ] && [ "$want" != "$have_v" ]; then
+    as_user "$HOME_DIR/.local/bin/claude" install "$want" >/dev/null 2>&1 || warn "Claude Code $want did not install; tasks stay on $have_v."
+  fi
+  return 0
+}
+bg_start claude claude_job
 
 step "Taskdesk app in $APP"
 if [ "$ROOT" != "$APP" ]; then
@@ -341,6 +410,22 @@ if [ "$ROOT" != "$APP" ]; then
     --exclude 'skills/ui-walkthrough/node_modules' "$ROOT/" "$APP/"
   chown -R "$USER_NAME:$USER_NAME" "$APP"
 fi
+# The ui-walkthrough skill's packages first (small), so Playwright's Chromium (about 170 MB) downloads in the background
+# while the app installs and builds; its step below waits for it.
+SKILL="$HOME_DIR/.claude/skills/ui-walkthrough"
+if [ -e "$SKILL" ] && [ "$(readlink "$SKILL" 2>/dev/null)" != "$APP/skills/ui-walkthrough" ]; then
+  ok "ui-walkthrough: the copy in $SKILL stays"
+else
+  ln -sfn "$APP/skills/ui-walkthrough" "$SKILL"
+  chown -h "$USER_NAME:$USER_NAME" "$SKILL"
+  (cd "$APP/skills/ui-walkthrough" && as_user npm install --silent --no-audit --no-fund)
+fi
+chromium_job() { cd "$APP/skills/ui-walkthrough" && as_user npx --yes playwright install chromium >/dev/null; }
+bg_start chromium chromium_job
+# The exact Go of mesh/go.mod for the native helpers (Service step), downloaded now: native_install finds it there.
+GO_CACHE=/var/cache/taskdesk-go
+go_job() (ROOT="$APP" TASKDESK_GO_CACHE="$GO_CACHE" XDG_CACHE_HOME="$GO_CACHE"; . "$APP/scripts/mesh-go.sh"; mesh_go_bin)
+bg_start go go_job
 # Build next to the live dist/ and swap it in at once: the running service never serves a half-written build.
 (cd "$APP" && as_user pnpm install --frozen-lockfile --silent && as_user pnpm exec vite build --outDir ../dist.next --emptyOutDir >/dev/null)
 rm -rf "$APP/dist.old"
@@ -348,6 +433,15 @@ if [ -d "$APP/dist" ]; then mv "$APP/dist" "$APP/dist.old"; fi
 mv "$APP/dist.next" "$APP/dist"
 rm -rf "$APP/dist.old"
 ok "installed and built"
+# Speech to text (whisper.cpp built from a pinned release and its models, each checked by SHA-256:
+# scripts/server/dictation.sh, also what "Install local dictation" in the app runs as root, through
+# deploy/taskdesk-dictation.{path,service} below) builds and downloads in the background from here on; started after
+# the app's build, so the two compilers never share the memory of a small server. Its step below waits for it.
+# Not by default: on a machine without a fast GPU the model is far too slow (the CPU stays full, voice messages break
+# off). People use speech to text on their own device (Apple Speech on a Mac or iPhone), a cloud key, or a local model
+# that fits this machine from Settings › Voice. WITH_DICTATION=1 builds whisper.cpp as before.
+dictation_job() { TASKDESK_USER="$USER_NAME" TASKDESK_HOME="$HOME_DIR" "$ROOT/scripts/server/dictation.sh" build; }
+[ "${WITH_DICTATION:-0}" != 1 ] || bg_start dictation dictation_job
 # The Codex CLI of that lockfile, shared root-owned, so every person runs Codex as themselves (OpenAI Codex engine).
 "$APP/scripts/install-codex.sh" "$APP" | sed 's/^/  /' || warn "Codex CLI not installed: the OpenAI Codex provider stays off on this server"
 
@@ -406,15 +500,7 @@ if systemd_up; then
   fi
 fi
 
-step "ui-walkthrough skill and headless Chromium"
-SKILL="$HOME_DIR/.claude/skills/ui-walkthrough"
-if [ -e "$SKILL" ] && [ "$(readlink "$SKILL" 2>/dev/null)" != "$APP/skills/ui-walkthrough" ]; then
-  ok "ui-walkthrough: the copy in $SKILL stays"
-else
-  ln -sfn "$APP/skills/ui-walkthrough" "$SKILL"
-  chown -h "$USER_NAME:$USER_NAME" "$SKILL"
-  (cd "$APP/skills/ui-walkthrough" && as_user npm install --silent --no-audit --no-fund)
-fi
+step "Headless Chromium (ui-walkthrough skill) and its system libraries"
 # Playwright runs its own `apt-get update`, so a package mirror in the middle of a sync fails it too: try again, and
 # keep the system libraries of an earlier install when it still fails.
 deps_ok=0
@@ -427,17 +513,14 @@ if [ "$deps_ok" != 1 ]; then
   compgen -G "$HOME_DIR/.cache/ms-playwright/chromium-*" >/dev/null || fail "Playwright's system libraries could not be installed (see above)"
   warn "Playwright's system libraries not updated this time: the ones from the last install stay"
 fi
-(cd "$APP/skills/ui-walkthrough" && as_user npx --yes playwright install chromium >/dev/null)
+bg_wait chromium || fail "Playwright's Chromium did not download (see above)"
 ok "Playwright Chromium and its system libraries"
 
 step "Server browser (Chrome for the agents and the live view)"
-# Google Chrome stable on amd64 (its .deb adds Google's apt repo, so updates come with apt). Google builds no Linux
-# arm64 Chrome: there Taskdesk uses Playwright's Chromium from the step above.
-apt_get install -y -qq fonts-liberation fonts-noto-color-emoji fonts-noto-core >/dev/null
+# The fonts came with the system packages; Google Chrome's .deb downloaded in the background since then.
 if [ "$ARCH" = amd64 ]; then
-  if ! have google-chrome-stable; then
-    CHROME_DEB="$(mktemp --suffix=.deb)"
-    curl -fsSL -o "$CHROME_DEB" https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+  if [ -n "$CHROME_DEB" ]; then
+    bg_wait chrome || fail "Google Chrome did not download (see above)"
     apt_get install -y -qq "$CHROME_DEB" >/dev/null
     rm -f "$CHROME_DEB"
   fi
@@ -477,14 +560,25 @@ if [ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && [ "$(cat /pr
   apparmor_parser -r "$AA" && ok "AppArmor: Chrome may use its sandbox ($AA)" || warn "AppArmor profile $AA did not load: the server browser falls back to no sandbox only if you set TASKDESK_BROWSER_SANDBOX=0"
 fi
 
+step "1Password CLI (website logins)"
+bg_wait op || warn "1Password CLI not installed: website logins from 1Password stay off"
+
+step "Bitwarden CLI and keepassxc-cli (website logins from Bitwarden or KeePass)"
+bg_wait bw || warn "Bitwarden CLI not installed: website logins from Bitwarden stay off"
+if have keepassxc-cli; then ok "keepassxc-cli there"; else warn "keepassxc-cli not installed: website logins from KeePass stay off"; fi
+
+step "Antigravity CLI (Google Antigravity engine)"
+bg_wait agy || warn "Antigravity CLI not installed: the Google Antigravity provider stays off"
+
+step "Claude Code CLI"
+bg_wait claude || fail "Claude Code did not install (see above)."
+ok "Claude Code $(as_user "$HOME_DIR/.local/bin/claude" --version 2>/dev/null | head -1)"
+
 step "Speech to text"
-# whisper.cpp from a pinned release and the models, each checked by SHA-256: scripts/server/dictation.sh (also what
-# "Install local dictation" in the app runs as root, through deploy/taskdesk-dictation.{path,service} below).
-if [ "${WITH_DICTATION:-1}" = 0 ]; then
-  warn "skipped (WITH_DICTATION=0); the apps hide the mic unless a cloud key is set"
+if [ "${WITH_DICTATION:-0}" != 1 ]; then
+  info "skipped: speech to text runs on each person's device or with a cloud key (Settings › Voice); WITH_DICTATION=1 builds whisper.cpp here"
 else
-  # Older installs wrote TASKDESK_DICTATION=1 into the env file; it is the default now. A 0 an admin set stays.
-  TASKDESK_USER="$USER_NAME" TASKDESK_HOME="$HOME_DIR" "$ROOT/scripts/server/dictation.sh" build || true
+  bg_wait dictation || true
 fi
 
 if [ "${WITH_LIMITS:-0}" = 1 ]; then
@@ -518,6 +612,8 @@ fi
 native_install() {
   local name=$1 cache=/var/cache/taskdesk-go tmp
   if [ -z "${NATIVE_GO:-}" ]; then
+    # Downloaded in the background since the app step; a failed download is tried once more right here.
+    bg_wait go || warn "Go did not download in the background (see above): trying again"
     NATIVE_GO=$( (ROOT="$APP" TASKDESK_GO_CACHE="$cache" XDG_CACHE_HOME="$cache"; . "$APP/scripts/mesh-go.sh"; mesh_go_bin >&2; echo "$GO") ) || NATIVE_GO=none
   fi
   [ "$NATIVE_GO" != none ] && [ -x "$NATIVE_GO" ] || { warn "no Go for $name: the Node version stays in use"; return 0; }
@@ -572,6 +668,10 @@ if [ "$MP" = 1 ] || { [ -z "$MP" ] && [ -f "$DROPIN" ]; }; then
   TASK_TMP=/var/lib/taskdesk-tmp
   install -d -m 0700 -o root -g root "$TASK_TMP"
   RW="$RW $TASK_TMP"
+  # Other sign-ins of Antigravity (the wrapper's --account): one root-owned folder per person, each sign-in the person's own.
+  ACCOUNTS=/var/lib/taskdesk-accounts
+  install -d -m 0711 -o root -g root "$ACCOUNTS"
+  RW="$RW $ACCOUNTS"
   install -d -m 0755 "$(dirname "$DROPIN")"
   cat >"$DROPIN.new" <<CONF
 # Written by Taskdesk's install-server.sh (TASKDESK_MULTIPLAYER=1). Agents run as each person's td-* user through
@@ -710,6 +810,24 @@ else
       && ok "automatic updates every 5 minutes from $UPD_DIR (channel $(cat "$ETC/update-channel" 2>/dev/null || echo stable)); Update now in the app (⇧U)" \
       || warn "could not start taskdesk-update.timer: systemctl status taskdesk-update.timer"
   fi
+fi
+
+step "Adding people from the app"
+# Settings › People (server/addperson.ts) leaves a request in $DATA/people/request.json; the path unit starts
+# scripts/server/people-request.sh as root from the root-owned deploy checkout (like the updates above), which runs
+# add-person.sh and this script again, and writes /var/lib/taskdesk-people/status.json. Several people only.
+if ! systemd_up; then
+  info "no systemd: add people by hand with scripts/add-person.sh"
+elif [ -n "${UPD_DIR:-}" ] && { [ "${TASKDESK_MULTIPLAYER:-}" = 1 ] || [ -f "$DROPIN" ]; }; then
+  install -d -m 0750 -o root -g taskdesk /var/lib/taskdesk-people
+  user_dir 0750 "$DATA/people"
+  sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-people.service" >/etc/systemd/system/taskdesk-people.service
+  sed "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-people.path" >/etc/systemd/system/taskdesk-people.path
+  chmod 0644 /etc/systemd/system/taskdesk-people.service /etc/systemd/system/taskdesk-people.path
+  systemctl daemon-reload
+  systemctl enable --now taskdesk-people.path >/dev/null 2>&1 \
+    && ok "an admin can add people from the app (Settings › People)" \
+    || warn "could not start taskdesk-people.path: systemctl status taskdesk-people.path"
 fi
 
 step "Security hardening from the app"

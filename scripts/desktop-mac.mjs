@@ -44,6 +44,11 @@ export function hostArch(procArch = process.arch) {
 }
 /** The oldest macOS the app runs on (Electron's own minimum). */
 export const MIN_MACOS = '12.0';
+/**
+ * The disk image's format: ULMO (LZMA, macOS 10.15+). About 37 % smaller than UDZO (zlib, hdiutil's level 1): the
+ * arm64 image went from about 224 MB to about 140 MB. Mounting takes a few seconds longer.
+ */
+export const DMG_FORMAT = 'ULMO';
 
 /** Mach-O (thin or fat, either byte order) by its first four bytes. Pure. */
 export function isMachO(head) {
@@ -94,10 +99,13 @@ export function helperId(helperApp, appId = APP_ID) {
 
 /**
  * plutil edits of the app's Info.plist: [[key, type, value]] for `plutil -replace key -<type> value`. The bundle
- * names, id and version (Squirrel.Mac compares CFBundleShortVersionString), taskdesk:// links (join codes, main.cjs
- * open-url), the texts macOS shows for the microphone (dictation) and Apple Events (Chrome and window tiling), and
- * the minimum macOS. Pure.
+ * names, id and version (Squirrel.Mac compares CFBundleShortVersionString), taskdesk:// links (invite links, main.cjs
+ * open-url), the texts macOS shows for the microphone (dictation), Apple Events (Chrome and window tiling) and the
+ * local network (#1283), and the minimum macOS. Pure.
  */
+/** The local network alert's reason (Info.plist NSLocalNetworkUsageDescription). */
+export const LOCAL_NETWORK_TEXT = 'Taskdesk connects this computer to your Taskdesk server. Allow it when that server is on your local network (at home or in the office); a server on the internet works without it.';
+
 export function infoPlistEdits(version) {
   return [
     ['CFBundleExecutable', 'string', 'Taskdesk'],
@@ -112,6 +120,9 @@ export function infoPlistEdits(version) {
     ['CFBundleURLTypes', 'json', JSON.stringify([{ CFBundleURLName: 'Taskdesk', CFBundleURLSchemes: ['taskdesk'] }])],
     ['NSMicrophoneUsageDescription', 'string', 'Taskdesk turns what you say into text when you hold fn (dictation).'],
     ['NSAppleEventsUsageDescription', 'string', 'Taskdesk opens links in Google Chrome and puts its window next to Chrome.'],
+    // macOS 15+ asks "Allow Taskdesk to find devices on local networks?" (#1283); without this text the alert gives no
+    // reason. Taskdesk itself only needs the local network for a server on it (the rest goes to loopback or out).
+    ['NSLocalNetworkUsageDescription', 'string', LOCAL_NETWORK_TEXT],
     ['NSHumanReadableCopyright', 'string', 'MIT License, Taskdesk contributors'],
   ];
 }
@@ -294,7 +305,7 @@ export async function buildMac({ root, electronDir, outRoot, version, arch = hos
       lipoJoin(cpus.map((c) => path.join(netTmp, c, 'taskdesk-net')), net);
       log(`Built the Taskdesk network helper (taskdesk-net, ${arch}).`);
     } else if (requireNet) throw new Error('No Go here: the Taskdesk network helper needs it (--require-net).');
-    else log('No Go here: this build has no Taskdesk network helper (join codes do not work).');
+    else log('No Go here: this build has no Taskdesk network helper (invite links do not work).');
     swiftBuild(path.join(root, 'native', 'fnkey.swift'), path.join(appDir, 'electron', 'taskdesk-fn'), cpus, log);
     // The drag helper next to System Settings (permissions; electron/allowpanel.cjs).
     swiftBuild(path.join(root, 'native', 'allowpanel.swift'), path.join(appDir, 'electron', 'taskdesk-allow'), cpus, log);
@@ -340,7 +351,7 @@ export function dmg(app, file) {
     run('ditto', [app, path.join(stage, 'Taskdesk.app')]);
     fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
     fs.rmSync(file, { force: true });
-    run('hdiutil', ['create', '-volname', 'Taskdesk', '-srcfolder', stage, '-ov', '-format', 'UDZO', file]);
+    run('hdiutil', ['create', '-volname', 'Taskdesk', '-srcfolder', stage, '-ov', '-format', DMG_FORMAT, file]);
   } finally {
     fs.rmSync(stage, { recursive: true, force: true });
   }

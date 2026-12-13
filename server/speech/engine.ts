@@ -76,27 +76,45 @@ function worker(): ChildProcess {
   return c;
 }
 
-function ask<V>(msg: Record<string, unknown>, ms: number): Promise<V> {
+function ask<V>(msg: Record<string, unknown>, ms: number, signal?: AbortSignal): Promise<V> {
   const id = ++seq;
   return new Promise<V>((ok, fail) => {
+    if (signal?.aborted) return fail(abortError(signal));
+    // Cancelled (the voice bubble's Cancel) or too slow: the native call cannot be stopped halfway, so the worker ends
+    // and the next request starts a fresh one; nothing queues behind a run nobody waits for.
+    const onAbort = () => {
+      waiting.delete(id);
+      clearTimeout(timer);
+      fail(abortError(signal!));
+      stopEngine();
+    };
     const timer = setTimeout(() => {
       waiting.delete(id);
+      signal?.removeEventListener('abort', onAbort);
       fail(new Error('The speech engine took too long'));
       // A stuck native call: end the process, the next request starts a fresh one.
       stopEngine();
     }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
     waiting.set(id, {
       ok: (v) => {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
         ok(v as V);
       },
       fail: (e) => {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
         fail(e);
       },
     });
     worker().send({ id, ...msg });
   });
+}
+
+/** The error an aborted request ends with: the signal's own reason when it gave one, else "Cancelled". */
+export function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error && signal.reason.name !== 'AbortError' ? signal.reason : new Error('Cancelled');
 }
 
 /** Ends the worker: the model's memory goes back to the system. */
@@ -185,7 +203,7 @@ export function wavToPcm(wav: Buffer): Float32Array {
 export type LocalRequest = { model: string; vad: string | null; filterSilence: boolean; language: string; translate: boolean; vocabulary: string[] };
 
 /** Transcribes a WAV with a model file on this machine. One at a time (the worker runs them in order). */
-export async function localTranscribe(wav: Buffer, r: LocalRequest): Promise<{ text: string; ms: number; backend: string }> {
+export async function localTranscribe(wav: Buffer, r: LocalRequest, signal?: AbortSignal): Promise<{ text: string; ms: number; backend: string }> {
   if (!engineSupported()) throw new Error(`Local speech to text does not run on ${process.platform}-${process.arch}.`);
   const pcm = wavToPcm(wav);
   if (!pcm.length) return { text: '', ms: 0, backend: '' };
@@ -193,7 +211,7 @@ export async function localTranscribe(wav: Buffer, r: LocalRequest): Promise<{ t
   busy++;
   if (idle) clearTimeout(idle);
   try {
-    return await ask({ op: 'transcribe', model: r.model, backend: acceleration === 'cpu' ? 'cpu' : 'auto', threads: Math.max(1, Math.min(8, os.availableParallelism())), vad: r.vad, filterSilence: r.filterSilence, pcm, language: r.language, translate: r.translate, vocabulary: r.vocabulary }, 5 * 60_000);
+    return await ask({ op: 'transcribe', model: r.model, backend: acceleration === 'cpu' ? 'cpu' : 'auto', threads: Math.max(1, Math.min(8, os.availableParallelism())), vad: r.vad, filterSilence: r.filterSilence, pcm, language: r.language, translate: r.translate, vocabulary: r.vocabulary }, 5 * 60_000, signal);
   } finally {
     busy--;
     if (machineConfig().unload === 0 && !busy) stopEngine();

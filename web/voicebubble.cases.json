@@ -1,0 +1,15 @@
+{
+  "_": "A voice bubble's line and its button (web/voice.ts voiceBubble, iOS VoiceBubble.look, Android VoiceRules.look): run by web/voice.test.ts, ios/TaskdeskTests/VoiceBubbleTests.swift and Android VoiceRulesTest. Change all three together. note: transcribing | empty | cancelled | stopped | failed | text. action: cancel (POST voice-cancel) | retry (POST voice-retry) | null. A message still on its way (id empty or \"local\") is not on the service yet: no button.",
+  "bubble": [
+    { "name": "transcribing: Cancel", "voice": { "id": "v1", "state": "pending" }, "note": "transcribing", "action": "cancel" },
+    { "name": "transcribing, still uploading: no Cancel", "voice": { "id": "local", "state": "pending" }, "note": "transcribing", "action": null },
+    { "name": "transcribing, no id yet: no Cancel", "voice": { "id": "", "state": "pending" }, "note": "transcribing", "action": null },
+    { "name": "done: the text, no button", "voice": { "id": "v2", "state": "done", "text": "Hello" }, "note": "text", "action": null },
+    { "name": "nothing heard: Transcribe again", "voice": { "id": "v3", "state": "empty" }, "note": "empty", "action": "retry" },
+    { "name": "failed: Transcribe again", "voice": { "id": "v4", "state": "failed", "error": "timeout" }, "note": "failed", "action": "retry" },
+    { "name": "failed without an error: Transcribe again", "voice": { "id": "v5", "state": "failed" }, "note": "failed", "action": "retry" },
+    { "name": "cancelled: its own line, Transcribe again", "voice": { "id": "v6", "state": "failed", "error": "Cancelled" }, "note": "cancelled", "action": "retry" },
+    { "name": "stopped (the task's Stop): its own line, Transcribe again", "voice": { "id": "v7", "state": "failed", "error": "Stopped" }, "note": "stopped", "action": "retry" },
+    { "name": "failed, still uploading: no button", "voice": { "id": "local", "state": "failed" }, "note": "failed", "action": null }
+  ]
+}

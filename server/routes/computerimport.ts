@@ -4,6 +4,12 @@
 //                                     `passwords: true` also looks for a password export in Downloads, Desktop and Documents
 //                                     (on a Mac only then: macOS asks for each folder; the list says so before the click)
 //   POST /api/import-computer/run     { parts, passwords?: { path, vault }, mac? }: imports the ticked parts → { results, summary }
+//   GET  /api/import-computer/claude  { offer: { computer, email } | null, flow }: "Use Claude from <computer>" on the
+//                                     AI-account screen (claudefromcomputer.ts): offered when the computer is online and
+//                                     signed in to Claude Code there
+//   POST /api/import-computer/claude  { mac? }: runs `claude setup-token` there → the flow (never the token)
+//   POST /api/import-computer/claude/code    { id, code }: the code of the paste page (Mac and Linux computers)
+//   POST /api/import-computer/claude/cancel  { id }
 //   POST /api/import-computer/open    opens the list (Settings › Import from your computer) in the person's open windows;
 //                                     agents may call this one (the setup agent's `import` item), it imports nothing
 // Who: the person's own click only. Agents (also the person's own, through `api`) get 403: the import reads keys on the
@@ -16,7 +22,9 @@ import { isServer } from '../mode.ts';
 import { isMultiplayer } from '../people.ts';
 import { actingPerson } from '../authz.ts';
 import { broadcast } from '../store.ts';
-import { computerPlatform, resolveMac, runOnMac, spawnOnMac } from '../macchannel.ts';
+import { computerClaude, computerPlatform, resolveMac, runOnMac, spawnOnMac, type MacPurpose } from '../macchannel.ts';
+import { keyCancel, keyCode, keyFlowOf, offerOf, startKeyFlow, type KeyProc, type KeyRun } from '../claudefromcomputer.ts';
+import { adoptComputerAccount } from '../accounts.ts';
 import { claudeBin } from '../runner.ts';
 import { modelsReady } from '../modelready.ts';
 import { githubLoginSettled } from '../github.ts';
@@ -54,9 +62,9 @@ function computerOf(person: string | null, mac?: unknown): Computer | null {
 }
 
 /** A POSIX script on a Mac or Linux computer: `/bin/sh -s` with the script on stdin, so any login shell starts it. */
-function shOnComputer(person: string | null, mac: string, script: string, label: string, timeoutMs: number, maxBytes = 64 << 20): Promise<{ code: number | null; out: string; err: string }> {
+function shOnComputer(person: string | null, mac: string, script: string, label: string, timeoutMs: number, maxBytes = 64 << 20, purpose: MacPurpose = 'import-copy'): Promise<{ code: number | null; out: string; err: string }> {
   return new Promise((resolve) => {
-    const p = spawnOnMac(person, { argv: [], script: '/bin/sh -s', cwd: '~', taskId: TASK, label, mac });
+    const p = spawnOnMac(person, { argv: [], script: '/bin/sh -s', cwd: '~', taskId: TASK, label, mac, purpose });
     const out: Buffer[] = [];
     let size = 0;
     let err = '';
@@ -74,6 +82,12 @@ function shOnComputer(person: string | null, mac: string, script: string, label:
     });
     p.stdin.end(script);
   });
+}
+
+/** Why a scan stopped: its last line that is not one of ours (an error), else a plain line. */
+export function scanFailure(out: string): string {
+  const lines = out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^[a-z]+\t/.test(l));
+  return (lines.pop() ?? 'the scan stopped before its end. Try again; if it fails again, update the desktop app there.').slice(0, 200);
 }
 
 const reason = (r: { err?: string; error?: string; code?: number | null; exitCode?: number | null }) => ((r.err ?? r.error ?? '').trim().split('\n').pop() || `exit ${r.code ?? r.exitCode}`).slice(0, 200);
@@ -98,15 +112,17 @@ async function scan(ctx: Ctx, person: string | null, mac?: unknown, passwords = 
   const lookPw = looksForPasswords(computer.platform, passwords || (before?.computer.id === computer.id && before.raw.pwLooked));
   let out: string;
   if (computer.platform === 'windows') {
-    const r = await runOnMac(person, TASK, { command: SCAN_PS, timeoutMs: 120_000, mac: computer.id }, BY);
+    const r = await runOnMac(person, TASK, { command: SCAN_PS, timeoutMs: 120_000, mac: computer.id, purpose: 'import-scan' }, BY);
     if (r.exitCode === null && !r.output) throw new Error(`Could not read ${computer.name}: ${reason(r)}`);
     out = r.output;
   } else {
-    const r = await shOnComputer(person, computer.id, scanSh(lookPw), lookPw ? 'Import from your computer: what is there, and a password export in Downloads, Desktop, Documents (names only)' : 'Import from your computer: what is there (names only)', 180_000, 4 << 20);
+    const r = await shOnComputer(person, computer.id, scanSh(lookPw), lookPw ? 'Import from your computer: what is there, and a password export in Downloads, Desktop, Documents (names only)' : 'Import from your computer: what is there (names only)', 180_000, 4 << 20, 'import-scan');
     if (r.code !== 0) throw new Error(`Could not read ${computer.name}: ${reason(r)}`);
     out = r.out;
   }
   const raw = parseScan(out);
+  // A scan that did not run to its last line failed (a script error, a stop halfway): say so, never "nothing found".
+  if (!raw.complete) throw new Error(`Could not read ${computer.name}: ${scanFailure(out)}`);
   const s: Scanned = { computer, at: Date.now(), raw, parts: partsOf(raw, await hereState(ctx, person, computer.platform)) };
   scans.set(keyOf(person), s);
   return s;
@@ -132,7 +148,7 @@ async function run(ctx: Ctx, person: string | null, body: Record<string, unknown
   let claudeMd: string | null = null;
   if (s.computer.platform === 'windows') {
     if (parts.includes('claudeMd')) {
-      const r = await runOnMac(person, TASK, { command: '', action: { name: 'file.read', args: { path: '~/.claude/CLAUDE.md' } }, mac: s.computer.id }, BY);
+      const r = await runOnMac(person, TASK, { command: '', action: { name: 'file.read', args: { path: '~/.claude/CLAUDE.md' } }, mac: s.computer.id, purpose: 'import-copy' }, BY);
       if (r.exitCode === 0) claudeMd = r.output;
       else missing.claudeMd = `Could not read it: ${reason(r)}`;
     }
@@ -186,10 +202,60 @@ async function importPasswords(person: string | null, s: Scanned, pick: unknown)
   }
 }
 
+/** The task id the computer's question and log name for the key (its own: the import's 8 h OK does not cover it). */
+const KEY_TASK = 'claude-from-computer';
+const KEY_BY = 'you (Use Claude from your computer)';
+
+/** The channel's process for the key: `spawn` (Mac, Linux: a pseudo-terminal, stdin for a pasted code) or `run`
+ *  (Windows: the whole output at the end). Its output stays in this flow; nothing of it is logged. */
+function keyProc(person: string | null, mac: string, run: KeyRun): KeyProc {
+  const outs: ((s: string) => void)[] = [];
+  const exits: ((why: string | null) => void)[] = [];
+  if (run.via === 'spawn') {
+    const p = spawnOnMac(person, { argv: [], script: run.script, cwd: '~', taskId: KEY_TASK, label: 'Use Claude from your computer: claude setup-token', mac, purpose: 'claude-key' });
+    p.stdout.on('data', (d: Buffer) => outs.forEach((f) => f(d.toString('utf8'))));
+    p.stderr.on('data', (d: Buffer) => outs.forEach((f) => f(d.toString('utf8'))));
+    p.on('error', () => {});
+    // A refusal on the computer comes as stderr text (the flow keeps it as the detail) and exit 1.
+    p.once('exit', (code: number | null) => exits.forEach((f) => f(code ? `exit ${code}` : null)));
+    return { onOut: (f) => outs.push(f), onExit: (f) => exits.push(f), write: (s) => void p.stdin.write(s), kill: () => void p.kill('SIGTERM') };
+  }
+  let gone = false;
+  void runOnMac(person, KEY_TASK, { command: run.command, timeoutMs: 10 * 60_000, mac, purpose: 'claude-key' }, KEY_BY).then((r) => {
+    if (gone) return;
+    if (r.output) outs.forEach((f) => f(r.output));
+    exits.forEach((f) => f(r.error ?? (r.exitCode ? `exit ${r.exitCode}` : null)));
+  });
+  return { onOut: (f) => outs.push(f), onExit: (f) => exits.push(f), write: () => {}, kill: () => void (gone = true) };
+}
+
+function keyOffer(person: string | null, mac?: unknown) {
+  const computer = computerOf(person, mac);
+  return offerOf({ multiplayer: isMultiplayer(), computer, claude: computer ? computerClaude(person, computer.id) : null });
+}
+
+async function claudeRoute(person: string | null, rest: string, method: string, req: http.IncomingMessage) {
+  if (!person) throw new Error('This works on a shared server only.');
+  if (method === 'GET' && !rest) return { offer: keyOffer(person), flow: keyFlowOf(person) };
+  if (method !== 'POST') return null;
+  const body = await readBody(req);
+  if (!rest) {
+    const offer = keyOffer(person, body.mac);
+    if (!offer) throw new Error('Your computer is not connected or not signed in to Claude Code there.');
+    return startKeyFlow(person, offer.computer, offer.email, {
+      start: (run) => keyProc(person, offer.computer.id, run),
+      save: (token, email) => adoptComputerAccount(person, { email, token }),
+    });
+  }
+  if (rest === 'code') return keyCode(person, String(body.id ?? ''), String(body.code ?? ''));
+  if (rest === 'cancel') return keyCancel(person, String(body.id ?? ''));
+  return null;
+}
+
 export function register(router: Router) {
   router.add(async (ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL) => {
     const { parts, method } = route(req, url);
-    if (parts[0] !== 'api' || parts[1] !== 'import-computer' || parts.length > 3) return false;
+    if (parts[0] !== 'api' || parts[1] !== 'import-computer' || parts.length > 4 || (parts.length === 4 && parts[2] !== 'claude')) return false;
     if (!isServer()) return json(res, 404, { error: 'Import from your computer is for a Taskdesk server.' });
     if (parts.length === 3 && parts[2] === 'open' && method === 'POST') {
       broadcast({ type: 'import-computer-open', ...(ctx.person ? { person: ctx.person } : {}) });
@@ -199,6 +265,10 @@ export function register(router: Router) {
     if ('error' in w) return json(res, w.status, { error: w.error });
     const person = w.person;
     try {
+      if (parts[2] === 'claude') {
+        const r = await claudeRoute(person, parts[3] ?? '', method, req);
+        return r === null ? false : json(res, 200, r);
+      }
       if (parts.length === 2 && method === 'GET') {
         const s = scans.get(keyOf(person));
         const computer = computerOf(person, s?.computer.id) ?? computerOf(person);

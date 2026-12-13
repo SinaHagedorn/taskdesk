@@ -1,7 +1,7 @@
 import XCTest
 @testable import Taskdesk
 
-/// The Taskdesk network (MeshNet.swift, docs/mesh.md): the join code, the node's answer and where requests go.
+/// The Taskdesk network (MeshNet.swift, docs/mesh.md): the invite link, the node's answer and where requests go.
 final class MeshNetTests: XCTestCase {
     private let token = String(repeating: "t", count: 48)
     private let key = String(repeating: "k", count: 48)
@@ -33,6 +33,35 @@ final class MeshNetTests: XCTestCase {
         XCTAssertNil(join("control=https://mesh.example.com&target=taskdesk:5272&token=\(token)"), "no key")
         XCTAssertNil(join("control=https://mesh.example.com&target=taskdesk:5272&key=\(key)&token=short"), "short token")
         XCTAssertNil(Pairing.from(url: URL(string: "https://join?control=https://mesh.example.com&\(ok)")!))
+    }
+
+    func testComputerCode() throws {
+        // As scripts/server/mesh.sh --join prints it (a new server's setup, sudo taskdesk-join): no token. It pairs the
+        // phone too (TAS-291): the join, then the token from POST /api/mobile/token (Store.join).
+        let computer = "taskdesk://join?control=https%3A%2F%2F192-0-2-10.sslip.io&target=taskdesk%3A80&key=\(key)"
+        let p = try XCTUnwrap(Pairing.from(url: URL(string: computer)!))
+        XCTAssertTrue(p.needsToken)
+        XCTAssertEqual(p.token, "")
+        XCTAssertEqual(p.mesh, MeshServer(control: "https://192-0-2-10.sslip.io", target: "taskdesk:80"))
+        XCTAssertEqual(p.port, 80)
+        XCTAssertEqual(p.joinKey, key)
+        XCTAssertEqual(p.label, "192-0-2-10.sslip.io (Taskdesk network)")
+        XCTAssertTrue(try XCTUnwrap(Pairing.from(url: URL(string: computer + "&token=")!)).needsToken, "an empty token is no token")
+        XCTAssertNil(Pairing.from(url: URL(string: computer + "&token=short")!), "a short token is refused")
+        XCTAssertNil(Pairing.from(url: URL(string: "taskdesk://join?control=https://mesh.example.com&target=taskdesk:80")!), "no key")
+        // A phone code still pairs at once, with its own token.
+        let phone = try XCTUnwrap(Pairing.from(url: URL(string: computer + "&token=\(token)")!))
+        XCTAssertFalse(phone.needsToken)
+        XCTAssertEqual(phone.token, token)
+        // A Tailscale link never needs one (and still needs its token).
+        XCTAssertFalse(try XCTUnwrap(Pairing.from(url: URL(string: "taskdesk://pair?host=100.64.0.1&token=\(token)")!)).needsToken)
+        XCTAssertNil(Pairing.from(url: URL(string: "taskdesk://pair?host=100.64.0.1")!))
+        XCTAssertTrue(Pairing.isComputerJoin(URL(string: computer)!))
+        XCTAssertTrue(Pairing.isComputerJoin(URL(string: computer + "&token=")!))
+        XCTAssertFalse(Pairing.isComputerJoin(URL(string: computer + "&token=\(token)")!), "a phone code")
+        XCTAssertFalse(Pairing.isComputerJoin(URL(string: "taskdesk://pair?host=100.64.0.1&token=\(token)")!))
+        XCTAssertFalse(Pairing.isComputerJoin(URL(string: "taskdesk://join?control=https://mesh.example.com&target=taskdesk:80")!), "no key")
+        XCTAssertFalse(Pairing.isComputerJoin(URL(string: "https://join?control=https://mesh.example.com&target=taskdesk:80&key=\(key)")!))
     }
 
     func testTailscaleLinkUnchanged() throws {

@@ -73,7 +73,7 @@ test('Archive under the last text whenever the agent is idle and no card shows',
 });
 
 test('a new card lets go of the empty reply box, also after a send kept it open (#1140)', () => {
-  const open = (events: ReturnType<typeof ev>[]) => openCardOf(dockOf(events as never, true))?.id ?? null;
+  const open = (events: ReturnType<typeof ev>[]) => openCardOf(dockOf(events as never, true));
   // Two text cards in a row: the first is answered by a typed reply (↵), the box stays open and focused after the send.
   const first = ask('First line?', { options: [], input: {} });
   const answer = user('Line one', { askId: first.id });
@@ -89,9 +89,13 @@ test('a new card lets go of the empty reply box, also after a send kept it open 
   assert.equal(letGoOfBox(open(next), open(next), ''), false);
   assert.equal(letGoOfBox(open(next), open(sent), ''), false);
   assert.equal(letGoOfBox(null, null, ''), false);
-  // A done card or a choice card that opens after a send lets go too (1–9 and E are keys, not text).
-  assert.equal(letGoOfBox(open(sent), open([...sent, done()]), ''), true);
+  // A choice card that opens after a send lets go too (1–9 pick, not text).
   assert.equal(letGoOfBox(open(sent), open([...sent, ask('EU or US?')]), ''), true);
+  // A done card or a proposal only offers actions: the box stays focused, so a first "E" typed as it arrives is text,
+  // never Archive.
+  assert.equal(letGoOfBox(open(sent), open([...sent, done()]), ''), false, 'a done card after a send keeps the box');
+  assert.equal(letGoOfBox(null, open([user('go'), done()]), ''), false);
+  assert.equal(letGoOfBox(open(sent), open([...sent, ask('Merge into X?', { proposal: { kind: 'merge' } })]), ''), false, 'a proposal keeps the box');
 });
 
 test('a card wants text when it has input or nothing to click', () => {
@@ -113,6 +117,9 @@ test('done steps: first plain step on the main row, the rest under More steps, r
   assert.deepEqual(s.remind, [0]);
   assert.deepEqual(s.keys, [1, 2, 3]);
   assert.equal(doneSteps([]).primary, null);
+  assert.equal(s.main, 'step');
+  assert.equal(doneSteps([{ label: 'Later', kind: 'remind', at: '+1w' }]).main, 'remind');
+  assert.equal(doneSteps([]).main, 'archive');
 });
 
 test('labels', () => {

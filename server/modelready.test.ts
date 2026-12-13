@@ -209,13 +209,21 @@ test('adding and editing a custom endpoint: a key name from the host on the inte
   assert.deepEqual(r.file, [null, null, null, null]);
 });
 
-test('Linux desktop reads a provider key through the kit file store', { skip: process.platform !== 'linux' }, () => {
-  const result = run({ TASKDESK_MODE: 'mac' }, [OR], `
-    const { execSync } = await import('node:child_process');
+test('Linux desktop reads a provider key through the kit, from the vaults (never the key in the command)', { skip: process.platform !== 'linux' }, () => {
+  const result = run({ TASKDESK_MODE: 'mac', TASKDESK_KIT_SECRETS: 'file' }, [OR], `
+    const { exec } = await import('node:child_process');
+    const http = await import('node:http');
     const p = await import('./providers.ts');
+    const kl = await import('./kitlink.ts');
+    const mig = await import('./secretmigrate.ts');
+    // The service's kit API on loopback, and the kit's link to it (secretmigrate.ts at the start).
+    const server = http.createServer((req, res) => void kl.handleKitApi(req, res, new URL(req.url, 'http://x')));
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    mig.ensureLocalLink(server.address().port);
     p.setLocalKey('OPENROUTER_API_KEY', 'provider-test-value');
     const helper = p.claudeSettings(p.getProvider('openrouter')).apiKeyHelper;
-    const value = execSync(helper, { encoding: 'utf8' }).trim();
+    const value = await new Promise((ok, no) => exec(helper, { encoding: 'utf8' }, (e, out) => (e ? no(e) : ok(out.trim()))));
+    server.close();
     console.log(JSON.stringify({ matches: value === 'provider-test-value', keyInCommand: helper.includes(value) }));
   `);
   assert.deepEqual(result, { matches: true, keyInCommand: false });
@@ -232,4 +240,73 @@ const after = store.getTask(t.id);
 console.log(JSON.stringify({ moved, again, provider: after.provider, model: after.model }));
 `);
   assert.deepEqual(r, { moved: true, again: false, provider: 'openrouter', model: 'z-ai/glm-5.4' });
+});
+
+test('local mode: modelsReady detects Claude from `claude auth status` even without ~/.claude.json oauthAccount, and rejects stale config when loggedIn is false', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-fake-claude-'));
+  const stateFile = path.join(dir, 'state.json');
+  const fakeClaude = path.join(dir, 'claude');
+  fs.writeFileSync(
+    fakeClaude,
+    `#!${process.execPath}\n` +
+      `import fs from 'node:fs';\n` +
+      `if (process.argv[2] === 'auth' && process.argv[3] === 'status') {\n` +
+      `  process.stdout.write(fs.readFileSync(${JSON.stringify(stateFile)}, 'utf8'));\n` +
+      `}\n`,
+    { mode: 0o755 },
+  );
+  try {
+    // 1. No ~/.claude.json oauthAccount, but `claude auth status` reports loggedIn: true -> ready.
+    fs.writeFileSync(stateFile, JSON.stringify({ loggedIn: true }));
+    const loggedIn = run({ TASKDESK_MODE: 'mac', BIN: fakeClaude }, [], `
+      const m = await import('./modelready.ts');
+      console.log(JSON.stringify(await m.modelsReady(null, process.env.BIN)));
+    `);
+    assert.deepEqual(loggedIn, { ready: true, which: ['Claude'] });
+
+    // 2. Stale ~/.claude.json oauthAccount, but `claude auth status` reports loggedIn: false -> not ready.
+    fs.writeFileSync(stateFile, JSON.stringify({ loggedIn: false }));
+    const stale = run({ TASKDESK_MODE: 'mac', BIN: fakeClaude }, [], `
+      const fs = await import('node:fs');
+      const path = await import('node:path');
+      fs.writeFileSync(path.join(process.env.HOME, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'old@example.com' } }));
+      const m = await import('./modelready.ts');
+      console.log(JSON.stringify(await m.modelsReady(null, process.env.BIN)));
+    `);
+    assert.deepEqual(stale, { ready: false, which: [] });
+
+    // 3. Old CLI (unparseable auth status) falls back to claudeConfigured (~/.claude.json).
+    fs.writeFileSync(stateFile, 'not json');
+    const fallback = run({ TASKDESK_MODE: 'mac', BIN: fakeClaude }, [], `
+      const fs = await import('node:fs');
+      const path = await import('node:path');
+      fs.writeFileSync(path.join(process.env.HOME, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'ok@example.com' } }));
+      const m = await import('./modelready.ts');
+      console.log(JSON.stringify(await m.modelsReady(null, process.env.BIN)));
+    `);
+    assert.deepEqual(fallback, { ready: true, which: ['Claude'] });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('local mode: a Claude login only in the service env (CLAUDE_CODE_OAUTH_TOKEN, which sessions do not get) does not count', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-fake-claude-'));
+  const fakeClaude = path.join(dir, 'claude');
+  // Like the real CLI: "logged in" as soon as it sees a token in its env.
+  fs.writeFileSync(
+    fakeClaude,
+    `#!${process.execPath}\n` +
+      `if (process.argv[2] === 'auth' && process.argv[3] === 'status') process.stdout.write(JSON.stringify({ loggedIn: !!process.env.CLAUDE_CODE_OAUTH_TOKEN }));\n`,
+    { mode: 0o755 },
+  );
+  try {
+    const r = run({ TASKDESK_MODE: 'mac', BIN: fakeClaude, CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat-parent-session' }, [], `
+      const m = await import('./modelready.ts');
+      console.log(JSON.stringify(await m.modelsReady(null, process.env.BIN)));
+    `);
+    assert.deepEqual(r, { ready: false, which: [] });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

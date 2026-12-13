@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { CATALOG, byAgent, connectedAs, connectPrompt, logoOf, newName } from "./connectorCatalog.ts";
+import { CATALOG, byAgent, connectedAs, connectPrompt, entryOf, logoOf, newName } from "./connectorCatalog.ts";
 
 const e = (id: string) => CATALOG.find((x) => x.id === id)!;
 
@@ -52,4 +52,26 @@ test("keys, own OAuth apps and accounts go to a task; sign-ins stay on the page"
   assert.match(p, /ASANA_OAUTH_CLIENT_SECRET --stdin/);
   assert.match(p, /failed: x/);
   assert.match(connectPrompt(e("slack")), /--stdin/);
+});
+
+test("no service whose sign-in refuses every app Taskdesk can register (#1320)", () => {
+  // Checked against each service's OAuth metadata and a registration (see .claude/rules/connector-catalog.md):
+  // Dropbox registers only pre-registered partners (localhost aside), Figma refuses every registration.
+  for (const x of CATALOG) assert.doesNotMatch(x.add, /mcp\.dropbox\.com|com\.figma\.mcp|mcp\.figma\.com/, x.id);
+  for (const x of CATALOG) assert.ok(["login", "key", "app", "account", "none"].includes(x.how), x.id);
+});
+
+test("a failed sign-in on a shared server falls back to the kit's localhost sign-in", () => {
+  const p = connectPrompt(e("vercel"), { shared: true, failed: "vercel: client registration failed (400: not approved)" });
+  assert.match(p, /POST \/api\/logins\/login/);
+  assert.match(p, /taskdesk gateway login vercel --start/);
+  assert.match(p, /in the server browser and sign in/);
+  assert.doesNotMatch(connectPrompt(e("vercel")), /return address/);
+});
+
+test("a connected connector finds its catalog entry by name", () => {
+  assert.equal(entryOf("google-alice")?.id, "google");
+  assert.equal(entryOf("microsoft-alice")?.id, "ms365");
+  assert.equal(entryOf("hubspot-acme")?.id, "hubspot");
+  assert.equal(entryOf("my-own-thing"), null);
 });

@@ -1,0 +1,11 @@
+/* A chat whose load failed (#1322, Chat.tsx loadError): the reason and Try again in place of the placeholders. */
+.chat-load-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 12px;
+  text-align: center;
+  color: var(--ink-muted);
+}
+.chat-load-failed strong { color: var(--ink); }

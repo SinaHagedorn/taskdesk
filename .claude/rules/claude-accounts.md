@@ -1,6 +1,11 @@
 ---
 paths:
   - "server/accounts.ts"
+  - "server/claudefromcomputer.ts"
+  - "server/claudethere.ts"
+  - "web/claudefromcomputer.ts"
 ---
 
 `server/accounts.ts`: Claude accounts and usage (taskdesk, else the terminal login), Chrome profiles, connectors from `~/.claude.json`.
+
+**Use Claude from your computer** (server mode, `server/claudefromcomputer.ts`, tested in `server/claudefromcomputer.test.ts` and `server/computerimport.test.ts`): when the person's paired computer is online and signed in to Claude Code there, the AI-account screen offers "Use Claude from {computer}" first. Claude Code's own login on the computer is never copied (its refresh token rotates: one side would be signed out). Instead the computer runs `claude setup-token` over the computer channel (purpose `claude-key`, the desktop app asks first) in a temporary `CLAUDE_CONFIG_DIR` (removed after), the person clicks Authorize in the browser that opens there, and the one-year token comes back and is saved like a pasted setup-token account (`adoptComputerAccount` in `server/accounts.ts`: an account of the same email gets the new token, someone else's is refused). `claude setup-token` prints nothing without a terminal: on a Mac and Linux it runs under `script` (a pseudo-terminal; streaming path `spawnOnMac` with the script on stdin), so its manual link (`platform.claude.com/oauth/code/callback`) shows on the server's screen as "The browser did not open on {computer}?" with a code field (the code goes to its stdin, Enter 400 ms later); on Windows (no pseudo-terminal, `runOnMac` with PowerShell) only the browser's localhost callback works. The token never enters a log, event, answer or file other than the token store. Detection is cheap: the hello and stats of the desktop app and `macagent.ts` carry `claude: {cli, signedIn, email}` (`server/claudethere.ts`, the electron copy in `electron/computeragent.cjs`, shared cases `server/claudethere.cases.json`). Routes `GET/POST /api/import-computer/claude`, `…/claude/code`, `…/claude/cancel` (the person's own click only, 403 for agents). ChatGPT/Codex, Google and OpenRouter have no safe non-rotating copy: they keep their own sign-in (Codex `--device-auth`, OpenRouter PKCE mints a key here).

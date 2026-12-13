@@ -1,65 +1,55 @@
 import SwiftUI
 
-/// "Share to…": what another app shared (TaskdeskShare, ShareInbox.swift) goes into a new task or into one of my tasks,
-/// like WhatsApp's chat picker. Picking a task opens its chat with the files attached and the text in the reply box,
-/// so I write my message and send it there.
-/// The list is web/sharetargets.ts written again; every case of web/sharetargets.cases.json runs in ShareTargetsTests
-/// (and on the web and Android): change them together.
+/// "Share to…": what another app shared (TaskdeskShare, ShareInbox.swift) goes into a new task or into any session I may
+/// write into, like WhatsApp's chat picker. Picking a session opens its chat with the files attached and the text in
+/// the reply box, so I write my message and send it there; a message into an archived or reminded task brings it back
+/// (the server's reply route), as when I write into it in the app.
+/// This is its search, web/sharetargets.ts written again: every word of the query in the title or the folder, any case,
+/// in the list's own order. Every case of web/sharetargets.cases.json runs in ShareTargetsTests (and on the web and
+/// Android): change them together.
 enum ShareTargets {
     struct Item: Equatable {
         var id: String
         var title: String
         var cwd: String?
-        var status: String
-        var updatedAt: Double
-        var viewAt: Double?
-        var pinned: Double?
-        var channel: String?
-        var sideOf: String?
     }
 
     static func ids(_ tasks: [Item], query: String = "") -> [String] {
-        let want = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-        func when(_ t: Item) -> Double { t.viewAt ?? t.updatedAt }
-        func pin(_ t: Item) -> Double { (t.pinned ?? 0) > 0 ? t.pinned! : 0 }
-        func folder(_ cwd: String?) -> String { (cwd ?? "").split(separator: "/").last.map(String.init) ?? "" }
-        return tasks
-            .filter { $0.status != "archived" && ($0.channel ?? "").isEmpty && ($0.sideOf ?? "").isEmpty }
-            .filter { t in
-                let hay = "\(t.title) \(folder(t.cwd))".lowercased()
-                return want.allSatisfy { hay.contains($0) }
-            }
-            .sorted { a, b in
-                let pa = pin(a), pb = pin(b)
-                if pa > 0 || pb > 0 {
-                    if pa > 0 && pb > 0 && pa != pb { return pa < pb }
-                    if (pa > 0) != (pb > 0) { return pa > 0 }
-                }
-                return when(a) > when(b)
-            }
-            .map(\.id)
+        let want = words(query)
+        return tasks.filter { matches($0.title, $0.cwd, want) }.map(\.id)
+    }
+
+    static func words(_ query: String) -> [String] {
+        query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+    }
+
+    static func matches(_ title: String, _ cwd: String?, _ want: [String]) -> Bool {
+        let folder = (cwd ?? "").split(separator: "/").last.map(String.init) ?? ""
+        let hay = "\(title) \(folder)".lowercased()
+        return want.allSatisfy { hay.contains($0) }
     }
 }
 
-/// The sheet that opens when something was shared: New task on top, then my tasks (ShareTargets), with a search.
+/// The sheet that opens when something was shared: the task list's own views, New task right on top. The same chips
+/// as the list (ViewChips: Active, Later, Archive, Flows), the Bots under Active, Mine or Everyone on a shared server
+/// (WhoFilter), the same rows (TaskRow, BotRow); a search filters them (ShareTargets).
 struct SharePicker: View {
     @EnvironmentObject var store: Store
     let share: Store.SharedDraft
     /// New task with the share (NewTaskView takes it).
     let newTask: () -> Void
-    /// Into this task: its chat opens with the share in the reply box.
+    /// Into this session: its chat opens with the share in the reply box.
     let into: (String) -> Void
     let cancel: () -> Void
     @State private var query = ""
+    @State private var section: Section4 = .input
 
-    private var tasks: [TaskItem] {
-        let mine = store.tasks.filter { store.shown($0) }
-        let items = mine.map {
-            ShareTargets.Item(id: $0.id, title: $0.rowTitle, cwd: $0.cwd, status: $0.status, updatedAt: $0.updatedAt,
-                              viewAt: $0.viewAt, pinned: Pins.at($0, store.pinWho))
-        }
-        let byId = Dictionary(mine.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return ShareTargets.ids(items, query: query).compactMap { byId[$0] }
+    private var want: [String] { ShareTargets.words(query) }
+    private var rows: [TaskItem] { store.listed(section).filter { ShareTargets.matches($0.rowTitle, $0.cwd, want) } }
+    /// The Bots, under Active as in the list. The Personal Assistant lives in WhatsApp: no chat to share into.
+    private var bots: [BotStats] {
+        guard section == .input, store.me?.caps?.bots == true else { return [] }
+        return store.bots.filter { !$0.isAssistant && ShareTargets.matches($0.bot.name, nil, want) }
     }
 
     var body: some View {
@@ -74,23 +64,57 @@ struct SharePicker: View {
                         .accessibilityHint(tr("Starts a new task with what you shared"))
                     }
                 }
-                Section(tasks.isEmpty ? "" : tr("Add to a task")) {
-                    ForEach(tasks) { t in
-                        Button { into(t.id) } label: {
-                            TaskRow(task: t, unread: store.isUnread(t)).contentShape(Rectangle())
+                ViewChips(section: $section)
+                if store.multiplayer { WhoFilter() }
+                if !rows.isEmpty {
+                    Section {
+                        ForEach(rows) { t in
+                            Button { into(t.id) } label: {
+                                TaskRow(task: t, owner: store.rowOwner(t), unread: store.isUnread(t)).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
-                    }
-                    if tasks.isEmpty && !query.isEmpty {
-                        Text(tr("No task matches “{query}”.", ["query": query])).foregroundStyle(.secondary)
+                        archiveMore
                     }
                 }
+                if section == .archived {
+                    // The archive comes in pages (Store.loadArchive): the first when it opens, the next at its end.
+                    Color.clear.frame(height: 0).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .task { await store.loadArchive(first: true) }
+                }
+                ForEach(TaskListView.botGroups(bots), id: \.name) { g in
+                    Section {
+                        ForEach(g.bots) { b in
+                            Button { into(b.id) } label: { BotRow(b: b).contentShape(Rectangle()) }
+                                .buttonStyle(.plain)
+                        }
+                    } header: {
+                        Text(g.name.isEmpty ? "Bots" : tr("Bots: {name}", ["name": TaskListView.groupName(g.name)]))
+                    }
+                }
+                if rows.isEmpty && bots.isEmpty && store.loaded {
+                    Text(want.isEmpty ? TaskListView.emptyNote(section, store) : tr("No task matches “{query}”.", ["query": query]))
+                        .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 24)
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Palette.bg)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: tr("Search tasks"))
             .navigationTitle(tr("Share to…"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel"), action: cancel) } }
             .task { if store.tasks.isEmpty { await store.refresh() } }
+        }
+    }
+
+    /// The end of the Archive while more pages wait: it loads the next one when it scrolls into view.
+    @ViewBuilder private var archiveMore: some View {
+        if section == .archived && store.archiveMore {
+            HStack { Spacer(); ProgressView(); Spacer() }
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                .onAppear { Task { await store.loadArchive() } }
         }
     }
 }

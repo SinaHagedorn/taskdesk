@@ -110,15 +110,17 @@ function installPage(state) {
   const h = (key) => esc(L(key));
   const json = JSON.stringify(state).replace(/</g, '\\u003c');
   const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>${h('Install Taskdesk')}</title><style>
-  :root { --bg:#fafaf8; --ink:#2b2724; --muted:#857d76; --line:#e7e3de; --accent:#d97757; --btn:#2b2724; --btnink:#fafaf8; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#1d1b1a; --ink:#ece8e3; --muted:#9a928b; --line:#36322f; --btn:#ece8e3; --btnink:#1d1b1a; } }
+  :root { --bg:#ffffff; --ink:#09090b; --muted:#52525b; --line:#e4e4e7; --accent:var(--ink); --ok:#16a34a; --bad:#b42318; --btn:#18181b; --btnink:#fafafa; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#09090b; --ink:#fafafa; --muted:#a1a1aa; --line:#27272a; --ok:#4ade80; --bad:#f07a6e; --btn:#fafafa; --btnink:#18181b; } }
   * { box-sizing:border-box }
   [hidden] { display:none !important }
   html,body { height:100%; margin:0 }
   body { font:14px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif; background:var(--bg); color:var(--ink);
     display:grid; place-items:center; -webkit-app-region:drag; user-select:none }
-  .card { width:min(360px,86vw); text-align:center; opacity:0; animation:in .35s ease-out .1s forwards }
-  @keyframes in { from { opacity:0; transform:translateY(6px) } to { opacity:1; transform:none } }
+  /* Drawn in the first frame: the window shows on that frame (ready-to-show), so a card that faded in from opacity 0
+     left an empty window whenever the next frames came late (#1284). It only settles into place. */
+  .card { width:min(360px,86vw); text-align:center; animation:in .35s ease-out }
+  @keyframes in { from { transform:translateY(6px) } to { transform:none } }
   .orb { position:relative; width:84px; height:84px; margin:0 auto 22px; color:var(--accent) }
   .orb .dot { position:absolute; inset:30px; border-radius:50%; background:currentColor }
   .orb .ring { position:absolute; inset:30px; border-radius:50%; border:2px solid currentColor; opacity:0; animation:ring 2.4s cubic-bezier(.2,.6,.3,1) infinite }

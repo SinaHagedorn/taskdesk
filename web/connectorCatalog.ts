@@ -29,7 +29,6 @@ export const CATALOG: CatalogEntry[] = [
   { id: "slack", title: "Slack", about: "Read, search and post messages as you", add: "slack", how: "key", group: "work", popular: true, color: "#4a154b" }, // i18n-ignore
   { id: "zoom", title: "Zoom", about: "Meetings and recordings", add: "io.github.zoom/zoom-meetings", how: "app", group: "work", color: "#0b5cff" }, // i18n-ignore
   { id: "calcom", title: "Cal.com", about: "Bookings and event types", add: "calcom", how: "key", group: "work", color: "#292929" }, // i18n-ignore
-  { id: "dropbox", title: "Dropbox", about: "Files and shared folders", add: "https://mcp.dropbox.com/mcp", how: "login", group: "work", color: "#0061ff" }, // i18n-ignore
   { id: "box", title: "Box", about: "Files, folders and metadata", add: "https://mcp.box.com/mcp", how: "app", group: "work", color: "#0061d5" }, // i18n-ignore
   { id: "notion", title: "Notion", about: "Search, read and edit pages and databases", add: "com.notion/mcp", how: "login", group: "tasks", popular: true, color: "#191919" }, // i18n-ignore
   { id: "atlassian", title: "Jira and Confluence", about: "Issues, pages and Loom (Atlassian)", add: "com.atlassian/atlassian-mcp-server", how: "login", group: "tasks", color: "#0052cc" }, // i18n-ignore
@@ -66,7 +65,6 @@ export const CATALOG: CatalogEntry[] = [
   { id: "mixpanel", title: "Mixpanel", about: "Events, funnels and reports", add: "https://mcp.mixpanel.com/mcp", how: "login", group: "data", color: "#7856ff" }, // i18n-ignore
   { id: "datadog", title: "Datadog", about: "Metrics, logs and monitors", add: "https://mcp.datadoghq.com/api/unstable/mcp-server/mcp", how: "login", group: "data", color: "#632ca6" }, // i18n-ignore
   { id: "pagerduty", title: "PagerDuty", about: "Incidents and on-call", add: "io.github.PagerDuty/pagerduty-mcp", how: "app", group: "data", color: "#06ac38" }, // i18n-ignore
-  { id: "figma", title: "Figma", about: "Design files and components", add: "com.figma.mcp/mcp", how: "login", group: "design", color: "#a259ff" }, // i18n-ignore
   { id: "canva", title: "Canva", about: "Create, edit and export designs", add: "com.canva.mcp/mcp", how: "login", group: "design", color: "#00c4cc" }, // i18n-ignore
   { id: "miro", title: "Miro", about: "Boards and sticky notes", add: "https://mcp.miro.com/mcp", how: "login", group: "design", color: "#ffd02f" }, // i18n-ignore
   { id: "webflow", title: "Webflow", about: "Sites, pages and CMS", add: "com.webflow/mcp", how: "login", group: "design", color: "#146ef5" }, // i18n-ignore
@@ -109,6 +107,17 @@ export function connectedAs(e: CatalogEntry, names: string[]): string | null {
   }) ?? null;
 }
 
+// Connector names that do not start with the catalog id (the kit calls Microsoft 365 "microsoft").
+const NAME_ALIAS: Record<string, string> = { microsoft: "ms365" };
+
+/** The catalog entry of a connected connector, by its name (google-work, hubspot-acme, microsoft-janik), or null. */
+export function entryOf(name: string): CatalogEntry | null {
+  const x = name.toLowerCase();
+  const head = x.split("-")[0];
+  const id = NAME_ALIAS[head] ?? head;
+  return CATALOG.find((e) => e.id === id) ?? CATALOG.find((e) => connectedAs(e, [x]) === x) ?? null;
+}
+
 /** The name a new connector got: the one in `after` that was not in `before`. */
 export const newName = (before: string[], after: string[]) => after.find((n) => !before.includes(n)) ?? null;
 
@@ -122,10 +131,12 @@ export function connectPrompt(e: CatalogEntry, { shared = false, failed }: { sha
   const name = e.id;
   // On a shared server Taskdesk's own sign-in (its link comes back to the server); on a computer on its own the kit's,
   // which comes back to localhost.
+  const kitSignIn = (n: string, browser: string) =>
+    `\`taskdesk gateway login ${n} --start\` gives the link (JSON, \`url\`); open it in ${browser} and sign in; the browser then ends on a http://localhost:53682/callback… page that does not load: pass that whole address to \`taskdesk gateway login --finish '<address>'\`.`;
   const signIn = (n: string) =>
     shared
       ? `\`api\` POST /api/logins/login with {"name": "${n}"} gives the link; open it in the server browser and finish it with \`login_fill\`.`
-      : `\`taskdesk gateway login ${n} --start\` gives the link (JSON, \`url\`); open it in Chrome and sign in; the browser then ends on a http://localhost:53682/callback… page that does not load: pass that whole address to \`taskdesk gateway login --finish '<address>'\`.`;
+      : kitSignIn(n, "Chrome");
   const redirectStep = shared
     ? `the address from \`api\` GET /api/logins/redirect?name=${name}`
     : "`http://localhost:53682/callback`";
@@ -155,6 +166,11 @@ export function connectPrompt(e: CatalogEntry, { shared = false, failed }: { sha
             : [
                 `\`taskdesk add ${e.add} --name ${name}\`.`,
                 `Sign it in: ${signIn(name)} Only a step only I can do (2FA, a consent only I may give) goes on a card, with the link.`,
+                // Vercel, Intercom and Square register apps only for a return address on this machine (localhost), not
+                // for the server's https one: the kit's own sign-in uses localhost and works from the server browser.
+                ...(shared
+                  ? [`When the service refuses this server's return address (the registration or sign-in names the redirect URI, "invalid_redirect_uri", "not in allowlist"), sign in the kit's way instead: ${kitSignIn(name, "the server browser")}`]
+                  : []),
               ];
   return `Connect ${e.title} as a connector for all my agents, and do every step yourself.
 ${failed ? `\nConnecting it right on the Connectors page failed: ${failed}\n` : ""}

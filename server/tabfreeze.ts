@@ -6,7 +6,9 @@
 // before any client's message that needs the page running reaches it (an agent's setup on attach does not: NO_THAW in
 // cdpmux.ts). Never frozen: a visible page (the window's front tab: a frozen page stays hidden after the thaw, with no
 // animation frames, even when activated again), the tab someone watches, a tab with a call still running, a page
-// still loading, a page playing sound, a page with an open dialog, a download's tab (also one started in an iframe). Freezing adds nothing to
+// still loading, a page playing sound, a page with an open dialog, a download's tab (also one started in an iframe). A
+// tab thawed in the background is shown once more before a client first brings it to the front (redraw in cdpmux.ts):
+// one that never painted could otherwise stay without frames there. Freezing adds nothing to
 // the page: no Runtime.enable, no script in its world (the check runs in an isolated world of its own); the page only
 // sees the standard freeze and resume events, as in any Chrome that freezes background tabs itself.
 import { randomBytes } from 'node:crypto';

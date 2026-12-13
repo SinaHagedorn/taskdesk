@@ -1,7 +1,7 @@
 // The setup checklist's rules: which items show where, how a state is decided, and what the setup agent gets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, loginsState, openItems, phoneItemFor, phoneState, resolve, resolveOne, type Stored } from './setupitems.ts';
+import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, loginsState, openItems, phoneItemFor, phoneState, resolve, resolveOne, serverCuaState, type Stored } from './setupitems.ts';
 
 const empty: Stored = { skipped: {}, done: {} };
 
@@ -15,12 +15,12 @@ test('the phone item: not applicable only with neither the phone listener nor th
   assert.equal(resolveOne('iphone', phoneState({ listener: false, mesh: true, phones: [], seen: false }), empty).state, 'todo');
 });
 
-test('the phone item on a server only on the Taskdesk network opens Settings › Places (its phone join code), not the QR code', () => {
+test('the phone item on a server only on the Taskdesk network opens Settings › Places (its phone invite link), not the QR code', () => {
   const server = itemsFor('server');
   const phone = (l: typeof server) => l.find((i) => i.id === 'iphone')!;
   const mesh = phone(phoneItemFor(server, { listener: false, mesh: true }));
   assert.equal(mesh.manual.open, 'places');
-  assert.equal(mesh.manual.label, 'Show phone join code');
+  assert.equal(mesh.manual.label, 'Show phone invite link');
   assert.ok(mesh.manual.steps.some((s) => s.includes('Taskdesk network')));
   assert.ok(!mesh.manual.steps.some((s) => s.includes('QR code')), 'no QR code step: it needs a Tailscale address');
   // With the Tailscale listener (also next to the network) or without the network: unchanged.
@@ -40,10 +40,10 @@ test('the passwords item names the password manager really connected', () => {
 });
 
 test('items only show where they can exist', () => {
-  const mac = itemsFor('mac').map((i) => i.id);
+  const mac = itemsFor('mac', undefined, 'darwin').map((i) => i.id);
   const server = itemsFor('server').map((i) => i.id);
   assert.ok(mac.includes('cua') && mac.includes('chrome') && mac.includes('dictation') && mac.includes('awake') && !mac.includes('mac') && !mac.includes('logins'));
-  assert.ok(server.includes('mac') && server.includes('logins') && server.includes('import') && !mac.includes('import') && !server.includes('cua') && !server.includes('chrome') && server.includes('dictation') && !server.includes('awake'));
+  assert.ok(server.includes('mac') && server.includes('logins') && server.includes('import') && !mac.includes('import') && server.includes('cua') && !server.includes('chrome') && server.includes('dictation') && !server.includes('awake'));
   for (const id of ['model', 'github', 'place', 'desktop', 'folders', 'connectors', 'mail', 'iphone', 'whatsapp', 'notify']) assert.ok(mac.includes(id as never) && server.includes(id as never), id);
 });
 
@@ -93,7 +93,7 @@ test('the order on a local install: model, GitHub, then the server offer (securi
 });
 
 test('on a server: model, GitHub, its security, passwords and the phone first, then the rest in the list order', () => {
-  assert.deepEqual(itemsFor('server').map((i) => i.id), ['model', 'github', 'security', 'logins', 'iphone', 'place', 'desktop', 'folders', 'import', 'connectors', 'mail', 'dictation', 'mac', 'whatsapp', 'notify']);
+  assert.deepEqual(itemsFor('server').map((i) => i.id), ['model', 'github', 'security', 'logins', 'iphone', 'place', 'desktop', 'folders', 'import', 'connectors', 'mail', 'dictation', 'mac', 'cua', 'whatsapp', 'notify']);
   assert.deepEqual(itemsFor('mac').slice(0, 4).map((i) => i.id), ['model', 'place', 'github', 'mail'], 'a computer: the order of the setup session');
   assert.ok(SETUP_ITEMS.filter((i) => i.recommended).every((i) => i.optional));
 });
@@ -116,6 +116,16 @@ test('the desktop app is told by its User-Agent', () => {
 test('mail connectors by their kit names', () => {
   for (const n of ['google', 'google-work', 'gmail', 'ms365', 'ms-365-private', 'outlook', 'microsoft-work']) assert.ok(isMailConnector(n), n);
   for (const n of ['github', 'linear', 'googledrive-x', 'slack', 'notion-private']) assert.ok(!isMailConnector(n), n);
+});
+
+test('#1282: a new server\'s placeholder name ("Admin") is no name: the setup agent says "the person", never "Hi Admin"', async () => {
+  const { setupAgentPrompt } = await import('./setupPrompt.ts');
+  for (const name of ['Admin', 'admin', 'Managed via Tart', 'root', '', undefined]) {
+    const p = setupAgentPrompt({ platform: 'server', items: [], name });
+    assert.match(p, /^Setup with the person:/, String(name));
+    assert.doesNotMatch(p, /Admin's|with Admin|Managed's|root's/, String(name));
+  }
+  assert.match(setupAgentPrompt({ platform: 'server', items: [], name: 'Sina Example' }), /^Setup with Sina:/);
 });
 
 test('a stored desktop sighting survives every action', () => {
@@ -162,7 +172,7 @@ test('a local install offers a server of its own (recommended, not required); a 
   assert.ok(local.optional && local.recommended);
   assert.ok(!('server' in local));
   // The walkthrough: the setup token and docs/deploy.md, what moves over, the join.
-  for (const w of ['Make a setup token', 'docs/deploy.md', 'Hetzner', 'Hostinger', 'private sessions', 'Join', 'No, keep this computer']) assert.ok(local.agent.how.includes(w), w);
+  for (const w of ['Make a setup token', 'docs/deploy.md', 'Hetzner', 'Hostinger', 'private sessions', 'Connect to <host>?', 'No, keep this computer']) assert.ok(local.agent.how.includes(w), w);
   const server = itemsFor('server').find((i) => i.id === 'place')!;
   assert.equal(server.title, 'Where agents run');
   assert.ok(server.optional && !server.recommended);
@@ -212,4 +222,78 @@ test('setup session: own server first on a computer, GitHub only for software de
   assert.match(p, /Never name an item from this message or from memory/);
   assert.match(p, /started on this computer only/);
   assert.doesNotMatch(setupAgentPrompt({ platform: 'server', items: server.ask, name: 'Alice' }), /started on this computer only/);
+});
+
+test('computer use on a server: about the person\'s computer, back on the list after a yes in the tour', () => {
+  const cua = itemsFor('server').find((i) => i.id === 'cua')!;
+  assert.match(cua.title, /your computer/);
+  assert.match(cua.agent.how, /run_on_mac/);
+  assert.equal(itemsFor('mac').find((i) => i.id === 'cua')!.title, 'Computer use (Cua Driver)');
+  assert.deepEqual(serverCuaState({ allowed: false, computer: true, cua: true }), { ok: false, detail: 'Waiting for your yes to computer use' });
+  assert.deepEqual(serverCuaState({ allowed: true, computer: false, cua: false }), { ok: false, detail: 'Needs your computer: connect it to this server with the desktop app' });
+  assert.deepEqual(serverCuaState({ allowed: true, computer: true, cua: false }), { ok: false, detail: 'Install and allow it on your computer' });
+  assert.deepEqual(serverCuaState({ allowed: true, computer: true, cua: true }), { ok: true, detail: 'Ready on your computer' });
+  // A yes with Cua Driver not installed yet: an open item the setup agent offers, not gone.
+  assert.equal(resolveOne('cua', serverCuaState({ allowed: true, computer: true, cua: false }), empty).state, 'todo');
+});
+
+test('#1334: setup prompt and security item keep internal notes and tool names out of the chat', async () => {
+  const { setupAgentPrompt } = await import('./setupPrompt.ts');
+  for (const platform of ['mac', 'server'] as const) {
+    const p = setupAgentPrompt({ platform, items: itemsFor(platform), name: 'Sina Example' });
+    assert.match(p, /Only text meant for Sina in the chat/);
+    assert.match(p, /never write notes to yourself, internal instructions, or tool names/);
+    assert.match(p, /Monitor/);
+  }
+  const sec = itemsFor('server').find((i) => i.id === 'security')!;
+  assert.match(sec.agent.how, /Tell the person in one plain line that hardening has started/);
+  assert.match(sec.agent.how, /without writing internal notes or tool names to the chat/);
+});
+
+test('background setup work: start marks running, detected check promotes to done, prompt teaches overlap (#1234)', async () => {
+  const { hasBackgroundWork } = await import('./setupitems.ts');
+  const { setupAgentPrompt } = await import('./setupPrompt.ts');
+
+  const started = applyAction(empty, 'security', 'start', 'agent', 'Hardening server in the background', 100);
+  assert.deepEqual(resolveOne('security', { ok: false }, started), {
+    id: 'security',
+    state: 'running',
+    detail: 'Hardening server in the background',
+    at: 100,
+  });
+  // Running items stay open for the setup agent until finished.
+  const server = itemsFor('server');
+  const open = openItems(server, resolve(server, {}, started)).map((i) => i.id);
+  assert.ok(open.includes('security'));
+  // Once the real check passes, running promotes straight to done.
+  assert.equal(resolveOne('security', { ok: true, detail: 'Hardened' }, started).state, 'done');
+  // Explicit done / skip / decline / undone clears running.
+  assert.equal(applyAction(started, 'security', 'done', 'agent', 'Hardened').running?.security, undefined);
+  assert.equal(applyAction(started, 'security', 'skip', 'person').running?.security, undefined);
+  assert.equal(applyAction(started, 'security', 'decline', 'person').running?.security, undefined);
+  assert.equal(applyAction(started, 'security', 'undone', 'person').running?.security, undefined);
+  assert.equal(applyAction(started, 'security', 'unskip', 'person').running?.security, undefined);
+
+  const sec = server.find((i) => i.id === 'security')!;
+  assert.equal(hasBackgroundWork(sec), true);
+  const prompt = setupAgentPrompt({ platform: 'server', items: [sec], name: 'Alice' });
+  assert.match(prompt, /Work in the background while asking simpler questions/);
+  assert.match(prompt, /"action": "start"/);
+  assert.match(prompt, /- Background:/);
+});
+
+test('itemsFor: keep awake only on macOS itself, not on the Linux desktop app\'s own service', () => {
+  assert.ok(itemsFor('mac', undefined, 'darwin').some((i) => i.id === 'awake'));
+  assert.ok(!itemsFor('mac', undefined, 'linux').some((i) => i.id === 'awake'));
+  assert.ok(itemsFor('mac', undefined, 'linux').some((i) => i.id === 'chrome'));
+});
+
+test('phone: only what a computer must do is marked companion; the rest works from the phone (TAS-291)', () => {
+  const companion = SETUP_ITEMS.filter((i) => i.phone).map((i) => i.id).sort();
+  assert.deepEqual(companion, ['awake', 'chrome', 'cua', 'desktop', 'import', 'mac']);
+  for (const id of ['model', 'github', 'security', 'logins', 'iphone', 'folders', 'connectors', 'mail', 'whatsapp', 'notify'] as const) {
+    assert.equal(SETUP_ITEMS.find((i) => i.id === id)?.phone, undefined, id);
+  }
+  // The server's list keeps the reason (itemsFor only swaps in the `server` words).
+  assert.ok(itemsFor('server').find((i) => i.id === 'import')?.phone);
 });

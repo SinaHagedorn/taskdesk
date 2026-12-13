@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# A one-time join code for the Taskdesk network (docs/mesh.md): one device, valid 30 minutes. mesh.sh installs this as
+# A one-time invite link for the Taskdesk network (docs/mesh.md): one device, valid 30 minutes. mesh.sh installs this as
 # /usr/local/sbin/taskdesk-join. Run as root:
 #
 #   sudo taskdesk-join            # a code for the server's first admin (the person bootstrap.sh made)
 #   sudo taskdesk-join alice      # a code for the person alice
 #   taskdesk-join --motd          # (the SSH login message) a fresh code only while that admin has no device yet
 #
-# Paste the code into the desktop app's start page, or scan the QR code with the phone app. Once a device is in, the
-# app's Settings › Taskdesk network makes the next codes.
+# The code is for a computer: paste it into the desktop app's start page. Once a computer is in, its Settings ›
+# Taskdesk network makes the next codes (Add a phone: a QR code for the phone app).
 set -euo pipefail
 MOTD=0
 PERSON=""
@@ -47,7 +47,7 @@ if [ "$MOTD" = 1 ]; then
   nodes="$(hs nodes list -o json 2>/dev/null)" || exit 0
   n="$(jq --arg u "$user" '[.[]? | select((.user.name // .user.username // "") == $u)] | length' <<<"$nodes" 2>/dev/null || echo 0)"
   [ "$n" = 0 ] || exit 0
-  echo "No device has joined yet. A fresh code for $PERSON (a new one at every login, or: sudo taskdesk-join):"
+  echo "No device is connected yet. A fresh invite link for $PERSON (a new one at every login, or: sudo taskdesk-join):"
   timeout 20 "$MESH" --join "$PERSON" 2>/dev/null | sed '1{/^$/d}' || true
   exit 0
 fi

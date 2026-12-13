@@ -90,7 +90,7 @@ build() {
       return 1
     fi
     wdir="$(mktemp -d)"
-    if git clone -q --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp "$wdir/w" \
+    if git -c advice.detachedHead=false clone -q --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp "$wdir/w" \
       && [ "$(git -C "$wdir/w" rev-parse HEAD)" = "$WHISPER_COMMIT" ] \
       && cmake -S "$wdir/w" -B "$wdir/w/build" -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF -DBUILD_SHARED_LIBS=OFF >/dev/null \
       && cmake --build "$wdir/w/build" -j "$(nproc)" --target whisper-server >/dev/null; then

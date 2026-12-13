@@ -12,6 +12,7 @@
 import { STAR_REPO } from './githubstar.ts';
 import type { Channel } from './serverupdate.ts';
 import { newestBeta, newestRelease, repoOf } from './serverversion.ts';
+import { PLAY_OPT_IN, PLAY_STORE, TESTFLIGHT_PUBLIC } from '../web/phoneapp.ts';
 
 export type Platform = 'ios' | 'android';
 /** Where a phone app came from, when it knows: the store or a test track. */
@@ -35,9 +36,7 @@ export type TrackReport = {
   actions: TrackAction[];
 };
 
-export const TESTFLIGHT_PUBLIC = 'https://testflight.apple.com/join/5MjGPRa6';
-export const PLAY_OPT_IN = 'https://play.google.com/apps/testing/dev.taskdesk.mobile';
-export const PLAY_STORE = 'https://play.google.com/store/apps/details?id=dev.taskdesk.mobile';
+export { PLAY_OPT_IN, PLAY_STORE, TESTFLIGHT_PUBLIC };
 /** The iPhone app is not on the App Store yet (scripts/appstore-release.mjs skips until the first release): the guide says where to get it. */
 export const APP_STORE = process.env.TASKDESK_APP_STORE_URL || 'https://github.com/taskdeskdev/taskdesk/blob/master/docs/iphone.md';
 /** Edge on a phone is an internal test: the team invites by mail when `TASKDESK_INVITE_MAIL` names an address, else the people ask in the Discussions (SUPPORT.md). */
@@ -63,8 +62,20 @@ export function buildsOfNotes(notes: string | null | undefined): PhoneBuilds {
 /** The builds of the newest release (stable) and of the newest beta-or-release (beta), out of GitHub's release list. */
 export function channelBuilds(releases: { tag_name?: string; body?: string | null }[]): ChannelBuilds {
   const tags = releases.map((r) => r.tag_name ?? '');
-  const notes = (tag: string | null) => buildsOfNotes(releases.find((r) => r.tag_name === tag)?.body);
-  return { stable: notes(newestRelease(tags)), beta: notes(newestBeta(tags)) };
+  const notes = (tag: string | null) => releases.find((r) => r.tag_name === tag)?.body;
+  const stableNotes = notes(newestRelease(tags));
+  const stable = buildsOfNotes(stableNotes);
+  if (!/^Platforms: server,desktop(?:,|$)/m.test(stableNotes ?? '')) {
+    return { stable, beta: buildsOfNotes(notes(newestBeta(tags))) };
+  }
+  // The public phone beta may still be live when a desktop stable sorts above its tag.
+  const betaTag = newestBeta(tags.filter((tag) => /-beta\.\d+$/.test(tag)));
+  const beta = buildsOfNotes(notes(betaTag));
+  for (const phone of ['ios', 'android'] as const) {
+    const build = stable[phone];
+    if (build !== undefined && (beta[phone] ?? 0) < build) beta[phone] = build;
+  }
+  return { stable, beta };
 }
 
 /**

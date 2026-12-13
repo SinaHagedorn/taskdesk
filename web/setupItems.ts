@@ -45,10 +45,21 @@ export function progress(items: SetupItemView[]): { done: number; total: number;
   return {
     done: counted.filter((i) => i.state === "done").length,
     total: counted.length,
-    open: counted.filter((i) => i.state === "todo").length,
+    open: counted.filter((i) => i.state === "todo" || i.state === "running").length,
     skipped: counted.filter((i) => i.state === "skipped").length,
     declined: items.filter((i) => i.state === "declined").length,
   };
+}
+
+/**
+ * The checklist beside the setup session in two lists: what is still open on top, and below a divider everything
+ * finished (done, later, not wanted), so done items never sit between open ones with gaps. Each list keeps the
+ * server's order; not-available items are left out.
+ */
+export function railGroups(items: SetupItemView[]): { open: SetupItemView[]; finished: SetupItemView[] } {
+  const shown = items.filter((i) => i.state !== "na");
+  const isOpen = (i: SetupItemView) => i.state === "todo" || i.state === "running";
+  return { open: shown.filter(isOpen), finished: shown.filter((i) => !isOpen(i)) };
 }
 
 /** "3 of 8 done · 2 later · 1 not wanted" */
@@ -77,6 +88,7 @@ export function stateLine(i: SetupItemView): string {
   // The detail comes from the server's checks (server/routes/setup.ts): its fixed texts have German, names stay.
   const d = i.detail ? ` · ${t(i.detail)}` : "";
   if (i.state === "done") return `${i.by === "agent" ? t("Done by the setup agent") : i.by === "person" ? t("Done by you") : t("Done")}${d}`;
+  if (i.state === "running") return `${t("Running in background")}${d}`;
   if (i.state === "skipped") return t("Later: skipped for now");
   if (i.state === "declined") return t("Not wanted");
   if (i.state === "na") return `${t("Not available here")}${d}`;

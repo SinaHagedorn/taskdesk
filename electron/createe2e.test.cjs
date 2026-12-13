@@ -63,7 +63,7 @@ function flowOn(base) {
   const flow = createFlow({
     emit: (m) => models.push(structuredClone(m)),
     makeToken: () => claim.makeToken(),
-    userData: (c, kind) => claim.userData(c, kind, 'beta'), // a beta app (main.cjs passes updater.updateChannel())
+    userData: (c, kind) => claim.userData(c, kind, 'beta'), // a beta app (main.cjs passes ownChannel's channel)
     publicKeys: () => [],
     tz: 'Europe/Berlin',
     fetchImpl,

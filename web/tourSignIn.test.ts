@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tourSignIn } from './tourSignIn.ts';
+import fs from 'node:fs';
+import { CLAUDE_CODE_FALLBACK_MS, pasteCodeDelayMs, tourSignIn } from './tourSignIn.ts';
 
 test('Claude: wait for a complete OAuth link and show the code field only if requested', () => {
   const url = 'https://claude.ai/oauth/authorize?state=demo';
@@ -52,4 +53,23 @@ test('Claude: only its OAuth page, never another claude.ai page (an installer li
   assert.equal(tourSignIn('curl -fsSL https://claude.ai/install.sh | bash\n', 'claude'), null);
   assert.equal(tourSignIn('See https://claude.ai/settings\n', 'claude'), null);
   assert.equal(tourSignIn('Open https://claude.com/cai/oauth/authorize?x=1\n', 'claude')?.url, 'https://claude.com/cai/oauth/authorize?x=1');
+});
+
+test('pasteCodeDelayMs: Claude waits before showing the manual code fallback, other providers show it immediately', () => {
+  assert.equal(pasteCodeDelayMs('claude', true), CLAUDE_CODE_FALLBACK_MS);
+  assert.equal(pasteCodeDelayMs('claude', false), null);
+  // The printed link was opened (Taskdesk's tab in a web browser, or "Open sign-in page"): its page ends with a code.
+  assert.equal(pasteCodeDelayMs('claude', true, true), 0);
+  assert.equal(pasteCodeDelayMs('claude', false, true), null);
+  assert.equal(pasteCodeDelayMs('antigravity', true), 0);
+  assert.equal(pasteCodeDelayMs('codex', false), null);
+  assert.equal(pasteCodeDelayMs('github', false), null);
+});
+
+test('TourSignIn: the authorization code form button submits the form', () => {
+  const src = fs.readFileSync(new URL('./TourSignIn.tsx', import.meta.url), 'utf8');
+  const form = src.match(/<form\b[^>]*onSubmit=\{submit\}[\s\S]*?<\/form>/)?.[0] ?? '';
+  assert.ok(form, 'authorization code form exists in TourSignIn.tsx');
+  const btn = form.match(/<Button\b[^>]*>/)?.[0] ?? '';
+  assert.match(btn, /\btype=["']submit["']/, 'Button defaults to type="button" and needs type="submit" inside a form');
 });

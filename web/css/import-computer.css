@@ -1,0 +1,6 @@
+/* Import from your computer (web/ImportComputer.tsx) and Claude from the computer (web/TourModel.tsx): the "not read
+   yet" and "could not read" lines, and the code field when the browser on the computer did not open. */
+.import-unread, .import-failed { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.import-failed b { color: var(--danger); }
+.tm-key-paste { display: flex; flex-direction: column; gap: 10px; }
+.tm-key-paste .tm-note { margin: 0; }

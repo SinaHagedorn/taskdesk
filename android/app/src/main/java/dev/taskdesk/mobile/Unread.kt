@@ -13,4 +13,14 @@ object Unread {
         if (seen == -1.0) return true
         return (t.viewAt ?: t.updatedAt) > (seen ?: FROM)
     }
+
+    /**
+     * Whether the open chat's task is marked read now (every list load while the chat shows, like the web's open task
+     * and the iPhone's chat poll): its news (a turn that ended, a card) shows on screen, so it must not turn bold. Not
+     * while this phone still starts it (the server does not have it yet, #1106), and not when the person marked it
+     * unread right there (seen -1). Before, the app marked it only when the chat opened, so a task started on the phone
+     * turned bold with its first answer although its chat was open (#1106).
+     */
+    fun seeOpen(t: TaskItem?, who: String, starting: Boolean): Boolean =
+        t != null && !starting && t.seen?.get(who) != -1.0 && isUnread(t, who)
 }

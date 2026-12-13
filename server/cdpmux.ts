@@ -84,6 +84,10 @@ export const ACTIVE_MS = 8_000;
 export const RESUME_MS = 3_000;
 /** A message for a frozen tab (tabfreeze.ts) waits at most this long for the tab to be active again, then goes anyway. */
 export const THAW_MS = 5_000;
+/** Each call of a redraw (a tab shown after a thaw in the background) waits at most this long. */
+export const REDRAW_STEP_MS = 3_000;
+/** Brief pause between tab switches in redraw() so Chromium's renderer processes WasShown → WasHidden → WasShown instead of coalescing back-to-back activations under load. */
+export const REDRAW_PAUSE_MS = 50;
 /**
  * Calls Chrome answers at once on a frozen page (each tested on one): what an agent's client (chrome-devtools-mcp,
  * Puppeteer) and Taskdesk's watchers send to every tab when they attach. They neither thaw a tab nor count as its use,
@@ -281,6 +285,11 @@ export class CdpMux extends EventEmitter {
    *  until it is (thaw), so nothing an agent, the live view or Taskdesk sends ever reaches a frozen page. */
   private readonly frozen = new Map<string, () => Promise<void>>();
   private readonly thawing = new Map<string, Promise<void>>();
+  /** Tabs thawed in the background and not shown since (redraw): the first time a client brings one to the front, the
+   *  mux shows another tab and it again first, so it draws. */
+  private readonly thawedHidden = new Set<string>();
+  /** Pause between tab activations inside redraw() so Chromium's compositor processes each visibility change. */
+  redrawPauseMs = REDRAW_PAUSE_MS;
   /** targetId → when a client (not the freezer) last sent something for this tab. */
   readonly lastUse = new Map<string, number>();
   /** targetId → calls of clients on this tab that Chrome has not answered yet (a tab mid-call is never frozen). */
@@ -408,6 +417,7 @@ export class CdpMux extends EventEmitter {
   /** A tab that is gone: nothing to thaw or track. */
   forgetTab(targetId: string) {
     this.frozen.delete(targetId);
+    this.thawedHidden.delete(targetId);
     this.lastUse.delete(targetId);
     this.inFlight.delete(targetId);
   }
@@ -419,6 +429,7 @@ export class CdpMux extends EventEmitter {
     const fn = this.frozen.get(targetId);
     if (!fn) return null;
     this.frozen.delete(targetId);
+    this.thawedHidden.add(targetId);
     let timer: NodeJS.Timeout | undefined;
     const p = Promise.race([fn().catch(() => {}), new Promise<void>((r) => (timer = setTimeout(r, THAW_MS)))]).finally(() => {
       clearTimeout(timer);
@@ -426,6 +437,37 @@ export class CdpMux extends EventEmitter {
     });
     this.thawing.set(targetId, p);
     return p;
+  }
+
+  /**
+   * A tab frozen and thawed in the background (tabfreeze.ts) that never painted can stay without frames when it is
+   * brought to the front: it runs, but Chrome makes no frame for it and a screenshot of it hangs (Chrome's freeze also
+   * forces the tab hidden, and the thaw does not show it again). Showing another tab and it again gets it drawing. Done
+   * once, before a client's message that brings it to the front (Target.activateTarget, Page.bringToFront).
+   */
+  private async redraw(targetId: string): Promise<void> {
+    this.thawedHidden.delete(targetId);
+    const call = (method: string, params: Record<string, unknown>) =>
+      Promise.race([this.root(method, params), new Promise<Raw>((r) => setTimeout(() => r({ error: { code: -32000, message: 'timed out' } }), REDRAW_STEP_MS).unref())]);
+    const r = await call('Target.getTargets', {});
+    const pages = ((r.result?.targetInfos ?? []) as { targetId: string; type: string }[]).filter((t) => t.type === 'page' && t.targetId !== targetId);
+    if (!pages.length) return;
+    // Prefer a non-frozen tab in the same window so redraw never activates another frozen tab.
+    const candidates = [...pages.filter((p) => !this.frozen.has(p.targetId)), ...pages.filter((p) => this.frozen.has(p.targetId))];
+    const win = async (t: string) => ((await call('Browser.getWindowForTarget', { targetId: t })).result?.windowId as number | undefined) ?? -1;
+    const mine = await win(targetId);
+    let other = candidates[0].targetId;
+    for (const p of candidates) {
+      if ((await win(p.targetId)) === mine) {
+        other = p.targetId;
+        break;
+      }
+    }
+    const pause = () => (this.redrawPauseMs > 0 ? new Promise<void>((r) => setTimeout(r, this.redrawPauseMs).unref()) : Promise.resolve());
+    await call('Target.activateTarget', { targetId });
+    await pause();
+    await call('Target.activateTarget', { targetId: other });
+    await pause();
   }
 
   /** Agents active on a target within ACTIVE_MS (or on any target when targetId is empty). */
@@ -474,6 +516,8 @@ export class CdpMux extends EventEmitter {
     const tab = c.exempt || NO_THAW.test(m.method) ? undefined : this.tabOf(sessionId === c.browserSession ? undefined : sessionId, m.params);
     if (tab) this.lastUse.set(tab, Date.now());
     const thaw = tab ? this.thaw(tab) : null;
+    // Brought to the front after a thaw in the background: shown once more first, so it draws (redraw).
+    const redraw = tab && (m.method === 'Target.activateTarget' || m.method === 'Page.bringToFront') && this.thawedHidden.has(tab) ? tab : null;
     if (c.kind === 'agent') {
       const now = Date.now();
       c.lastActive = now;
@@ -496,7 +540,7 @@ export class CdpMux extends EventEmitter {
     const target = this.targets.get(sessionId);
     const wait = target && c.kind === 'agent' && this.pace ? this.pace(target, m.method, m.params ?? {}) : 0;
     const realHere = !!(this.realInput && target && (c.kind === 'agent' || c.kind === 'view') && m.method.startsWith('Input.'));
-    if (thaw || wait > 0 || realHere || c.chained > 0) {
+    if (thaw || redraw || wait > 0 || realHere || c.chained > 0) {
       const real = realHere ? this.realInput : null;
       const msg = m;
       const sid = sessionId;
@@ -504,6 +548,7 @@ export class CdpMux extends EventEmitter {
       c.inputChain = c.inputChain.then(async () => {
         try {
           if (thaw) await thaw;
+          if (redraw && this.thawedHidden.has(redraw)) await this.redraw(redraw).catch(() => {});
           if (wait > 0) await new Promise((r) => setTimeout(r, wait));
           if (c.closed || this.dead) return;
           const done = real && target && msg.method === 'Input.dispatchMouseEvent' ? await real(target, msg.params ?? {}, c.kind).catch(() => false) : false;

@@ -1,4 +1,4 @@
-/* "Transcribe again" on a voice message whose transcription failed or heard nothing: the head wraps it to its own
-   line when the bubble is narrow. */
-.voice-head:has(.voice-retry) { flex-wrap: wrap; row-gap: 4px; }
-.voice-head .voice-retry { flex-shrink: 0; }
+/* "Transcribe again" on a voice message whose transcription failed or heard nothing, and Cancel while it transcribes:
+   the head wraps it to its own line when the bubble is narrow. */
+.voice-head:has(.voice-retry, .voice-cancel) { flex-wrap: wrap; row-gap: 4px; }
+.voice-head .voice-retry, .voice-head .voice-cancel { flex-shrink: 0; }
