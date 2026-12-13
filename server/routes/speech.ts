@@ -1,4 +1,4 @@
-// Settings › Dictation (web/VoiceSettings.tsx): the local speech models (download, use, delete), where speech becomes text,
+// Settings › Voice (web/VoiceSettings.tsx): the local speech models (download, use, delete), where speech becomes text,
 // the person's language, dictionary, filtering and clean-up, the machine's hardware and idle time, a test recording,
 // and cloud keys. Agents may change the person's choices (every button of the app);
 // keys and the machine's own settings only the person (an admin on a shared server).
@@ -66,7 +66,7 @@ export function register(router: Router) {
         defaultPrompt: DEFAULT_CLEANUP_PROMPT,
       });
     }
-    // The person's dictation choices alone (languages, dictionary, snippets), for the phone apps' Settings › Dictation.
+    // The person's dictation choices alone (languages, dictionary, snippets), for the phone apps' Settings › Voice.
     if (parts[2] === 'prefs' && parts.length === 3 && method === 'GET') return json(res, 200, { prefs: speechPrefs(person), appLanguage: getSettings(person).language });
     if (parts[2] === 'prefs' && method === 'POST') {
       const body = await readBody(req);

@@ -378,20 +378,19 @@ struct NewTaskView: View {
 struct SettingsView: View {
     @EnvironmentObject var store: Store
     @AppStorage(Store.autoNextKey) private var autoNext = false
-    @AppStorage(LinkOpening.key) private var linksInApp = false
-    /// Settings › Tasks and replies. `-demoBehavior 1` opens it (screenshots).
+    /// Settings › Sessions. `-demoBehavior 1` opens it (screenshots).
     @State private var showBehavior = UserDefaults.standard.bool(forKey: "demoBehavior")
     /// Settings › Environments (the map). `-demoEnvironments 1` opens it (screenshots).
     @State private var showEnvironments = UserDefaults.standard.bool(forKey: "demoEnvironments")
-    /// Settings › Profile (name, language, notifications). `-demoNotifications 1` opens it (screenshots).
-    @State private var showProfile = UserDefaults.standard.bool(forKey: "demoNotifications")
+    /// Settings › Notifications. `-demoNotifications 1` opens it (screenshots).
+    @State private var showNotifications = UserDefaults.standard.bool(forKey: "demoNotifications")
     /// Server mode: the computer's state for the Your computer row (the page itself is MacView).
     @State private var mac: MacPage?
-    /// The server's updates, for the General row's short state (ServerInfo.summary).
+    /// The server's updates, for the Maintenance row's short state (ServerInfo.summary).
     @State private var serverUpdate: ServerUpdate?
     /// SERVER = DESKTOP = MOBILE: set when this app is not on the server's channel (server/track.ts).
     @State private var track: TrackReport?
-    /// The side products' switches and use: Chat apps shows while the personal assistant is on and a messenger is offered.
+    /// The side products' switches and use: the Chat apps row's state (Off while the personal assistant is off).
     @State private var facts: FeatureFacts?
     /// Keys that need the person (a missing value, a failed check), for the Keys row.
     @State private var keysNeed = 0
@@ -408,11 +407,10 @@ struct SettingsView: View {
 
     private var content: some View {
         // The same tree as the web's Settings (web/settings.cases.json, SettingsTree.swift): the profile on top, then
-        // the groups Preferences, AI, Access, Devices and Taskdesk with their sections in order.
+        // the groups Preferences, AI agents, Connections and Taskdesk with their sections in order.
         Form {
             Section {
-                Button { showProfile = true } label: { profileCard }
-                    .foregroundStyle(Palette.ink)
+                NavigationLink { ProfileView() } label: { profileRow }
             }
             ForEach(SettingsTree.groups, id: \.self) { group in
                 let rows = SettingsTree.sections(in: group).filter { shows($0) }
@@ -431,7 +429,7 @@ struct SettingsView: View {
         .task { if !isDemo, let api = store.api { keysNeed = (try? await api.secretsNeeds()) ?? 0 } }
         .navigationDestination(isPresented: $showBehavior) { BehaviorView() }
         .navigationDestination(isPresented: $showEnvironments) { DevicesView() }
-        .navigationDestination(isPresented: $showProfile) { ProfileView() }
+        .navigationDestination(isPresented: $showNotifications) { NotificationsView() }
         .navigationBarTitleDisplayMode(inTab ? .large : .inline)
         .toolbar { if !inTab { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { dismiss() } } } }
     }
@@ -445,9 +443,7 @@ struct SettingsView: View {
         // Only when the server has protected connectors or website logins (older servers: always).
         case "passwords": return store.showProtected
         // The pages below talk to the server; the demo has none of their calls.
-        case "features", "memory", "secrets", "webhooks": return store.pairing != nil && !isDemo
-        // Like the web: only while the personal assistant is on and this server offers a messenger.
-        case "chats": return !isDemo && facts.map { !ChatApp.list($0).isEmpty } == true
+        case "memory", "secrets", "webhooks", "chats": return store.pairing != nil && !isDemo
         // The server browser; a single computer's agents use that computer's own Chrome, set up there.
         case "browser": return Host.isServer && !isDemo
         // Admins of a shared server only (GET/POST /api/people-admin refuse everyone else).
@@ -460,8 +456,12 @@ struct SettingsView: View {
         switch e.id {
         case "behavior":
             NavigationLink { BehaviorView() } label: { rowLabel(e, value: behaviorSummary) }
+        case "notifications":
+            NavigationLink { NotificationsView() } label: { rowLabel(e, value: Push.shared.enabled ? nil : tr("Off")) }
         case "voice":
             NavigationLink { VoiceView() } label: { rowLabel(e, value: store.me?.voice == false ? tr("Off") : nil) }
+        case "app":
+            NavigationLink { AppView() } label: { rowLabel(e) }
         case "accounts":
             NavigationLink { AIModelsView() } label: { rowLabel(e) }
         case "connectors":
@@ -478,8 +478,10 @@ struct SettingsView: View {
             NavigationLink { MacView() } label: { rowLabel(e, value: mac?.online == true ? tr("Connected") : tr("Offline")) }
         case "places":
             NavigationLink { DevicesView() } label: { rowLabel(e) }
-        case "general":
-            NavigationLink { ServerView() } label: {
+        case "usage":
+            NavigationLink { UsageReportView() } label: { rowLabel(e) }
+        case "care":
+            NavigationLink { CareView() } label: {
                 HStack {
                     Label(tr(e.key), systemImage: e.icon)
                     Spacer()
@@ -491,12 +493,6 @@ struct SettingsView: View {
                     }
                 }
             }
-        case "usage":
-            NavigationLink { UsageReportView() } label: { rowLabel(e) }
-        case "care":
-            NavigationLink { CareView() } label: { rowLabel(e) }
-        case "features":
-            NavigationLink { FeaturesView() } label: { rowLabel(e) }
         case "memory":
             NavigationLink { MemoryView() } label: { rowLabel(e) }
         case "chats":
@@ -510,6 +506,9 @@ struct SettingsView: View {
                         Text(tr("Needs you")).font(.caption.weight(.semibold)).foregroundStyle(.red)
                     } else if linked > 0 {
                         Text(tr("{n} linked", ["n": linked])).font(.caption).foregroundStyle(.secondary)
+                    } else if let f = facts, !f.on("assistant") {
+                        // Listed also while the assistant is off: its switch sits on top of the page.
+                        Text(tr("Off")).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -540,45 +539,36 @@ struct SettingsView: View {
         }
     }
 
-    /// The profile card at the top: the person's picture or initial, their name, and what the page holds.
-    private var profileCard: some View {
+    /// The profile on top: one row like the others (the web's), Profile settings with the person's picture or first
+    /// letter in the icon's place and no second line.
+    private var profileRow: some View {
         let name = store.me?.shownName
-        return HStack(spacing: 12) {
+        return Label {
+            Text(tr(SettingsTree.profileLabel))
+        } icon: {
             if let id = store.me?.person, let p = store.people[id] {
-                PersonAvatar(person: p, size: 40)
+                PersonAvatar(person: p, size: 24)
             } else if let name {
-                PersonAvatar(person: PersonItem(id: "me", name: name, color: nil, avatar: nil), size: 40)
+                PersonAvatar(person: PersonItem(id: "me", name: name, color: nil, avatar: nil), size: 24)
             } else {
-                Image(systemName: "person.crop.circle.fill").resizable().scaledToFit().frame(width: 40, height: 40).foregroundStyle(.secondary)
+                Image(systemName: "person.crop.circle")
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name ?? tr("Add your name")).font(.headline).lineLimit(1)
-                Text(tr(SettingsTree.profileSub)).font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
         }
-        .padding(.vertical, 2)
     }
 
-    /// The Behavior row's hint: what differs from the defaults, else "Default".
+    /// The Sessions row's hint: what differs from the defaults, else "Default".
     private var behaviorSummary: String {
         var on: [String] = []
         if autoNext { on.append(tr("Next task")) }
         if store.me?.workingChip == true { on.append(tr("Working chip")) }
-        if store.me?.voice == false { on.append(tr("Voice off")) }
-        if linksInApp { on.append(tr("Links in app")) }
         return on.isEmpty ? tr("Default") : on.joined(separator: " · ")
     }
 }
 
-/// Settings › Profile: who you are (name, sign-in, language, task names) and this phone's notifications (the main
-/// switch, then one switch per kind). The web's Settings › Profile is the same page (web/settings.cases.json).
+/// Settings › Profile: who you are (your name, the picture on a shared server, who you are signed in as), nothing else.
+/// The web's Settings › Profile is the same page (web/settings.cases.json).
 struct ProfileView: View {
     @EnvironmentObject var store: Store
-    @ObservedObject private var push = Push.shared
-    @ObservedObject private var l10n = L10n.shared
-    @State private var testResult: String?
     @State private var error: String?
     @State private var nameDraft = ""
     @FocusState private var nameFocused: Bool
@@ -602,59 +592,12 @@ struct ProfileView: View {
                 if let me = store.me, me.multiplayer, let who = me.person ?? me.name {
                     LabeledContent(tr(P.signedInAs), value: me.admin == true ? tr("{name} · admin", ["name": who]) : who)
                 }
-                Picker(tr(P.language), selection: Binding(get: { l10n.lang }, set: { l in Task { await setLanguage(l) } })) {
-                    Text("English").tag(Lang.en) // i18n-ignore: a language's own name, the same in every language
-                    Text("Deutsch").tag(Lang.de) // i18n-ignore
-                }
-                if let on = store.me?.namesInAppLanguage {
-                    Toggle(tr(P.namesInAppLanguage), isOn: Binding(get: { on }, set: { v in Task { await setNamesInAppLanguage(v) } }))
-                        .tint(Palette.live)
-                }
             } footer: {
-                Text(error ?? tr("Your name is what agents call you. Language and task names: on all your devices."))
-            }
-            Section {
-                Toggle(tr(P.notifications), isOn: Binding(get: { push.enabled && push.permission != .denied }, set: { on in
-                    if on && push.permission == .denied {
-                        if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
-                    } else {
-                        testResult = nil
-                        Task { await push.setEnabled(on) }
-                    }
-                }))
-                .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
-                if let problem = pushProblem { LabeledContent(tr("Status"), value: problem) }
-                if push.permission == .denied {
-                    Button(tr("Open iOS Settings")) { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
-                } else if push.enabled && !push.buildHasNoPush {
-                    Button(tr("Send a test notification")) { Task { testResult = await push.test() } }
-                }
-            } header: { Text(tr(P.notifications)) } footer: {
-                Text(testResult ?? (push.buildHasNoPush
-                    ? tr("This build of the app has no push notifications (it was built without a paid Apple developer team). Everything else works: open the app to see what needs you. For push, build it with a paid team and give Taskdesk an Apple push key (docs/iphone.md).")
-                    : push.serverReady == false && push.enabled
-                    ? tr("Taskdesk cannot reach this phone: it has no Apple push key for this app and its push relay is off or not reachable. Its admin adds a key with scripts/push-key.sh or leaves TASKDESK_PUSH_RELAY on (docs/iphone.md). Open the app to see what needs you.")
-                    : push.enabled ? tr("A tap opens the task or the request.") : tr("Off: Taskdesk sends this {device} no notifications. Requests for your computer and protected accounts still wait in the app.", ["device": Device.name])))
-            }
-            if push.enabled && push.permission != .denied && !push.buildHasNoPush {
-                Section {
-                    ForEach(Push.kinds) { k in
-                        Toggle(isOn: Binding(get: { !push.off.contains(k.id) }, set: { on in Task { await push.setKind(k.id, on: on) } })) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(k.title)
-                                Text(k.detail).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .tint(Palette.live)
-                    }
-                } header: { Text(tr(P.reaches)) } footer: {
-                    Text(tr("What you turn off still waits in the app. This device only."))
-                }
+                Text(error ?? tr("Your name is what agents call you. On all your devices."))
             }
         }
         .navigationTitle(tr(SettingsTree.profileLabel))
         .navigationBarTitleDisplayMode(.inline)
-        .task { await push.refreshPermission() }
         .onAppear { nameDraft = store.me?.shownName ?? "" }
         // The page opened before the server said who the phone is (or the name changed elsewhere): the field follows,
         // unless the person is typing in it.
@@ -674,6 +617,61 @@ struct ProfileView: View {
             self.error = error.localizedDescription
         }
     }
+}
+
+/// Settings › Notifications: this phone's push (the main switch, its state, a test), then one switch per kind that
+/// reaches it. The web's Settings › Notifications has the browser's own switches in the same place
+/// (web/settings.cases.json).
+struct NotificationsView: View {
+    @ObservedObject private var push = Push.shared
+    @State private var testResult: String?
+    private typealias N = SettingsTree.Notifications
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(tr(N.notifications), isOn: Binding(get: { push.enabled && push.permission != .denied }, set: { on in
+                    if on && push.permission == .denied {
+                        if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                    } else {
+                        testResult = nil
+                        Task { await push.setEnabled(on) }
+                    }
+                }))
+                .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
+                if let problem = pushProblem { LabeledContent(tr("Status"), value: problem) }
+                if push.permission == .denied {
+                    Button(tr("Open iOS Settings")) { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
+                } else if push.enabled && !push.buildHasNoPush {
+                    Button(tr("Send a test notification")) { Task { testResult = await push.test() } }
+                }
+            } header: { Text(tr(N.notifications)) } footer: {
+                Text(testResult ?? (push.buildHasNoPush
+                    ? tr("This build of the app has no push notifications (it was built without a paid Apple developer team). Everything else works: open the app to see what needs you. For push, build it with a paid team and give Taskdesk an Apple push key (docs/iphone.md).")
+                    : push.serverReady == false && push.enabled
+                    ? tr("Taskdesk cannot reach this phone: it has no Apple push key for this app and its push relay is off or not reachable. Its admin adds a key with scripts/push-key.sh or leaves TASKDESK_PUSH_RELAY on (docs/iphone.md). Open the app to see what needs you.")
+                    : push.enabled ? tr("A tap opens the task or the request.") : tr("Off: Taskdesk sends this {device} no notifications. Requests for your computer and protected accounts still wait in the app.", ["device": Device.name])))
+            }
+            if push.enabled && push.permission != .denied && !push.buildHasNoPush {
+                Section {
+                    ForEach(Push.kinds) { k in
+                        Toggle(isOn: Binding(get: { !push.off.contains(k.id) }, set: { on in Task { await push.setKind(k.id, on: on) } })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(k.title)
+                                Text(k.detail).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .tint(Palette.live)
+                    }
+                } header: { Text(tr(N.reaches)) } footer: {
+                    Text(tr("What you turn off still waits in the app. This device only."))
+                }
+            }
+        }
+        .navigationTitle(tr(SettingsTree.entry("notifications").key))
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await push.refreshPermission() }
+    }
 
     /// Only what needs saying next to the switch (nil: all fine).
     private var pushProblem: String? {
@@ -687,6 +685,63 @@ struct ProfileView: View {
             if push.serverReady == false { return tr("Taskdesk has no push key") }
             return nil
         }
+    }
+}
+
+/// Settings › App: the app itself, in the spec's blocks (SettingsTree.App): its language and Developer tools (the
+/// switch, FeatureSwitch), Links (where they open), This device (how this phone feels: a new switch of that kind goes
+/// here and into the spec) and Help (the welcome tour, the privacy policy).
+struct AppView: View {
+    @EnvironmentObject var store: Store
+    @ObservedObject private var l10n = L10n.shared
+    @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
+    @AppStorage(LinkOpening.key) private var linksInApp = false
+    @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
+    @AppStorage(Haptics.key) private var haptics = true
+    @State private var showTour = false
+    @State private var error: String?
+    private typealias A = SettingsTree.App
+
+    var body: some View {
+        Form {
+            Section {
+                Picker(tr(A.language), selection: Binding(get: { l10n.lang }, set: { l in Task { await setLanguage(l) } })) {
+                    Text("English").tag(Lang.en) // i18n-ignore: a language's own name, the same in every language
+                    Text("Deutsch").tag(Lang.de) // i18n-ignore
+                }
+                if store.pairing != nil, store.pairing?.isDemo != true { FeatureSwitch(id: "developer") }
+            } footer: {
+                Text(error ?? tr("Language: on all your devices."))
+            }
+            Section {
+                Picker(tr(A.openLinks), selection: $linksInApp) {
+                    Text(tr("In your browser")).tag(false)
+                    Text(tr("In the app")).tag(true)
+                }
+            } header: { Text(tr(A.links)) } footer: {
+                Text(tr("Links open in your browser or above the chat; hold a link to open it the other way once. This device only."))
+            }
+            Section {
+                Toggle(tr(A.fullWidth), isOn: $chatFullscreen)
+                    .tint(Palette.live)
+                Toggle(tr(A.haptics), isOn: $haptics)
+                    .tint(Palette.live)
+                HStack {
+                    Text(tr(A.quickLink))
+                    TextField("https://…", text: $quickLink).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .multilineTextAlignment(.trailing)
+                }
+            } header: { Text(tr(A.thisDevice)) } footer: {
+                Text(tr("Full width: on a wide screen a task opens with the chat over the whole width. Quick link: a page one tap away in the list, e.g. your intranet. This device only."))
+            }
+            Section {
+                Button { showTour = true } label: { Label(tr(A.welcomeTour), systemImage: "hand.wave") }
+                Link(destination: Privacy.url) { Label(tr(A.privacy), systemImage: "hand.raised") }
+            } header: { Text(tr(A.help)) }
+        }
+        .navigationTitle(tr(SettingsTree.entry("app").key))
+        .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(isPresented: $showTour) { OnboardingView { showTour = false }.environmentObject(store) }
     }
 
     /// The app's language, the person's own setting on the server (the same as the web's). Instant: the app switches
@@ -706,33 +761,17 @@ struct ProfileView: View {
             self.error = error.localizedDescription
         }
     }
-
-    /// Instant like setLanguage.
-    private func setNamesInAppLanguage(_ on: Bool) async {
-        guard let api = store.api, let before = store.me?.namesInAppLanguage else { return }
-        store.me?.namesInAppLanguage = on
-        error = nil
-        do {
-            store.me?.namesInAppLanguage = try await api.setNamesInAppLanguage(on: on)
-        } catch {
-            store.me?.namesInAppLanguage = before
-            self.error = error.localizedDescription
-        }
-    }
 }
 
-/// Settings › Tasks and replies: every switch of how Taskdesk acts, on one page (they used to fill the Settings list). Its groups
-/// and rows are the spec's (SettingsTree.Behavior, web/settings.cases.json).
+/// Settings › Sessions: how the task list, Needs you and new tasks act, on one page. Its groups and rows are the spec's
+/// (SettingsTree.Behavior, web/settings.cases.json); a new switch of that kind goes here and into the spec. How this
+/// phone itself feels (screen, touch, links) is Settings › App.
 struct BehaviorView: View {
     @EnvironmentObject var store: Store
     @AppStorage(Store.autoNextKey) private var autoNext = false
-    @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
-    @AppStorage(LinkOpening.key) private var linksInApp = false
-    @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
-    @AppStorage(Haptics.key) private var haptics = true
     @State private var chipError: String?
-    @State private var voiceError: String?
-    /// The person's own switches on the server (urgency, Bots, only my tasks, default folder, follow-ups, runs, compact).
+    @State private var namesError: String?
+    /// The person's own switches on the server (urgency, Bots, only my tasks, default folder, follow-ups, runs).
     @State private var personal: PersonalSettings?
     @State private var personalError: String?
     private typealias B = SettingsTree.Behavior
@@ -740,12 +779,6 @@ struct BehaviorView: View {
     var body: some View {
         Form {
             Section {
-                if personal != nil {
-                    Toggle(tr(B.sortByUrgency), isOn: personalBinding(\.smartOrder, "smartOrder"))
-                        .tint(Palette.live)
-                }
-                Toggle(tr(B.nextTask), isOn: $autoNext)
-                    .tint(Palette.live)
                 if store.me != nil {
                     Toggle(tr(B.workingSeparately), isOn: Binding(get: { store.me?.workingChip == true }, set: { on in Task { await setWorkingChip(on: on) } }))
                         .tint(Palette.live)
@@ -760,52 +793,35 @@ struct BehaviorView: View {
                     }
                 }
             } header: { Text(tr(B.taskList)) } footer: {
-                Text(chipError ?? personalError ?? tr("Next task: after a decision, the next task that needs you opens by itself. This device only. Working: its own chip next to Needs you. On all your devices.") + " " + tr("Urgency: the most important tasks in Needs you come first. Bots: off hides them for you, your Bots keep waking up. Only my tasks: no Mine / Everyone switch."))
-            }
-            if let p = personal {
-                Section {
-                    DefaultFolderRow(value: p.defaultFolder) { path in Task { await setPersonal("defaultFolder", path.map { $0 as Any } ?? NSNull()) } }
-                    Toggle(tr(B.sameTask), isOn: personalBinding(\.sameTask, "sameTask"))
-                        .tint(Palette.live)
-                } header: { Text(tr(B.agents)) } footer: {
-                    Text(tr("Default folder: new tasks with the Automatic folder start here when your message names no project. Follow-ups: agents start no new task for a follow-up and propose no splits. On all your devices."))
-                }
+                Text(chipError ?? tr("Working: its own chip next to Needs you. Bots: off hides them for you, your Bots keep waking up. Only my tasks: no Mine / Everyone switch. On all your devices."))
             }
             Section {
-                if store.me != nil {
-                    Toggle(tr(B.voiceInput), isOn: Binding(get: { store.me?.voice != false }, set: { on in Task { await setVoice(on: on) } }))
+                if personal != nil {
+                    Toggle(tr(B.sortByUrgency), isOn: personalBinding(\.smartOrder, "smartOrder"))
                         .tint(Palette.live)
                 }
-                Picker(tr(B.openLinks), selection: $linksInApp) {
-                    Text(tr("In your browser")).tag(false)
-                    Text(tr("In the app")).tag(true)
-                }
-            } header: { Text(tr(B.input)) } footer: {
-                Text(voiceError ?? tr("Voice input: the mic in the reply box and in New task. On all your devices. Links open in your browser or above the chat; hold a link to open it the other way once. This device only."))
-            }
-            Section {
-                Toggle(tr(B.fullWidth), isOn: $chatFullscreen)
+                Toggle(tr(B.nextTask), isOn: $autoNext)
                     .tint(Palette.live)
-                Toggle(tr(B.haptics), isOn: $haptics)
-                    .tint(Palette.live)
-                HStack {
-                    Text(tr(B.quickLink))
-                    TextField("https://…", text: $quickLink).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .multilineTextAlignment(.trailing)
-                }
-            } header: { Text(tr(B.thisDevice)) } footer: {
-                Text(tr("Full width: on a wide screen a task opens with the chat over the whole width. Quick link: a page one tap away in the list, e.g. your intranet. This device only."))
-            }
-            if personal != nil {
-                Section {
+                if personal != nil {
                     Toggle(tr(B.quietFyi), isOn: personalBinding(\.quietFyi, "quietFyi"))
                         .tint(Palette.live)
-                    Picker(tr(B.compactAt), selection: personalBinding(\.fullContext, "fullContext")) {
-                        Text("400k").tag(false)
-                        Text("1M").tag(true)
+                }
+            } header: { Text(tr(B.needsYou)) } footer: {
+                Text(personalError ?? tr("Urgency: the most important tasks in Needs you come first. Next task: after a decision, the next task that needs you opens by itself; this device only. Runs: a workflow run or a Bot's wake-up with only a low-impact report goes back to Scheduled or Bots; the report stays in its chat."))
+            }
+            if personal != nil || store.me?.namesInAppLanguage != nil {
+                Section {
+                    if let p = personal {
+                        DefaultFolderRow(value: p.defaultFolder) { path in Task { await setPersonal("defaultFolder", path.map { $0 as Any } ?? NSNull()) } }
+                        Toggle(tr(B.sameTask), isOn: personalBinding(\.sameTask, "sameTask"))
+                            .tint(Palette.live)
                     }
-                } header: { Text(tr(B.advanced)) } footer: {
-                    Text(tr("Runs: a workflow run or a Bot's wake-up with only a low-impact report goes back to Scheduled or Bots; the report stays in its chat. Compact: 400k is cheaper and faster per request, 1M keeps more context and uses more of the limits. On all your devices."))
+                    if let on = store.me?.namesInAppLanguage {
+                        Toggle(tr(B.namesInAppLanguage), isOn: Binding(get: { on }, set: { v in Task { await setNamesInAppLanguage(v) } }))
+                            .tint(Palette.live)
+                    }
+                } header: { Text(tr(B.newTasks)) } footer: {
+                    Text(namesError ?? tr("Default folder: new tasks with the Automatic folder start here when your message names no project. Follow-ups: agents start no new task for a follow-up and propose no splits. On all your devices."))
                 }
             }
         }
@@ -833,20 +849,6 @@ struct BehaviorView: View {
         }
     }
 
-    /// Instant like setWorkingChip.
-    private func setVoice(on: Bool) async {
-        guard let api = store.api, store.me != nil else { return }
-        let before = store.me?.voice
-        store.me?.voice = on
-        voiceError = nil
-        do {
-            store.me?.voice = try await api.setVoice(on: on)
-        } catch {
-            store.me?.voice = before
-            voiceError = error.localizedDescription
-        }
-    }
-
     /// Instant: the switch moves at once; a failed call moves it back and shows the error.
     private func setWorkingChip(on: Bool) async {
         guard let api = store.api, let before = store.me?.workingChip else { return }
@@ -859,10 +861,23 @@ struct BehaviorView: View {
             chipError = error.localizedDescription
         }
     }
+
+    /// Instant like setWorkingChip.
+    private func setNamesInAppLanguage(_ on: Bool) async {
+        guard let api = store.api, let before = store.me?.namesInAppLanguage else { return }
+        store.me?.namesInAppLanguage = on
+        namesError = nil
+        do {
+            store.me?.namesInAppLanguage = try await api.setNamesInAppLanguage(on: on)
+        } catch {
+            store.me?.namesInAppLanguage = before
+            namesError = error.localizedDescription
+        }
+    }
 }
 
-/// Settings › Dictation: who makes the final text of a dictation and the quick preview while you speak (both this phone's
-/// own). Voice input itself is switched in Tasks and replies; the page shows always and says when it is off.
+/// Settings › Voice: the Voice input switch (on all the person's devices), then who makes the final text of a dictation
+/// and the quick preview while you speak (both this phone's own), the languages, the dictionary and the snippets.
 struct VoiceView: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var liveText = LiveText.shared
@@ -871,14 +886,16 @@ struct VoiceView: View {
     @State private var prefs: DictationPrefs.Prefs?
     @State private var appLanguage = "en"
     @State private var loadError: String?
+    @State private var voiceError: String?
     private typealias V = SettingsTree.Voice
 
     var body: some View {
         Form {
-            if store.me?.voice == false {
-                Section { Text(tr("Voice input is off (Settings › Tasks and replies).")).foregroundStyle(.secondary) }
-            }
             Section {
+                if store.me != nil {
+                    Toggle(tr(V.voiceInput), isOn: Binding(get: { store.me?.voice != false }, set: { on in Task { await setVoice(on: on) } }))
+                        .tint(Palette.live)
+                }
                 Picker(tr(V.transcribeWith), selection: $speechToText) {
                     Text(Host.isServer ? tr("Taskdesk (server)") : tr("Taskdesk (your computer)")).tag(SpeechToText.taskdesk)
                     Text(SpeechToText.deviceAvailable ? tr("This {device} (Apple, on device)", ["device": Device.name]) : tr("This {device} · Needs iOS 26", ["device": Device.name])).tag(SpeechToText.device)
@@ -894,7 +911,7 @@ struct VoiceView: View {
                 }
                 Picker(tr(V.liveText), selection: $liveText.language) { ForEach(LiveText.languages, id: \.id) { Text($0.name).tag($0.id) } }
             } footer: {
-                Text(loadError ?? note)
+                Text(voiceError ?? loadError ?? note)
             }
             if prefs != nil {
                 DictionarySection(words: Binding(get: { prefs?.words ?? [] }, set: { prefs?.words = $0 }))
@@ -917,8 +934,22 @@ struct VoiceView: View {
 
     /// The footer: what each row does, and the scope.
     private var note: String {
-        let s = tr("Speech service: who makes the final text. On this {device}, Apple's speech to text makes it and Taskdesk gets only the text; voice messages are always transcribed by Taskdesk. Live text: a quick preview in this language while you speak. This device only.", ["device": Device.name])
+        let s = tr("Voice input: the mic in the reply box and in New task. On all your devices.") + " " + tr("Speech service: who makes the final text. On this {device}, Apple's speech to text makes it and Taskdesk gets only the text; voice messages are always transcribed by Taskdesk. Live text: a quick preview in this language while you speak. This device only.", ["device": Device.name])
         return SpeechToText.deviceAvailable ? s : s + " " + tr("Needs iOS 26.")
+    }
+
+    /// Instant: the switch moves at once; a failed call moves it back and shows the error.
+    private func setVoice(on: Bool) async {
+        guard let api = store.api, store.me != nil else { return }
+        let before = store.me?.voice
+        store.me?.voice = on
+        voiceError = nil
+        do {
+            store.me?.voice = try await api.setVoice(on: on)
+        } catch {
+            store.me?.voice = before
+            voiceError = error.localizedDescription
+        }
     }
 }
 

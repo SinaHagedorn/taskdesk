@@ -7,3 +7,5 @@
 .set-row > .set-value { margin-left: auto; max-width: 100%; }
 /* A switch row is shadcn's Label (htmlFor its switch): keep the row's own weight and size, not the label's. */
 .set-row[data-slot="label"] { font-weight: inherit; font-size: inherit; line-height: inherit; user-select: auto; }
+/* The warning form of the ⓘ (InfoTip warn): a problem to know about, its text on hover or a tap. */
+.infotip.warn .infotip-btn, .infotip.warn .infotip-btn:hover, .infotip.warn.open .infotip-btn { color: var(--warn); }

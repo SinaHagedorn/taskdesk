@@ -19,7 +19,7 @@ export type SettingsSpec = {
   pages: Record<string, SpecGroup[]>;
 };
 
-/** Settings › Updates and system › Help › Privacy policy, the same page on every app. */
+/** Settings › App › Help › Privacy policy, the same page on every app. */
 export const PRIVACY_URL = "https://taskdesk.dev/privacy.html";
 
 export const SETTINGS_SPEC = spec as SettingsSpec;
@@ -37,8 +37,8 @@ export function specPage(page: string, p: Platform): { title: string; rows: stri
 }
 
 /** The web's translation key of a spec label where the plain English key means something else elsewhere
- *  ("Dictation" the section, "Keys" the API keys). Its English (before ##) is the spec label. */
-const KEY: Record<string, string> = { voice: "Dictation##settings section", secrets: "Keys##api keys" };
+ *  ("Voice" the section, "Keys" the API keys). Its English (before ##) is the spec label. */
+const KEY: Record<string, string> = { voice: "Voice##settings section", secrets: "Keys##api keys" };
 export const labelKey = (id: string, label: string) => KEY[id] ?? label;
 
 /** What the web adds to a spec section at run time: its own id (Connectors is `logins` with several people), a state,

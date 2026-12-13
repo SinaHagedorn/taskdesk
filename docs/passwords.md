@@ -135,7 +135,7 @@ them from the app and import the file.
 
 ## On the phone
 
-Settings › Protected › Passwords in the phone app (`ios/Taskdesk/PasswordVaults.swift`). The phone listener gives it
+Settings › Passwords and keys in the phone app (`ios/Taskdesk/PasswordVaults.swift`). The phone listener gives it
 `GET /api/vault/passwords` (every vault with its public key, its `keep` box and the items with their sealed fields;
 `phoneVaultsOf` in `pwstore.ts`) and `POST /api/vault/passwords/item|delete|restore|level`, only there, never in the app's
 API. One Face ID opens the phone's keep copy of every vault's key with its Secure Enclave key; the fields open on the

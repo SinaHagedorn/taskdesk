@@ -27,8 +27,8 @@ test("a runtime condition hides a section, never moves or renames it", () => {
   assert.ok(!list.some((s) => s.id === "memory"));
   const at = list.findIndex((s) => s.id === "logins");
   assert.equal(list[at].label, "Connectors");
-  assert.equal(list[at].group, "Access");
-  assert.deepEqual({ ...list[at + 1] }, { id: "folders", label: "Per folder", group: "Access", parent: "logins" });
+  assert.equal(list[at].group, "Connections");
+  assert.deepEqual({ ...list[at + 1] }, { id: "folders", label: "Per folder", group: "Connections", parent: "logins" });
 });
 
 test("App.tsx builds its list from the spec, not by hand", () => {

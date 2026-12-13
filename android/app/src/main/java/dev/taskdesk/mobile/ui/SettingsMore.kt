@@ -56,40 +56,51 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-// Rows of Settings pages that read and save as the web does (web/settings.cases.json marks them on "android"): Your
-// computer's Where tasks run, Your Chrome and Import from your computer; Passwords and keys' New vault, Import, Your
-// devices and Copy a connected vault in; Environments' Shared links. Each uses the web's own calls (web/api.ts).
+// Rows of Settings pages that read and save as the web does (web/settings.cases.json marks them on "android"):
+// Environments › Where new tasks run, Agent browser › Your Chrome, Your computer › Import from your computer; Passwords
+// and keys' New vault, Import, Your devices and Copy a connected vault in; Environments › Shared links. Each uses the web's own
+// calls (web/api.ts).
 
-// ---- Your computer › Where tasks run ----
+// ---- Environments › Where new tasks run ----
 
 /** The choices of "Use my computer for tasks" (the web's USE_MAC in web/Mac.tsx), English keys. */
 private val USE_MAC = listOf("off" to "Off", "busy" to "When the server is busy", "prefer" to "Prefer my computer") // i18n-ignore: translated where shown
 
+/** The person's own settings (GET /api/settings/personal), read once for a row; a change saves one key, as the web. */
+@Composable
+private fun rememberPersonalJson(call: SettingsCall): Pair<JsonObject?, (String, Any?) -> Unit> {
+    val scope = rememberCoroutineScope()
+    var s by remember { mutableStateOf<JsonObject?>(null) }
+    var failed by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { s = runCatching { json.parseToJsonElement(call("/api/settings/personal", "GET", null)).jsonObject }.getOrNull() }
+    failed?.let { Text(it, color = LocalPalette.current.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp)) }
+    return s to { key, value ->
+        scope.launch {
+            runCatching { json.parseToJsonElement(call("/api/settings/personal", "POST", mapOf(key to value))).jsonObject }
+                .onSuccess { s = it; failed = null }.onFailure { failed = it.message ?: tr("Failed.") }
+        }
+    }
+}
+
 /**
- * Use my computer for tasks, Tasks on my computer at once and Retry failed browser steps on my computer: the person's
- * own settings (useMac, macTasks, captchaOnComputer) through /api/settings/personal, as the web saves them.
- * `windowsOnly`: every paired computer is a Windows PC, where placement does not send tasks (the web hides the row too).
+ * Use my computer for tasks and Tasks on my computer at once: the person's own settings (useMac, macTasks) through
+ * /api/settings/personal, as the web saves them. `windowsOnly`: every paired computer is a Windows PC, where placement
+ * does not send tasks (the web hides the rows too).
  */
 @Composable
-internal fun ComputerPlacementRows(vm: VaultModel, windowsOnly: Boolean) {
+internal fun PlacementRows(call: SettingsCall, windowsOnly: Boolean) {
+    if (windowsOnly) return
     val p = LocalPalette.current
-    val scope = rememberCoroutineScope()
-    val M = SettingsTree.Mac
-    var s by remember { mutableStateOf<JsonObject?>(null) }
-    LaunchedEffect(Unit) { s = runCatching { json.parseToJsonElement(vm.raw("/api/settings/personal")).jsonObject }.getOrNull() }
-    fun save(key: String, value: Any?) = scope.launch {
-        runCatching { json.parseToJsonElement(vm.raw("/api/settings/personal", "POST", mapOf(key to value))).jsonObject }
-            .onSuccess { s = it }.onFailure { vm.note.value = Note(false, it.message ?: tr("Failed.")) }
-    }
-    val o = s ?: return
-    val useMac = o["useMac"]?.jsonPrimitive?.contentOrNull ?: "off"
-    val tasks = o["macTasks"]?.jsonPrimitive?.intOrNull
-    val limitless = o["macTasks"] != null && tasks == null && o["macTasks"].toString() == "null"
-    val retry = o["captchaOnComputer"]?.jsonPrimitive?.booleanOrNull ?: true
-    if (!windowsOnly) {
+    val P = SettingsTree.Places
+    Column {
+        val (s, save) = rememberPersonalJson(call)
+        val o = s ?: return@Column
+        val useMac = o["useMac"]?.jsonPrimitive?.contentOrNull ?: "off"
+        val tasks = o["macTasks"]?.jsonPrimitive?.intOrNull
+        val limitless = o["macTasks"] != null && tasks == null && o["macTasks"].toString() == "null"
         var open by remember { mutableStateOf(false) }
         Box {
-            SettingsRow(tr(M.USE_MAC), value = tr(USE_MAC.firstOrNull { it.first == useMac }?.second ?: "Off"), onClick = { open = true }, chevron = false) // i18n-ignore: "Off" is translated by tr()
+            SettingsRow(tr(P.USE_MAC), value = tr(USE_MAC.firstOrNull { it.first == useMac }?.second ?: "Off"), onClick = { open = true }, chevron = false) // i18n-ignore: "Off" is translated by tr()
             DropdownMenu(open, { open = false }, modifier = Modifier.align(Alignment.TopEnd)) {
                 USE_MAC.forEach { (id, label) ->
                     DropdownMenuItem(text = { Text(tr(label), fontWeight = if (id == useMac) FontWeight.SemiBold else null) }, onClick = { open = false; if (id != useMac) save("useMac", id) })
@@ -97,7 +108,7 @@ internal fun ComputerPlacementRows(vm: VaultModel, windowsOnly: Boolean) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(tr(M.TASKS_AT_ONCE), color = p.ink, modifier = Modifier.weight(1f))
+            Text(tr(P.TASKS_AT_ONCE), color = p.ink, modifier = Modifier.weight(1f))
             if (limitless) TextButton(onClick = { save("macTasks", 3) }) { Text(tr("No limit")) }
             else {
                 val n = tasks ?: 3
@@ -108,35 +119,46 @@ internal fun ComputerPlacementRows(vm: VaultModel, windowsOnly: Boolean) {
             }
         }
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(tr(M.RETRY_ON_COMPUTER), color = p.ink, modifier = Modifier.weight(1f).padding(end = 12.dp))
-        Switch(retry, { save("captchaOnComputer", it) }, colors = tdSwitchColors())
-    }
 }
 
-// ---- Your computer › Security › Your Chrome ----
+// ---- Agent browser › Your Chrome ----
+
+/** Retry failed browser steps on my computer: the person's own `captchaOnComputer` (on by default), as the web saves it. */
+@Composable
+internal fun RetryOnComputerRow(call: SettingsCall, offline: Boolean) {
+    val p = LocalPalette.current
+    Column {
+        val (s, save) = rememberPersonalJson(call)
+        val o = s ?: return@Column
+        val retry = o["captchaOnComputer"]?.jsonPrimitive?.booleanOrNull ?: true
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr(SettingsTree.Browser.RETRY_ON_COMPUTER), color = p.ink, modifier = Modifier.weight(1f).padding(end = 12.dp))
+            Switch(retry, { save("captchaOnComputer", it) }, enabled = !offline, colors = tdSwitchColors())
+        }
+    }
+}
 
 /** Your Chrome (server/chromebridge.ts): whether the Taskdesk extension is connected, Reload and Disconnect. Connecting
  *  and installing it happen on the computer. */
 @Composable
-internal fun ChromeRow(vm: VaultModel) {
+internal fun ChromeRow(call: SettingsCall, onNote: (Note) -> Unit) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     var st by remember { mutableStateOf<JsonObject?>(null) }
     var busy by remember { mutableStateOf(false) }
-    suspend fun load() { st = runCatching { json.parseToJsonElement(vm.raw("/api/chromebridge")).jsonObject }.getOrNull() }
+    suspend fun load() { st = runCatching { json.parseToJsonElement(call("/api/chromebridge", "GET", null)).jsonObject }.getOrNull() }
     LaunchedEffect(Unit) { load() }
     val o = st ?: return
     val connected = o["connected"]?.jsonPrimitive?.booleanOrNull == true
     val tabs = o["tabCount"]?.jsonPrimitive?.intOrNull
     fun act(path: String) = scope.launch {
         busy = true
-        runCatching { vm.raw(path, "POST", emptyMap()) }.onFailure { vm.note.value = Note(false, it.message ?: tr("Failed.")) }
+        runCatching { call(path, "POST", emptyMap()) }.onFailure { onNote(Note(false, it.message ?: tr("Failed."))) }
         load(); busy = false
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(tr(SettingsTree.Mac.YOUR_CHROME), color = p.ink, modifier = Modifier.weight(1f))
+            Text(tr(SettingsTree.Browser.YOUR_CHROME), color = p.ink, modifier = Modifier.weight(1f))
             val state = if (connected) listOfNotNull(tr("Connected"), tabs?.let { if (it == 1) tr("{n} tab", "n" to it) else tr("{n} tabs", "n" to it) }).joinToString(" · ") else tr("Not connected")
             Text(state, style = MaterialTheme.typography.bodySmall, color = if (connected) p.live else p.inkMuted)
         }
@@ -357,29 +379,34 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
 }
 
 /** Your devices: this phone and each computer that keeps its own key of the vaults that ask you (read only here; setting
- *  a computer up happens on it). */
-internal fun LazyListScope.devicesBlock(web: PwWeb) {
+ *  a computer up happens on it), then Website logins on your computer (`website`, where a computer is linked). `web`
+ *  null: the server has no vaults of its own; only Website logins shows. */
+internal fun LazyListScope.devicesBlock(web: PwWeb?, website: (@Composable () -> Unit)?) {
+    if (web == null && website == null) return
     val P = SettingsTree.Passwords
     item { Head(tr(P.DEVICES)) }
-    item {
-        val p = LocalPalette.current
-        Panel {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(tr(P.PHONE), color = p.ink, modifier = Modifier.weight(1f))
-                Text(if (web.phone) tr("Ready") else tr("Not set up"), style = MaterialTheme.typography.bodySmall, color = if (web.phone) p.live else p.inkMuted)
-            }
-            HorizontalDivider(color = p.line)
-            Text(tr(P.COMPUTERS), color = p.ink)
-            if (web.computers.isEmpty()) Text(tr("None yet"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-            web.computers.forEach { c ->
+    if (web != null) {
+        item {
+            val p = LocalPalette.current
+            Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(c.host, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (c.online) tr("Online") else tr("Offline"), style = MaterialTheme.typography.bodySmall, color = if (c.online) p.live else p.inkFaint)
+                    Text(tr(P.PHONE), color = p.ink, modifier = Modifier.weight(1f))
+                    Text(if (web.phone) tr("Ready") else tr("Not set up"), style = MaterialTheme.typography.bodySmall, color = if (web.phone) p.live else p.inkMuted)
+                }
+                HorizontalDivider(color = p.line)
+                Text(tr(P.COMPUTERS), color = p.ink)
+                if (web.computers.isEmpty()) Text(tr("None yet"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                web.computers.forEach { c ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(c.host, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (c.online) tr("Online") else tr("Offline"), style = MaterialTheme.typography.bodySmall, color = if (c.online) p.live else p.inkFaint)
+                    }
                 }
             }
         }
+        item { Foot(tr("Each device keeps its own key for the vaults that ask you, and works on its own. Set up as many computers as you like; link your phone with each and they show the same vaults. A request goes to all of them, and any one decides.")) }
     }
-    item { Foot(tr("Each device keeps its own key for the vaults that ask you, and works on its own. Set up as many computers as you like; link your phone with each and they show the same vaults. A request goes to all of them, and any one decides.")) }
+    if (website != null) item { website() }
 }
 
 /** Copy a connected vault in: a connected vault that fills at once into one of the person's vaults, kept in sync or once
@@ -446,7 +473,7 @@ private fun PickRow(label: String, options: List<Pair<String, String>>, value: S
     }
 }
 
-// ---- Environments › Shared links ----
+// ---- Environments › Advanced › Shared links ----
 
 @Serializable private data class SharesPage(val shares: List<Share> = emptyList()) {
     @Serializable data class Share(val id: String = "", val label: String = "", val port: Int = 0, val link: String = "", val people: List<String> = emptyList())

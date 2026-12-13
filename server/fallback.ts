@@ -1,6 +1,6 @@
 // Subscriptions are equals: Claude, ChatGPT (Codex signed in with a plan) and Google (Antigravity), xAI (Grok Build signed in). When the one a task
 // runs on is out of quota (or signed out), the task moves to the next subscription that is ready, in the person's own
-// order or to the one with the most room left (their choice, Settings › AI models), and goes back when its own has room
+// order or to the one with the most room left (their choice, Settings › AI providers), and goes back when its own has room
 // again. Pay-per-use providers (OpenRouter, an API key, a custom endpoint) and local models never take over by
 // themselves: only when the person picks them. A limited provider is skipped until its reset (or an hour).
 // Pure, tested in fallback.test.ts.

@@ -204,8 +204,8 @@ test('the phone may read the brief of a Connect, nothing else of the connectors 
   ]) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
 
-test('Settings parity: the phone reads and changes what the web shows on AI models, Passwords, Your computer and Environments', () => {
-  // AI models › Preferred AI model.
+test('Settings parity: the phone reads and changes what the web shows on AI providers, Passwords, Your computer and Environments', () => {
+  // AI providers › Preferred AI model.
   assert.equal(ok('POST', '/api/use'), true);
   assert.equal(ok('GET', '/api/use'), false);
   assert.equal(ok('POST', '/api/use/x'), false);

@@ -116,7 +116,7 @@ The recommended way: no SSH at all. You watch the install live and connect from 
 3. At the end the invite link appears there. The desktop app asks once, naming the server's address and network name
    ("Connect to h.example.com?"); the website's page (`https://taskdesk.dev/setup/#tdc1_…`, the token only after `#`) shows
    it as text, a QR code and an "Open in the desktop app" link; the code is for a computer (a phone gets its own code
-   there afterwards: Settings › Taskdesk network › Add a phone). Until your first device is connected, the
+   there afterwards: Settings › Environments › Taskdesk network › Add a phone). Until your first device is connected, the
    server puts a fresh code there before the last one runs out (`taskdesk-claim.timer`, every 2 minutes).
 
 How it works and what it keeps:

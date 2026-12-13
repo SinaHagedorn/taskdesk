@@ -154,12 +154,17 @@ test('the shared Display cases (web/issues.cases.json, also run by the phone app
     rows: Row[]; ordering: { order: Parameters<typeof orderSorter>[0]; dir: 'asc' | 'desc'; expect: string }[]; groupingOrder: Parameters<typeof orderSorter>[0];
     grouping: { by: Parameters<typeof groupIssues>[1]; empty?: boolean; expect: string[] }[]; ctx: Parameters<typeof groupIssues>[2];
     dueOrdering: { rows: Row[]; ordering: { order: Parameters<typeof orderSorter>[0]; dir: 'asc' | 'desc'; expect: string }[] };
+    names: { titles: string[]; titleOrder: string[]; labels: string[]; labelOrder: string[] };
     defaults: { list: string; board: string; boardHasNone: boolean }; recent: { now: number; cases: { status: string; doneAgoDays: number; shown: boolean }[] };
   };
   for (const o of c.ordering) assert.equal([...c.rows].sort(orderSorter<Row>(o.order, o.dir)).map((x) => x.n).join(''), o.expect, `${o.order} ${o.dir}`);
   for (const o of c.dueOrdering.ordering) assert.equal([...c.dueOrdering.rows].sort(orderSorter<Row>(o.order, o.dir)).map((x) => x.n).join(''), o.expect, `due times: ${o.order} ${o.dir}`);
   const cmp = orderSorter<Row>(c.groupingOrder);
   for (const g of c.grouping) assert.deepEqual(keyed(groupIssues(c.rows, g.by, c.ctx, cmp, !!g.empty)), g.expect, g.by);
+  const named = c.names.titles.map((text, k) => ({ n: String(k), text, priority: 0, at: 0, updatedAt: 0, status: 'todo' as const, labels: [], assignee: null }));
+  assert.deepEqual([...named].sort(orderSorter<Row>('title')).map((x) => x.text), c.names.titleOrder, 'titles A to Z');
+  const labelCtx = { me: '', people: [], groups: [], labels: c.names.labels };
+  assert.deepEqual(groupIssues([], 'label', labelCtx, cmp, true).map((g) => (g.key === NO_LABEL ? '-' : g.key)), c.names.labelOrder, 'label groups A to Z');
   assert.equal(cleanGroupBy(null, 'list'), c.defaults.list);
   assert.equal(cleanGroupBy(null, 'board'), c.defaults.board);
   assert.equal(groupingsFor('board').some((x) => x.id === 'none'), c.defaults.boardHasNone);

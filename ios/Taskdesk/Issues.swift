@@ -178,7 +178,8 @@ enum IssueRules {
         case .group: return unique(ctx.groups + seen.filter { !$0.isEmpty }) + [""]
         case .label:
             let all = unique(ctx.labels.map { $0.lowercased() } + seen.filter { $0 != noLabel })
-            return all.sorted { $0.compare($1, options: [.caseInsensitive, .numeric]) == .orderedAscending } + [noLabel]
+            // The web's localeCompare(…, { sensitivity: 'base', numeric: true }): case and accents do not matter.
+            return all.sorted { $0.compare($1, options: [.caseInsensitive, .diacriticInsensitive, .numeric]) == .orderedAscending } + [noLabel]
         case .none: return ["all"]
         }
     }

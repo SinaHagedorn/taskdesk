@@ -21,7 +21,7 @@
 # FORCE=1 installs again also when nothing changed.
 #
 # --auto: what the timer runs (deploy/taskdesk-update.{service,timer,path}, set up by install-server.sh): every 5
-# minutes, and at once when an admin asks in the app (⇧U, Settings › Updates and system, POST /api/server-update; the service
+# minutes, and at once when an admin asks in the app (⇧U, Settings › Maintenance, POST /api/server-update; the service
 # leaves a request in /srv/taskdesk/data/update/, server/serverupdate.ts). It is quiet when nothing changed, and applies the
 # channel and on/off switch asked for in the app. An update that restarts the service (also one run by hand) is bundled:
 # while tasks work, at most one restart every 45 min (TASKDESK_UPDATE_GAP seconds), unless someone asked for it now

@@ -117,7 +117,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
   // The GitHub CLI's login (as the person): known within a minute of a sign-in; the app asks again by itself.
   const gh = await githubLoginSettled(isMultiplayer() ? ctxPerson(ctx) : undefined);
   out.github = gh ? { ok: true, detail: gh } : { ok: false };
-  out.dictation = dictationStatus(person).installed ? { ok: true, detail: 'Installed' } : { ok: false, detail: 'Not set up (Settings › Dictation)' };
+  out.dictation = dictationStatus(person).installed ? { ok: true, detail: 'Installed' } : { ok: false, detail: 'Not set up (Settings › Voice)' };
   if (platform === 'server') {
     out.logins = loginsState(vaultsOf(isMultiplayer() ? (person ?? '') : ''));
     const sec = serverSecurity();

@@ -204,7 +204,7 @@ export const _state = () => ({ queue: queue.map((p) => p.a.id), showing: showing
 
 // ---------- this computer as a device of its own (docs/logins.md "Devices") ----------
 
-/** Set up this computer for passwords (the person's click in the app, Settings › Passwords and keys › This computer): the
+/** Set up this computer for passwords (the person's click in the app, Settings › Passwords and keys › Your devices › Computers): the
  *  helper makes this computer's logins key in the Secure Enclave if there is none and gives its public half, and
  *  whether the key is bound to the signed helper. `rebind` (Set up again): a signed helper replaces a key of before
  *  with a bound one. */

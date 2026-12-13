@@ -188,7 +188,7 @@ struct OnboardingView: View {
                 .padding(12).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line))
             Text(tr("What will you use Taskdesk for? Pick one or both.")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
             SetupChoiceRow(selected: everyday, title: tr("Everyday work"), subtitle: tr("Email, documents, research, websites."), multi: true) { everyday.toggle() }
-            SetupChoiceRow(selected: dev, title: tr("Also for code"), subtitle: tr("Agents work in your GitHub repositories. Turns on the developer view; Settings › Optional features can change it."), multi: true) { dev.toggle() }
+            SetupChoiceRow(selected: dev, title: tr("Also for code"), subtitle: tr("Agents work in your GitHub repositories. Turns on the developer view; Settings › App can change it."), multi: true) { dev.toggle() }
             SetupPrimaryButton(title: tr("Continue"), busy: busy) { Task { await sendHello() } }
         }
     }
@@ -214,7 +214,7 @@ struct OnboardingView: View {
                     AddClaudeCard { _ in Task { await checkReady() } }
                 } else if let o = opened, o == "codex" || o == "antigravity" {
                     Notice(tone: .info) {
-                        Text(tr("{name} signs in with a terminal on the server, which the phone does not have. Sign in from the desktop app or a browser in Settings › AI models: this screen goes on by itself once it is connected.", ["name": choice.label]))
+                        Text(tr("{name} signs in with a terminal on the server, which the phone does not have. Sign in from the desktop app or a browser in Settings › AI providers: this screen goes on by itself once it is connected.", ["name": choice.label]))
                     }
                 }
                 SetupPrimaryButton(title: choice.go, disabled: opened == pick && pick != "openrouter") { openModel(choice) }

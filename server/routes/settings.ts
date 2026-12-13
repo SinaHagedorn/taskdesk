@@ -31,7 +31,7 @@ function saveDefaultFolder(ctx: Parameters<typeof ctxPerson>[0], raw: unknown): 
   return { status: 200, body: saveSettings({ defaultFolder: homeRelative(abs, home) }) };
 }
 
-/** Settings › AI models and Your computer: how Automatic picks (Economy / Balanced / Quality), the order of the
+/** Settings › AI providers and Your computer: how Automatic picks (Economy / Balanced / Quality), the order of the
  *  person's subscriptions (Automatic, and which one takes over at a limit), when new turns go to the person's paired
  *  computer and how many at once (placement.ts), and retrying failed server-browser steps there first (prompts.ts).
  *  Each person's own. One key per body; null: not one of these. */
@@ -61,21 +61,21 @@ function savePlacement(body: Record<string, unknown>): { status: number; body: u
   return null;
 }
 
-/** Settings › Tasks and replies: the person's own switches the phone apps read and write through one lean route
+/** Settings › Sessions: the person's own switches the phone apps read and write through one lean route
  *  (GET/POST /api/settings/personal, mobile.ts allows it); the web saves the same keys through POST /api/settings. */
 const PERSONAL_SWITCHES = ['smartOrder', 'bots', 'onlyMine', 'sameTask', 'quietFyi', 'fullContext'] as const;
 function personalView(person: string | null) {
   const s = getSettings();
   return { smartOrder: s.smartOrder, bots: s.bots, onlyMine: s.onlyMine, sameTask: s.sameTask, quietFyi: s.quietFyi, fullContext: s.fullContext, defaultFolder: s.defaultFolder,
-    // Settings › AI models and Your computer on the phone (savePlacement).
+    // Settings › AI providers and Your computer on the phone (savePlacement).
     routeMode: s.routeMode, fallback: s.fallback, useMac: s.useMac, macTasks: s.macTasks, captchaOnComputer: s.captchaOnComputer,
-    // Settings › Memory (how agents remember) and Settings › Optional features on the phone: the person's own switches
+    // Settings › Memory (how agents remember) and the feature switches on the phone: the person's own switches
     // (a missing feature is automatic), and what turns Developer and the Inbox on by themselves (web/features.ts; the
     // phone reads the assistant's and the passwords' use from /api/chat, /api/whatsapp and /api/passwords, like the web).
     memory: s.memory, features: s.features, gitSeen: s.gitSeen, inboxUsed: inboxUsed(person) };
 }
 
-/** The Inbox is in use (Settings › Optional features shows it on by itself): a conversation or a connected channel. */
+/** The Inbox is in use (Settings › Sessions › Inbox shows it on by itself): a conversation or a connected channel. */
 function inboxUsed(person: string | null): boolean {
   try {
     const ib = readInbox(person);
@@ -141,7 +141,7 @@ export function register(router: Router) {
       broadcast({ type: 'me', ...(ctx.person ? { person: ctx.person } : {}) });
       return json(res, 200, { name: getSettings().name });
     }
-    // Settings › Profile › "Task names in the app's language" on the phone apps (mobile.ts allows it): each person's own.
+    // Settings › Sessions › "Task names in the app's language" on the phone apps (mobile.ts allows it): each person's own.
     if (parts[1] === 'settings' && parts[2] === 'names-in-app-language' && parts.length === 3 && method === 'POST') {
       const body = await readBody(req);
       if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
@@ -182,7 +182,7 @@ export function register(router: Router) {
         return json(res, 400, { error: 'action must be star or dismiss' });
       }
     }
-    // Settings › Tasks and replies on the phone apps (mobile.ts allows it): read them, change one at a time.
+    // Settings › Sessions on the phone apps (mobile.ts allows it): read them, change one at a time.
     if (parts[1] === 'settings' && parts[2] === 'personal' && parts.length === 3) {
       if (method === 'GET') return json(res, 200, personalView(ctx.person));
       if (method === 'POST') {
@@ -206,7 +206,7 @@ export function register(router: Router) {
           void applyMode(isMultiplayer() ? (actingPerson(ctx)?.id ?? null) : null);
           return json(res, 200, personalView(ctx.person));
         }
-        // Settings › Optional features: one or more of the person's own switches, merged like POST /api/settings {features}.
+        // the feature switches: one or more of the person's own switches, merged like POST /api/settings {features}.
         if (key === 'features') {
           if (!body.features || typeof body.features !== 'object' || Array.isArray(body.features)) return json(res, 400, { error: 'features must be an object like {"inbox": true}' });
           saveSettings({ features: featuresOf({ ...getSettings().features, ...(body.features as object) }) });

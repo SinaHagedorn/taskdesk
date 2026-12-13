@@ -50,7 +50,7 @@ import kotlinx.coroutines.launch
 private val EMAIL = Regex("""^[^\s@]+@[^\s@]+\.[^\s@]{2,}$""")
 
 /**
- * Settings › AI models › Add: AI accounts and provider keys from the phone, all as equals, as on the web (Team.tsx `AddAccount`, the Models page's
+ * Settings › AI providers › Add: AI accounts and provider keys from the phone, all as equals, as on the web (Team.tsx `AddAccount`, the Models page's
  * keys) and the iPhone (AddAccountView.swift). A Claude account: its email, Claude's sign-in page, the code it shows.
  * Providers with a key (OpenRouter, an API endpoint): the person's own key. On a shared server and on a single computer
  * (`Me.addsAccounts`, `adds`); an older single computer or a single-user server takes both elsewhere.

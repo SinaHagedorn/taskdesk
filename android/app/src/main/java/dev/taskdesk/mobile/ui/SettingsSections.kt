@@ -79,8 +79,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
-// Settings › Optional features, Memory, Chat apps (with WhatsApp, Telegram, Slack, Discord and Email as its pages), Keys,
-// Webhooks, Agent browser and Team: the web's pages (web/App.tsx "features", Memory.tsx, Messenger.tsx, WhatsApp.tsx,
+// Settings › Memory, Chat apps (with WhatsApp, Telegram, Slack, Discord and Email as its pages), Keys, Webhooks, Agent
+// browser and Team, and the module switches on top of their pages: the web's pages (web/App.tsx featureSwitch, Memory.tsx, Messenger.tsx, WhatsApp.tsx,
 // Secrets.tsx, Webhooks.tsx, AgentBrowser.tsx, People.tsx) with their calls (web/api.ts) and blocks in the spec's order
 // (web/settings.cases.json, SettingsTree.kt). Secrets go from the phone to the server only, never back: Keys shows
 // whether a key is set, its level and check, never its value.
@@ -187,62 +187,65 @@ private fun ColumnPage(title: String, onBack: () -> Unit, actions: @Composable (
     }
 }
 
-// ---- Optional features ----
+// ---- Module switches (web/features.ts), each on top of its own domain ----
 
-/** The modules of Optional features (web/features.ts FEATURES): id, label, what it does. */
-private val FEATURES = listOf(
-    Triple("developer", SettingsTree.Features.DEVELOPER, "Folders and branches on New task, the terminal, code changes, places, the machine list and model details"), // i18n-ignore: translated where shown
-    Triple("inbox", SettingsTree.Features.INBOX, "Mail and chats other people send you, sorted and drafted by agents (G M)"), // i18n-ignore: translated where shown
-    Triple("assistant", SettingsTree.Features.ASSISTANT, "Talk to your agent from WhatsApp, Telegram, Slack, Discord or email"), // i18n-ignore: translated where shown
-    Triple("passwords", SettingsTree.Features.PASSWORDS, "Taskdesk's own vaults: logins, cards and passkeys for agents and your phone"), // i18n-ignore: translated where shown
-    Triple("computerUse", SettingsTree.Features.COMPUTER_USE, "Agents use apps on your computer in the background (Cua Driver); the computer asks for its permissions once"), // i18n-ignore: translated where shown
+/** The modules (web/features.ts FEATURES): id, label (the spec's row), what it does. Inbox is the computer's only (the
+ *  web's Sessions › Inbox); the others sit on top of their page: Developer tools in App, Personal assistant in Chat
+ *  apps, Passwords in Passwords and keys, Computer use in Your computer. */
+private val FEATURES = mapOf(
+    "developer" to (SettingsTree.App.DEVELOPER to "Folders and branches on New task, the terminal, code changes, places, the machine list and model details"), // i18n-ignore: translated where shown
+    "assistant" to (SettingsTree.Chats.ASSISTANT to "Talk to your agent from WhatsApp, Telegram, Slack, Discord or email"), // i18n-ignore: translated where shown
+    "passwords" to (SettingsTree.Passwords.MODULE to "Taskdesk's own vaults: logins, cards and passkeys for agents and your phone"), // i18n-ignore: translated where shown
+    "computerUse" to (SettingsTree.Mac.COMPUTER_USE to "Agents use apps on your computer in the background (Cua Driver); the computer asks for its permissions once"), // i18n-ignore: translated where shown
 )
 
 /** Whether the personal assistant is in use: a linked messenger or its chat (the web's `featureUse.assistant`). */
 private fun assistantInUse(wa: WhatsAppSummary?, chat: ChatSummary?): Boolean =
     wa?.linked == true || chat?.channels?.any { it.linked } == true || chat?.taskId != null
 
+/** Whether a module is in use without the person's own switch (the web's `featureUse`). */
+private suspend fun featureInUse(call: SettingsCall, id: String, s: FeatureSettingsView): Boolean = when (id) {
+    "developer" -> s.gitSeen == true
+    "computerUse" -> true
+    "passwords" -> {
+        val pw = runCatching { json.parseToJsonElement(call("/api/passwords", "GET", null)).jsonObject }.getOrNull()
+        pw != null && ((pw["vaults"] as? JsonArray)?.size ?: 0) + ((pw["connected"] as? JsonArray)?.size ?: 0) > 0 && pw["available"]?.toString() != "false"
+    }
+    "assistant" -> assistantInUse(runCatching { call.read<WhatsAppSummary>("/api/whatsapp") }.getOrNull(), runCatching { call.read<ChatSummary>("/api/chat") }.getOrNull())
+    else -> false
+}
+
 /**
- * Settings › Optional features: Developer, Inbox, Personal assistant, Passwords (a server only) and Computer use, each
- * off until in use or as the person set it (web/features.ts `featureOn`); a switch saves `features` (POST /api/settings).
+ * A module's switch (web/features.ts): off until in use or as the person set it (`featureOn`); a change saves
+ * `features` (POST /api/settings/personal). `onChange`: the module's new state, once the server took it.
  */
 @Composable
-internal fun FeaturesPage(call: SettingsCall, isServer: Boolean, offline: Boolean, onBack: () -> Unit) {
+internal fun FeatureSwitch(call: SettingsCall, id: String, offline: Boolean, onChange: (Boolean) -> Unit = {}) {
+    val (label, about) = FEATURES[id] ?: return
     val scope = rememberCoroutineScope()
     var set by remember { mutableStateOf<Map<String, Boolean>?>(null) }
-    var use by remember { mutableStateOf(mapOf("computerUse" to true)) }
+    var used by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<Note?>(null) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(id) {
         runCatching { call.read<FeatureSettingsView>(PERSONAL) }
-            .onSuccess { s -> set = s.features; use = use + ("developer" to (s.gitSeen == true)) + ("inbox" to (s.inboxUsed == true)) }
+            .onSuccess { s -> used = featureInUse(call, id, s); set = s.features }
             .onFailure { note = failed(it) }
-        val pw = runCatching { json.parseToJsonElement(call("/api/passwords", "GET", null)).jsonObject }.getOrNull()
-        val pwUsed = pw != null && ((pw["vaults"] as? JsonArray)?.size ?: 0) + ((pw["connected"] as? JsonArray)?.size ?: 0) > 0 && pw["available"]?.toString() != "false"
-        val wa = runCatching { call.read<WhatsAppSummary>("/api/whatsapp") }.getOrNull()
-        val chat = runCatching { call.read<ChatSummary>("/api/chat") }.getOrNull()
-        use = use + mapOf("passwords" to pwUsed, "assistant" to assistantInUse(wa, chat))
     }
-    ColumnPage(tr(SettingsTree.section("features").key), onBack) {
-        NoteRow(note)
-        val own = set
-        Block("")
-        if (own == null) { if (note == null) Plain(tr("Loading…")); return@ColumnPage }
-        FEATURES.filter { it.first != "passwords" || isServer }.forEach { (id, label, about) ->
-            val mine = own[id]
-            val on = mine ?: (use[id] == true)
-            val state = when {
-                mine != null -> tr("Set by you")
-                use[id] == true -> when (id) { "developer" -> tr("On by itself: a task ran in a git folder"); "computerUse" -> tr("On until you turn it off"); else -> tr("On by itself: in use") }
-                id == "developer" -> tr("Off until a task runs in a git folder")
-                else -> tr("Off until you use it")
-            }
-            SwitchRow(tr(label), "${tr(about)}. $state", on, !offline) { v ->
-                set = own + (id to v)
-                scope.launch {
-                    runCatching { call.send<FeatureSettingsView>(PERSONAL, mapOf("features" to mapOf(id to v))) }
-                        .onSuccess { set = it.features }.onFailure { set = own; note = failed(it) }
-                }
-            }
+    NoteRow(note)
+    val own = set ?: return
+    val mine = own[id]
+    val on = mine ?: used
+    val state = when {
+        mine != null -> tr("Set by you")
+        used -> when (id) { "developer" -> tr("On by itself: a task ran in a git folder"); "computerUse" -> tr("On until you turn it off"); else -> tr("On by itself: in use") }
+        id == "developer" -> tr("Off until a task runs in a git folder")
+        else -> tr("Off until you use it")
+    }
+    SwitchRow(tr(label), "${tr(about)}. $state", on, !offline) { v ->
+        set = own + (id to v)
+        scope.launch {
+            runCatching { call.send<FeatureSettingsView>(PERSONAL, mapOf("features" to mapOf(id to v))) }
+                .onSuccess { set = it.features; onChange(it.features[id] ?: v) }.onFailure { set = own; note = failed(it) }
         }
     }
 }
@@ -436,16 +439,19 @@ private fun waStateText(state: String, linked: Boolean, number: String?): Pair<S
     else -> tr("Not linked") to false
 }
 
+/** What Chat apps shows: whether the personal assistant is on, and the messengers the server offers while it is. */
+internal data class ChatApps(val assistant: Boolean, val apps: List<ChatApp>)
+
 /**
- * The messengers Chat apps lists (the web's `chatApps`): none while the personal assistant is off (its own switch, else
- * in use), then WhatsApp where the server runs it and the other messengers the server offers. Empty when the server
- * does not answer (an older one): the section is left out.
+ * The messengers Chat apps lists (the web's `chatApps`): none while the personal assistant is off (its own switch on top
+ * of the page, else in use), then WhatsApp where the server runs it and the other messengers the server offers. null
+ * when the server does not answer (an older one): the section is left out.
  */
-internal suspend fun loadChatApps(call: SettingsCall): List<ChatApp> {
-    val features = runCatching { call.read<FeatureSettingsView>(PERSONAL) }.getOrNull() ?: return emptyList()
+internal suspend fun loadChatApps(call: SettingsCall): ChatApps? {
+    val features = runCatching { call.read<FeatureSettingsView>(PERSONAL) }.getOrNull() ?: return null
     val wa = runCatching { call.read<WhatsAppSummary>("/api/whatsapp") }.getOrNull()
     val chat = runCatching { call.read<ChatSummary>("/api/chat") }.getOrNull()
-    if (!(features.features["assistant"] ?: assistantInUse(wa, chat))) return emptyList()
+    if (!(features.features["assistant"] ?: assistantInUse(wa, chat))) return ChatApps(false, emptyList())
     val out = mutableListOf<ChatApp>()
     if (wa?.available == true) {
         val (text, bad) = waStateText(wa.state, wa.linked, wa.number)
@@ -453,15 +459,17 @@ internal suspend fun loadChatApps(call: SettingsCall): List<ChatApp> {
     }
     val names = mapOf("telegram" to SettingsTree.Chats.TELEGRAM, "slack" to SettingsTree.Chats.SLACK, "discord" to SettingsTree.Chats.DISCORD, "email" to SettingsTree.Chats.EMAIL)
     names.forEach { (id, label) -> chat?.channels?.firstOrNull { it.id == id }?.let { c -> out += ChatApp(id, label, if (c.linked) tr("Linked") else null, false) } }
-    return out
+    return ChatApps(true, out)
 }
 
-/** Settings › Chat apps: one row per messenger, each opening its page (setup, link, who may write). */
+/** Settings › Chat apps: the Personal assistant switch on top, then one row per messenger, each opening its page (setup,
+ *  link, who may write). `onChanged`: the switch changed, the list loads again. */
 @Composable
-internal fun ChatAppsPage(apps: List<ChatApp>, onOpen: (String) -> Unit, onBack: () -> Unit) {
+internal fun ChatAppsPage(call: SettingsCall, apps: List<ChatApp>, offline: Boolean, onChanged: () -> Unit, onOpen: (String) -> Unit, onBack: () -> Unit) {
     ColumnPage(tr(SettingsTree.section("chats").key), onBack) {
         SetFoot(tr("Its own accounts on your messengers. It answers where you wrote last."))
         Block("")
+        FeatureSwitch(call, "assistant", offline) { onChanged() }
         apps.forEach { a -> SettingsRow(tr(a.label), value = a.state?.takeIf { it != tr("Not linked") } ?: tr("Set up")) { onOpen(a.id) } }
     }
 }
@@ -1146,12 +1154,13 @@ internal fun siteOf(text: String): String {
 }
 
 /**
- * Settings › Agent browser on a server (web AgentBrowserPage): the live view (the app's own, the Browser tab), one row
+ * Settings › Agent browser (web AgentBrowserPage): on a server the live view (the app's own, the Browser tab), one row
  * that opens Network exit per site (its own page, like the web's `browser-sites`) and the sites signed out after each
- * task. Only an admin changes the two lists.
+ * task (only an admin changes the two lists); with a paired computer, Your Chrome there (the Taskdesk extension, and
+ * retrying failed browser steps on the computer). `server` false: a single computer, only Your Chrome.
  */
 @Composable
-internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boolean, openLive: (() -> Unit)?, onBack: () -> Unit) {
+internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boolean, openLive: (() -> Unit)?, server: Boolean = true, computer: Boolean = false, onBack: () -> Unit) {
     val B = SettingsTree.Browser
     val scope = rememberCoroutineScope()
     var routes by remember { mutableStateOf<BrowserRoutes?>(null) }
@@ -1175,7 +1184,7 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
             .onFailure { error = it.message }
         sensitive = runCatching { call.read<SensitiveSites>("/api/browser/sensitive") }.getOrElse { SensitiveSites() }
     }
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(server) { if (server) load() }
     // The web's useExitName: `short` in a sentence ("3 sites through Careful").
     fun exitName(x: String, short: Boolean = false) = when (x) { "careful" -> if (short) tr("Careful") else tr("Careful: home internet address, paced like a person"); "default" -> tr("Default"); else -> x }
     fun route(site: String, exit: String, after: () -> Unit = {}) {
@@ -1242,44 +1251,53 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
     }
 
     ColumnPage(tr(SettingsTree.section("browser").key), onBack) {
-        SetFoot(tr("The Chrome on this server that agents use for websites. Sign-ins made there stay for later tasks."))
-        Block("")
-        if (openLive != null) SettingsRow(tr(B.LIVE_VIEW), value = tr("Watch the agents, sign in to a site yourself, paste a key"), onClick = openLive)
-        // One line for the sites page's row: how many sites go out another way, by exit (the web's summary).
-        val counts = r?.sites?.values?.groupingBy { it }?.eachCount().orEmpty()
-        val summary = when {
-            r == null -> tr("Loading…")
-            counts.isEmpty() -> tr("Every site uses the default exit")
-            else -> counts.entries.sortedBy { it.key }.joinToString(" · ") { tr("{n} sites through {exit}", "n" to it.value, "exit" to exitName(it.key, true)) }
-        }
-        SettingsRow(tr(B.EXITS), value = summary) { sitesOpen = true }
-        NoteRow(note)
-        error?.let { e -> LabeledRow(e) { OutlinedButton(onClick = { scope.launch { load() } }) { Text(tr("Try again")) } } }
+        if (server) {
+            SetFoot(tr("The Chrome on this server that agents use for websites. Sign-ins made there stay for later tasks."))
+            Block("")
+            if (openLive != null) SettingsRow(tr(B.LIVE_VIEW), value = tr("Watch the agents, sign in to a site yourself, paste a key"), onClick = openLive)
+            // One line for the sites page's row: how many sites go out another way, by exit (the web's summary).
+            val counts = r?.sites?.values?.groupingBy { it }?.eachCount().orEmpty()
+            val summary = when {
+                r == null -> tr("Loading…")
+                counts.isEmpty() -> tr("Every site uses the default exit")
+                else -> counts.entries.sortedBy { it.key }.joinToString(" · ") { tr("{n} sites through {exit}", "n" to it.value, "exit" to exitName(it.key, true)) }
+            }
+            SettingsRow(tr(B.EXITS), value = summary) { sitesOpen = true }
+            NoteRow(note)
+            error?.let { e -> LabeledRow(e) { OutlinedButton(onClick = { scope.launch { load() } }) { Text(tr("Try again")) } } }
 
-        Head(tr(B.SIGN_OUT))
-        val sen = sensitive
-        when {
-            sen == null -> Plain(tr("Loading…"))
-            sen.sites.isEmpty() -> Plain(tr("No sites yet"))
-            else -> sen.sites.forEach { site ->
-                LabeledRow(site) { if (sen.canEditSites) TextButton(onClick = { saveSensitive(sen.sites - site) }, enabled = busy != "sensitive" && !offline) { Text(tr("Remove")) } }
+            Head(tr(B.SIGN_OUT))
+            val sen = sensitive
+            when {
+                sen == null -> Plain(tr("Loading…"))
+                sen.sites.isEmpty() -> Plain(tr("No sites yet"))
+                else -> sen.sites.forEach { site ->
+                    LabeledRow(site) { if (sen.canEditSites) TextButton(onClick = { saveSensitive(sen.sites - site) }, enabled = busy != "sensitive" && !offline) { Text(tr("Remove")) } }
+                }
             }
-        }
-        if (sen?.canEditSites == true) {
-            Text(tr(B.ADD_SITE), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
-            Field(newSensitive, { newSensitive = it }, tr("Site address"), "dashboard.example.com", keyboard = KeyboardType.Uri)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
-                OutlinedButton(onClick = {
-                    val s = siteOf(newSensitive)
-                    when {
-                        s.isEmpty() -> note = Note(false, tr("Type a site such as example.com"))
-                        s in sen.sites -> newSensitive = ""
-                        else -> saveSensitive(sen.sites + s) { newSensitive = "" }
-                    }
-                }, enabled = newSensitive.isNotBlank() && busy != "sensitive" && !offline) { Text(tr("Add")) }
+            if (sen?.canEditSites == true) {
+                Text(tr(B.ADD_SITE), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+                Field(newSensitive, { newSensitive = it }, tr("Site address"), "dashboard.example.com", keyboard = KeyboardType.Uri)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                    OutlinedButton(onClick = {
+                        val s = siteOf(newSensitive)
+                        when {
+                            s.isEmpty() -> note = Note(false, tr("Type a site such as example.com"))
+                            s in sen.sites -> newSensitive = ""
+                            else -> saveSensitive(sen.sites + s) { newSensitive = "" }
+                        }
+                    }, enabled = newSensitive.isNotBlank() && busy != "sensitive" && !offline) { Text(tr("Add")) }
+                }
             }
+            SetFoot((if (sen != null && !sen.canEditSites) tr("Only an admin changes this list.") + " " else "") + tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in."))
         }
-        SetFoot((if (sen != null && !sen.canEditSites) tr("Only an admin changes this list.") + " " else "") + tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in."))
+        // Your Chrome: the person's own Chrome on their computer (server/chromebridge.ts) and the retry there.
+        if (computer) {
+            if (!server) NoteRow(note)
+            Head(tr(B.YOUR_CHROME))
+            ChromeRow(call) { note = it }
+            RetryOnComputerRow(call, offline)
+        }
     }
 }
 

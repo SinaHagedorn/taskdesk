@@ -108,7 +108,7 @@ func readKey() -> Key? {
   q[kSecReturnData as String] = true
   q[kSecMatchLimit as String] = kSecMatchLimitOne
   var out: CFTypeRef?
-  guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let blob = out as? Data else { fail("The bound logins key is missing from the keychain: set this computer up again (Settings › Passwords and keys › This computer).") }
+  guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let blob = out as? Data else { fail("The bound logins key is missing from the keychain: set this computer up again (Settings › Passwords and keys › Your devices › Computers).") }
   return Key(publicKey: k.publicKey, blob: blob, bound: true)
 }
 
@@ -194,7 +194,7 @@ case "open":
   guard input.count < 200_000, let req = try? JSONDecoder().decode(Req.self, from: input), !req.sealed.isEmpty else { fail("Bad request.") }
   let purpose = req.purpose ?? "release"
   guard purpose == "release" || purpose == "keep" else { fail("Bad purpose.") }
-  guard let k = readKey() else { fail("This computer has no logins key: set it up in Taskdesk (Settings › Passwords and keys › This computer).") }
+  guard let k = readKey() else { fail("This computer has no logins key: set it up in Taskdesk (Settings › Passwords and keys › Your devices › Computers).") }
   let blob = k.blob
   let reason = purpose == "keep" ? "give your linked phone these Taskdesk vaults" : "approve this website login for a Taskdesk agent"
   guard let ctx = approve(req.title, req.info, reason: reason) else { emit(["ok": false]); exit(0) }

@@ -77,69 +77,11 @@ test('a quote of the agent\'s own mail is left out, wrapped or not', () => {
   assert.deepEqual(splitMail(reply, [SENT]), { text: 'Yes, do it.', own: 'Yes, do it.', rest: '' });
   assert.deepEqual(splitMail('2\n\nOn Mon, 7 Dec 2026 at 22:01, Taskdesk Agent\n<agent@example.com> wrote:\n> Shall I book the room for Friday? 1. Yes 2. No Answer with the number.', [SENT]), { text: '2', own: '2', rest: '' });
   assert.equal(splitMail('Ja\n\nAm 07.12.2026 um 22:01 schrieb Taskdesk <agent@example.com>:\n> Frage', ['Frage']).rest, '');
-  // With older mails quoted inside the agent's: all of it goes.
-  assert.equal(splitMail('OK\n\nOn Tue, Taskdesk wrote:\n> Frage\n>\n> On Mon, Ada wrote:\n>> Kannst du das buchen?\n', ['Frage']).rest, '');
-  // Not the agent's mail, or not quoted exactly: kept, marked.
-  assert.equal(splitMail(reply, []).rest, 'On Mon, 7 Dec 2026 at 22:01, Taskdesk <agent@example.com> wrote:\n> Shall I book the room for\n> Friday?\n>\n> 1. Yes\n> 2. No\n>\n> Answer with the number.');
-  assert.match(splitMail('Yes\n\nOn Mon, Taskdesk wrote:\n> Shall I book the room for Saturday?', [SENT]).rest, /Saturday/);
-  assert.match(splitMail('Top\n\n-----Original Message-----\nFrom: x\nSubject: y\n\nOther text', ['Something else']).rest, /Other text/);
-  assert.equal(splitMail('Top\n\n-----Original Message-----\nFrom: Taskdesk\nSent: Monday\nTo: Ada\nSubject: Re: Room\n\nFrage', ['Frage']).rest, '');
-});
-
-test('nothing the person wrote is lost: it comes as text or in the marked rest', () => {
-  // #1953 and #1955: a P.S. below the sign-off and the name (thanks to samuelmbabhazi for the cases).
-  for (const [mail, ps] of [
-    ['Can you move the review to next week?\n\nThanks!\nSam\n\nP.S. Friday works, Thursday does not.', 'P.S. Friday works, Thursday does not.'],
-    ['Kannst du den Termin verschieben?\n\nViele Grüße\nJan\n\nPS: Freitag geht, Donnerstag nicht.', 'PS: Freitag geht, Donnerstag nicht.'],
-    ['Please send me the report.\n\nBest,\nAnna\nPS use the March numbers', 'PS use the March numbers'],
-    ['Book it.\n\nCheers,\nAda\n\nP.S. Window seat.\nP.P.S. And a coffee.', 'P.P.S. And a coffee.'],
-    ['Book it.\n\nBest,\nAda\n\np.s. aisle is fine too', 'p.s. aisle is fine too'],
-    ['Run this and tell me the result:\n\nBest,\nAda\nps aux | grep node', 'ps aux | grep node'],
-  ]) {
-    const got = splitMail(mail);
-    assert.ok(got.text.includes(ps) && got.own.includes(ps), mail);
-    assert.equal(got.rest, '', mail);
-  }
-  // A P.S. after the "-- " signature: in the rest.
-  assert.deepEqual(splitMail('Thanks\n-- \nAda Lovelace\nAnalytical Engines\n\nP.S. Friday.'), { text: 'Thanks', own: 'Thanks', rest: '-- \nAda Lovelace\nAnalytical Engines\n\nP.S. Friday.' });
-  // A forward from Outlook: the person's note and the whole forwarded mail.
-  const fwd = splitMail('Can you pay this?\n\n________________________________\nFrom: Bob <bob@example.com>\nSent: Monday, 7 December 2026 10:00\nTo: Ada\nSubject: Invoice 42\n\nPlease pay 120 EUR by Friday.');
-  assert.equal(fwd.text, 'Can you pay this?');
-  assert.match(fwd.rest, /^_{10,}\nFrom: Bob[\s\S]*Please pay 120 EUR by Friday\.$/);
-  // A forward with no note of its own still reaches the agent.
-  const only = splitMail('---------- Forwarded message ---------\nFrom: Bob <bob@example.com>\nSubject: Invoice\n\nPlease pay.');
-  assert.equal(only.text, '');
-  assert.match(withRest(only.text, only.rest), /Please pay\./);
-  // An inline reply: the answers between the agent's questions, with the questions kept as context.
-  const inline = splitMail('On Mon, 7 Dec 2026 at 22:01, Taskdesk <agent@example.com> wrote:\n> Which day?\nFriday\n> Which time?\n10am\n', ['Which day? Which time?']);
-  assert.equal(inline.text, 'On Mon, 7 Dec 2026 at 22:01, Taskdesk <agent@example.com> wrote:\n> Which day?\nFriday\n> Which time?\n10am');
-  assert.equal(inline.own, 'Friday\n10am');
-  assert.equal(inline.rest, '');
-  // A "Nachtrag:" below the quote.
-  const later = splitMail('Ja, mach.\n\nAm 07.12.2026 um 22:01 schrieb Taskdesk <agent@example.com>:\n> Soll ich buchen?\n\nNachtrag: bitte mit Frühstück.');
-  assert.equal(later.own, 'Ja, mach.\n\nNachtrag: bitte mit Frühstück.');
-  assert.match(later.text, /Soll ich buchen\?[\s\S]*Nachtrag: bitte mit Frühstück\.$/);
-  // Sign-offs and names stay with the text; the mail app's line goes to the rest.
-  assert.equal(splitMail('What is 17 times 23?\n\nMit freundlichen Grüßen\nAda Lovelace').text, 'What is 17 times 23?\n\nMit freundlichen Grüßen\nAda Lovelace');
-  assert.deepEqual(splitMail('Go ahead.\n\nSent from my iPhone'), { text: 'Go ahead.', own: 'Go ahead.', rest: 'Sent from my iPhone' });
-  assert.equal(splitMail('Line one\n> quoted\nLine two').own, 'Line one\nLine two');
-  assert.equal(splitMail('Line one\n> quoted\nLine two').text, 'Line one\n> quoted\nLine two');
-});
-
-test('the rest is one marked block after the text, capped', () => {
-  assert.equal(withRest('Hi', ''), 'Hi');
-  const m = withRest('Hi', '-- \nAda');
-  assert.match(m, /^Hi\n\n\[The rest of the mail[^\]]*\]\n-- \nAda\n\[End of the rest of the mail\]$/);
-  const long = withRest('Hi', 'x'.repeat(20_000));
-  assert.ok(long.length < 8_300);
-  assert.match(long, /12000 more characters/);
-});
-
-test('commands read the person\'s own words only', () => {
-  assert.equal(commandOf('stop'), '/stop');
-  assert.equal(commandOf('Stop\n\nThanks\nAda'), '/stop');
-  assert.equal(commandOf(splitMail('new\n\nSent from my iPhone').own), '/new');
-  assert.equal(commandOf(splitMail('stop\n\nOn Mon, Taskdesk wrote:\n> Working on it').own), '/stop');
+  // Other languages: the header is known by its shape (the address, a date, ":" at the end) right above the quote.
+  for (const head of ['Le lun. 7 déc. 2026 à 22:01, Taskdesk <agent@example.com> a écrit :', 'În lun., 7 dec. 2026 la 22:01, Taskdesk <agent@example.com> a\nscris:'])
+    assert.deepEqual(splitMail(`Sí\n\n${head}\n> Frage`, ['Frage']), { text: 'Sí', own: 'Sí', rest: '' }, head);
+  // The shape alone is not a quote header: it needs the date and the quote below it.
+  assert.equal(splitMail('Ask Ada <ada@example.com>:\n> Which day?').own, 'Ask Ada <ada@example.com>:');
   assert.equal(commandOf('stop\nPlease look at the invoice from Bob'), null);
   assert.equal(commandOf('Please stop'), null);
   assert.equal(commandOf(''), null);

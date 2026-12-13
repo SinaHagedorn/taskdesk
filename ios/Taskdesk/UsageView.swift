@@ -171,12 +171,13 @@ struct ProviderUsage: Codable, Identifiable {
     }
 }
 
-/// Settings › AI models: every AI provider the person's tasks may use, all as equals (Claude accounts, Google
+/// Settings › AI providers: every AI provider the person's tasks may use, all as equals (Claude accounts, Google
 /// Antigravity, OpenAI Codex, OpenRouter, …): where each stands at its usage limits, when they reset, and whether tasks
 /// can use it now. On top, in the spec's order (SettingsTree.Accounts, web/settings.cases.json): Add provider, Preferred
 /// AI model (POST /api/use, as the web's ⇧A), Automatic choice prefers (while Automatic is the default) and Priority of
 /// usage of subscriptions (web/SubscriptionOrder.tsx; with 2 or more ready subscriptions), the last two saved through
-/// /api/settings/personal. What the work cost is Settings › Usage and costs (UsageReportView).
+/// /api/settings/personal; at the end Advanced (Compact long chats at, `fullContext`). What the work cost is Settings ›
+/// Usage and costs (UsageReportView).
 struct AIModelsView: View {
     @EnvironmentObject var store: Store
     @State private var accounts: [AccountUsage]?
@@ -189,6 +190,8 @@ struct AIModelsView: View {
     @State private var subs: [String] = []
     @State private var fallback: PersonalSettings.Fallback?
     @State private var routeMode: String?
+    /// Compact long chats at 1M (true) or 400k (false); nil: not read yet.
+    @State private var fullContext: Bool?
     @State private var models: [ModelItem] = []
     @State private var picking = false
     private typealias A = SettingsTree.Accounts
@@ -267,6 +270,7 @@ struct AIModelsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 4).padding(.top, 6)
                     }
+                    if fullContext != nil { advancedBlock }
                 }
             }
             .padding(16)
@@ -343,6 +347,33 @@ struct AIModelsView: View {
         }
         .padding(14)
         .raisedCard()
+    }
+
+    /// Advanced: when a task's conversation gets compacted (the person's own setting, on all their devices).
+    @ViewBuilder private var advancedBlock: some View {
+        SectionHeading(title: tr(A.advanced)).padding(.top, 6)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(tr(A.compactAt)).font(.subheadline).foregroundStyle(Palette.ink)
+            Picker(tr(A.compactAt), selection: Binding(get: { fullContext ?? false }, set: { v in Task { await pickFullContext(v) } })) {
+                Text("400k").tag(false) // i18n-ignore: a size
+                Text("1M").tag(true) // i18n-ignore: a size
+            }
+            .pickerStyle(.segmented)
+            Text(tr("400k is cheaper and faster per request, 1M keeps more context and uses more of the limits. On all your devices."))
+                .font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .raisedCard()
+    }
+
+    private func pickFullContext(_ v: Bool) async {
+        guard let api = store.api, v != fullContext else { return }
+        let was = fullContext
+        fullContext = v
+        do { fullContext = try await api.setPersonal("fullContext", v).fullContext; error = nil } catch {
+            fullContext = was
+            self.error = error.localizedDescription
+        }
     }
 
     /// The default model in words: Automatic, else the model's label (GET /api/models), else its id.
@@ -478,6 +509,7 @@ struct AIModelsView: View {
                     if !list.isEmpty { models = list }
                     if let personal {
                         routeMode = personal.routeMode
+                        fullContext = personal.fullContext
                         if fallback == nil, let f = personal.fallback { fallback = f }
                     }
                 }
@@ -499,7 +531,7 @@ extension API {
     func providersPage() async throws -> ProvidersPage {
         try JSONDecoder().decode(ProvidersPage.self, from: await send("/api/providers", timeout: 35))
     }
-    /// Settings › AI models › Preferred AI model: the model new tasks start on (POST /api/use, routes/accounts.ts);
+    /// Settings › AI providers › Preferred AI model: the model new tasks start on (POST /api/use, routes/accounts.ts);
     /// provider "auto" is Automatic. Tasks that wait on a usage limit go on with it.
     func setDefaultModel(provider: String, model: String) async throws {
         _ = try await send("/api/use", method: "POST", body: ["provider": provider, "model": model], timeout: 20)

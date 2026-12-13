@@ -39,7 +39,7 @@ test('refused: plain http to another host, other schemes, no address', () => {
   assert.equal(lines.length, 3); // the same value is logged once
 });
 
-test("Settings › Dictation with OpenAI: the server's key follows the base URL, a person's own key goes to OpenAI", () => {
+test("Settings › Voice with OpenAI: the server's key follows the base URL, a person's own key goes to OpenAI", () => {
   process.env.TASKDESK_OPENAI_BASE_URL = 'https://gw.example.com/v1';
   try {
     const wav = Buffer.alloc(64);

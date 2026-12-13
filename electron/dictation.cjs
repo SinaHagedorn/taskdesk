@@ -86,7 +86,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   let config = loadConfig();
   // The person's dictation languages (GET /api/dictate): Apple Speech needs one.
   let languages = [];
-  // Apple Speech on this Mac (Settings › Dictation, `config.speech`): the audio stays here, only the text goes to Taskdesk.
+  // Apple Speech on this Mac (Settings › Voice, `config.speech`): the audio stays here, only the text goes to Taskdesk.
   // The default where this Mac has it (macOS 26): no model to download and nothing on the service's CPU. `service`:
   // the person turned it off, Taskdesk transcribes.
   let appleHere = false;
@@ -104,10 +104,10 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     sendKeys();
     onChange();
   }
-  // The person's voice input switch (Settings › Tasks and replies, `voice`): off, the keys are let go (another tool such as
+  // The person's voice input switch (Settings › Sessions, `voice`): off, the keys are let go (another tool such as
   // another dictation tool can have fn) and nothing starts. Read from GET /api/dictate (`off`); an unreachable service keeps the last.
   let voiceOff = false;
-  // Also read right before Apple Speech writes something down (`fresh`), so a language just added in Settings › Dictation
+  // Also read right before Apple Speech writes something down (`fresh`), so a language just added in Settings › Voice
   // counts at once and not only after the next 15 s read.
   async function readVoice(ms = 5000) {
     try {
@@ -493,7 +493,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       setTimeout(() => !rec && overlay?.hide(), 700);
       return;
     }
-    // The clean-up (Settings › Dictation › Clean up transcripts, the person's one switch): Taskdesk answers with the text
+    // The clean-up (Settings › Voice › Clean up transcripts, the person's one switch): Taskdesk answers with the text
     // as it is when it is off. Apple Speech's text also gets the person's dictionary and filler words there (`finish`).
     {
       say('dict:text', { text });
@@ -781,7 +781,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       helper?.stdin.write('ask\n');
     },
     toggle: (target) => (rec ? stop() : start('free', target)),
-    /** Settings › Dictation: Apple Speech on this Mac ({available, why, locales, on}) and turning it on or off. */
+    /** Settings › Voice: Apple Speech on this Mac ({available, why, locales, on}) and turning it on or off. */
     appleSpeech: async () => ({ ...(await apple.status()), on: onMac() }),
     setAppleSpeech: (on) => saveConfig({ speech: on ? 'apple' : 'service' }),
     /** Live on-device Apple Speech preview while recording in a composer box. */
@@ -807,7 +807,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       if (liveApple && liveApple.id === id) liveApple.session.push(pcm);
     },
     appleLiveStop: (id) => stopLiveApple(id),
-    /** Settings › Dictation › Test: a WAV through Apple Speech and the clean-up, the way a dictation goes. */
+    /** Settings › Voice › Test: a WAV through Apple Speech and the clean-up, the way a dictation goes. */
     appleTest: async (audio) => {
       await stopLiveApple();
       await readVoice(1500);
@@ -819,11 +819,11 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       const text = raw ? await polish(raw, locale.split(/[-_]/)[0].toLowerCase()) : '';
       return { raw, text, ms, cleanupMs: raw ? Date.now() - t : 0, engine: 'Apple Speech', language: locale };
     },
-    /** Settings › Dictation › Microphone: this computer's order (labels, "default" for the system's). */
+    /** Settings › Voice › Microphone: this computer's order (labels, "default" for the system's). */
     setMics: (order) => saveConfig({ mics: Array.isArray(order) ? order.filter((x) => typeof x === 'string').slice(0, 50) : [] }),
     /** Menu items for View › Dictation. */
     menu: () => [
-      ...(voiceOff ? [{ label: L('Voice input is off (Settings › Tasks and replies)'), enabled: false }, { type: 'separator' }] : []),
+      ...(voiceOff ? [{ label: L('Voice input is off (Settings › Sessions)'), enabled: false }, { type: 'separator' }] : []),
       ...(helperState === 'noperm'
         ? [
             {

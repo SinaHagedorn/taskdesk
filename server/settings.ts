@@ -86,7 +86,7 @@ export const memoryModeOf = (v: unknown): MemoryMode => (v === 'native' || v ===
 /** namesInAppLanguage: new tasks are named in the app's language (`language`), not in the language the task is written
  *  in (firsttitle.ts, summarize in runner.ts). Each person's own, off by default. */
 /** fullContext: the person's tasks keep Claude's whole 1M context window (compact only near it) instead of compacting
- *  at 400k (Settings › Tasks and replies › Compact at). A task's own window (⇧K, Task.contextWindow) wins. */
+ *  at 400k (Settings › AI providers › Advanced). A task's own window (⇧K, Task.contextWindow) wins. */
 /** language: the web and desktop UI language (web/i18n.ts). Each person's own; default English. */
 export type Language = 'en' | 'de';
 export const languageOf = (v: unknown): Language => (v === 'de' ? 'de' : 'en');
@@ -224,7 +224,7 @@ export function saveSettings(patch: Partial<Settings>, person: string | null = c
 }
 
 /**
- * The person changes their own name (the welcome tour, Settings › Updates and system, the move from their computer). On a shared
+ * The person changes their own name (the welcome tour, Settings › Profile, the move from their computer). On a shared
  * server the name lives in people.json (people.ts `renamePerson`), else in settings.json. Null: not a usable name.
  * (It used to save into settings.json on a shared server too, where people.json's name always won: the change was lost.)
  */

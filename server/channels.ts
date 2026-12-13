@@ -359,7 +359,7 @@ export function picks(text: string, n: number): number[] | null {
 /** An agent's issue text for GitHub (bugreport.ts `offerDraft`): its options are Send (`report-send`) and Not now. */
 export const isDraftCard = (ev: AskEv) => !!ev.report && !ev.proposal && ev.options.some((o) => o.reply === 'report-send');
 
-/** The person's app language (Settings › Language) for the cards' own texts; English if the settings do not read. */
+/** The person's app language (Settings › App › Language) for the cards' own texts; English if the settings do not read. */
 export function langOf(person: string | null): Language {
   try {
     return getSettings(person).language;
@@ -367,6 +367,10 @@ export function langOf(person: string | null): Language {
     return 'en';
   }
 }
+
+/** Taskdesk's own words to the person's chat (a command's answer, a notice), in their app language: German from
+ *  web/i18n/de/server.ts. Never the agent's text, which goes out as it is. */
+export const ownWords = (person: string | null, text: string): string => serverTextIn(langOf(person), text);
 
 /** A question card as one message (markdown). With `buttons` the hint says to tap. Taskdesk's own words (the hints,
  *  "Reply with one line each") follow `lang` (German from web/i18n/de/server.ts); the agent's words stay as they are.
@@ -620,7 +624,7 @@ export type InMsg = {
 export async function inbound(person: string | null, ch: ChannelId, m: InMsg): Promise<void> {
   // A person taken off a shared server: their messenger may still deliver, their agent must not run.
   if (person !== null && isMultiplayer() && !getPerson(person)) return;
-  if (m.pick && m.card && !cardOpen(person, m.card)) return void say(person, 'That question is closed already.', [], { log: false, via: channel(ch) });
+  if (m.pick && m.card && !cardOpen(person, m.card)) return void say(person, ownWords(person, 'That question is closed already.'), [], { log: false, via: channel(ch) });
   if (chatState(person).via !== ch) writeChatState(person, { via: ch });
   let text = m.text.trim();
   if (m.quoted?.trim()) {
@@ -653,16 +657,16 @@ export async function deliver(person: string | null, text: string, voice?: strin
   const task = st.taskId ? getTask(st.taskId) : undefined;
   // The whole message is the command ("/new", Telegram's "/new@my_bot"); "/new idea: …" is a message.
   const cmd = !voice ? COMMANDS[text.trim().toLowerCase().replace(/@\w+$/, '')] : undefined;
-  if (cmd === 'help') return say(person, `Write or speak to me like in any chat. Numbers answer my questions and pick next steps.\n${channel(ch)?.commands ?? '/new: start a fresh chat\n/stop: stop what I am doing'}`);
+  if (cmd === 'help') return say(person, `${ownWords(person, 'Write or speak to me like in any chat. Numbers answer my questions and pick next steps.')}\n${ownWords(person, channel(ch)?.commands ?? '/new: start a fresh chat\n/stop: stop what I am doing')}`);
   if (cmd === 'new') {
     newChat(person);
-    return say(person, 'OK, the next message starts a fresh chat.');
+    return say(person, ownWords(person, 'OK, the next message starts a fresh chat.'));
   }
   // After help and new, which do not call the API: the first load of tools.ts is slow (a test that sends /new should not wait for it).
   const { callApi } = await import('./tools.ts');
   if (cmd === 'stop') {
     if (live(task)) await callApi(ctx, 'POST', `/api/tasks/${task.id}/stop`);
-    return say(person, 'Stopped.');
+    return say(person, ownWords(person, 'Stopped.'));
   }
   if (live(task)) {
     inboundNow.add(task.id);
@@ -677,7 +681,7 @@ export async function deliver(person: string | null, text: string, voice?: strin
         if (again.status < 400) return;
       }
       console.error(`[chat] reply failed: ${JSON.stringify(res.body)}`);
-      return say(person, `⚠️ Taskdesk could not take this message (${(res.body as { error?: string })?.error ?? res.status}).`);
+      return say(person, ownWords(person, `⚠️ Taskdesk could not take this message (${(res.body as { error?: string })?.error ?? res.status}).`));
     } finally {
       inboundNow.delete(task.id);
     }
@@ -688,7 +692,7 @@ export async function deliver(person: string | null, text: string, voice?: strin
   const id = (res.body as { id?: string })?.id;
   if (res.status >= 400 || !id) {
     console.error(`[chat] new chat failed: ${JSON.stringify(res.body)}`);
-    return say(person, `⚠️ Taskdesk could not start the chat (${(res.body as { error?: string })?.error ?? res.status}).`);
+    return say(person, ownWords(person, `⚠️ Taskdesk could not start the chat (${(res.body as { error?: string })?.error ?? res.status}).`));
   }
   writeChatState(person, { taskId: id });
 }
@@ -718,7 +722,7 @@ export function say(person: string | null, md: string, media: string[] = [], o: 
  *  nothing otherwise. It goes past the chat task: the agent does not see it. */
 export async function notifyChat(person: string | null, text: string): Promise<void> {
   if (!chatLive(person)) return;
-  await say(person, text);
+  await say(person, ownWords(person, text));
 }
 
 /** One emoji (or '' to remove it) as a reaction on a message of the person (its number `to`, else their last one). */

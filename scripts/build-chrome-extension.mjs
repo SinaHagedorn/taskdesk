@@ -27,7 +27,7 @@ const walk = (dir, rel) => {
   }
 };
 walk(src, '');
-files['config.js'] = Buffer.from('// The store version keeps no server or token here: connect it from Taskdesk (Settings › Your Chrome › Connect).\nexport const CONFIG = {}\n');
+files['config.js'] = Buffer.from('// The store version keeps no server or token here: connect it from Taskdesk (Settings › Agent browser › Your Chrome › Connect).\nexport const CONFIG = {}\n');
 
 const manifest = JSON.parse(files['manifest.json'].toString('utf8'));
 if (versionName) {

@@ -41,7 +41,7 @@ export const PAGES = [
   ['scheduled', '#/scheduled'],
   ['bots', '#/bots'],
   ['hire', '#/bots/new'],
-  ...['general', 'behavior', 'care', 'features', 'accounts', 'usage', 'memory', 'folders', 'connectors', 'passwords', 'places'].map(s => [`settings-${s}`, `#/settings/${s}`]),
+  ...['app', 'behavior', 'notifications', 'voice', 'care', 'accounts', 'usage', 'memory', 'connectors', 'passwords', 'places', 'network'].map(s => [`settings-${s}`, `#/settings/${s}`]),
 ]
 
 /**
@@ -53,7 +53,7 @@ export const STATES = [
   ['help', '#/', [{ key: '?', mods: ['shift'] }]],
   ['accounts', '#/', [{ key: 'A', mods: ['shift'] }]],
   ['places', '#/', [{ key: 'P', mods: ['shift'] }]],
-  ['settings-search', '#/settings/general', [{ click: '.settings-search input' }, { type: 'features' }]],
+  ['settings-search', '#/settings/app', [{ click: '.settings-search input' }, { type: 'language' }]],
   ['design-setup-open', '#/design', [{ click: '.dg-rail .sr-head' }]],
 ]
 

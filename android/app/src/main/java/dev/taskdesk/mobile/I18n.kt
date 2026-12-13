@@ -32,7 +32,7 @@ object I18n {
         german = files.fold(mutableMapOf()) { acc, f -> acc.apply { putAll(parse(ctx.assets.open("i18n/$f").bufferedReader().use { it.readText() })) } }
     }
 
-    /** The language from the server (/api/me) or the person's pick in Settings › Tasks and replies. */
+    /** The language from the server (/api/me) or the person's pick in Settings › App › Language. */
     fun set(ctx: Context, code: String?) {
         val next = langOf(code)
         ctx.getSharedPreferences("i18n", Context.MODE_PRIVATE).edit().putString(KEY, next.code).apply()

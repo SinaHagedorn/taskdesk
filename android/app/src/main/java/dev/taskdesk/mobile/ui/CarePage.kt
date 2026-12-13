@@ -39,9 +39,10 @@ import java.util.Date
 
 /**
  * Settings › Maintenance (docs/care.md), the web's Care section on the phone and the iPhone's CareView, in the groups of
- * web/settings.cases.json (SettingsTree.Care): Automatic repairs (updates, the nightly care run), Bug reports, the
- * failures of the last 7 days (on their own page behind Show all failures; a tap opens the task), and Advanced (repairs at once, reports of problems in Taskdesk
- * itself, GitHub, the offer of a report on an error). Words from CareRules. `load` null: the demo, only Bug reports.
+ * web/settings.cases.json (SettingsTree.Care): Updates (the state, Update now) and Update settings (ServerPage.kt's
+ * blocks), Automatic repairs (the nightly care run), Bug reports, the failures of the last 7 days (on their own page
+ * behind Show all failures; a tap opens the task), and Advanced (repairs at once, reports of problems in Taskdesk itself,
+ * the offer of a report on an error). Words from CareRules. `load` null: the demo, only Bug reports.
  */
 @Composable
 fun CarePage(
@@ -52,7 +53,8 @@ fun CarePage(
     reportBug: () -> Unit,
     showBugs: () -> Unit,
     openTask: (String) -> Unit,
-    openServer: (() -> Unit)?,
+    loadServer: (suspend () -> ServerState?)?,
+    askUpdate: (suspend (Map<String, Any?>) -> dev.taskdesk.mobile.api.ServerUpdate)?,
     openUrl: (String) -> Unit,
     bugOffers: (Boolean) -> Unit,
     onBack: () -> Unit,
@@ -67,6 +69,7 @@ fun CarePage(
     var advanced by remember { mutableStateOf(false) }
     var failuresOpen by remember { mutableStateOf(false) }
     val t = SettingsTree.Care
+    val updates = rememberServerUpdates(if (load != null) loadServer else null, askUpdate)
 
     LaunchedEffect(Unit) {
         if (load != null) runCatching { load() }.onSuccess { care = it; failed = null }.onFailure { if (care == null) failed = it.message ?: tr("Could not load") }
@@ -94,18 +97,20 @@ fun CarePage(
 
     Page(tr(SettingsTree.section("care").key), onBack) {
         note?.let { n -> item { NoteRow(n) } }
+        updates?.note?.let { n -> item { NoteRow(n) } }
         val c = care
+        // Updates and Update settings first (the server's own state; a single computer's from the care status).
+        if (updates != null) {
+            trackBlock(updates, offline)
+            updatesBlock(updates, offline, c?.let { CareRules.updateLine(it.update).text })
+            updateSettingsBlock(updates, offline)
+        }
         if (load != null) {
             item { Head(tr(t.HEALTHY)) }
             if (c == null) item {
                 if (failed != null) Plain(failed!!)
                 else CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp)
             } else {
-                val up = CareRules.updateLine(c.update)
-                item {
-                    if (c.update.mode == "server" && openServer != null) SettingsRow(tr(t.UPDATES), value = up.text, onClick = openServer)
-                    else InfoRow(tr(t.UPDATES), up.text)
-                }
                 item {
                     SwitchRow(tr(t.NIGHTLY), null, c.nightly.on, !busy && !offline && c.nightly.available) { on ->
                         change(mapOf("nightly" to on), if (on) tr("Nightly care is on.") else tr("Nightly care is off."))
@@ -181,10 +186,11 @@ fun CarePage(
                     }
                 }
             }
-            if (bugReports != null) item { InfoRow(t.GITHUB, githubLineText(bugReports.github)) }
             item { SwitchRow(tr(t.OFFER_REPORT), null, bugReports?.offers != false, bugReports != null && !offline, bugOffers) }
             item {
                 SetFoot(listOfNotNull(
+                    // GitHub: who reports go as (the web shows it on Connectors › GitHub).
+                    bugReports?.let { "GitHub: " + githubLineText(it.github) }, // i18n-ignore: a product name and a translated line
                     c?.let { careUpstreamText(it.repo, it.github, it.sending) },
                     c?.let { x -> CareRules.reports.firstOrNull { it.first == x.settings.reports }?.third },
                     tr("Repairs at once: a failed scheduled job gets repaired in its task right away, once a day per job."),

@@ -1,35 +1,32 @@
 import SwiftUI
 
-/// Settings › Optional features, as the web's (web/features.ts, the `features` section of App.tsx): the side products
-/// as switches. Each is off until it is in use (the Inbox: a conversation or a connected channel; the personal
-/// assistant: a linked messenger; Passwords: a vault; Developer: a task ran in a git folder) and the person's own switch
-/// wins either way. Computer use is on until the person says no. Saved through GET/POST /api/settings/personal.
-struct FeaturesView: View {
+/// One side product's own switch, on the page of its domain (as the web's, web/features.ts): Developer tools on
+/// Settings › App, the Personal assistant on Chat apps, Passwords on Passwords and keys, Computer use on Your computer
+/// (the Inbox is the computer's, on the web's Sessions). Each is off until it is in use (the personal assistant: a
+/// linked messenger; Passwords: a vault; Developer tools: a task ran in a git folder) and the person's own switch wins
+/// either way. Computer use is on until the person says no. Saved through GET/POST /api/settings/personal. Rows only:
+/// it sits in its page's first block. `changed` hears the new facts (a page that shows more while it is on).
+struct FeatureSwitch: View {
     @EnvironmentObject var store: Store
+    let id: String
+    var changed: ((FeatureFacts) -> Void)? = nil
     @State private var facts: FeatureFacts?
     @State private var error: String?
-    private typealias F = SettingsTree.Features
+
+    private var feature: FeatureFacts.Feature? { FeatureFacts.all.first { $0.id == id } }
 
     var body: some View {
-        Form {
-            Section {
-                if let facts {
-                    ForEach(FeatureFacts.all.filter { $0.id != "passwords" || Host.isServer }, id: \.id) { f in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Toggle(tr(f.label), isOn: Binding(get: { facts.on(f.id) }, set: { on in Task { await set(f.id, on) } }))
-                                .tint(Palette.live)
-                            Text(tr(f.about) + ". " + state(f.id, facts)).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                } else if error == nil {
-                    ProgressView()
+        Group {
+            if let f = feature, let facts {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(tr(f.label), isOn: Binding(get: { facts.on(f.id) }, set: { on in Task { await set(f.id, on) } }))
+                        .tint(Palette.live)
+                    Text(error ?? (tr(f.about) + ". " + state(f.id, facts))).font(.caption).foregroundStyle(error == nil ? Color.secondary : Color.red)
                 }
-            } footer: {
-                if let error { Text(error).foregroundStyle(.red) }
+            } else if let f = feature {
+                HStack { Text(tr(f.label)); Spacer(); if error == nil { ProgressView().controlSize(.small) } }
             }
         }
-        .navigationTitle(tr(SettingsTree.entry("features").key))
-        .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
     }
 
@@ -47,10 +44,12 @@ struct FeaturesView: View {
     }
 
     private func load() async {
-        guard let api = store.api else { return }
+        guard let api = store.api, store.pairing?.isDemo != true else { return }
         do {
-            facts = try await FeatureFacts.load(api)
+            let f = try await FeatureFacts.load(api)
+            facts = f
             error = nil
+            changed?(f)
         } catch {
             self.error = error.localizedDescription
         }
@@ -64,6 +63,7 @@ struct FeaturesView: View {
         do {
             let p = try await api.setPersonal("features", [id: on])
             facts?.set = p.features ?? [:]
+            if let f = facts { changed?(f) }
         } catch {
             facts = before
             self.error = error.localizedDescription
@@ -71,18 +71,18 @@ struct FeaturesView: View {
     }
 }
 
-/// What Settings › Optional features and the Settings list need to know (web/features.ts featureOn): the person's own
+/// What the side products' switches (FeatureSwitch) and the Settings list need to know (web/features.ts featureOn): the person's own
 /// switches and what each side product is in use by. The assistant's and the passwords' use come from the same calls the
 /// web reads (/api/chat, /api/whatsapp, /api/passwords), Developer's and the Inbox's from /api/settings/personal.
 struct FeatureFacts: Equatable {
     struct Feature { let id: String; let label: String; let about: String }
-    /// The web's FEATURES, in its order (the labels are the spec's rows, SettingsTree.Features).
+    /// The web's FEATURES, in its order (the labels are the spec's rows on their pages).
     static let all: [Feature] = [
-        Feature(id: "developer", label: SettingsTree.Features.developer, about: "Folders and branches on New task, the terminal, code changes, places, the machine list and model details"), // i18n-ignore: tr() where shown
-        Feature(id: "inbox", label: SettingsTree.Features.inbox, about: "Mail and chats other people send you, sorted and drafted by agents (G M)"), // i18n-ignore: tr() where shown
-        Feature(id: "assistant", label: SettingsTree.Features.assistant, about: "Talk to your agent from WhatsApp, Telegram, Slack, Discord or email"), // i18n-ignore: tr() where shown
-        Feature(id: "passwords", label: SettingsTree.Features.passwords, about: "Taskdesk's own vaults: logins, cards and passkeys for agents and your phone"), // i18n-ignore: tr() where shown
-        Feature(id: "computerUse", label: SettingsTree.Features.computerUse, about: "Agents use apps on your computer in the background (Cua Driver); the computer asks for its permissions once"), // i18n-ignore: tr() where shown
+        Feature(id: "developer", label: SettingsTree.App.developer, about: "Folders and branches on New task, the terminal, code changes, places, the machine list and model details"), // i18n-ignore: tr() where shown
+        Feature(id: "inbox", label: "Inbox", about: "Mail and chats other people send you, sorted and drafted by agents (G M)"), // i18n-ignore: tr() where shown
+        Feature(id: "assistant", label: SettingsTree.Chats.assistant, about: "Talk to your agent from WhatsApp, Telegram, Slack, Discord or email"), // i18n-ignore: tr() where shown
+        Feature(id: "passwords", label: SettingsTree.Passwords.passwords, about: "Taskdesk's own vaults: logins, cards and passkeys for agents and your phone"), // i18n-ignore: tr() where shown
+        Feature(id: "computerUse", label: SettingsTree.Mac.computerUse, about: "Agents use apps on your computer in the background (Cua Driver); the computer asks for its permissions once"), // i18n-ignore: tr() where shown
     ]
 
     var set: [String: Bool] = [:]

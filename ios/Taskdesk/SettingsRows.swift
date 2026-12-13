@@ -71,7 +71,7 @@ struct ProfilePictureRow: View {
     }
 }
 
-/// Settings › Tasks and replies › Agents › Default folder: where a new task with the Automatic folder starts when its
+/// Settings › Sessions › New tasks › Default folder: where a new task with the Automatic folder starts when its
 /// message names no project. One of the person's folders, or none (their projects folder).
 struct DefaultFolderRow: View {
     @EnvironmentObject var store: Store
@@ -99,7 +99,7 @@ struct DefaultFolderRow: View {
     }
 }
 
-/// Settings › Dictation › Test dictation: record a few words and see the text Taskdesk makes of them, with the same
+/// Settings › Voice › Test dictation: record a few words and see the text Taskdesk makes of them, with the same
 /// engine and clean-up a dictation in a message uses.
 struct DictationTestRow: View {
     @EnvironmentObject var store: Store
@@ -132,7 +132,7 @@ struct DictationTestRow: View {
     }
 }
 
-/// Settings › Dictation › Languages: the languages you speak. None picked: only the app's language. One: always
+/// Settings › Voice › Languages: the languages you speak. None picked: only the app's language. One: always
 /// transcribed as that language. Several: the engine detects which of them you speak.
 struct DictationLanguagesView: View {
     @EnvironmentObject var store: Store
@@ -192,7 +192,7 @@ struct DictationLanguagesView: View {
     }
 }
 
-/// Settings › Dictation › Your dictionary: names and terms to spell your way; words you correct after dictating are added too.
+/// Settings › Voice › Your dictionary: names and terms to spell your way; words you correct after dictating are added too.
 struct DictionarySection: View {
     @EnvironmentObject var store: Store
     @Binding var words: [SpeechWord]
@@ -243,7 +243,7 @@ struct DictionarySection: View {
     }
 }
 
-/// Settings › Dictation › Your snippets: say the cue while dictating and its text goes in instead.
+/// Settings › Voice › Your snippets: say the cue while dictating and its text goes in instead.
 struct SnippetsSection: View {
     @EnvironmentObject var store: Store
     @Binding var snippets: [SpeechSnippet]

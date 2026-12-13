@@ -59,7 +59,7 @@ enum TrackSource {
         Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" ? "testflight" : "unknown"
     }
     static var build: Int { Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0 }
-    /// What the server's Versions list (Settings › Updates and system on the web, server/devices.ts) shows for this phone: its
+    /// What the server's Versions list (Settings › Maintenance on the web, server/devices.ts) shows for this phone: its
     /// version, a stable id per install and the device's kind ("iPhone", "iPad").
     static var deviceQuery: String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""

@@ -4,7 +4,7 @@
 // "Run on my computer without asking" here (or with "Always run on my computer" on a card).
 import { ariaKeys } from "./keys.ts";
 import { Button, IconButton } from "./ui/parts.tsx";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { record } from "./undo.ts";
 import { api, type ChromeBridgeStatus, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage, type UseMac } from "./api.ts";
 import { ago } from "./md.tsx";
@@ -59,7 +59,7 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
       .then((x) => setNote({ id, ok: x.ok, text: x.ok ? ok : bad }))
       .catch((e) => setNote({ id, ok: false, text: (e as Error).message }));
   const phoneButton = (id: string) => (
-    <Button size="sm" tip={tr("Send your phone a notification that opens this approval (fingerprint or face)")} onClick={() => run(id, () => api.siteLoginsAskPhone(id), tr("Sent to your phone: tap the notification, then Approve (fingerprint or face)."), tr("Your phone did not get it: open Taskdesk on the phone (Settings › Protected)."))}>
+    <Button size="sm" tip={tr("Send your phone a notification that opens this approval (fingerprint or face)")} onClick={() => run(id, () => api.siteLoginsAskPhone(id), tr("Sent to your phone: tap the notification, then Approve (fingerprint or face)."), tr("Your phone did not get it: open Taskdesk on the phone (Settings › Passwords and keys)."))}>
       <I.phone /> {tr("Open on phone")}
     </Button>
   );
@@ -313,7 +313,7 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
 
 /** ⇧D's part for website logins: whether this Mac approves on-request logins with Touch ID. No step of its own: pairing
  *  the iPhone with the Mac (iPhone → Settings › Your Mac) adds it. */
-function MacLogins() {
+export function MacLogins() {
   const tr = useT();
   const [p, reload] = useSiteLogins();
   const [busy, setBusy] = useState(false);
@@ -602,7 +602,7 @@ let logWish = false;
 export const openMacLog = () => void (logWish = true);
 
 /** ⇧D: the Mac channel. */
-export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport?: () => void }) {
+export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: () => void; onImport?: () => void; /** right under the paired computers: Computer use */ top?: ReactNode; /** this computer's own rows (the desktop app's private side) */ thisComputer?: ReactNode }) {
   const tr = useT();
   const tn = useTN();
   const mac = useMac();
@@ -769,12 +769,13 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
                 </div>
               )}
             </div>
-            {/* Where the work goes: new tasks, the browser fallback, and what happens when the computer closes. */}
-            <SetGroup title={tr("Where tasks run")}>
-              {rows.some((m) => (m.platform ?? "mac") !== "windows") && <UseMacRow cw={cw} />}
-              <CaptchaOnComputerRow cw={cw} />
+            {/* Computer use, and what happens when the computer closes. Where new tasks run is Environments; the
+                browser fallback and Your Chrome are Agent browser. */}
+            <SetGroup>
+              {top}
               {rows.some((m) => m.online) && <ClosingRow cw={cw} />}
             </SetGroup>
+            {thisComputer}
             {/* What agents may do there without you. */}
             <SetGroup title={tr("Security")}>
               <div className="mrow set-row" data-tip={tr("Commands of your agents (shell syntax and file writes too), named actions and moves of a task to your computer run at once, without a card. Offline, they wait for the computer · A")}>
@@ -785,8 +786,6 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
               </div>
               {/* The Computer guard is the Mac's (Touch ID decides there); a Windows or Linux computer has none. */}
               {rows.some((m) => (m.platform ?? "mac") === "mac") && <MacGuard guard={s.guard ?? null} online={s.online} />}
-              <ChromeBridgeRow online={s.online} />
-              <MacLogins />
             </SetGroup>
 
             <Collapsible asChild open={logOpen} onOpenChange={setLogOpen}>
@@ -1098,5 +1097,45 @@ function CaptchaOnComputerRow({ cw }: { cw: string }) {
       </Label>
       <Switch id="captcha-on-computer" checked={on} onCheckedChange={toggle} />
     </div>
+  );
+}
+
+/** The paired computers' platform word ("Mac", "PC", "computer") and whether one is online, for rows that live in
+ *  other sections (Environments, Agent browser). Null while no computer is paired or on a computer's own install. */
+function usePaired(): { cw: string; online: boolean; windowsOnly: boolean } | null {
+  const mac = useMac();
+  const real = mac?.side === "server" ? mac : null;
+  if (!real) return null;
+  const rows = real.macs ?? (real.paired ? [{ ...real.paired, primary: true, online: real.online }] : []);
+  if (!rows.length) return null;
+  const main = rows.find((m) => m.primary) ?? rows[0];
+  return { cw: computerName(main.platform ?? "mac"), online: rows.some((m) => m.online), windowsOnly: rows.every((m) => (m.platform ?? "mac") === "windows") };
+}
+
+/** Settings › Environments › Where new tasks run: when new turns go to the paired computer (server/placement.ts). */
+export function ComputerPlacement() {
+  const tr = useT();
+  const p = usePaired();
+  useEffect(() => void refreshMac(), []);
+  if (!p || p.windowsOnly) return null;
+  return (
+    <SetGroup title={tr("Where new tasks run")}>
+      <UseMacRow cw={p.cw} />
+    </SetGroup>
+  );
+}
+
+/** Settings › Agent browser › Your Chrome: the Chrome extension bridge on the paired computer, and the fallback to it
+ *  when the server browser fails. */
+export function YourChrome() {
+  const tr = useT();
+  const p = usePaired();
+  useEffect(() => void refreshMac(), []);
+  if (!p) return null;
+  return (
+    <SetGroup title={tr("Your Chrome")}>
+      <ChromeBridgeRow online={p.online} />
+      <CaptchaOnComputerRow cw={p.cw} />
+    </SetGroup>
   );
 }

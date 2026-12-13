@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLOSED, activeTab, hidePanel, keepOnly, closeTab, filePath, fileTab, isNarrow, openTab, panelMode, readAll, restore, setOne, showPanel, toggleTab, visibleTabs, writeAll, type PanelTabs, type TabId } from './paneltabs.ts';
+import { CLOSED, activeTab, hidePanel, keepOnly, closeTab, filePath, fileTab, instanceFor, instId, instKey, instOf, isNarrow, newTab, nextInstance, openTab, splitKey, toolOf, panelMode, readAll, restore, setOne, showPanel, toggleTab, visibleTabs, writeAll, type PanelTabs, type TabId } from './paneltabs.ts';
 
 const all = () => true;
 
@@ -104,4 +104,58 @@ test('keep only: tools that cannot show go; with none left the panel closes, so 
   const left = keepOnly(closeTab(s, 'files'), noDetails);
   assert.deepEqual(left, CLOSED);
   assert.equal(panelMode(showPanel(left), []), 'empty');
+});
+
+test('several tabs of one tool: "+" always adds a new one with the lowest free number', () => {
+  let s = newTab(CLOSED, 'preview');
+  assert.deepEqual(s, { tabs: ['preview'], active: 'preview', open: true });
+  s = newTab(s, 'preview');
+  s = newTab(s, 'files');
+  s = newTab(s, 'preview');
+  assert.deepEqual(s.tabs, ['preview', 'preview~2', 'files', 'preview~3']);
+  assert.equal(s.active, 'preview~3');
+  // A closed tab's number comes free again, and the new tab still goes to the end.
+  s = closeTab(s, 'preview~2');
+  assert.equal(nextInstance(s, 'preview'), 'preview~2');
+  assert.deepEqual(newTab(s, 'preview').tabs, ['preview', 'files', 'preview~3', 'preview~2']);
+  // Without the first one, the next new tab is the first again.
+  assert.equal(nextInstance(closeTab(s, 'preview'), 'preview'), 'preview');
+});
+
+test('tool, number and state key of a tab', () => {
+  assert.equal(toolOf('preview~3'), 'preview');
+  assert.equal(toolOf('terminal'), 'terminal');
+  assert.equal(toolOf(fileTab('a/b~2.md')), 'files');
+  assert.equal(instOf('preview'), 1);
+  assert.equal(instOf('files~2'), 2);
+  assert.equal(instOf(fileTab('a~5')), 1);
+  assert.equal(instId('files', 1), 'files');
+  assert.equal(instId('files', 4), 'files~4');
+  // The first tab keeps the task's own key, so state kept before several tabs stays valid.
+  assert.equal(instKey('abc123', 'preview'), 'abc123');
+  assert.equal(instKey('abc123', 'preview~2'), 'abc123~2');
+  assert.deepEqual(splitKey('abc123~2'), { taskId: 'abc123', n: 2 });
+  assert.deepEqual(splitKey('abc123'), { taskId: 'abc123', n: 1 });
+  assert.equal(isNarrow('details~2'), true);
+  assert.equal(isNarrow('preview~2'), false);
+});
+
+test('keys and the agent act on the tool tab on screen, else the one shown last, else the first', () => {
+  const s: PanelTabs = { tabs: ['preview', 'files', 'preview~2'], active: 'preview~2', open: true };
+  assert.equal(instanceFor(s, 'preview'), 'preview~2');
+  assert.equal(instanceFor({ ...s, active: 'files' }, 'preview'), 'preview');
+  assert.equal(instanceFor({ ...s, active: 'files' }, 'preview', 'preview~2'), 'preview~2');
+  // A last one that is closed no longer counts.
+  assert.equal(instanceFor({ ...s, active: 'files' }, 'preview', 'preview~5'), 'preview');
+  assert.equal(instanceFor(s, 'terminal'), 'terminal');
+  // V while the second preview shows closes that one; F while it shows opens Files.
+  assert.deepEqual(toggleTab(s, 'preview', 'preview~2').tabs, ['preview', 'files']);
+  assert.equal(toggleTab(s, 'files', 'preview~2').active, 'files');
+  // The plain id's toggle is as before.
+  assert.deepEqual(toggleTab({ ...s, active: 'preview' }, 'preview', 'preview').tabs, ['files', 'preview~2']);
+});
+
+test('readAll keeps the tabs of several instances and drops broken ones', () => {
+  const raw = JSON.stringify({ t1: { tabs: ['preview', 'preview~2', 'files~3', 'preview~1', 'preview~x', 'bogus~2', 'file:a.md'], active: 'files~3', open: true } });
+  assert.deepEqual(readAll(raw).get('t1'), { tabs: ['preview', 'preview~2', 'files~3', 'files'], active: 'files~3', open: true });
 });

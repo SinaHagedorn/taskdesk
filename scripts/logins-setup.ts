@@ -36,7 +36,7 @@
 // iPhone did not sign: compare the code by hand instead), --no-mac (seal only to
 // the iPhone, even when the Mac is paired).
 //
-// This Mac (docs/logins.md, "On the Mac"): once the iPhone is paired with it (phone app › Settings › Your computer › Pair:
+// This Mac (docs/logins.md, "On the Mac"): once the iPhone is paired with it (phone app › Settings › Your computer › Paired computers:
 // one code, which also covers this Mac's logins key), each on-request token is sealed to the Mac's Secure Enclave key
 // too, so a request can also be approved here with Touch ID. The script uses that key only when it is this Mac's own
 // key (~/.taskdesk/bin/taskdesk-logins pubkey) and the iPhone this Mac trusts for the Mac guard signed it. Pairing
@@ -44,7 +44,7 @@
 //
 // The iPhone key: the script checks it with the phone key this Mac trusts for the Mac guard (~/.taskdesk/mac-guard.json:
 // the phone signed its logins key with it). Without a paired Mac guard it shows the key's code: compare it with the
-// iPhone (Settings › Passwords and keys › Website logins) and type it to go on.
+// iPhone (Settings › Passwords and keys › Your devices › Website logins) and type it to go on.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -194,7 +194,7 @@ let phoneKey: string | null = null;
 const k0 = status.key as { publicKey: string } | null;
 if ((wants.some((w) => w.tier === 'request') || (k0 && wants.some((w) => w.tier === 'item'))) && !reindex) {
   const k = status.key as { publicKey: string; text: string | null; signature: string | null; code: string } | null;
-  if (!k) fail('No iPhone key on the server yet: on the iPhone, Settings › Passwords and keys › Website logins › Set up. Then run this again.');
+  if (!k) fail('No iPhone key on the server yet: on the iPhone, Settings › Passwords and keys › Your devices › Website logins › Set up. Then run this again.');
   let trusted: string | undefined;
   try {
     trusted = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.taskdesk', 'mac-guard.json'), 'utf8')).key;
@@ -210,7 +210,7 @@ if ((wants.some((w) => w.tier === 'request') || (k0 && wants.some((w) => w.tier 
   else {
     // This Mac trusts a paired iPhone: a key it did not sign is refused unless the person insists (a new iPhone).
     if (trusted && !trustCode) fail('The iPhone key on the server is not signed by the iPhone this Mac trusts (Mac guard). Nothing was sealed. If you set up a new iPhone, pair it with the Mac first, or run again with --trust-code and compare the code by hand.');
-    console.log(`iPhone key code: ${keyCode(k.publicKey)}. Compare it with the iPhone (Settings › Passwords and keys › Website logins).`);
+    console.log(`iPhone key code: ${keyCode(k.publicKey)}. Compare it with the iPhone (Settings › Passwords and keys › Your devices › Website logins).`);
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     const typed = (await rl.question('Type the code the iPhone shows (XXXX-XXXX-XXXX-XXXX): ')).trim().toUpperCase();
     rl.close();

@@ -13,7 +13,7 @@ import { Input } from "./components/ui/input.tsx";
 import { keyAway } from "./surface.tsx";
 import { inOverlay, isTyping } from "./typing.ts";
 import { ago } from "./md.tsx";
-import { OPEN_SECRET, takePendingSecret } from "./secretlink.tsx";
+import { NEW_SECRET, OPEN_SECRET, takePendingSecret } from "./secretlink.tsx";
 import { matches, partOf, sortSecrets, usedLabel } from "./secretlist.ts";
 import { useT } from "./i18n.ts";
 
@@ -74,7 +74,8 @@ export function SecretsPage({ flash, onSection }: { flash: (text: string) => voi
     load();
     const take = () => {
       const id = takePendingSecret();
-      if (id) (setOpen(id), setCreating(false));
+      if (id === NEW_SECRET) (setCreating(true), setOpen(null));
+      else if (id) (setOpen(id), setCreating(false));
     };
     take();
     window.addEventListener(OPEN_SECRET, take);

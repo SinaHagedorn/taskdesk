@@ -84,7 +84,7 @@ export class Recorder {
   }
 
   async start(): Promise<void> {
-    // Settings › Dictation › Microphone: the first connected microphone of this device's order (web/mics.ts).
+    // Settings › Voice › Microphone: the first connected microphone of this device's order (web/mics.ts).
     const order = loadOrder();
     const chosen = order.length ? firstMic(order, await navigator.mediaDevices.enumerateDevices().catch(() => [])).deviceId : null;
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...(chosen ? { deviceId: { ideal: chosen } } : {}) } });

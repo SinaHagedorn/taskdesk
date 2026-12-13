@@ -2,7 +2,7 @@ import SafariServices
 import SwiftUI
 import UIKit
 
-/// Where a web link opens (Settings › Tasks and replies › Open links in): the default browser (default, as before) or Safari's in-app view
+/// Where a web link opens (Settings › App › Links › Open links in): the default browser (default, as before) or Safari's in-app view
 /// (SFSafariViewController) over the app, with an X at the top to close it again, as in social media apps.
 /// The app sets one `openURL` action at its root (`TaskdeskApp`), so every SwiftUI `Link` and every link in a
 /// message follows the setting. A link chip's long press opens it the other way once.

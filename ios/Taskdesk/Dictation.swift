@@ -10,7 +10,7 @@ private let log = Logger(subsystem: "dev.taskdesk.mobile", category: "dictation"
 /// - While recording: the iPhone's own speech recognizer shows the text live (SpeechAnalyzer on iOS 26 when the app is
 ///   built with the iOS 26 SDK, else SFSpeechRecognizer, on the device when it can).
 /// - On stop: Taskdesk makes the final text (POST /api/dictate: OpenAI on a server, whisper.cpp on a Mac), or, with
-///   Settings › Dictation › Speech service › This device (iOS 26), Apple's speech to text on the phone (AppleSpeech.swift).
+///   Settings › Voice › Speech service › This device (iOS 26), Apple's speech to text on the phone (AppleSpeech.swift).
 ///   When that fails, the live text is the result. Then Taskdesk's AI clean-up polishes it (POST /api/dictate/cleanup); the raw
 ///   text wins when the clean-up fails.
 @MainActor

@@ -23,4 +23,4 @@ chmod 600 "$ENV_FILE"
 sed -i '/^TASKDESK_SECRET_APNS_KEY=/d;/^TASKDESK_APNS_KEY_ID=/d;/^TASKDESK_APNS_TEAM_ID=/d' "$ENV_FILE"
 printf 'TASKDESK_SECRET_APNS_KEY=%s\nTASKDESK_APNS_KEY_ID=%s\nTASKDESK_APNS_TEAM_ID=%s\n' "$B64" "$KEY_ID" "$TEAM_ID" >> "$ENV_FILE"
 systemctl restart taskdesk
-echo "Done. In the app: Settings › Profile › Send a test notification."
+echo "Done. In the app: Settings › Notifications › Send a test notification."

@@ -77,7 +77,7 @@ as a link). The app then needs neither the Tailscale app nor a VPN.
 
 ## Connectors that ask you
 
-Settings › Protected › Connectors that ask you lists the person's connectors at the level "Asks you" and approves their
+Settings › Connectors › Connectors that ask you lists the person's connectors at the level "Asks you" and approves their
 requests with the fingerprint or face. Nothing is added there: every connector, Google and Microsoft too, is added in
 Taskdesk › Connectors, and its sign-in stays on the server. A Google or Microsoft account added on the phone earlier
 (its refresh token in the Android Keystore) keeps working until 2027-06-30 (`PHONE_ACCOUNTS_UNTIL`, server/vault.ts):

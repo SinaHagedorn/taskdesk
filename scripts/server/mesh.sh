@@ -113,7 +113,7 @@ note_join_key() {
   mv -f "$tmp" "$file"
 }
 
-# --join: a one-time code for a person's first device (the app's Settings › Taskdesk network makes the next ones).
+# --join: a one-time code for a person's first device (the app's Settings › Environments › Taskdesk network makes the next ones).
 if [ -n "$JOIN" ]; then
   printf '%s' "$JOIN" | grep -Eq '^[a-z0-9][a-z0-9-]{0,62}$' || die "not a person id: $JOIN"
   user="$JOIN@taskdesk.invalid"
@@ -129,7 +129,7 @@ if [ -n "$JOIN" ]; then
   name="$(sed -n 's/^TASKDESK_MESH_NAME=//p' "$ENV_FILE" | tail -1)"
   code="taskdesk://join?control=$(jq -rn --arg v "$CONTROL" '$v|@uri')&target=$(jq -rn --arg v "${name:-$MESH_NAME}:80" '$v|@uri')&key=$key"
   if [ "$RAW" = 1 ]; then printf '%s\n' "$code"; exit 0; fi
-  printf '\nInvite link for %s, for a computer (one device, valid 30 minutes). Paste it into the desktop app (Windows, Linux: its\nfirst page; Mac: File › Server › Add Server…, or open the link). For your phone: after that, on the computer, open\nSettings › Taskdesk network › Add a phone and scan that code with the phone app.\n\n  %s\n\n' "$JOIN" "$code"
+  printf '\nInvite link for %s, for a computer (one device, valid 30 minutes). Paste it into the desktop app (Windows, Linux: its\nfirst page; Mac: File › Server › Add Server…, or open the link). For your phone: after that, on the computer, open\nSettings › Environments › Taskdesk network › Add a phone and scan that code with the phone app.\n\n  %s\n\n' "$JOIN" "$code"
   if have qrencode; then qrencode -t ANSIUTF8 "$code"; fi
   exit 0
 fi
@@ -384,4 +384,4 @@ fi
 
 printf '\nThe Taskdesk network is up: %s\n' "$CONTROL"
 [ "$SIGNIN_PORT" = off ] || printf 'Sign-ins come back to https://%s:%s (open %s/tcp in a cloud firewall in front of the server too).\n' "$MESH_HOST" "$SIGNIN_PORT" "$SIGNIN_PORT"
-printf 'First device of a person: sudo taskdesk-join <person id>; then Settings › Taskdesk network in the app.\n'
+printf 'First device of a person: sudo taskdesk-join <person id>; then Settings › Environments › Taskdesk network in the app.\n'

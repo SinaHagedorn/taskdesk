@@ -178,7 +178,7 @@ function linkAction(lstat, { target = null, targetExists = false, app = '', path
   return rel === '' || (!rel.startsWith('..') && !paths.isAbsolute(rel)) ? 'replace' : 'leave';
 }
 
-/** Whether the person said yes to computer use: only an explicit yes (the tour's "on", Settings › Optional features). */
+/** Whether the person said yes to computer use: only an explicit yes (the tour's "on", Settings › Your computer › Computer use). */
 const consented = (settings) => settings?.features?.computerUse === true;
 
 /** The welcome tour asks the app to install (server/installer.ts on the desktop app's service): file names in ~/.taskdesk. */

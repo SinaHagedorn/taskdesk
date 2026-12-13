@@ -395,7 +395,7 @@ private fun ProjectHead(name: String, count: Int, folded: Boolean, onFold: () ->
 
 /** Transition banner: this phone reaches the server over Tailscale, which the next release drops; says to join the
  *  Taskdesk network (ServerInfo.tailscaleNotice). A line like the list's offline and error lines, above the task list
- *  and at the top of Settings › Updates and system. Remove with the Tailscale code (TAS-298). */
+ *  and at the top of Settings › Environments. Remove with the Tailscale code (TAS-298). */
 @Composable
 internal fun TailscaleNote(text: String) {
     Text(text, color = LocalPalette.current.inkMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))

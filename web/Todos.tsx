@@ -17,7 +17,10 @@ import { getCaps } from "./caps.ts";
 import { BUCKETS, GROUP_COLORS, PRIO_BUCKETS, REMIND_STEPS, bucketOf, byDue, cleanGrouping, dueLabel, hasTime, prioBucketOf, remindLabel, type TodoGrouping } from "./todos.ts";
 import { PriorityIcon } from "./Issues.tsx";
 import { CloseButton, Surface } from "./surface.tsx";
-import { Button, Chip, Empty, IconButton, Segmented } from "./ui.tsx";
+import { Button, Chip, Empty, IconButton, Segmented, Select } from "./ui.tsx";
+
+/** The group dropdown's last item: makes a new group (a name field takes the dropdown's place). */
+const NEW_GROUP = "\u0001new";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { Label } from "./components/ui/label.tsx";
@@ -519,22 +522,22 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
       </div>
       <div className="todo-field">
         <span>{tr("Group")}</span>
+        {/* One pick from the groups (a list that grows): a dropdown; its last item makes a new group. */}
         <div className="todo-picks">
-          <Chip on={!group && newGroup === null} onClick={() => (setGroup(""), setNewGroup(null))}>
-            {tr("None")}
-          </Chip>
-          {groups.map((g) => (
-            <Chip on={group === g.id && newGroup === null} key={g.id} onClick={() => (setGroup(g.id), setNewGroup(null))}>
-              <i style={{ background: g.color }} />
-              {g.name}
-            </Chip>
-          ))}
           {newGroup === null ? (
-            <Chip onClick={() => setNewGroup("")}>
-              <I.plus /> {tr("New group")}
-            </Chip>
+            <Select
+              value={group}
+              ariaLabel={tr("Group")}
+              withIcon
+              onChange={(v) => (v === NEW_GROUP ? setNewGroup("") : setGroup(v))}
+              options={[
+                { value: "", label: tr("None") },
+                ...groups.map((g) => ({ value: g.id, label: g.name, icon: <i className="todo-group-dot" style={{ background: g.color }} /> })),
+                { value: NEW_GROUP, label: tr("New group…"), icon: <I.plus /> },
+              ]}
+            />
           ) : (
-            <Input className="todo-group-input" autoFocus placeholder={tr("Group name")} aria-label={tr("Group name")} value={newGroup} onChange={(e) => setNewGroup(e.target.value)} />
+            <Input className="todo-group-input" autoFocus placeholder={tr("Group name")} aria-label={tr("Group name")} value={newGroup} onChange={(e) => setNewGroup(e.target.value)} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setNewGroup(null))} />
           )}
         </div>
       </div>

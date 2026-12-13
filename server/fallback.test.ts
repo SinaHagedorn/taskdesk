@@ -126,7 +126,7 @@ test('firstLive: skips a provider whose live check fails, throws or hangs', asyn
 
 test('signedOutError: an expired Antigravity or Codex sign-in, not other errors', () => {
   assert.equal(signedOutError('Antigravity is not signed in for Tim: Tim signs in once (⇧A → Antigravity → Sign in), then send the message again.'), true);
-  assert.equal(signedOutError('Codex is not signed in for Tim. Sign in with ChatGPT once (⇧A → Codex → S, or Settings › AI models), or add an OpenAI API key; then send the message again.'), true);
+  assert.equal(signedOutError('Codex is not signed in for Tim. Sign in with ChatGPT once (⇧A → Codex → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.'), true);
   assert.equal(signedOutError('Claude Code process exited with code 1'), false);
   assert.equal(signedOutError(null), false);
 });

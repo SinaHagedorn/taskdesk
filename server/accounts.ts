@@ -926,7 +926,7 @@ async function fullLoginFor(a: RegAccount, person: string): Promise<{ accountId:
   } catch (e) {
     console.error(`taskdesk: could not renew the full login of account ${a.id} (${(e as Error).message})`);
     if ((e as { grant?: boolean }).grant) {
-      mpTokenRejected(a.id, person);
+      mpTokenRejected(a.id, person, true);
       const next = accountFor(person);
       return next ? loginFor(person, { accountPin: next.id }) : null;
     }
@@ -1033,11 +1033,11 @@ function rejected(a: { id: string; email: string; owner: string }, person: strin
   }
 }
 
-function mpTokenRejected(account: string, person: string | null): null {
+function mpTokenRejected(account: string, person: string | null, confirmed = false): null {
   const r = registry();
   const a = r.accounts.find((x) => x.id === account);
   if (!a || a.rejected) return null;
-  if (a.full && !renewInstead(a.id, person)) return null;
+  if (a.full && !confirmed && !renewInstead(a.id, person)) return null;
   regMarkRejected(r, account);
   regSave();
   rejected(a, person);
@@ -1084,7 +1084,7 @@ function renewInstead(id: string, person: string | null): boolean {
     (e) => {
       renewFailed.set(id, Date.now());
       console.error(`taskdesk: could not renew the full login of account ${id} (${(e as Error).message})`);
-      if ((e as { grant?: boolean }).grant) mpTokenRejected(id, person);
+      if ((e as { grant?: boolean }).grant) mpTokenRejected(id, person, true);
     },
   );
   return false;

@@ -17,7 +17,7 @@ const store = await import('./store.ts');
 const { taskdeskTools } = await import('./tools.ts');
 const { previewName, previewAgo, previewFailure, restartAsk, previewAddress } = await import('../web/previews.ts');
 
-test('addPreview: newest first, one per address, keeps the old label, at most 8', () => {
+test('addPreview: newest first, one per address, keeps the old label, at most MAX_PREVIEWS', () => {
   let l = store.addPreview(undefined, 'https://a.example.com/', 'A', 1);
   l = store.addPreview(l, 'https://b.example.com/', 'B', 2);
   l = store.addPreview(l, 'https://a.example.com/', '', 3);
@@ -25,9 +25,9 @@ test('addPreview: newest first, one per address, keeps the old label, at most 8'
     { url: 'https://a.example.com/', label: 'A', at: 3 },
     { url: 'https://b.example.com/', label: 'B', at: 2 },
   ]);
-  for (let i = 0; i < 10; i++) l = store.addPreview(l, `https://x${i}.example.com/`, '', 10 + i);
-  assert.equal(l.length, 8);
-  assert.equal(l[0].url, 'https://x9.example.com/');
+  for (let i = 0; i < 40; i++) l = store.addPreview(l, `https://x${i}.example.com/`, '', 10 + i);
+  assert.equal(l.length, store.MAX_PREVIEWS);
+  assert.equal(l[0].url, 'https://x39.example.com/');
 });
 
 test('ui open_artifact keeps the page on the task; other actions do not', async () => {
@@ -97,4 +97,25 @@ test('previewAddress: host and port for web pages, empty for task files', () => 
   assert.equal(previewAddress('https://host.tailXXXX.ts.net/preview/abc/index.html'), '');
   assert.equal(previewAddress('/preview/abc/index.html'), '');
   assert.equal(previewAddress('not a url'), '');
+});
+
+test('previewKind and previewDetail: file name, shared page, host and path', async () => {
+  const { previewKind, previewDetail } = await import('../web/previews.ts');
+  assert.equal(previewKind('/preview/abc_1/shots/index.html'), 'file');
+  assert.equal(previewDetail('/preview/abc_1/shots/index.html'), 'index.html');
+  assert.equal(previewDetail('/preview/abc_1/'), 'Files of this task');
+  assert.equal(previewDetail('/preview/abc_1/a%20b.png'), 'a b.png');
+  assert.equal(previewKind('taskdesk://netshare/0123456789abcdef'), 'share');
+  assert.equal(previewDetail('taskdesk://netshare/0123456789abcdef'), 'Shared page');
+  assert.equal(previewKind('http://localhost:5173/app'), 'web');
+  assert.equal(previewDetail('http://localhost:5173/app'), 'localhost:5173/app');
+  assert.equal(previewDetail('https://example.com/'), 'example.com');
+});
+
+test('previewName: a share link without a label reads as a shared page, not its id', async () => {
+  const { previewName } = await import('../web/previews.ts');
+  assert.equal(previewName({ url: 'taskdesk://netshare/b4e860989cde174b/', label: '' }), 'Shared page');
+  assert.equal(previewName({ url: 'taskdesk://netshare/b4e860989cde174b/?sched=alert', label: '' }), 'Shared page ?sched=alert');
+  assert.equal(previewName({ url: 'taskdesk://netshare/b4e860989cde174b/app/x', label: '' }), 'Shared page /app/x');
+  assert.equal(previewName({ url: 'taskdesk://netshare/b4e860989cde174b/', label: 'Alerts' }), 'Alerts');
 });

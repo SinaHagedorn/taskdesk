@@ -95,7 +95,7 @@ export async function approveOnPhone(person: string, grantId: string, body: Reco
  *  (a new Mac, or the pairing was forgotten). Unknown (an older Mac, offline) is not refused here. */
 function macNotPaired(person: string, _signed: { text: string; signature: string }): string | null {
   if (guardOf(macPerson(person))?.paired !== false) return null;
-  return 'Your computer is not paired with this phone, so it cannot make what you approve here. Approve it on the computer instead: the Taskdesk app on the computer shows the request with "Approve with Touch ID". To approve on the phone again, pair it: iPhone → Settings › Your computer › Pair.';
+  return 'Your computer is not paired with this phone, so it cannot make what you approve here. Approve it on the computer instead: the Taskdesk app on the computer shows the request with "Approve with Touch ID". To approve on the phone again, pair it: iPhone → Settings › Your computer.';
 }
 
 /** Shows an open request in the Mac's Touch ID dialog (again): a change, or a login or card of item vaults. False when

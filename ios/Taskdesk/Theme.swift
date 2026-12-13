@@ -189,7 +189,7 @@ struct PressableStyle: ButtonStyle {
 }
 
 /// Link chips like the Mac app.
-/// A card's links. A tap follows Settings › Tasks and replies › Open links in (the root's openURL, InAppBrowser.swift).
+/// A card's links. A tap follows Settings › App › Links › Open links in (the root's openURL, InAppBrowser.swift).
 struct LinkChips: View {
     let links: [LinkItem]
     var body: some View {
@@ -207,7 +207,7 @@ struct LinkChips: View {
                             .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
                             .foregroundStyle(Palette.ink)
                         }
-                        .contextMenu { LinkMenu(url: u) } // the other way than Settings › Tasks and replies › Open links in, or Copy
+                        .contextMenu { LinkMenu(url: u) } // the other way than Settings › App › Links › Open links in, or Copy
                     }
                 }
             }
@@ -320,7 +320,7 @@ struct OfflineNote: View {
 
 /// Transition banner: this phone reaches the server over Tailscale, which the next release drops; says to join the
 /// Taskdesk network (ServerInfo.tailscaleNotice). In a box like OfflineNote, at the top of the task list and of
-/// Settings › Updates and system. Remove with the Tailscale code (TAS-298).
+/// Settings › Environments. Remove with the Tailscale code (TAS-298).
 struct TailscaleNote: View {
     var text: String
     var body: some View {

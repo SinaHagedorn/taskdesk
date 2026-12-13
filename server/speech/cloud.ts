@@ -1,4 +1,4 @@
-// Cloud speech to text the person picks in Settings › Dictation: OpenAI, OpenRouter (only
+// Cloud speech to text the person picks in Settings › Voice: OpenAI, OpenRouter (only
 // providers that keep no data, `zdr`), Google's Gemini API (a free tier; Google may use free-tier data), xAI, ElevenLabs, or any OpenAI-compatible endpoint the person runs (a
 // self-hosted faster-whisper/speaches, LocalAI, vLLM with an open model). The key is the person's own, in the key store
 // under the name below (the server's TASKDESK_SECRET_<NAME> works too); never sent back to an app.
@@ -134,7 +134,7 @@ export async function checkCustomHost(url: string, shared = isMultiplayer(), loo
 /** Transcribes a WAV with the person's cloud choice. */
 export async function cloudTranscribe(c: Cloud, person: string | null | undefined, wav: Buffer, language: string, words: string[], opts: { removeFillers?: boolean; filterSilence?: boolean; signal?: AbortSignal } = {}): Promise<string> {
   const key = cloudKey(c.provider, person);
-  if (!key && c.provider !== 'custom') throw new Error(`Add your ${CLOUD_LABELS[c.provider]} key in Settings › Dictation.`);
+  if (!key && c.provider !== 'custom') throw new Error(`Add your ${CLOUD_LABELS[c.provider]} key in Settings › Voice.`);
   const { url, init } = cloudRequest(c, key, wav, language, words, opts);
   const custom = c.provider === 'custom';
   if (custom) await checkCustomHost(url);

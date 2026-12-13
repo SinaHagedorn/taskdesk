@@ -95,11 +95,10 @@ internal fun rememberSystemNotifications(): Boolean {
     return on
 }
 
-/** Settings › Profile, like the web's and the iPhone's ProfileView: your name, who is signed in, the app's language, task
- *  names, then this phone's notifications and the kinds that reach it. */
+/** Settings › Profile, like the web's and the iPhone's ProfileView: who you are. Your name, your picture (a shared
+ *  server) and who is signed in. */
 @Composable
-internal fun ProfilePage(me: Me?, offline: Boolean, demo: Boolean, actions: SettingsActions, onBack: () -> Unit) {
-    val ctx = LocalContext.current
+internal fun ProfilePage(me: Me?, offline: Boolean, actions: SettingsActions, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var name by remember(me?.name) { mutableStateOf(me?.name.orEmpty()) }
@@ -136,80 +135,57 @@ internal fun ProfilePage(me: Me?, offline: Boolean, demo: Boolean, actions: Sett
             if (me?.multiplayer == true && me.name != null) item {
                 InfoRow(tr(SettingsTree.Profile.SIGNED_IN_AS), if (me.admin == true) "${me.name} · ${tr("admin")}" else me.name)
             }
-            // The app's language, the person's own setting (the web's): here at once, then on the server.
-            item { Text(tr(SettingsTree.Profile.LANGUAGE), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
-            item { RadioRow("English", I18n.lang == Lang.EN) { setLanguage(ctx, "en") } } // i18n-ignore: language names stay as written
-            item { RadioRow("Deutsch", I18n.lang == Lang.DE) { setLanguage(ctx, "de") } } // i18n-ignore: language names stay as written
-            // An older server does not say it and has no phone route for it: no switch.
-            me?.namesInAppLanguage?.let { on ->
-                item { SwitchRow(tr(SettingsTree.Profile.NAMES_IN_APP_LANGUAGE), null, on, !offline, actions.namesInAppLanguage) }
-            }
-            item { SetFoot(tr("Your name is what agents call you. Language and task names: on all your devices.")) }
+            item { SetFoot(tr("Your name is what agents call you.")) }
+            item { Spacer8() }
+        }
+    }
+}
+
+/** Settings › Notifications: this phone's push (the switch, its status and a test) and the kinds that reach it. */
+@Composable
+internal fun NotificationsPage(demo: Boolean, onBack: () -> Unit) {
+    SettingsPage(tr(SettingsTree.section("notifications").key), onBack) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item { NotificationsSection(demo) }
             item { Spacer8() }
         }
     }
 }
 
-/** Settings › Tasks and replies, like the iPhone's BehaviorView: every switch of how Taskdesk acts, on one page. */
+/** Settings › Sessions, like the iPhone's BehaviorView: the task list, what needs you, and how new tasks start. */
 @Composable
 internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, actions: SettingsActions, onBack: () -> Unit) {
-    val ctx = LocalContext.current
-    val inApp by LinkOpening.inApp.collectAsState()
-    val quick by LinkOpening.quickLink.collectAsState()
-    val haptics by dev.taskdesk.mobile.Haptics.on.collectAsState()
-    val full by dev.taskdesk.mobile.Wide.fullWidth(ctx).collectAsState()
     val b = SettingsTree.Behavior
     val personal = rememberPersonalSettings(actions)
     SettingsPage(tr(SettingsTree.section("behavior").key), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item { NoteRow(personal.note) }
             item { Head(tr(b.TASK_LIST)) }
-            item { PersonalSwitch(personal, "smartOrder", false, tr(b.SORT_URGENCY), tr("Quietly puts the most important tasks in Needs you at the top"), offline) }
-            item { SwitchRow(tr(b.NEXT_TASK), tr("Off: the chat stays open and its note has a Next button. This device only."), autoNext, true, actions.autoNext) }
             if (me != null) item { SwitchRow(tr(b.WORKING_SEPARATELY), tr("On: the chips Needs you and Working. Off: one chip, Active. On all your devices."), me.workingChip, !offline, actions.workingChip) }
             item { PersonalSwitch(personal, "bots", true, tr(b.SHOW_BOTS), tr("Bots: tasks with a job that wake up on their own; off hides them for you, your Bots keep waking up"), offline) }
             // A shared server only (the web's): hides the Mine / Everyone switch.
             if (me?.multiplayer == true) item { PersonalSwitch(personal, "onlyMine", false, tr(b.ONLY_MINE), tr("Hides the Mine / Everyone switch; your own setting"), offline) }
 
-            item { Head(tr(b.AGENTS)) }
+            item { Head(tr(b.NEEDS_YOU)) }
+            item { PersonalSwitch(personal, "smartOrder", false, tr(b.SORT_URGENCY), tr("Quietly puts the most important tasks in Needs you at the top"), offline) }
+            item { SwitchRow(tr(b.NEXT_TASK), tr("Off: the chat stays open and its note has a Next button. This device only."), autoNext, true, actions.autoNext) }
+            item { PersonalSwitch(personal, "quietFyi", true, tr(b.QUIET_FYI), tr("On (default): a workflow run or a Bot's wake-up with only a low-impact report (an FYI, routine work) goes back to Scheduled or Bots; the report stays in its chat"), offline) }
+
+            item { Head(tr(b.NEW_TASKS)) }
             item { DefaultFolderRow(personal, actions.folders, offline) }
             item { SetFoot(tr("New tasks with the Automatic folder start here when your message names no project; a project you name still wins. None: your Source folder")) }
             item { PersonalSwitch(personal, "sameTask", false, tr(b.SAME_TASK), tr("Agents start no new task for a follow-up and propose no splits"), offline) }
-
-            item { Head(tr(b.INPUT)) }
-            if (me != null) item { SwitchRow(tr(b.VOICE_INPUT), tr("The mic in the reply box and in New task. Off when you dictate with another tool. On all your devices."), me.voice != false, !offline, actions.voice) }
-            item { Text(tr(b.OPEN_LINKS), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
-            item { RadioRow(tr("In your browser"), !inApp) { LinkOpening.setInApp(ctx, false) } }
-            item { RadioRow(tr("In the app"), inApp) { LinkOpening.setInApp(ctx, true) } }
-            item { SetFoot(tr("Links on cards and in messages. Hold a link on a card to open it the other way once. This device only.")) }
-
-            item { Head(tr(b.THIS_DEVICE)) }
-            // Wide screen (WideFrame.kt): kept by Wide.kt like the iPhone's chatFullscreen.
-            item { SwitchRow(tr(b.FULL_WIDTH), tr("A tablet, an opened foldable or the phone turned: the chat over the full width, the list hidden."), full, true) { dev.taskdesk.mobile.Wide.setFullWidth(ctx, it) } }
-            item { SwitchRow(tr(b.HAPTICS), tr("A light tick when you send, and on a long press."), haptics, true) { dev.taskdesk.mobile.Haptics.set(ctx, it) } }
-            item { Text(tr(b.QUICK_LINK), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp)) }
-            item {
-                var text by remember { mutableStateOf(quick) }
-                OutlinedTextField(
-                    value = text, onValueChange = { text = it; LinkOpening.setQuickLink(ctx, it) },
-                    placeholder = { Text("https://…") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                )
+            // An older server does not say it and has no phone route for it: no switch.
+            me?.namesInAppLanguage?.let { on ->
+                item { SwitchRow(tr(b.NAMES_IN_APP_LANGUAGE), tr("On all your devices."), on, !offline, actions.namesInAppLanguage) }
             }
-            item { SetFoot(tr("Quick link: a page one tap away in the task list (the building icon), e.g. your intranet. Empty: no button.") + " " + tr("This device only.")) }
-
-            item { Head(tr(b.ADVANCED)) }
-            item { PersonalSwitch(personal, "quietFyi", true, tr(b.QUIET_FYI), tr("On (default): a workflow run or a Bot's wake-up with only a low-impact report (an FYI, routine work) goes back to Scheduled or Bots; the report stays in its chat"), offline) }
-            item { Column { CompactRow(personal, offline) } }
             item { Spacer8() }
         }
     }
 }
 
-/** Settings › Dictation: who makes the final text of a dictation, a test, the languages you speak, the phone's live preview
- *  while you speak, and your dictionary and snippets. */
+/** Settings › Voice: the mic on or off, who makes the final text of a dictation, a test, the languages you speak, the
+ *  phone's live preview while you speak, and your dictionary and snippets. */
 @Composable
 internal fun VoicePage(me: Me?, isServer: Boolean, offline: Boolean, actions: SettingsActions, onBack: () -> Unit) {
     val ctx = LocalContext.current
@@ -219,7 +195,7 @@ internal fun VoicePage(me: Me?, isServer: Boolean, offline: Boolean, actions: Se
     SettingsPage(tr(SettingsTree.section("voice").key), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item { Spacer8() }
-            if (me?.voice == false) item { Plain(tr("Voice input is off: Settings › Tasks and replies.")) }
+            if (me != null) item { SwitchRow(tr(v.VOICE_INPUT), tr("The mic in the reply box and in New task. Off when you dictate with another tool. On all your devices."), me.voice != false, !offline, actions.voice) }
             // Android has one engine: Taskdesk makes the final text (on the server or your computer).
             item { InfoRow(tr(v.TRANSCRIBE_WITH), if (isServer) tr("Taskdesk (server)") else tr("Taskdesk (your computer)")) }
             item { Column { TestDictationRow(actions.testDictation, offline) } }
@@ -234,6 +210,58 @@ internal fun VoicePage(me: Me?, isServer: Boolean, offline: Boolean, actions: Se
     }
 }
 
+/** Settings › App: the app's language and Developer tools, where links open, this device (wide screen, haptics, the
+ *  quick link) and help (the welcome tour, the privacy policy). */
+@Composable
+internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val inApp by LinkOpening.inApp.collectAsState()
+    val quick by LinkOpening.quickLink.collectAsState()
+    val haptics by dev.taskdesk.mobile.Haptics.on.collectAsState()
+    val full by dev.taskdesk.mobile.Wide.fullWidth(ctx).collectAsState()
+    val a = SettingsTree.App
+    SettingsPage(tr(SettingsTree.section("app").key), onBack) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            item { Spacer8() }
+            // The app's language, the person's own setting (the web's): here at once, then on the server.
+            item { Text(tr(a.LANGUAGE), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
+            item { RadioRow("English", I18n.lang == Lang.EN) { setLanguage(ctx, "en") } } // i18n-ignore: language names stay as written
+            item { RadioRow("Deutsch", I18n.lang == Lang.DE) { setLanguage(ctx, "de") } } // i18n-ignore: language names stay as written
+            // Developer tools: the module's switch (web/features.ts "developer"); not in the demo.
+            actions.call?.let { c -> item { Column { FeatureSwitch(c, "developer", offline) } } }
+            item { SetFoot(tr("On all your devices.")) }
+
+            item { Head(tr(a.LINKS)) }
+            item { Text(tr(a.OPEN_LINKS), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
+            item { RadioRow(tr("In your browser"), !inApp) { LinkOpening.setInApp(ctx, false) } }
+            item { RadioRow(tr("In the app"), inApp) { LinkOpening.setInApp(ctx, true) } }
+            item { SetFoot(tr("Links on cards and in messages. Hold a link on a card to open it the other way once. This device only.")) }
+
+            item { Head(tr(a.THIS_DEVICE)) }
+            // Wide screen (WideFrame.kt): kept by Wide.kt like the iPhone's chatFullscreen.
+            item { SwitchRow(tr(a.FULL_WIDTH), tr("A tablet, an opened foldable or the phone turned: the chat over the full width, the list hidden."), full, true) { dev.taskdesk.mobile.Wide.setFullWidth(ctx, it) } }
+            item { SwitchRow(tr(a.HAPTICS), tr("A light tick when you send, and on a long press."), haptics, true) { dev.taskdesk.mobile.Haptics.set(ctx, it) } }
+            item { Text(tr(a.QUICK_LINK), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp)) }
+            item {
+                var text by remember { mutableStateOf(quick) }
+                OutlinedTextField(
+                    value = text, onValueChange = { text = it; LinkOpening.setQuickLink(ctx, it) },
+                    placeholder = { Text("https://…") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                )
+            }
+            item { SetFoot(tr("Quick link: a page one tap away in the task list (the building icon), e.g. your intranet. Empty: no button.") + " " + tr("This device only.")) }
+
+            item { Head(tr(a.HELP)) }
+            // The server's welcome tour again (its name, use, model and GitHub steps, then the setup); not in the demo.
+            if (!demo) actions.tour?.let { t -> item { SettingsRow(tr(a.WELCOME_TOUR), value = tr("Start##verb"), chevron = false, onClick = t) } }
+            item { SettingsRow(tr(a.PRIVACY), chevron = false, onClick = { openPrivacy(ctx) }) }
+            item { Spacer8() }
+        }
+    }
+}
+
 @Composable
 private fun RadioRow(title: String, selected: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -242,7 +270,8 @@ private fun RadioRow(title: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Settings › AI models, like the iPhone's: every AI provider as an equal, Claude accounts and the others by vendor. */
+/** Settings › AI providers, like the iPhone's: every AI provider as an equal, Claude accounts and the others by vendor, then
+ *  Advanced (Compact long chats at). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List<ProviderUsage>, offline: Boolean, refreshing: Boolean, actions: SettingsActions, onBack: () -> Unit) {
@@ -250,6 +279,7 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
     LaunchedEffect(Unit) { actions.loadUsage() }
     val shown = SettingsRules.shownAccounts(accounts)
     val sections = SettingsRules.usageSections(shown, providers)
+    val personal = rememberPersonalSettings(actions)
     SettingsPage(tr(SettingsTree.section("accounts").key), onBack) { pad ->
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { if (!offline) actions.refreshUsage() }, modifier = Modifier.padding(pad).fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -301,13 +331,18 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
                         }
                     }
                 }
+                // Advanced: Compact long chats at, the person's own setting for all their tasks.
+                if (actions.loadPersonal != null) {
+                    item(key = "advanced") { SectionHeading(tr(SettingsTree.Accounts.ADVANCED)) }
+                    item(key = "compact") { UsageCardBox { CompactRow(personal, offline) } }
+                }
                 item { Box(Modifier.height(16.dp)) }
             }
         }
     }
 }
 
-/** Settings › AI models, the rest of the first block (the web's ModelsPage head): Preferred AI model, Automatic choice
+/** Settings › AI providers, the rest of the first block (the web's ModelsPage head): Preferred AI model, Automatic choice
  *  prefers (only with Automatic) and Priority of usage of subscriptions (with two or more ready). The same calls as the
  *  web: POST /api/use, and routeMode and fallback through /api/settings/personal; the state from /api/providers?fast=1. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -545,7 +580,7 @@ private fun ReportRow(r: BugReportRow, onOpen: (() -> Unit)?) {
     Divider()
 }
 
-/** Settings › Tasks and replies › This device › Quick link: its button in the task list's bar, the page in a Custom Tab (it keeps its sign-ins). */
+/** Settings › App › This device › Quick link: its button in the task list's bar, the page in a Custom Tab (it keeps its sign-ins). */
 @Composable
 internal fun QuickLinkButton() {
     val ctx = LocalContext.current
@@ -555,7 +590,7 @@ internal fun QuickLinkButton() {
 }
 
 
-/** Settings › Profile › Language: Store.setLanguage of this activity (the same Store MainActivity holds). */
+/** Settings › App › Language: Store.setLanguage of this activity (the same Store MainActivity holds). */
 private fun setLanguage(ctx: android.content.Context, code: String) {
     var c: android.content.Context? = ctx
     while (c is android.content.ContextWrapper) {

@@ -42,7 +42,7 @@ const COMPUTER: { on: boolean; key: string; title: string; about: string; rec?: 
   // i18n-ignore (English keys, translated where they show)
   { on: true, key: '1', rec: true, title: 'Yes, let agents use apps', about: 'Agents can also finish work in desktop apps, not only on websites. They click and type in the background with Cua Driver, so you keep your mouse and keyboard. The next screen turns on the two macOS permissions it needs.' },
   // i18n-ignore (English keys, translated where they show)
-  { on: false, key: '2', title: 'Not now', about: 'Agents use their own browser and tools. You can turn it on any time in Settings › Optional features.' },
+  { on: false, key: '2', title: 'Not now', about: 'Agents use their own browser and tools. You can turn it on any time in Settings › Your computer.' },
 ];
 /** The yes where no permissions screen follows (the desktop app on a server): the setup chat installs Cua Driver. */
 // i18n-ignore (English key, translated where it shows)
@@ -55,7 +55,7 @@ const USES: { id: 'everyday' | 'dev'; key: string; title: string; about: string 
   // i18n-ignore (English keys, translated where they show)
   { id: 'everyday', key: '1', title: 'Everyday work', about: 'Email, documents, research, websites.' },
   // i18n-ignore (English keys, translated where they show)
-  { id: 'dev', key: '2', title: 'Also for code', about: 'Agents work in your GitHub repositories. Turns on the developer view; Settings › Optional features can change it.' },
+  { id: 'dev', key: '2', title: 'Also for code', about: 'Agents work in your GitHub repositories. Turns on the developer view; Settings › App can change it.' },
 ];
 /** The steps of the server's tour (server/onboarding.ts) each screen answers; 'hello' answers 'use' too. */
 const STEP_OF: Partial<Record<ScreenId, string[]>> = { hello: ['hello', 'use'], model: ['model'], github: ['github'], computer: ['computer'], access: ['access'], intro: ['intro'] };
@@ -295,7 +295,7 @@ export function Onboarding({
     for (const s of STEP_OF[at] ?? []) if (s !== 'use') record(s, 'skip');
     go();
   }, [at, record, go]);
-  // Computer use or not: saved at once (Settings › Optional features › Computer use), then on; a no leaves the permissions out.
+  // Computer use or not: saved at once (Settings › Your computer › Computer use), then on; a no leaves the permissions out.
   const [cu, setCu] = useState<boolean | null>(null);
   const pickComputer = useCallback(
     (on: boolean) => {
@@ -407,7 +407,7 @@ export function Onboarding({
     else if (bringBoth) foot = { back: backFn, skip: importBtn.action === 'next' ? undefined : { onClick: skip }, primary: { label: importBtn.label, onClick: importPrimary, disabled: importBtn.action === 'wait', busy: importBtn.action === 'wait' } };
     else foot = { back: backFn, skip: { onClick: skip } };
   } else if (at === 'computer') foot = { back: backFn, primary: { label: (cu ?? true) ? tr('Yes, continue') : tr('Continue'), onClick: () => pickComputer(cu ?? true) } };
-  else if (at === 'access') foot = { back: backFn, skip: { onClick: skip, tip: tr('Skip: not now. Turn it on later in Settings › Optional features (S)') }, primary: { label: tr('Continue'), onClick: next } };
+  else if (at === 'access') foot = { back: backFn, skip: { onClick: skip, tip: tr('Skip: not now. Turn it on later in Settings › Your computer (S)') }, primary: { label: tr('Continue'), onClick: next } };
 
   // Every key belongs to the tour while it is open: nothing reaches the app behind it. The server screens have their
   // own handler (web/ServerWizard.tsx); here only Esc (Finish later) for them.

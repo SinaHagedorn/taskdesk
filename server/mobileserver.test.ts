@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { allowed } from './mobile.ts';
 
-// Settings › Server in the phone apps: the version and the server's updates (routes/update.ts decides who may change what).
+// Settings › Maintenance in the phone apps: the version and the server's updates (routes/update.ts decides who may change what).
 test('the phone may read the version and the server updates, and ask for an update', () => {
   assert.equal(allowed('GET', ['api', 'version']), true);
   assert.equal(allowed('GET', ['api', 'server-update']), true);

@@ -1,4 +1,4 @@
-# A new person asked for in the app (Settings › People): the service (unprivileged) leaves @DATA@/people/request.json
+# A new person asked for in the app (Settings › Team): the service (unprivileged) leaves @DATA@/people/request.json
 # (server/addperson.ts) and this starts deploy/taskdesk-people.service at once, which reads it and removes the file.
 # Installed by scripts/install-server.sh.
 [Unit]

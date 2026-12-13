@@ -216,11 +216,11 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
       ? ([
           ['O', 'Mine / Everyone'],
           ['⇧O', 'Only my tasks'],
-          ['⇧A', 'AI models'],
+          ['⇧A', 'AI providers'],
           ['⇧M   or   ⇧L', 'Connectors'],
         ] as [string, string][])
       : ([
-          ['⇧A', 'AI models'],
+          ['⇧A', 'AI providers'],
           ['⇧M', 'Connectors'],
         ] as [string, string][])),
     ['⇧P', tr('Places: {here} or another machine', { here: tr(here()) })],
@@ -251,7 +251,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧W', 'Keep awake'],
     ['⌥⌘P', 'Private sessions'],
     ['#Settings pages', ''],
-    ['J / K   or   ↑ / ↓  (AI models)', 'Next or previous provider'],
+    ['J / K   or   ↑ / ↓  (AI providers)', 'Next or previous provider'],
     ['D  (Usage)', 'Last 7 / 14 / 30 days'],
     ['D  (Load)', 'Last 1 / 7 / 30 days'],
     ...(server ? ([['M  (Load, with a paired computer)', 'This server or your computer']] as [string, string][]) : []),
@@ -259,7 +259,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['← / →  (Usage, month)', 'Month before / after'],
     ['T  (Usage, month)', 'Back to this month'],
     ...(server ? ([['I  (Behavior, on a server)', 'Install local speech to text (admins)']] as [string, string][]) : []),
-    ['A  (AI models)', 'Add a provider or coding agent: step by step, then sign in'],
+    ['A  (AI providers)', 'Add a provider or coding agent: step by step, then sign in'],
     ['/  (Add a provider)', 'Search providers and agents'],
     ['M  (Add a provider)', 'Show more: every coding agent (ACP)'],
     ['1 – 9  (Add a provider)', 'Pick a provider; on Sign in: a sign-in method'],
@@ -284,6 +284,11 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     for (let j = i + 1; j < rows.length && !rows[j][0].startsWith('#'); j++) if (hit(rows[j])) return true;
     return false;
   });
+  const groups: { title: string; rows: [string, string][] }[] = [];
+  for (const r of shown) {
+    if (r[0].startsWith('#')) groups.push({ title: r[0].slice(1), rows: [] });
+    else (groups[groups.length - 1] ?? groups[groups.push({ title: '', rows: [] }) - 1]).rows.push(r);
+  }
   return (
     <Surface className="help" onClose={onClose}>
         <div className="help-head">
@@ -293,22 +298,19 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
         </div>
         <div className="help-body" role="region" tabIndex={0} aria-label={tr("All keys")}>
           {shown.length === 0 && <p className="dialog-lede">{tr('No key matches “{q}”.', { q })}</p>}
-          <table>
-            <tbody>
-              {shown.map(([k, v], i) =>
-                k.startsWith('#') ? (
-                  <tr key={k} className="help-group">
-                    <th colSpan={2}>{tr(k.slice(1))}</th>
-                  </tr>
-                ) : (
-                  <tr key={`${k}-${i}`}>
-                    <td className="keys">{keycaps(tr(k))}</td>
-                    <td>{keyText(tr(v))}</td>
-                  </tr>
-                ),
-              )}
-            </tbody>
-          </table>
+          <div className="help-groups">
+            {groups.map((g) => (
+              <section key={g.title} className="help-sec">
+                <h3>{tr(g.title)}</h3>
+                {g.rows.map(([k, v], i) => (
+                  <div key={`${k}-${i}`} className="help-row">
+                    <span className="help-what">{keyText(tr(v))}</span>
+                    <span className="help-keys">{keycaps(tr(k))}</span>
+                  </div>
+                ))}
+              </section>
+            ))}
+          </div>
         </div>
     </Surface>
   );
@@ -1001,7 +1003,7 @@ export function AccountSwitch({
       {/* The head like T3 Code's provider settings: title and what the page does on the left, Refresh and the one
           primary action, Add provider (A), on the right. It wraps under the text on a narrow window. */}
       <SetTitle
-        title={providersOnly ? 'AI providers' : 'AI models'} // i18n-ignore: SetTitle translates it
+        title="AI providers" // i18n-ignore: SetTitle translates it
         sub={
           noModel && noModel === waiting
             ? waiting > 1

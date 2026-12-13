@@ -1,6 +1,6 @@
 # Voice transcription
 
-How Taskdesk turns voice messages and dictation into text, on a computer and on a server. Each person picks it in **Settings › Dictation** (⌘K "Voice"): one **Transcribe with** choice, **Silence filtering**, **Remove filler words**, **Clean up transcripts** (on by default: a fast, cheap model of your main AI provider, Haiku on Claude, at low effort; only text, never audio), **Microphone** and **Your dictionary**. Everything else picks itself. An agent can set it up too (`GET /api/speech`, the setup checklist's "Speech to text" item); the API also takes the finer settings the page does not show (language, translate, aliases, clean-up model and instructions).
+How Taskdesk turns voice messages and dictation into text, on a computer and on a server. Each person picks it in **Settings › Voice** (⌘K "Voice"): one **Transcribe with** choice, **Silence filtering**, **Remove filler words**, **Clean up transcripts** (on by default: a fast, cheap model of your main AI provider, Haiku on Claude, at low effort; only text, never audio), **Microphone** and **Your dictionary**. Everything else picks itself. An agent can set it up too (`GET /api/speech`, the setup checklist's "Speech to text" item); the API also takes the finer settings the page does not show (language, translate, aliases, clean-up model and instructions).
 
 Maintainers: how the cloud models were picked and tested is in [maintainers/voice-transcription.md](maintainers/voice-transcription.md).
 
@@ -16,7 +16,7 @@ Maintainers: how the cloud models were picked and tested is in [maintainers/voic
 
 ## On your own device
 
-When Taskdesk runs on a server, Settings › Dictation has two parts: this device and the Taskdesk server.
+When Taskdesk runs on a server, Settings › Voice has two parts: this device and the Taskdesk server.
 
 - **This Mac** (the desktop app on a Mac): *Transcribe with › On this Mac › Apple Speech* makes the text of a dictation (hold fn, the reply box's mic) on the Mac with Apple's built-in speech to text (macOS 26). The audio stays on the Mac; only the text goes to Taskdesk for your dictionary, the filler words and the clean-up. Your other devices keep the server's choice. The phone app has the same choice for its own mic (Behavior › Voice).
 - **Microphone**: your microphones in your order; voice input uses the first one that is connected. Kept per device (this browser, or the desktop app).
@@ -28,9 +28,9 @@ The list is a pinned catalog (`server/speech/catalog.json`, from `@handy-compute
 
 Transcribe with lists the catalog's three picks for the person's languages, **Recommended**, **Faster** and **More accurate** (plus models already downloaded); picking one downloads and selects it. The picks come from the person's languages ("Your languages") and the hardware tier (CPU or GPU), using reference benchmarks (word error per language, seconds per 30 s of speech). The rules are `recommend` in `server/speech/catalog.ts`.
 
-Nothing downloads a model by itself: a too-big model fills the CPU and voice messages break off. Apple Speech on the Mac and iPhone is the default; Settings › Dictation offers only local models that fit this machine (`fitsMachine` in `server/speech/catalog.ts`). `speechFirstRun` in `server/dictate.ts` downloads the recommended model once only with `TASKDESK_SPEECH_AUTO=on`.
+Nothing downloads a model by itself: a too-big model fills the CPU and voice messages break off. Apple Speech on the Mac and iPhone is the default; Settings › Voice offers only local models that fit this machine (`fitsMachine` in `server/speech/catalog.ts`). `speechFirstRun` in `server/dictate.ts` downloads the recommended model once only with `TASKDESK_SPEECH_AUTO=on`.
 
-Each downloaded model is then timed once on a three-second test clip (`server/speech/bench.ts`, results in `<data>/speech/bench.json`, per number of cores). One that needs more than 20 s for it is too slow for this machine and Automatic skips it; whisper.cpp on a server is marked the same way when a short clip runs into its time limit (30 s, or twice the clip's length), or when even the light models were too slow. With nothing usable left, Automatic says "Local speech to text is too slow on this server" in Settings › Dictation and the mic hides, instead of every voice message running into a timeout. A model picked by hand always runs.
+Each downloaded model is then timed once on a three-second test clip (`server/speech/bench.ts`, results in `<data>/speech/bench.json`, per number of cores). One that needs more than 20 s for it is too slow for this machine and Automatic skips it; whisper.cpp on a server is marked the same way when a short clip runs into its time limit (30 s, or twice the clip's length), or when even the light models were too slow. With nothing usable left, Automatic says "Local speech to text is too slow on this server" in Settings › Voice and the mic hides, instead of every voice message running into a timeout. A model picked by hand always runs.
 
 A request that is cancelled or runs out of time stops the engine itself (whisper-server or the speech worker ends and starts fresh for the next request), so nothing queues behind work nobody waits for.
 

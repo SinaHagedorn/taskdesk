@@ -336,6 +336,13 @@ test('answers: an empty one is not saved, a cut one says so, reasoning_details g
   const c = await runLoop(base(cut.url, 'cut'), 'long', 'loop-cut');
   await cut.close();
   assert.match(c.lastText, /^Half an ans\n\n\[Taskdesk: this answer was cut/);
+  // A cut answer with a tool call ends the turn too: the call may be incomplete, so it never runs (#2388).
+  const cutCall = await fakeServer([{ text: 'Half', calls: [{ name: 'Bash', args: { command: 'true' } }], finish: 'length' }]);
+  let ran = 0;
+  const cc = await runLoop({ ...base(cutCall.url, 'cut-call'), onTool: () => void ran++ }, 'long', 'loop-cut-call');
+  await cutCall.close();
+  assert.equal(ran, 0);
+  assert.match(cc.lastText, /^Half\n\n\[Taskdesk: this answer was cut/);
 });
 
 test('compaction: never because the system prompt and tools alone are big, at most once per step', async () => {
@@ -430,4 +437,14 @@ test('a cancelled Grep is not an empty successful search', async () => {
   const r = await runBuiltin('Grep', { pattern: 'example', path: dir }, { cwd: dir, signal: AbortSignal.abort() });
   assert.equal(r.isError, true);
   assert.match(r.text, /cancelled/);
+});
+
+test('Glob: an absolute pattern lists the files where they are, not under the folder a second time', async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'glob-')));
+  fs.mkdirSync(path.join(base, 'src'));
+  fs.writeFileSync(path.join(base, 'src', 'a.ts'), '');
+  const want = path.join(base, 'src', 'a.ts');
+  assert.equal((await runBuiltin('Glob', { pattern: 'src/*.ts' }, { cwd: base })).text, want);
+  assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts') }, { cwd: base })).text, want);
+  assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts'), path: os.tmpdir() }, { cwd: base })).text, want);
 });

@@ -3,9 +3,11 @@
 // paneltabs.test.ts.
 import type { Pane } from "./sidepane.ts";
 
-/** The tools of the panel. `file:<path>`: a file tab of older versions (files now open inside Files); read as Files. */
+/** The tools of the panel. `file:<path>`: a file tab of older versions (files now open inside Files); read as Files.
+ *  A tool can be open in several tabs, each with its own state: the first is the tool's own id (`preview`), the next
+ *  ones `preview~2`, `preview~3`, … ("+" always opens a new one). */
 export type Tool = "preview" | "browser" | "changes" | "files" | "terminal" | "jobs" | "details";
-export type TabId = Tool | `file:${string}`;
+export type TabId = Tool | `${Tool}~${number}` | `file:${string}`;
 /** One task's panel. `open` with no tab: the panel shows the launcher in its middle (the "+" key on a closed panel);
  *  not `open` with tabs: the person hid the panel (its × at the right), and its tabs come back with the next open. */
 export type PanelTabs = { tabs: TabId[]; active: TabId | null; open: boolean };
@@ -15,10 +17,57 @@ export const CLOSED: PanelTabs = { tabs: [], active: null, open: false };
 
 export const fileTab = (path: string): TabId => `file:${path}`;
 export const filePath = (id: TabId): string | null => (id.startsWith("file:") ? id.slice(5) : null);
-const isTab = (v: unknown): v is TabId => typeof v === "string" && ((TOOLS as string[]).includes(v) || (v.startsWith("file:") && v.length > 5));
+const INSTANCE = /^([a-z]+)~([1-9]\d{0,2})$/;
+const isTab = (v: unknown): v is TabId => {
+  if (typeof v !== "string") return false;
+  if ((TOOLS as string[]).includes(v) || (v.startsWith("file:") && v.length > 5)) return true;
+  const m = INSTANCE.exec(v);
+  return !!m && (TOOLS as string[]).includes(m[1]) && Number(m[2]) >= 2;
+};
+
+/** The tool a tab shows (an old file tab: Files). */
+export function toolOf(id: TabId): Tool {
+  if (id.startsWith("file:")) return "files";
+  const at = id.indexOf("~");
+  return (at < 0 ? id : id.slice(0, at)) as Tool;
+}
+/** Which of the tool's tabs it is: 1 for the tool's own id, n for `tool~n`. */
+export function instOf(id: TabId): number {
+  const at = id.indexOf("~");
+  return at < 0 || id.startsWith("file:") ? 1 : Number(id.slice(at + 1)) || 1;
+}
+/** The tab id of the tool's n-th tab. */
+export const instId = (tool: Tool, n: number): TabId => (n <= 1 ? tool : `${tool}~${n}`);
+/**
+ * Where a tab keeps its own state (a preview's page, Files' open files, a shell): the task's id for the tool's first
+ * tab (so what was kept before several tabs stays valid), `<task>~n` for the n-th.
+ */
+export const instKey = (taskId: string, id: TabId): string => (instOf(id) <= 1 ? taskId : `${taskId}~${instOf(id)}`);
+/** The task and the tab number of such a key. */
+export function splitKey(key: string): { taskId: string; n: number } {
+  const at = key.indexOf("~");
+  return at < 0 ? { taskId: key, n: 1 } : { taskId: key.slice(0, at), n: Number(key.slice(at + 1)) || 1 };
+}
+
+/** The id a new tab of the tool gets: the lowest free number (a closed tab's number comes free again). */
+export function nextInstance(s: PanelTabs, tool: Tool): TabId {
+  for (let n = 1; ; n++) if (!s.tabs.includes(instId(tool, n))) return instId(tool, n);
+}
+/** "+": a new tab of the tool, at the end of the strip, on screen; one already open stays as it is. */
+export const newTab = (s: PanelTabs, tool: Tool): PanelTabs => openTab(s, nextInstance(s, tool));
+
+/**
+ * The tab of the tool a key or the agent acts on: the one on screen when it is one of the tool's, else the one of
+ * the tool shown last (`last`) while it is still open, else the tool's first open tab, else the tool's own id.
+ */
+export function instanceFor(s: PanelTabs, tool: Tool, last?: TabId | null): TabId {
+  if (s.active && toolOf(s.active) === tool && s.tabs.includes(s.active)) return s.active;
+  if (last && toolOf(last) === tool && s.tabs.includes(last)) return last;
+  return s.tabs.find((t) => !t.startsWith("file:") && toolOf(t) === tool) ?? tool;
+}
 
 /** Tools that need little room (a list, not a page): the panel takes the details panel's width for them. */
-export const isNarrow = (id: TabId | null) => id === "details" || id === "jobs";
+export const isNarrow = (id: TabId | null) => !!id && (toolOf(id) === "details" || toolOf(id) === "jobs");
 
 /** Open a tab, or focus it when it is open already. A new tab goes to the end of the strip. */
 export function openTab(s: PanelTabs, id: TabId): PanelTabs {
@@ -36,9 +85,11 @@ export function closeTab(s: PanelTabs, id: TabId): PanelTabs {
   return { tabs, active, open: true };
 }
 
-/** A key (V, D, F, T, ⌘\\): closes its tab when that one shows, else opens or focuses it. `shown`: the tab on screen. */
+/** A key (V, D, F, T, ⌘\\): closes its tab when that one shows, else opens or focuses it. `shown`: the tab on screen.
+ *  A key names the tool: while one of the tool's other tabs shows, it acts on that one. */
 export function toggleTab(s: PanelTabs, id: TabId, shown: TabId | null): PanelTabs {
-  return shown === id ? closeTab(s, id) : openTab(s, id);
+  const target = shown && !id.startsWith("file:") && !shown.startsWith("file:") && toolOf(shown) === toolOf(id) ? shown : id;
+  return shown === target ? closeTab(s, target) : openTab(s, target);
 }
 
 /** The panel open with its launcher in the middle (no tab yet), or its tabs as they were. */

@@ -73,11 +73,11 @@ export const TITLES: Record<StepId, string> = {
 /** For agents: which calls do a step (besides `POST /api/onboarding`). */
 export const HOW: Record<StepId, string> = {
   hello: 'POST /api/onboarding {step: "hello", action: "done", value: "<first name>"} saves the name (as POST /api/settings {name}). Skip keeps the name Taskdesk has.',
-  use: 'POST /api/onboarding {step: "use", action: "done", value: {everyday: true, dev: true}}: dev sets Settings › Optional features › Developer (POST /api/settings {features: {developer}}). Skip leaves it automatic.',
+  use: 'POST /api/onboarding {step: "use", action: "done", value: {everyday: true, dev: true}}: dev sets Settings › App › Developer tools (POST /api/settings {features: {developer}}). Skip leaves it automatic.',
   model:
     'Connect a model first: Claude (on a computer it needs Claude Code: GET /api/install says whether it is there, POST /api/install {only: ["claude"]} installs it, no admin rights; then `claude auth login` in a terminal, or on a server POST /api/accounts/add), or another provider (GET /api/providers, POST /api/providers {kind, key?, baseUrl?}). GET /api/setup says models.ready. Then {step: "model", action: "done"}; it is refused while no model is ready. Skip marks the setup item "model" as Later.',
   github: 'The sign-in hands its token to the GitHub CLI: on a computer without it, POST /api/install {only: ["gh"]} first (a pinned, checksum-checked release, no admin rights; on a Mac {only: ["clt"]} optionally adds Apple\'s Command Line Tools, git for agents, through Apple\'s own dialog). The person signs in (POST /api/github/login is the person\'s own; an agent puts `taskdesk github login` on a card). {step: "github", action: "done"} is refused until `gh` is signed in. Skip marks the setup item "github" as Later.',
-  computer: 'Recommended: "on". value "on" or "off": Settings › Optional features › Computer use (POST /api/settings {features: {computerUse}}) and the setup item "cua" (on: back on the list, off: declined). Off or skip also skips "access". Where "access" follows (a Mac), "on" only answers the question: computer use is turned on (and Cua Driver installed) by "access" done.',
+  computer: 'Recommended: "on". value "on" or "off": Settings › Your computer › Computer use (POST /api/settings {features: {computerUse}}) and the setup item "cua" (on: back on the list, off: declined). Off or skip also skips "access". Where "access" follows (a Mac), "on" only answers the question: computer use is turned on (and Cua Driver installed) by "access" done.',
   access: 'The two macOS permissions for Cua Driver: GET /api/mac-permissions, POST /api/mac-permissions/cua opens the guide. Done turns computer use on (the desktop app installs Cua Driver if it is missing). Skip means not now: nothing is installed or asked, computer use stays off and the setup item "cua" is Later; only the person\'s explicit yes turns it on later.',
   intro: 'The launch screen: the setup chat starts from it; an agent marks it done or skips it.',
 };
@@ -112,12 +112,12 @@ export function mark(t: Tour, id: StepId, action: Action, by: Who, value?: unkno
 }
 
 /**
- * What the computer-use steps do to Settings › Optional features › Computer use and the setup item "cua" (#1373). Where the
+ * What the computer-use steps do to Settings › Your computer › Computer use and the setup item "cua" (#1373). Where the
  * permissions screen follows (`permissions`: a Mac's own service whose tour has the 'access' step), the yes on
  * 'computer' is only the question answered: Cua Driver is installed (the desktop app installs it once
  * `computerUse` is true, electron/cuadriver.cjs) only after the person acts on the permissions screen. Its Skip means
  * "not now": computer use off (no install, no daemon, no macOS prompt) unless it was already on, and the item Later,
- * so Settings › Optional features or the setup chat turns it on later. Without a permissions screen (a server: the desktop app
+ * so Settings › Your computer › Computer use or the setup chat turns it on later. Without a permissions screen (a server: the desktop app
  * on it has no screen for them) the yes turns it on at once, as before. `current`: computerUse as saved now.
  */
 export function computerEffect(step: 'computer' | 'access', action: 'done' | 'skip', o: { value?: unknown; permissions: boolean; current?: boolean }): { computerUse?: boolean; item?: 'unskip' | 'decline' | 'skip' } | null {
@@ -149,7 +149,7 @@ export function usesOf(v: unknown): { everyday: boolean; dev: boolean } | null {
   return u && (u.everyday || u.dev) ? u : null;
 }
 
-/** The tour's answer to "How will you use Taskdesk?" as Settings › Optional features › Developer: true or false when the 'use'
+/** The tour's answer to "How will you use Taskdesk?" as Settings › App › Developer tools: true or false when the 'use'
  *  step was answered (done with a readable value), undefined when it was skipped or is still open. settings.ts reads it
  *  when the person's settings have no Developer switch yet, so the setup task never asks the same question again. */
 export function tourDeveloper(t: Tour): boolean | undefined {

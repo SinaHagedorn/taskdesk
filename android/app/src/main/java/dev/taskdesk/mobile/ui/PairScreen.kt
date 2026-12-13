@@ -54,11 +54,11 @@ import dev.taskdesk.mobile.tr
 private enum class Cam { Asking, Granted, Denied, None }
 
 /**
- * Add server (Settings › Updates and system, the list's switcher; the first pairing is the setup wizard's J1, setup/ServerWizard.kt): any Taskdesk code works here, a server's setup
+ * Add server (Settings › Environments, the list's switcher; the first pairing is the setup wizard's J1, setup/ServerWizard.kt): any Taskdesk code works here, a server's setup
  * code or a computer's join code (the phone joins and asks for its own token, Store.join), a phone code from Settings ›
  * Places › Taskdesk network (a ⇧I code of a Tailscale server still pairs until that code goes, TAS-298). This screen asks for the camera and scans right
  * away; typing the details (or pasting the link) is the fallback below, opened by itself when the camera is denied or
- * missing. The phone's own camera app still opens such a link here too. `adding`: "Add server" (Settings › Updates and system,
+ * missing. The phone's own camera app still opens such a link here too. `adding`: "Add server" (Settings › Environments,
  * the list's switcher): a pairing adds the server and switches to it.
  */
 @Composable

@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// One saved server of this phone (Settings › Updates and system › Your servers, the quick switch in the task list). `id` is the phone's
+/// One saved server of this phone (Settings › Environments › Connection › Your servers, the quick switch in the task list). `id` is the phone's
 /// own key of it: `serverKey("phone://host:port")` for a Tailscale pairing, "net:<control host>" for one on the Taskdesk
 /// network. `host` is the Tailscale address or the network's control host: what the switcher shows when there is no name. The token and the Taskdesk network's join key live
 /// in the Keychain under the same id (`Pairing.writeToken`, `MeshNet.saveKey`).

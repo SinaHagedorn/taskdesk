@@ -1,6 +1,6 @@
 /* A user message and, for a queued one, its tools to the left (like Claude's desktop app). */
 .msg-row.user > .msg-line { display: flex; align-items: center; justify-content: flex-end; gap: 6px; max-width: 100%; min-width: 0; }
-.msg-row.user:has(> .msg-line > .msg-user.other) > .msg-line { justify-content: flex-start; }
+.msg-row.user.other > .msg-line { justify-content: flex-start; }
 .msg-row.user > .msg-line > .msg-user { min-width: 0; }
 .queued-tools { display: flex; align-items: center; gap: 2px; flex-shrink: 0; opacity: 0; transition: opacity 120ms; }
 .msg-row.queued:hover .queued-tools, .queued-tools:focus-within { opacity: 1; }

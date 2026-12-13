@@ -105,7 +105,7 @@ async function startMic(deviceId, tried = []) {
   let myStream, myCtx;
   const stale = () => run !== micRun;
   try {
-    // The input picked by name in the menu; else the first connected one of Settings › Dictation › Microphone; else not
+    // The input picked by name in the menu; else the first connected one of Settings › Voice › Microphone; else not
     // the AirPods (or another Bluetooth headset) when the computer has a wired microphone: see micpick.cjs. "System
     // Default" in the menu: always the system's input.
     if (!deviceId && mic !== 'system') {
@@ -163,7 +163,7 @@ function closeMic(m = { stream, ctx, src, node }) {
   if (m.ctx === ctx) ctx = stream = node = src = null;
 }
 
-// Settings › Dictation › Microphone: the person's order on this computer (labels; micpick.firstMic).
+// Settings › Voice › Microphone: the person's order on this computer (labels; micpick.firstMic).
 let micOrder = [];
 dict.on('dict:start', ({ mode, mic: m, mics }) => {
   mic = typeof m === 'string' && m ? m : 'auto';

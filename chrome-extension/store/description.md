@@ -21,7 +21,7 @@ English
 Taskdesk is open-source software that runs AI coding and work agents on your own computer or server. This extension lets those agents use your Chrome: open pages, read them, fill forms and click, in background tabs, with the sign-ins you already have.
 
 How it works
-• Install the extension, then click Connect in Taskdesk (Settings › Your computer › Your Chrome).
+• Install the extension, then click Connect in Taskdesk (Settings › Agent browser › Your Chrome).
 • The extension asks you: "Allow agents on <your Taskdesk> to see and control your Chrome tabs?" Nothing happens before you click Connect.
 • Agents work in background tabs and never take your focus. Several agents can work at once; each tab belongs to one agent at a time.
 • Chrome shows its "started debugging this browser" bar while an agent controls a tab.

@@ -254,7 +254,7 @@ export function phoneTokenReply(ctx: Ctx, mobileTarget: string | null): { status
   if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, body: { error: 'Only the person\'s own phone asks for its token.' } };
   const r = phoneToken(ctx);
   if (!r.ok) return { status: r.status, body: { error: r.error } };
-  if (!mobileTarget) return { status: 409, body: { error: 'This server is not on the Taskdesk network: pair with the QR code of Settings › Phone app (⇧I) instead.' } };
+  if (!mobileTarget) return { status: 409, body: { error: 'This server is not on the Taskdesk network: pair with the QR code of Settings › Environments › Taskdesk network › Add a phone (⇧I) instead.' } };
   return { status: 200, body: { token: r.token, target: mobileTarget } };
 }
 
@@ -336,7 +336,7 @@ export function allowed(method: string, parts: string[]): boolean {
   if ((parts[1] === 'me' || parts[1] === 'people') && parts.length === 2) return method === 'GET';
   // The Bots section and a Bot's stat tiles (hiring stays on the web; a Bot's settings are task actions below).
   if (parts[1] === 'bots' && parts.length === 2) return method === 'GET';
-  // Places: the list (for the new task, a move and Settings › Devices and places), and as on the web adding an SSH
+  // Places: the list (for the new task, a move and Settings › Environments), and as on the web adding an SSH
   // place, removing one and the default (routes/places.ts lets only an admin change them).
   if (parts[1] === 'places') return parts.length === 2 ? method === 'GET' || method === 'POST' : method === 'POST' && ((parts.length === 3 && parts[2] === 'default') || (parts.length === 4 && parts[3] === 'remove'));
   // The Taskdesk network (routes/mesh.ts): the person's devices, a one-time invite link for a new one, and removing one.
@@ -344,13 +344,13 @@ export function allowed(method: string, parts: string[]): boolean {
   // Shares: a link to the server's own page on another port opens by sharing that port first (web/netlinks.ts `port`).
   // Settings › Environments › Shared links: the list (GET /api/mesh/shares) and Stop (DELETE /api/mesh/shares/<id>).
   if (parts[1] === 'mesh') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'shares' && method === 'GET') || (parts.length === 3 && (parts[2] === 'join' || parts[2] === 'shares') && method === 'POST') || (parts.length === 4 && (parts[2] === 'devices' || parts[2] === 'shares') && method === 'DELETE');
-  // Settings › AI models › Preferred AI model: the model new tasks start on, or Automatic (routes/accounts.ts).
+  // Settings › AI providers › Preferred AI model: the model new tasks start on, or Automatic (routes/accounts.ts).
   if (parts[1] === 'use' && parts.length === 2) return method === 'POST';
   // Settings › Passwords and keys: the person's own vaults as the web lists them (no secrets: those stay sealed), a
   // new vault, an import from an export file (its preview first), and copying a connected vault in (and stopping that
   // sync). Revealing a password or a code stays off this list: the phone opens its own sealed copy (/api/vault/passwords).
   if (parts[1] === 'passwords') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && method === 'POST' && ['vault', 'preview', 'import', 'copy', 'stop-sync'].includes(parts[2]));
-  // Settings › Your computer › Your Chrome: whether the Chrome extension is connected, Reload and Disconnect (connecting
+  // Settings › Agent browser › Your Chrome: whether the Chrome extension is connected, Reload and Disconnect (connecting
   // and installing it happen on the computer).
   if (parts[1] === 'chromebridge') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'reload' || parts[2] === 'rotate') && method === 'POST');
   // Settings › Your computer › Import from your computer: what the computer has (connectors, keys, memory, rules, git),
@@ -390,9 +390,9 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'projects' && parts.length === 2) return method === 'GET';
   // The phone can write specific personal settings through their dedicated routes.
   if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone' || parts[2] === 'name' || parts[2] === 'names-in-app-language')) return method === 'POST';
-  // Settings › Tasks and replies: the person's own switches and default folder (routes/settings.ts), one lean route.
+  // Settings › Sessions: the person's own switches and default folder (routes/settings.ts), one lean route.
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'personal') return method === 'GET' || method === 'POST';
-  // Settings › Dictation: the person's languages, dictionary and snippets (routes/speech.ts), nothing else of the speech API.
+  // Settings › Voice: the person's languages, dictionary and snippets (routes/speech.ts), nothing else of the speech API.
   if (parts[1] === 'speech' && parts.length === 3 && parts[2] === 'prefs') return method === 'GET' || method === 'POST';
   // Settings › Profile › Profile picture (shared server only: the route answers 404 elsewhere).
   if (parts[1] === 'profile-picture' && parts.length === 2) return method === 'GET' || method === 'POST';
@@ -413,12 +413,16 @@ export function allowed(method: string, parts: string[]): boolean {
   // Attachments for a new task or a reply (photos, files): saved like the Mac's, the message names their paths.
   if (parts[1] === 'upload' && parts.length === 2) return method === 'POST';
   if (parts[1] === 'tasks' && parts.length === 4 && method === 'POST') return TASK_ACTIONS.has(parts[3]);
+  // The Previews list's dev servers (routes/devservers.ts, docs/devservers.md): the list with their state, and Start,
+  // Restart and Stop. The route lets only the task's owner run them (`can(…, 'terminal')`); the full logs call
+  // stays off the phone (a failed start still answers with its last lines, to the owner only).
+  if (parts[1] === 'tasks' && parts[3] === 'devservers') return (parts.length === 4 && method === 'GET') || (parts.length === 6 && method === 'POST' && ['start', 'restart', 'stop'].includes(parts[5]));
   // The to-do list: the person's own to-dos and groups (todos.ts), all of it, as on the web.
   if (parts[1] === 'todos') return parts.length <= 4 && (method === 'GET' ? parts.length === 2 : ['POST', 'DELETE'].includes(method));
   // Issues (routes/issues.ts): the list, one issue, a new one and changes to one; groups, labels, delete and the
   // Linear import stay on the web.
   if (parts[1] === 'issues') return parts.length === 2 ? method === 'GET' || method === 'POST' : parts.length === 3 && !['groups', 'labels', 'restore', 'import'].includes(parts[2]) && (method === 'GET' || method === 'POST');
-  // Settings › Server on the phone: the version this server runs and how far it is behind (both modes), and on a
+  // Settings › Maintenance on the phone: the version this server runs and how far it is behind (both modes), and on a
   // server its updates: the state, Update now (everyone of the server), channel and automatic updates (the route lets
   // only an admin change those two; routes/update.ts).
   if ((parts[1] === 'version' || parts[1] === 'track') && parts.length === 2) return method === 'GET';
@@ -826,7 +830,7 @@ export function mobileUpgrade(liveView: LiveViewUpgrade, whois: Whois = tailscal
 /** The Tailscale address the iPhone listener is bound to now (null: off, no Tailscale, or failed). */
 let bound: string | null = null;
 /** The Tailscale listener is up: the pairing QR code (`pairLink`) needs its address. A server only on the Taskdesk
- *  network pairs phones with the network's phone invite link instead (Settings › Phone app, ⇧I, and Settings › Environments;
+ *  network pairs phones with the network's phone invite link instead (Settings › Environments › Taskdesk network › Add a phone, ⇧I;
  *  caps.ts `has('iphone')`, `phoneItemFor`). */
 export const mobileListening = () => bound !== null;
 

@@ -174,8 +174,8 @@ export const DE_LOGINS: Record<string, string> = {
   '{name} made.': '{name} angelegt.',
   'Vault name, e.g. Work': 'Name des Tresors, z. B. Arbeit',
   'Vault name': 'Name des Tresors',
-  '“Asks you” and “Never for agents” need the phone app (Settings › Protected), which holds their key.':
-    '„Fragt dich“ und „Nie für Agenten“ brauchen die Handy-App (Einstellungen › Geschützt), die ihren Schlüssel hält.',
+  '“Asks you” and “Never for agents” need the phone app (Settings › Passwords and keys), which holds their key.':
+    '„Fragt dich“ und „Nie für Agenten“ brauchen die Handy-App (Einstellungen › Passwörter und Schlüssel), die ihren Schlüssel hält.',
   'Make vault': 'Tresor anlegen',
   '{old} is now {name}.': '{old} heißt jetzt {name}.',
   'New vault name': 'Neuer Name des Tresors',
@@ -303,7 +303,7 @@ export const DE_LOGINS: Record<string, string> = {
   'Add the vault': 'Tresor hinzufügen',
   'Their tokens stay sealed to your phone (and your computer once paired): the server cannot open them alone':
     'Ihre Tokens bleiben an dein Handy versiegelt (und an deinen Computer, sobald er gekoppelt ist): Der Server kann sie allein nicht öffnen',
-  'Phone app › Settings › Protected › Website logins': 'Handy-App › Einstellungen › Geschützt › Website-Logins',
+  'Phone app › Settings › Passwords and keys › Website logins': 'Handy-App › Einstellungen › Passwörter und Schlüssel › Website-Logins',
 
   // Connectors (web/Logins.tsx)
   'OK': 'OK',
@@ -400,7 +400,7 @@ export const DE_LOGINS: Record<string, string> = {
   // Approvals and your computer (web/Mac.tsx)
   'Send your phone a notification that opens this approval (fingerprint or face)': 'Deinem Handy eine Benachrichtigung schicken, die diese Freigabe öffnet (Fingerabdruck oder Gesicht)',
   'Sent to your phone: tap the notification, then Approve (fingerprint or face).': 'An dein Handy gesendet: tippe auf die Benachrichtigung, dann auf Freigeben (Fingerabdruck oder Gesicht).',
-  'Your phone did not get it: open Taskdesk on the phone (Settings › Protected).': 'Dein Handy hat es nicht bekommen: Öffne Taskdesk auf dem Handy (Einstellungen › Geschützt).',
+  'Your phone did not get it: open Taskdesk on the phone (Settings › Passwords and keys).': 'Dein Handy hat es nicht bekommen: Öffne Taskdesk auf dem Handy (Einstellungen › Passwörter und Schlüssel).',
   'Open on phone': 'Am Handy öffnen',
   'Show details': 'Details anzeigen',
   'Remove this request: the agent is told no': 'Diese Anfrage entfernen: der Agent bekommt ein Nein',
@@ -598,7 +598,7 @@ export const DE_LOGINS: Record<string, string> = {
   'Each device keeps its own key for the vaults that ask you, and works on its own. Link your phone with this computer and both show the same vaults and both approve.': 'Jedes Gerät hat einen eigenen Schlüssel für die Tresore, die dich fragen, und funktioniert allein. Verknüpfst du dein Handy mit diesem Computer, zeigen beide dieselben Tresore und beide können freigeben.',
   'Phone': 'Handy',
   'Set up: opens your vaults with Face ID and approves': 'Eingerichtet: öffnet deine Tresore mit Face ID und gibt frei',
-  'Not set up: phone app › Settings › Protected › Website logins': 'Nicht eingerichtet: Handy-App › Einstellungen › Geschützt › Website-Logins',
+  'Not set up: phone app › Settings › Passwords and keys › Website logins': 'Nicht eingerichtet: Handy-App › Einstellungen › Passwörter und Schlüssel › Website-Logins',
   '{host}, linked with your phone': '{host}, mit deinem Handy verknüpft',
   "Key bound to Taskdesk's signed helper: its Touch ID approvals count on their own": 'Schlüssel an Taskdesks signierten Helfer gebunden: seine Touch-ID-Freigaben gelten allein',
   'Give your phone the vaults only this computer holds first, then bind the key': 'Gib deinem Handy zuerst die Tresore, die nur dieser Computer hat, dann binde den Schlüssel',
@@ -607,7 +607,7 @@ export const DE_LOGINS: Record<string, string> = {
   "This computer's key is bound to Taskdesk's signed helper now.": 'Der Schlüssel dieses Computers ist jetzt an Taskdesks signierten Helfer gebunden.',
   "Make a new key bound to Taskdesk's signed helper (Touch ID); pair the phone again afterwards to link it · C": 'Neuen Schlüssel machen, gebunden an Taskdesks signierten Helfer (Touch ID); koppel das Handy danach neu, um es zu verknüpfen · C',
   'Bind key': 'Schlüssel binden',
-  '{host}, on its own (link it on the phone: Settings › Your computer › Pair)': '{host}, eigenständig (auf dem Handy verknüpfen: Einstellungen › Dein Computer › Koppeln)',
+  '{host}, on its own (link it on the phone: Settings › Your computer)': '{host}, eigenständig (auf dem Handy verknüpfen: Einstellungen › Dein Computer)',
   'Keeps the key in its Secure Enclave; approves with Touch ID': 'Bewahrt den Schlüssel in seiner Secure Enclave auf; gibt mit Touch ID frei',
   'Connect this computer to Taskdesk first (⇧D), with Taskdesk up to date there': 'Verbinde diesen Computer zuerst mit Taskdesk (⇧D), mit aktuellem Taskdesk dort',
   'Give your phone the vaults only this computer holds (you approve there) · C': 'Deinem Handy die Tresore geben, die nur dieser Computer hat (du gibst dort frei) · C',
@@ -625,7 +625,7 @@ export const DE_LOGINS: Record<string, string> = {
   "Make this computer's key for your vaults (kept in your keyring) · C": 'Den Schlüssel dieses Computers für deine Tresore erzeugen (in deinem Schlüsselbund) · C',
   'Give phone {n} vaults': 'Handy {n} Tresore geben',
   "Make this computer's key for your vaults (Secure Enclave) · C": 'Den Schlüssel dieses Computers für deine Tresore erzeugen (Secure Enclave) · C',
-  '“Asks you” and “Never for agents” need a device that holds their key: set up this computer above, or the phone app (Settings › Protected).': '„Fragt dich“ und „Nie für Agenten“ brauchen ein Gerät, das ihren Schlüssel hat: richte oben diesen Computer ein oder die Handy-App (Einstellungen › Geschützt).',
+  '“Asks you” and “Never for agents” need a device that holds their key: set up this computer above, or the phone app (Settings › Passwords and keys).': '„Fragt dich“ und „Nie für Agenten“ brauchen ein Gerät, das ihren Schlüssel hat: richte oben diesen Computer ein oder die Handy-App (Einstellungen › Passwörter und Schlüssel).',
   'Hide steps': 'Schritte ausblenden',
   'A Taskdesk task creates the Google OAuth client with you': 'Eine Taskdesk-Aufgabe legt den Google-OAuth-Client mit dir an',
   'and create or pick a project.': 'und erstelle oder wähle ein Projekt.',
@@ -636,7 +636,7 @@ export const DE_LOGINS: Record<string, string> = {
   // Connector levels (Logins.tsx)
   'Asks you · sign-in on your phone': 'Fragt dich · Anmeldung auf deinem Handy',
   "Sign-in on your phone": "Anmeldung auf deinem Handy",
-  "A Google or Microsoft account whose sign-in stays on your phone: every task asks you there first, with your fingerprint or face (phone app: Settings › Protected).": "Ein Google- oder Microsoft-Konto, dessen Anmeldung auf deinem Handy bleibt: Jede Aufgabe fragt dich dort zuerst, mit Fingerabdruck oder Gesicht (Handy-App: Einstellungen › Geschützt).",
+  "A Google or Microsoft account whose sign-in stays on your phone: every task asks you there first, with your fingerprint or face (phone app: Settings › Passwords and keys).": "Ein Google- oder Microsoft-Konto, dessen Anmeldung auf deinem Handy bleibt: Jede Aufgabe fragt dich dort zuerst, mit Fingerabdruck oder Gesicht (Handy-App: Einstellungen › Passwörter und Schlüssel).",
   "Your agents use it without asking you": "Deine Agenten nutzen ihn, ohne dich zu fragen",
   "Each task asks you first, on your phone (face or fingerprint)": "Jede Aufgabe fragt dich zuerst, auf deinem Handy (Gesicht oder Fingerabdruck)",
   "Turned off for agents: no task gets it": "Für Agenten aus: Keine Aufgabe bekommt ihn",
@@ -653,7 +653,7 @@ export const DE_LOGINS: Record<string, string> = {
   "Need this server's own Google OAuth client (takes effect at once)": "Brauchen einen eigenen Google-OAuth-Client dieses Servers (gilt sofort)",
   "Google accounts that ask you are not set up on this server yet. Ask an admin to add a Google OAuth client here.": "Google-Konten, die dich fragen, sind auf diesem Server noch nicht eingerichtet. Bitte eine Admin-Person, hier einen Google-OAuth-Client hinzuzufügen.",
   "This server's Google client": "Google-Client dieses Servers",
-  "Google client saved. You can now add your Google account on your phone under Settings › Protected: it shows here as a connector that asks you.": "Google-Client gespeichert. Du kannst dein Google-Konto jetzt am Handy unter Einstellungen › Geschützt hinzufügen: Es erscheint hier als Connector, der dich fragt.",
+  "Google client saved. You can now add your Google account on your phone under Settings › Passwords and keys: it shows here as a connector that asks you.": "Google-Client gespeichert. Du kannst dein Google-Konto jetzt am Handy unter Einstellungen › Passwörter und Schlüssel hinzufügen: Es erscheint hier als Connector, der dich fragt.",
   "This server's Google client is removed.": "Der Google-Client dieses Servers ist entfernt.",
   'GitHub: sign-in and repositories…': 'GitHub: Anmeldung und Repositories…',
   'The GitHub row of Connectors: its GitHub App and the repositories agents may use': 'Die GitHub-Zeile unter Connectors: ihre GitHub-App und die Repositories, die Agenten nutzen dürfen',
@@ -674,7 +674,7 @@ export const DE_LOGINS: Record<string, string> = {
   "Removed: its copies are gone, your other devices keep approving. Pair again on the phone to add it back.": "Entfernt: Seine Kopien sind weg, deine anderen Geräte geben weiter frei. Kopple ihn am Handy neu, um ihn wieder hinzuzufügen.",
   "Windows PC": "Windows-PC",
   "{kind}, linked with your phone": "{kind}, mit deinem Handy verknüpft",
-  "{kind}, on its own (link it on the phone: Settings › Your computer › Pair)": "{kind}, für sich allein (am Handy verknüpfen: Einstellungen › Dein Computer › Koppeln)",
+  "{kind}, on its own (link it on the phone: Settings › Your computer)": "{kind}, für sich allein (am Handy verknüpfen: Einstellungen › Dein Computer)",
   "offline now": "gerade offline",
   "{host} is set up for your vaults.": "{host} ist für deine Tresore eingerichtet.",
   "Your phone has the vaults of {host} now.": "Dein Handy hat jetzt die Tresore von {host}.",

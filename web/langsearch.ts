@@ -1,4 +1,4 @@
-// The search of the "Add a language" picker in Settings › Dictation (pure, tested in langsearch.test.ts).
+// The search of the "Add a language" picker in Settings › Voice (pure, tested in langsearch.test.ts).
 
 export type LangRow = { code: string; /** in the app's language */ name: string; /** in the language itself */ native: string };
 

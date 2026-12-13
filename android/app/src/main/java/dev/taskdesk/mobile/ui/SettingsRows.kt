@@ -61,10 +61,10 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import java.io.ByteArrayOutputStream
 
-// The rows of Settings › Profile, Tasks and replies and Dictation that read and write the person's own server settings
+// The rows of Settings › Profile, Sessions, Voice and AI providers that read and write the person's own server settings
 // (the web's, on every device): GET/POST /api/settings/personal, /api/profile-picture, /api/speech/prefs.
 
-/** The person's own switches of Settings › Tasks and replies: loaded when the page opens, saved one key at a time. */
+/** The person's own switches of Settings › Sessions (and AI providers' Compact long chats at): loaded when the page opens, saved one key at a time. */
 internal class PersonalSettings(
     private val load: (suspend () -> JsonObject)?,
     private val save: (suspend (String, Any?) -> JsonObject)?,
@@ -134,7 +134,7 @@ internal fun CompactRow(s: PersonalSettings, offline: Boolean) {
     var open by remember { mutableStateOf(false) }
     val full = s.bool("fullContext", false)
     Box {
-        SettingsRow(tr(SettingsTree.Behavior.COMPACT), value = if (full) "1M" else "400k", enabled = s.ready && !offline, chevron = false) { open = true }
+        SettingsRow(tr(SettingsTree.Accounts.COMPACT), value = if (full) "1M" else "400k", enabled = s.ready && !offline, chevron = false) { open = true }
         DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.align(Alignment.TopEnd)) {
             listOf("400k" to false, "1M" to true).forEach { (label, on) ->
                 DropdownMenuItem(text = { Text(label, fontWeight = if (on == full) FontWeight.SemiBold else null) }, onClick = { open = false; scope.launch { s.put("fullContext", on) } })

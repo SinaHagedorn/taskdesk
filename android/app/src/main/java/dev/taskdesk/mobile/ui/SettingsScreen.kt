@@ -67,26 +67,28 @@ class SettingsActions(
     val bugOffers: (Boolean) -> Unit = {},
     /** A report taken to GitHub: its task opens. */
     val openTask: (String) -> Unit = {},
-    /** Settings › Access › Passwords and keys (ProtectedScreen); null in the demo. */
+    /** Settings › Passwords and keys (ProtectedScreen); null in the demo. */
     val passwords: (() -> Unit)? = null,
     val computer: (() -> Unit)? = null,
-    /** Settings › Taskdesk › Usage and costs: what the work cost (UsageReportScreen). */
+    /** Settings › Usage and costs: what the work cost (UsageReportScreen). */
     val usageReport: (() -> Unit)? = null,
     /** Add a Claude account or a provider key (AddAccountScreen); a shared server or a single computer (Me.addsAccounts). */
     val addAccount: (() -> Unit)? = null,
     /** Settings › Environments (DevicesScreen). */
     val devices: (() -> Unit)? = null,
-    /** Loads the AI models page's numbers (Store.loadUsage without a check). */
+    /** Loads the AI providers page's numbers (Store.loadUsage without a check). */
     val loadUsage: () -> Unit = {},
-    /** Settings › Access › Connectors (ConnectorsScreen), with how many logins or keys need the person. */
+    /** Settings › Connectors (ConnectorsScreen), with how many logins or keys need the person. */
     val connectors: (() -> Unit)? = null,
     val brokenLogins: Int = 0,
     /** The account switcher (AccountSwitchScreen): put another Claude account first. */
     val switchAccount: (() -> Unit)? = null,
-    /** Settings › Taskdesk › Updates and system (ServerPage): updates, the server, help; in the demo Leave the demo. */
-    val server: (() -> Unit)? = null,
-    /** Loads the General row's short state (ServerInfo.summary). */
+    /** Loads the server's version and updates: the Maintenance row's short state (ServerInfo.summary) and its Updates. */
     val loadServer: (suspend () -> ServerState?)? = null,
+    /** Settings › Maintenance › Updates: Update now, automatic updates and the channel (POST /api/server-update). */
+    val askUpdate: (suspend (Map<String, Any?>) -> dev.taskdesk.mobile.api.ServerUpdate)? = null,
+    /** Settings › App › Help › Welcome tour: the server's tour again. */
+    val tour: (() -> Unit)? = null,
     /** Settings › Maintenance (CarePage): its status and the person's own care settings; null: the demo (only Bug reports). */
     val loadCare: (suspend () -> dev.taskdesk.mobile.api.CareStatus)? = null,
     val setCare: (suspend (Map<String, Any?>) -> dev.taskdesk.mobile.api.CareStatus)? = null,
@@ -94,36 +96,37 @@ class SettingsActions(
     val openUrl: (String) -> Unit = {},
     /** Settings › Profile › Your name: saves it, the saved name back (throws with the server's words). */
     val saveName: (suspend (String) -> String)? = null,
-    /** Settings › Profile › Task names in the app's language. */
+    /** Settings › Sessions › New tasks › Task names in the app's language. */
     val namesInAppLanguage: (Boolean) -> Unit = {},
-    /** Settings › Tasks and replies: the person's own switches and default folder (GET/POST /api/settings/personal, one key at a time). */
+    /** Settings › Sessions: the person's own switches and default folder (GET/POST /api/settings/personal, one key at a time). */
     val loadPersonal: (suspend () -> kotlinx.serialization.json.JsonObject)? = null,
     val savePersonal: (suspend (String, Any?) -> kotlinx.serialization.json.JsonObject)? = null,
     val folders: (suspend () -> List<dev.taskdesk.mobile.api.Folder>)? = null,
     /** Settings › Profile › Profile picture (a shared server only). */
     val loadPicture: (suspend () -> dev.taskdesk.mobile.api.ProfilePicture)? = null,
     val savePicture: (suspend (Map<String, Any?>) -> dev.taskdesk.mobile.api.ProfilePicture)? = null,
-    /** Settings › Dictation: languages, dictionary and snippets (GET/POST /api/speech/prefs), and a test recording's text. */
+    /** Settings › Voice: languages, dictionary and snippets (GET/POST /api/speech/prefs), and a test recording's text. */
     val loadSpeech: (suspend () -> dev.taskdesk.mobile.api.SpeechState)? = null,
     val saveSpeech: (suspend (Map<String, Any?>) -> dev.taskdesk.mobile.api.SpeechPrefs)? = null,
     val testDictation: (suspend (ByteArray) -> String)? = null,
     /** A raw call to the phone listener (Api.call): the pages' rows that read and save as the web does. null: the demo. */
     val call: (suspend (String, String, Map<String, Any?>?) -> String)? = null,
-    /** Every provider's models (GET /api/models): Settings › AI models › Preferred AI model. */
+    /** Every provider's models (GET /api/models): Settings › AI providers › Preferred AI model. */
     val models: (suspend () -> List<dev.taskdesk.mobile.api.Model>)? = null,
     /** Settings › Agent browser › Live view: the server browser's live view (the Browser tab). */
     val openBrowser: (() -> Unit)? = null,
 )
 
-/** Which page of Settings is open (Profile, Behavior, Voice, AI models, Care, its reported bugs); it stays while another
- *  tab is open. The other pages (Connectors, Passwords, General, …) are MainActivity's. */
+/** Which page of Settings is open (Profile, Sessions, Notifications, Voice, App, AI providers, Maintenance, its reported bugs,
+ *  …); it stays while another tab is open. The other pages (Connectors, Passwords, Environments, …) are MainActivity's. An old
+ *  page id (SettingsTree.moved) opens the page that has its rows now. */
 object SettingsNav {
     var page by mutableStateOf<String?>(null)
 }
 
 /**
- * Settings, the same tree on web, iPhone and Android (web/settings.cases.json, SettingsTree.kt): the profile card, then
- * the groups Preferences, AI, Access, Devices and Taskdesk with their sections in the spec's order. A section the app cannot
+ * Settings, the same tree on web, iPhone and Android (web/settings.cases.json, SettingsTree.kt): the profile row, then
+ * the groups Preferences, AI agents, Connections and Taskdesk with their sections in the spec's order. A section the app cannot
  * show right now (the demo, no computer paired) is left out, never moved.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -145,40 +148,46 @@ fun SettingsScreen(
     val demo = pairing?.isDemo ?: server.contains(dev.taskdesk.mobile.Demo.HOST)
     var serverState by remember { mutableStateOf<ServerState?>(null) }
     androidx.compose.runtime.LaunchedEffect(actions.loadServer != null) { serverState = actions.loadServer?.invoke() }
-    // Chat apps lists the messengers the server offers while the personal assistant is on (loadChatApps); none: no row.
-    var chatApps by remember { mutableStateOf<List<ChatApp>>(emptyList()) }
+    // Chat apps: the Personal assistant switch and the messengers the server offers while it is on (loadChatApps); an
+    // older server that does not answer: no row.
+    var chatApps by remember { mutableStateOf<ChatApps?>(null) }
     var chatAppsSeq by remember { mutableStateOf(0) }
-    androidx.compose.runtime.LaunchedEffect(actions.call != null, chatAppsSeq) { chatApps = actions.call?.let { loadChatApps(it) }.orEmpty() }
+    androidx.compose.runtime.LaunchedEffect(actions.call != null, chatAppsSeq) { chatApps = actions.call?.let { loadChatApps(it) } }
     val isServer = serverState?.isServer ?: (me?.multiplayer == true)
     // The web's amAdmin(): everyone on a single-person install, else the server's admins.
     val admin = me?.multiplayer != true || me.admin == true
-    val page = SettingsNav.page
-    if (page != null) {
+    // An old page id (Updates and system, Optional features, Phone app) opens the page that has its rows now.
+    val page = SettingsNav.page?.let { SettingsTree.moved[it] ?: it }
+    // Environments is MainActivity's page (it needs the pairing and the saved servers); old Network ids land there (moved).
+    androidx.compose.runtime.LaunchedEffect(page) { if (page == "places") { SettingsNav.page = null; actions.devices?.invoke() } }
+    if (page != null && page != "places") {
         val close = { SettingsNav.page = null }
         BackHandler { close() }
         when (page) {
-            "profile" -> ProfilePage(me, offline, demo, actions, close)
+            "profile" -> ProfilePage(me, offline, actions, close)
             "behavior" -> BehaviorPage(me, autoNext, offline, actions, close)
+            "notifications" -> NotificationsPage(demo, close)
             "voice" -> VoicePage(me, serverState?.isServer ?: (me?.multiplayer == true), offline, actions, close)
+            "app" -> AppPage(offline, demo, actions, close)
             "accounts" -> AiModelsPage(me, accounts, providers, offline, usageRefreshing, actions, close)
             "care" -> CarePage(
                 actions.loadCare, actions.setCare, offline, bugReports, actions.reportBug,
                 showBugs = { SettingsNav.page = "care/bugs" },
                 openTask = { id -> close(); actions.openTask(id) },
-                openServer = actions.server,
+                loadServer = actions.loadServer,
+                askUpdate = actions.askUpdate,
                 openUrl = actions.openUrl,
                 bugOffers = actions.bugOffers,
                 onBack = close,
             )
             "care/bugs" -> BugReportsListPage(bugReports?.reports.orEmpty(), actions.openTask) { SettingsNav.page = "care" }
-            "features" -> actions.call?.let { FeaturesPage(it, isServer, offline) { chatAppsSeq++; close() } } ?: close()
             "memory" -> actions.call?.let { MemoryPage(it, offline, close) } ?: close()
-            "chats" -> ChatAppsPage(chatApps, onOpen = { SettingsNav.page = "chats/$it" }, onBack = close)
+            "chats" -> actions.call?.let { ChatAppsPage(it, chatApps?.apps.orEmpty(), offline, onChanged = { chatAppsSeq++ }, onOpen = { id -> SettingsNav.page = "chats/$id" }, onBack = close) } ?: close()
             "chats/whatsapp" -> actions.call?.let { WhatsAppPage(it, me, offline, onChanged = { chatAppsSeq++ }) { SettingsNav.page = "chats" } } ?: close()
             "chats/telegram", "chats/slack", "chats/discord", "chats/email" -> actions.call?.let { MessengerPage(it, page.removePrefix("chats/"), offline, actions.openUrl, onChanged = { chatAppsSeq++ }) { SettingsNav.page = "chats" } } ?: close()
             "secrets" -> actions.call?.let { SecretsPage(it, offline, close) } ?: close()
             "webhooks" -> actions.call?.let { WebhooksPage(it, offline, close) } ?: close()
-            "browser" -> actions.call?.let { AgentBrowserPage(it, admin, offline, actions.openBrowser?.let { o -> { close(); o() } }, close) } ?: close()
+            "browser" -> actions.call?.let { AgentBrowserPage(it, admin, offline, actions.openBrowser?.let { o -> { close(); o() } }, server = isServer, computer = actions.computer != null, onBack = close) } ?: close()
             "people" -> actions.call?.let { PeoplePage(it, offline, close) } ?: close()
             else -> close()
         }
@@ -188,27 +197,34 @@ fun SettingsScreen(
     val linksInApp by LinkOpening.inApp.collectAsState()
     val chatFullWidth by dev.taskdesk.mobile.Wide.fullWidth(androidx.compose.ui.platform.LocalContext.current).collectAsState()
     val liveLang by LiveText.language.collectAsState()
+    val ctx = LocalContext.current
+    remember { Push.load(ctx) }
+    val pushOn by Push.enabled.collectAsState()
+    val pushOff by Push.off.collectAsState()
+    val osAllowed = rememberSystemNotifications()
     // A section's row: its value on the right and what a tap opens; null: not shown here now.
     fun row(id: String): Pair<String?, () -> Unit>? = when (id) {
-        "behavior" -> SettingsRules.behaviorSummary(autoNext, me?.workingChip == true, me?.voice == false, linksInApp, chatFullWidth) to { SettingsNav.page = "behavior" }
+        "behavior" -> SettingsRules.behaviorSummary(autoNext, me?.workingChip == true, false, false) to { SettingsNav.page = "behavior" }
+        "notifications" -> dev.taskdesk.mobile.push.NotifyKinds.summary(TaskdeskApp.pushBuilt, osAllowed, pushOn, pushOff) to { SettingsNav.page = "notifications" }
         "voice" -> (if (me?.voice == false) tr("Off") else LiveText.name(liveLang)) to { SettingsNav.page = "voice" }
+        // App: the app's language, and where links open or the chat's full width when not as by default.
+        "app" -> (listOfNotNull(if (dev.taskdesk.mobile.I18n.lang == dev.taskdesk.mobile.Lang.DE) "Deutsch" else "English", if (linksInApp) tr("Links in app") else null, if (chatFullWidth) tr("Chat full width") else null).joinToString(" · ")) to { SettingsNav.page = "app" } // i18n-ignore: language names stay as written
         "accounts" -> null to { SettingsNav.page = "accounts" }
         "connectors" -> actions.connectors?.let { c -> actions.brokenLogins.takeIf { it > 0 }?.let { if (it == 1) tr("1 needs you") else tr("{n} need you", "n" to it) } to c }
         "passwords" -> actions.passwords?.let { null to it }
         "mac" -> actions.computer?.let { c -> computerOnline?.let { if (it) tr("Connected") else tr("Offline") } to c }
         "places" -> actions.devices?.let { null to it }
-        "general" -> actions.server?.let { s ->
-            val st = serverState
-            (if (demo) null else if (st?.track?.mismatch == true) tr("Not on the server's channel") else ServerInfo.summary(offline, st?.update, st?.behind)) to s
-        }
         "usage" -> actions.usageReport?.let { null to it }
-        "care" -> null to { SettingsNav.page = "care" }
+        // Maintenance: the updates' short state first (the server's), then nothing.
+        "care" -> serverState.let { st -> if (demo || st == null) null else if (st.track?.mismatch == true) tr("Not on the server's channel") else ServerInfo.summary(offline, st.update, st.behind) } to { SettingsNav.page = "care" }
         // The sections that read and save through the phone listener (SettingsSections.kt): not in the demo (no `call`).
-        "features", "memory", "secrets", "webhooks" -> actions.call?.let { null to { SettingsNav.page = id } }
-        // Chat apps: while the personal assistant is on and the server offers a messenger (the web's `chatApps`).
-        "chats" -> if (actions.call != null && chatApps.isNotEmpty()) chatApps.count { it.state == tr("Linked") }.takeIf { it > 0 }?.let { tr("{n} linked", "n" to it) } to { SettingsNav.page = "chats" } else null
-        // Agent browser: the server's browser (a single computer's Taskdesk Chrome is set up on that computer).
-        "browser" -> if (actions.call != null && isServer) null to { SettingsNav.page = "browser" } else null
+        "memory", "secrets", "webhooks" -> actions.call?.let { null to { SettingsNav.page = id } }
+        // Chat apps: also while the personal assistant is off, its switch sits on top of the page (the web's `chatApps`).
+        "chats" -> chatApps?.takeIf { actions.call != null }?.let { c ->
+            (if (!c.assistant) tr("Off") else c.apps.count { it.state == tr("Linked") }.takeIf { it > 0 }?.let { tr("{n} linked", "n" to it) }) to { SettingsNav.page = "chats" }
+        }
+        // Agent browser: the server's browser, and Your Chrome on a paired computer.
+        "browser" -> if (actions.call != null && (isServer || actions.computer != null)) null to { SettingsNav.page = "browser" } else null
         // Team: admins of a shared server only, as on the web.
         "people" -> if (actions.call != null && me?.multiplayer == true && me.admin == true) null to { SettingsNav.page = "people" } else null
         else -> null
@@ -218,7 +234,7 @@ fun SettingsScreen(
         topBar = { TopAppBar(title = { Text(tr("Settings"), fontWeight = FontWeight.SemiBold) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg)) },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            item { ProfileCard(me?.name) { SettingsNav.page = SettingsTree.profile.id } }
+            item { ProfileRow(me?.name) { SettingsNav.page = SettingsTree.profile.id } }
             SettingsTree.groups.forEach { g ->
                 val shown = SettingsTree.sectionsIn(g).mapNotNull { s -> row(s.id)?.let { s to it } }
                 if (shown.isNotEmpty()) {
@@ -226,29 +242,27 @@ fun SettingsScreen(
                     shown.forEach { (s, r) -> item(key = "s-" + s.id) { SettingsRow(tr(s.key), value = r.first, onClick = r.second) } }
                 }
             }
-            if (demo) item { SetFoot(tr("The demo: sample tasks, nothing runs. Leave it in Updates and system.")) }
+            if (demo) item { SetFoot(tr("The demo: sample tasks, nothing runs. Leave it in Environments.")) }
             item { Spacer8() }
         }
     }
 }
 
-/** The card at the top of Settings: the initial in a circle, the name (or "Add your name") and what the page holds. */
+/** The first row of Settings, a row like the others: the person's initial in a small circle, "Profile settings" and a
+ *  chevron (the web's profile row; its picture shows on the Profile page). */
 @Composable
-private fun ProfileCard(name: String?, onClick: () -> Unit) {
+private fun ProfileRow(name: String?, onClick: () -> Unit) {
     val p = LocalPalette.current
     val n = name?.trim().orEmpty()
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(44.dp).background(p.surfaceStrong, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
-            Text(n.firstOrNull()?.uppercase() ?: "?", fontWeight = FontWeight.SemiBold, color = p.ink) // i18n-ignore: an initial
+        Box(Modifier.size(28.dp).background(p.surfaceStrong, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+            Text(n.firstOrNull()?.uppercase() ?: "?", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = p.ink) // i18n-ignore: an initial
         }
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(n.ifEmpty { tr("Add your name") }, fontWeight = FontWeight.SemiBold, color = if (n.isEmpty()) p.inkFaint else p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(tr(SettingsTree.PROFILE_SUB), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-        }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint, modifier = Modifier.size(20.dp))
+        Text(tr(SettingsTree.profile.label), color = p.ink, modifier = Modifier.weight(1f).padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint, modifier = Modifier.padding(start = 4.dp).size(20.dp))
     }
 }
 

@@ -531,6 +531,7 @@ const localKit: KitRunner = (_person, args, stdin) =>
         reject(new Error(err.trim().split('\n').pop() || `taskdesk ${args[0]} failed (exit ${code})`));
       }
     });
+    child.stdin.on('error', () => {}); // EPIPE when it exited first: never crash the service
     child.stdin.end(stdin);
   });
 

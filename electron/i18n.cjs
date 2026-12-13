@@ -1,5 +1,5 @@
 // The desktop app's own words (menus, dialogs, notifications, the start and setup pages) in the person's language.
-// The page decides the language (web/i18n.ts: Settings › Language) and tells it through preload's setLanguage; main.cjs
+// The page decides the language (web/i18n.ts: Settings › App › Language) and tells it through preload's setLanguage; main.cjs
 // keeps it in prefs.json, so the start page shown before any server answers speaks it too. English source strings are
 // the keys, as in web/i18n.ts; a key without German shows the English text. {name} marks are filled from `vars`.
 // The German words follow the web's dictionary (web/i18n/de.ts): Aufgabe, Braucht dich, Arbeitet, Archiv, Später, …
@@ -18,7 +18,7 @@ const DE = {
   'New Task': 'Neue Aufgabe',
   'Command Palette…': 'Befehlspalette …',
   'Settings…': 'Einstellungen …',
-  'AI Models and Providers…': 'KI-Modelle und Anbieter …',
+  'AI Providers…': 'KI-Anbieter …',
   'Connectors…': 'Konnektoren …',
   'Your Computer…': 'Dein Computer …',
   "I'm Closing My Computer…": 'Ich klappe meinen Computer zu …',
@@ -132,7 +132,7 @@ const DE = {
   'Automatic (built-in, not AirPods)': 'Automatisch (eingebautes, nicht AirPods)',
   'System Default': 'Systemstandard',
   '(not connected)': '(nicht verbunden)',
-  'Voice input is off (Settings › Tasks and replies)': 'Spracheingabe ist aus (Einstellungen › Aufgaben und Antworten)',
+  'Voice input is off (Settings › Sessions)': 'Spracheingabe ist aus (Einstellungen › Sitzungen)',
   'Hold fn to dictate: allow Input Monitoring…': 'fn halten zum Diktieren: Eingabeüberwachung erlauben …',
   'Start / Stop Dictation': 'Diktieren starten / stoppen',
 
@@ -240,11 +240,11 @@ const DE = {
     'Dieser Computer verbindet sich mit dem Taskdesk-Netzwerk dieses Servers, und Taskdesk öffnet sich dort statt auf {current}.',
   "This computer connects to that server's Taskdesk network, and Taskdesk opens on it.":
     'Dieser Computer verbindet sich mit dem Taskdesk-Netzwerk dieses Servers, und Taskdesk öffnet sich dort.',
-  'Only connect to a server you set up yourself, with an invite link you made in Settings › Taskdesk network or a setup you started.':
-    'Verbinde dich nur mit einem Server, den du selbst eingerichtet hast, mit einem Einladungslink aus Einstellungen › Taskdesk-Netzwerk oder einer Einrichtung, die du gestartet hast.',
+  'Only connect to a server you set up yourself, with an invite link you made in Settings › Environments › Taskdesk network or a setup you started.':
+    'Verbinde dich nur mit einem Server, den du selbst eingerichtet hast, mit einem Einladungslink aus Einstellungen › Umgebungen › Taskdesk-Netzwerk oder einer Einrichtung, die du gestartet hast.',
   'Connect to {host}': 'Mit {host} verbinden',
-  'Paste the invite link of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Taskdesk network. Taskdesk starts again on it.':
-    'Füge den Einladungslink deines Taskdesk-Servers ein (taskdesk://join?…): den aus seiner Einrichtung oder einen neuen aus Einstellungen › Taskdesk-Netzwerk. Taskdesk startet dann neu darauf.',
+  'Paste the invite link of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Environments › Taskdesk network. Taskdesk starts again on it.':
+    'Füge den Einladungslink deines Taskdesk-Servers ein (taskdesk://join?…): den aus seiner Einrichtung oder einen neuen aus Einstellungen › Umgebungen › Taskdesk-Netzwerk. Taskdesk startet dann neu darauf.',
   // Install Taskdesk (install.cjs)
   'Install Taskdesk': 'Taskdesk installieren',
   'Taskdesk goes into your Applications folder, starts at login and updates itself.':
@@ -270,8 +270,8 @@ const DE = {
   'Its automatic update did not run. Taskdesk › Update Now (⇧U) fetches the newest version.':
     'Sein automatisches Update ist nicht gelaufen. Taskdesk › Jetzt aktualisieren (⇧U) holt die neueste Version.',
   'This server runs an older Taskdesk than this app.': 'Dieser Server läuft mit einem älteren Taskdesk als diese App.',
-  'The app shows what the server runs, so new features and texts appear only after the server is updated. Admins: Settings › Updates and system › Server updates › Update now (⇧U). A server without that section updates once with this command as root (it also sets up automatic updates):':
-    'Die App zeigt, was auf dem Server läuft, also erscheinen neue Funktionen und Texte erst nach dem Update des Servers. Admins: Einstellungen › Updates und System › Server-Updates › Jetzt aktualisieren (⇧U). Ein Server ohne diesen Bereich aktualisiert sich einmal mit diesem Befehl als root (er richtet auch automatische Updates ein):',
+  'The app shows what the server runs, so new features and texts appear only after the server is updated. Admins: Settings › Maintenance › Server updates › Update now (⇧U). A server without that section updates once with this command as root (it also sets up automatic updates):':
+    'Die App zeigt, was auf dem Server läuft, also erscheinen neue Funktionen und Texte erst nach dem Update des Servers. Admins: Einstellungen › Wartung › Server-Updates › Jetzt aktualisieren (⇧U). Ein Server ohne diesen Bereich aktualisiert sich einmal mit diesem Befehl als root (er richtet auch automatische Updates ein):',
 
   // The start page (connect.cjs)
   'Connecting to Taskdesk…': 'Verbinde mit Taskdesk …',
@@ -279,8 +279,8 @@ const DE = {
   'The Taskdesk service on this computer is not up yet. This is normal right after you log in or on the first start.':
     'Der Taskdesk-Dienst auf diesem Computer läuft noch nicht. Das ist direkt nach der Anmeldung oder beim ersten Start normal.',
   'Connect to your Taskdesk server': 'Mit deinem Taskdesk-Server verbinden',
-  'Paste the invite link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.':
-    'Füge den Einladungslink aus der Einrichtung deines Servers ein (taskdesk://join?…). Einen neuen gibt es unter Einstellungen › Taskdesk-Netzwerk auf einem Gerät, das schon drin ist, oder mit sudo taskdesk-join auf dem Server. Noch kein Server? Richte unten einen ein.',
+  'Paste the invite link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Environments › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.':
+    'Füge den Einladungslink aus der Einrichtung deines Servers ein (taskdesk://join?…). Einen neuen gibt es unter Einstellungen › Umgebungen › Taskdesk-Netzwerk auf einem Gerät, das schon drin ist, oder mit sudo taskdesk-join auf dem Server. Noch kein Server? Richte unten einen ein.',
   'Can’t reach the Taskdesk server': 'Taskdesk-Server nicht erreichbar',
   'Your network is on, but the server does not answer over the Taskdesk network. Your tasks keep running on the server.':
     'Dein Netzwerk ist an, aber der Server antwortet nicht über das Taskdesk-Netzwerk. Deine Aufgaben laufen auf dem Server weiter.',

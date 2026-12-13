@@ -53,6 +53,9 @@ test('German: exact texts, templates and translated parts', () => {
   assert.equal(serverTextIn('de', 'Free up disk and memory on this server'), 'Speicherplatz und Arbeitsspeicher auf diesem Server freigeben');
   assert.equal(serverTextIn('de', 'Budget stays $40/month'), 'Budget bleibt bei $40/Monat');
   assert.equal(serverTextIn('de', 'Error: Claude rejected the token of this account.'), 'Fehler: Claude hat das Token dieses Kontos abgelehnt.');
+  // The app's note of a login that broke (web/App.tsx): the reason is a server text of its own.
+  assert.equal(serverTextIn('de', 'Login needs you: files: Not signed in · ⇧L'), 'Login braucht dich: files: Nicht angemeldet · ⇧L');
+  assert.equal(serverTextIn('de', 'Login needs you: bank: Sign-in broken: invalid_grant (and 2 more) · ⇧L'), 'Login braucht dich: bank: Anmeldung kaputt: invalid_grant (und 2 weitere) · ⇧L');
   assert.equal(
     serverTextIn('de', 'Claude Code cannot run the model gemma4:e4b: Ollama does not have it. Download it (ollama pull gemma4:e4b) or pick another model: ⌘⇧M (⌘K → Model…).'),
     'Claude Code kann das Modell gemma4:e4b nicht ausführen: Ollama hat es nicht. Lade es herunter (ollama pull gemma4:e4b) oder wähle ein anderes Modell: ⌘⇧M (⌘K → Modell…).',

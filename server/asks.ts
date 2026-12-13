@@ -139,6 +139,28 @@ export function cardBeforeAnswer(events: ChatEvent[], askedIds: string[]): boole
 }
 
 /**
+ * A card (ask_user, report_done) in a turn where nothing the agent wrote reached the person: no agent text since the
+ * person's last message. Seen 2026-12-13: the agent worked out a table in its thinking, put up the card, and then wrote
+ * "the table above shows ..." — the person never saw a table. Only text blocks show; thinking, tool calls and their
+ * output never do. Taskdesk stored every text block, so the agent had simply never written it.
+ */
+export function cardWithoutText(events: ChatEvent[]): boolean {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.hidden) continue;
+    if (e.kind === 'assistant' && e.text.trim()) return false;
+    if (e.kind === 'user' && e.by !== 'system' && e.by !== 'orchestrator') return true;
+  }
+  return false;
+}
+
+/** Added to the card tools' answer when `cardWithoutText` holds: the card is up, and the agent's closing text (it writes
+ *  one after the card anyway) must hold what the person has not seen. A refusal did not work: in a live test the agent
+ *  "wrote" the text in its thinking again and called the card a second time (2026-12-13). */
+export const writeTextNow = (who: string) =>
+  `\nBut ${who} has seen no text from you since their last message: only your chat text reaches ${who}. Your thinking, your tool calls and their output never show, so a table, list, draft or answer you only worked out there is not in the chat. End your turn with a chat text that holds it in full, as text (it shows with the card), and never point to something "above" that is not in the chat.`
+
+/**
  * A card the agent replaces with a newer one in the same turn, before the person wrote anything after it: a draft of
  * the same question (seen 2026-12-10: three mail cards in 15 s, one with stray options, one with none). It leaves the
  * chat instead of staying as a folded "Replaced by a newer card", so the person sees the question once. A card the

@@ -120,7 +120,7 @@ function localWhisperUsable(): boolean {
 
 /** What a person reads when local speech to text is here but far too slow for this machine (#1238). */
 export const tooSlowText = () =>
-  `Local speech to text is too slow on ${isServer() ? 'this server' : 'this computer'}. Add a cloud key in Settings › Dictation, or pick a faster model there`;
+  `Local speech to text is too slow on ${isServer() ? 'this server' : 'this computer'}. Add a cloud key in Settings › Voice, or pick a faster model there`;
 
 /** The legacy engines (whisper.cpp on this machine, or the server's / person's OpenAI and OpenRouter keys). */
 function legacyReady(person?: string | null): boolean {
@@ -161,14 +161,14 @@ export function speechRoute(person?: string | null): { engine: 'off' | 'local' |
   if (p.engine === 'cloud') return p.cloud && cloudReady(p.cloud, person) ? { engine: 'cloud', label: `${CLOUD_LABELS[p.cloud.provider]} ${p.cloud.model || DEFAULT_MODELS[p.cloud.provider]}` } : { engine: 'none', label: 'The cloud service needs a key' };
   const m = localModelFor(p);
   if (m) return { engine: 'local', label: m.name, model: m };
-  if (p.engine === 'local') return { engine: 'none', label: 'Download the model in Settings › Dictation' };
+  if (p.engine === 'local') return { engine: 'none', label: 'Download the model in Settings › Voice' };
   if (legacyReady(person)) return { engine: 'legacy', label: !cloudFirst() && localWhisperUsable() ? 'whisper.cpp large-v3-turbo' : CLOUD_KEY() ? `OpenAI ${CLOUD_STT}` : `OpenRouter ${VOICE_STT}` };
   // Local speech is here but measured as far too slow: say so instead of letting every message time out.
   if (localDictation() || SPEECH_MODELS.some((m) => isReady(m))) return { engine: 'none', label: tooSlowText(), slow: true };
   return { engine: 'none', label: 'Not set up' };
 }
 
-/** Whether speech to text works for `person`: their choice in Settings › Dictation (a local model, Apple's speech, a cloud
+/** Whether speech to text works for `person`: their choice in Settings › Voice (a local model, Apple's speech, a cloud
  *  service), or Automatic: a downloaded local model, whisper.cpp here, or a cloud key (the server's OpenAI or OpenRouter
  *  key, or the person's own OpenRouter key). When it is false every app hides its mic (caps.dictation, GET /api/dictate). */
 export function dictationStatus(person?: string | null) {
@@ -410,7 +410,7 @@ export function stopDictation() {
 // Whisper says these on silence or noise. Drop them when they are the whole result.
 const HALLUCINATIONS = /^(\[[^\]]*\]|\([^)]*\)|untertitel.*|vielen dank\.?|danke\.?|thank you\.?|thanks for watching.*|bye\.?|tschüss\.?|you|\.+|…)$/i;
 
-/** Transcribes a WAV with the person's engine (Settings › Dictation). `language` is "auto" or a code; "auto" takes the
+/** Transcribes a WAV with the person's engine (Settings › Voice). `language` is "auto" or a code; "auto" takes the
  *  person's own language setting. `voice`: a voice message (Automatic then takes the most accurate cloud engine). */
 export async function transcribe(wav: Buffer, language = 'auto', opts: { person?: string | null; voice?: boolean; /** Cancel: the engine stops (voice.ts cancelVoice) */ signal?: AbortSignal } = {}): Promise<string> {
   const p = speechPrefs(opts.person);
@@ -419,13 +419,13 @@ export async function transcribe(wav: Buffer, language = 'auto', opts: { person?
   const r = speechRoute(opts.person);
   const words = allWords(p).map((w) => w.term);
   let text: string;
-  if (r.engine === 'off') throw new Error('Speech to text is off (Settings › Dictation).');
+  if (r.engine === 'off') throw new Error('Speech to text is off (Settings › Voice).');
   if (r.engine === 'none') throw new Error(r.slow ? `${r.label}.` : `Speech to text is not set up: ${r.label}.`);
   if (opts.signal?.aborted) throw abortError(opts.signal);
   if (r.engine === 'local' && r.model) {
     if (p.filterSilence && !hasSpeech(wav)) return '';
     const file = installedPath(r.model);
-    if (!file) throw new Error('Download the model in Settings › Dictation.');
+    if (!file) throw new Error('Download the model in Settings › Voice.');
     if (p.filterSilence && !sileroPath()) void ensureSilero();
     text = (await modelTranscribe(wav, { model: file, vad: sileroPath(), filterSilence: p.filterSilence, language: localLanguage(r.model, lang, p, opts.person), translate: p.translate, vocabulary: words }, opts.signal)).text;
   } else if (r.engine === 'apple') {
@@ -471,7 +471,7 @@ function untilAborted<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
 }
 
 /** The language to ask a local model for. "auto" on a model that cannot detect the language: the first of the person's
- *  languages (Settings › Dictation, else the app's language) the model speaks; without this a German speaker got an English
+ *  languages (Settings › Voice, else the app's language) the model speaks; without this a German speaker got an English
  *  translation from an English default. */
 export function localLanguage(m: SpeechModel, lang: string, p: Pick<SpeechPrefs, 'languages'>, person?: string | null): string {
   if (lang !== 'auto' || m.supportsLanguageDetection || m.languages.length === 1) return effectiveLanguage(m, lang);
@@ -509,12 +509,12 @@ async function legacyTranscribe(wav: Buffer, language: string, opts: { person?: 
 
 /** Local speech to text on a server without a cloud key:
  *  - no downloaded model: nothing is downloaded by default (a download nobody chose can fill a small machine; speech to
- *    text runs on each person's device with Apple Speech, a cloud key, or a model that fits from Settings › Dictation).
+ *    text runs on each person's device with Apple Speech, a cloud key, or a model that fits from Settings › Voice).
  *    With TASKDESK_SPEECH_AUTO=on an admin lets it download the recommended English+German one once. whisper.cpp
  *    large-v3-turbo (install-server.sh) counts only on a server with a GPU: on a CPU-only one it needed 118 s for a
  *    1.8 s clip (#1238), while the CPU pick (Parakeet class) needs about 2 s for 30 s;
  *  - every downloaded model is then timed once on a short clip (speech/bench.ts). One too slow here is skipped by
- *    Automatic; when all are, whisper.cpp (heavier still) is marked too, and Settings › Dictation says local speech is too
+ *    Automatic; when all are, whisper.cpp (heavier still) is marked too, and Settings › Voice says local speech is too
  *    slow here instead of every voice message running into a timeout. */
 export async function speechFirstRun(deps: { tier?: () => Promise<'cpu' | 'accelerated'>; get?: (m: SpeechModel) => Promise<unknown>; time?: (m: SpeechModel) => Promise<void> } = {}): Promise<void> {
   if (!isServer() || process.env.TASKDESK_SPEECH_AUTO === 'off' || !engineSupported()) return;
@@ -765,7 +765,7 @@ function keepCleaned(text: string, out: string, context = ''): string {
   return out;
 }
 
-/** Polishes dictated text with the person's clean-up (Settings › Dictation): off, a model of their providers with the
+/** Polishes dictated text with the person's clean-up (Settings › Voice): off, a model of their providers with the
  *  default or their own instructions, or Automatic (the local model on a Mac, else OpenAI's small model with a key).
  *  Falls back to the raw text when the model is missing, slow or answers something else. */
 const SHARED_CLEANUP_MAX = 6000; // about 5 minutes of speech

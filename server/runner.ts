@@ -36,7 +36,7 @@ import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, 
 import { jobLast } from './worklist.ts';
 import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
-import { type AskEv, answerNote, cardBeforeAnswer, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
+import { type AskEv, answerNote, cardBeforeAnswer, cardWithoutText, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, macTasksOf, useMacOf, userName } from './settings.ts';
 import { projectInstructions } from './projectcontext.ts';
 import { jobZone, nextCron, personZone } from './cronzone.ts';
@@ -200,7 +200,7 @@ export function fitsPlace(p: Provider, task: Pick<Task, 'place' | 'owner'>): boo
  * The subscription a task of this person goes to (fallback.ts): Automatic's pick, and the next one when its provider is
  * out of quota or signed out. Only subscriptions (Claude, ChatGPT, Google; never pay per use or local models) that are
  * ready for the owner, can run where the task runs and are not limited, in the person's order or most room left first
- * (Settings › AI models), and only one whose live check passes (signed in, no window at 100 %). `except`: the provider it
+ * (Settings › AI providers), and only one whose live check passes (signed in, no window at 100 %). `except`: the provider it
  * leaves. Null when none fits; the task then waits as before.
  */
 async function pickSubscription(task: Task, except: string | null): Promise<Provider | null> {
@@ -1953,7 +1953,7 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
     if (mcp.servers) Object.assign(mcp.servers, mac);
     if (dropped.length && !task.sessionId) addEvent(task.id, { kind: 'status', text: `Private session: without the server's connectors (${dropped.join(', ')})` });
   }
-  // Computer use turned off (Settings › Optional features, the first-start question): no Cua Driver, so nothing asks the computer
+  // Computer use turned off (Settings › Your computer › Computer use, the first-start question): no Cua Driver, so nothing asks the computer
   // for its permissions (CUA_OFF_TOOLS also keeps a session that reads its own connector list away from it).
   // A Mac's own service: this Mac's Cua Driver only once both its permissions are on. A session that starts it without
   // them starts its daemon, which opens Cua Driver's setup window and the macOS Accessibility prompt, and again after
@@ -2313,7 +2313,7 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
 /** Codex without a ChatGPT sign-in or key: OpenAI answers 401 (its exec prints the raw transport errors). */
 export const CODEX_SIGNED_OUT = /401 Unauthorized|Missing bearer or basic authentication|Not logged in/i;
 export const codexSignedOut = (p: Provider, name: string) =>
-  `${p.name} is not signed in for ${name}. Sign in with ChatGPT once (⇧A → ${p.name} → S, or Settings › AI models), or add an OpenAI API key; then send the message again.`;
+  `${p.name} is not signed in for ${name}. Sign in with ChatGPT once (⇧A → ${p.name} → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.`;
 
 /** Antigravity without a Google sign-in for the task's owner (the turn runs as the owner, so it is their sign-in). */
 export const agySignedOut = (p: Provider, name: string) =>
@@ -2650,8 +2650,8 @@ function loopEnv(task: Task): Record<string, string> {
 /** Where the loop calls the provider (address, key, headers, model). Throws a message for the person when it cannot. */
 function loopTarget(task: Task, provider: Provider, model = task.model || provider.models[0] || '') {
   const ep = loopEndpoint(provider, readKeyFor(provider.key, isMultiplayer() ? task.owner ?? null : null));
-  if (!ep.baseUrl) throw new Error(`${provider.name} has no address. Set it in Settings › AI models.`);
-  if (provider.key && !ep.apiKey && needsKey(provider)) throw new Error(`${provider.name}: the key ${provider.key} is missing. Add it in Settings › AI models.`);
+  if (!ep.baseUrl) throw new Error(`${provider.name} has no address. Set it in Settings › AI providers.`);
+  if (provider.key && !ep.apiKey && needsKey(provider)) throw new Error(`${provider.name}: the key ${provider.key} is missing. Add it in Settings › AI providers.`);
   if (!model) throw new Error(`${provider.name} has no model for this task. Pick one: ⌘⇧M (⌘K → Model…).`);
   // OpenRouter: the cost of each call in its usage. Only there: other servers may refuse a field they do not know.
   return { ...ep, model, ...(provider.kind === 'openrouter' ? { extraBody: { usage: { include: true } } } : {}) };
@@ -2741,7 +2741,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     if (status === 402 || status === 429 || LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text)) {
       const ms = resetsIn(text);
       run.outcome.limit = { text: `${provider.name}: ${text}`.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
-    } else if (status === 401 || status === 403) run.outcome.error = `${provider.name} refused the key (${text.slice(0, 200)}). Check the key in Settings › AI models.`;
+    } else if (status === 401 || status === 403) run.outcome.error = `${provider.name} refused the key (${text.slice(0, 200)}). Check the key in Settings › AI providers.`;
     else run.outcome.error = text.startsWith(provider.name) ? text : `${provider.name}: ${text}`;
   } finally {
     endEngineTurn(task, run);
@@ -3880,7 +3880,7 @@ async function settleTurn(taskId: string, run: Run) {
     const refused = keyRefused([outcome.lastText, outcome.error]);
     if (refused) {
       crashTries.delete(taskId);
-      outcome.error = `${getProvider(task.provider).name} refused the key (${refused.replace(/\.$/, '')}). Check the key in Settings › AI models.`;
+      outcome.error = `${getProvider(task.provider).name} refused the key (${refused.replace(/\.$/, '')}). Check the key in Settings › AI providers.`;
     }
   }
   if (outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && TRANSIENT_LIMIT.test(outcome.limit.text)) {
@@ -5163,6 +5163,16 @@ export function askBeforeAnswer(taskId: string): boolean {
   return true;
 }
 
+/** ask_user / report_done: nothing the agent wrote reached the person in this turn (asks.ts cardWithoutText), so the
+ *  tool's answer asks for a closing text that holds it. Not for scheduled runs or the messenger chat: their text rules
+ *  differ. */
+export function cardNeedsText(taskId: string): boolean {
+  const run = running.get(taskId);
+  const task = getTask(taskId);
+  if (!run || !task || run.fresh || task.freshRun || isChat(task)) return false;
+  return cardWithoutText(getEvents(taskId));
+}
+
 /** report_done in a question-only turn ("question only", mode wait) on a task whose done card stands (#1181): the
  *  answer is the chat text and the done card from before shows again under it (settleTurn, `asks`), so a new done card
  *  would only say the answer a second time. 'no-answer': nothing in the chat yet (the agent writes the answer first);
@@ -5379,9 +5389,16 @@ export async function drain(maxMs: number): Promise<{ parked: number; forced: nu
 }
 
 /** A task in Working that never got a session or a turn: the start of a new task was cut off by a restart. */
-export function neverStarted(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 'pending' | 'queue' | 'placeWait'>): boolean {
-  // A task that waits for room (placement.ts) started on purpose: retryPlaceWaits starts it.
-  return t.status === 'working' && !t.busy && !t.sessionId && !t.pending && !t.queue.length && !t.placeWait;
+export function neverStarted(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 'pending' | 'queue' | 'placeWait' | 'lostSession'>): boolean {
+  // A task that waits for room (placement.ts) started on purpose: retryPlaceWaits starts it. One whose session was
+  // lost (lostSession) did start: it waits for its retry (waitingForRetry), and its first prompt must not go again.
+  return t.status === 'working' && !t.busy && !t.sessionId && !t.pending && !t.queue.length && !t.placeWait && !t.lostSession;
+}
+
+/** A task in Working whose session was lost (SESSION_LOST, too many images) and whose retry a restart cut off: the
+ *  retry's timer lived only in memory. The next turn starts a new session with the conversation so far. */
+export function waitingForRetry(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 'lostSession' | 'placeWait' | 'macWait'>): boolean {
+  return t.status === 'working' && !t.busy && !t.sessionId && !!t.lostSession && !t.placeWait && !t.macWait;
 }
 
 /** A task in Working with a session but no turn after a restart: the service stopped between two turns (the
@@ -5425,6 +5442,13 @@ export function recover() {
       // start it now where it is, else it stays in Working without a session for good.
       addEvent(t.id, { kind: 'status', text: 'Taskdesk restarted before this task started: it starts in the folder it has now.' });
       void send(t.id, t.prompt, 'continue', 'person', undefined, { person: t.createdBy?.kind === 'person' ? t.createdBy.person : (t.owner ?? null) });
+      continue;
+    }
+    if (waitingForRetry(t)) {
+      // Its retry was due when the service stopped: it goes on now, in a new session with the conversation so far.
+      const queued = t.queue.map((q) => q.text);
+      if (queued.length) updateTask(t.id, { queue: [] });
+      resumeAfterRestart(t, queued, false);
       continue;
     }
     const snap = (t.relay ?? null) as RelaySnap | null;

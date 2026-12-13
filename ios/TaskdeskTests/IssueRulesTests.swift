@@ -86,6 +86,12 @@ final class IssueRulesTests: XCTestCase {
                 .map { "\($0.key == IssueRules.noLabel ? "-" : $0.key):\($0.items.map(\.id).joined())" }
             XCTAssertEqual(got, c["expect"] as? [String], "\(c)")
         }
+        let names = try XCTUnwrap(root["names"] as? [String: Any])
+        let named = (names["titles"] as! [String]).enumerated().map { k, t in issue("n\(k)", "todo", nil, text: t) }
+        XCTAssertEqual(named.sorted(by: IssueRules.sorter(.title)).map(\.text), names["titleOrder"] as? [String], "titles A to Z")
+        let labelCtx = IssueRules.GroupCtx(me: "", people: [], groups: [], labels: names["labels"] as! [String])
+        let labelKeys = IssueRules.groupIssues([], .label, labelCtx, cmp, empty: true).map { $0.key == IssueRules.noLabel ? "-" : $0.key }
+        XCTAssertEqual(labelKeys, names["labelOrder"] as? [String], "label groups A to Z")
         let d = try XCTUnwrap(root["defaults"] as? [String: Any])
         XCTAssertEqual(IssueRules.GroupBy.defaultFor(board: false).rawValue, d["list"] as? String)
         XCTAssertEqual(IssueRules.GroupBy.defaultFor(board: true).rawValue, d["board"] as? String)

@@ -60,3 +60,10 @@ When a preview page does not load and it belongs to a configured server (same ad
 server or a local address; `web/devservers.ts`), the empty state's main button is **Start server**. A failed start shows
 the reason and the last log lines, with **Ask the agent to fix it**. While a page of a configured server is shown, the
 pane's header has **Restart server** (⌥⇧R, also in ⌘K).
+
+The phone apps' Previews list (iPhone `PreviewsList` in `ios/Taskdesk/Previews.swift`, Android `PreviewsButton` in
+`ui/PreviewScreen.kt`) has a **Dev servers** section below the pages, like the desktop app's list
+(`web/PreviewList.tsx`): each configured or running server with its state, **Start**, or **Restart** and **Stop**, and a
+tap opens a running one in the preview. It loads again every 5 s while the list shows and is hidden when there are none.
+The phone listener allows only the list and start, restart and stop (`allowed` in `server/mobile.ts`); the logs stay on
+the computer.

@@ -1,4 +1,4 @@
-// German for Settings › Dictation (web/VoiceSettings.tsx): speech to text, its engines and your dictionary.
+// German for Settings › Voice (web/VoiceSettings.tsx): speech to text, its engines and your dictionary.
 export const DE_VOICE: Record<string, string> = {
   'Add a word or name': 'Wort oder Namen hinzufügen',
   'An OpenAI-compatible speech-to-text server, e.g. http://localhost:8000/v1': 'Ein OpenAI-kompatibler Sprache-zu-Text-Server, z. B. http://localhost:8000/v1',
@@ -24,6 +24,7 @@ export const DE_VOICE: Record<string, string> = {
   'Transcribe with': 'Transkribieren mit',
   "Speech service": "Sprachdienst",
   'Dictation##settings section': 'Spracheingabe',
+  'Voice##settings section': 'Spracheingabe',
   'Where your speech is turned into text.': 'Wo deine Sprache zu Text wird.',
   'Local speech to text is too slow on this server. Add a cloud key, or pick a faster model.': 'Lokale Spracherkennung ist auf diesem Server zu langsam. Füge einen Cloud-Schlüssel hinzu oder wähle ein schnelleres Modell.',
   'Local speech to text is too slow on this computer. Add a cloud key, or pick a faster model.': 'Lokale Spracherkennung ist auf diesem Computer zu langsam. Füge einen Cloud-Schlüssel hinzu oder wähle ein schnelleres Modell.',
@@ -31,8 +32,8 @@ export const DE_VOICE: Record<string, string> = {
   '{name} key': '{name}-Schlüssel',
   'Downloaded a speech model': 'Sprachmodell heruntergeladen',
   'Deleted a speech model': 'Sprachmodell gelöscht',
-  'Delete it in Settings › Dictation.': 'Lösche es unter Einstellungen › Spracheingabe.',
-  'Download it again in Settings › Dictation.': 'Lade es unter Einstellungen › Spracheingabe erneut herunter.',
+  'Delete it in Settings › Voice.': 'Lösche es unter Einstellungen › Spracheingabe.',
+  'Download it again in Settings › Voice.': 'Lade es unter Einstellungen › Spracheingabe erneut herunter.',
   'Saved a speech to text key': 'Schlüssel für Sprache zu Text gespeichert',
   'Voice: how your speech becomes text…': 'Spracheingabe: wie deine Sprache zu Text wird…',
   'Stopped a model download': 'Modell-Download gestoppt',
@@ -117,7 +118,7 @@ export const DE_VOICE: Record<string, string> = {
   "For the best transcripts, use a paid cloud service. Recommended: Gemini, free to start without a card.": "Die besten Transkripte liefert ein bezahlter Cloud-Dienst. Empfohlen: Gemini, zum Start kostenlos und ohne Karte.",
   "Cloud · most accurate": "Cloud · am genauesten",
   "A key from Google AI Studio (aistudio.google.com) of a personal Google account transcribes free, without a card (work accounts often need billing). Google may use free-tier audio to improve its products; with billing it does not.": "Ein Schlüssel aus Google AI Studio (aistudio.google.com) mit einem privaten Google-Konto transkribiert kostenlos, ohne Karte (Arbeitskonten brauchen oft eine Abrechnung). Google darf Audio der kostenlosen Stufe zur Verbesserung seiner Produkte nutzen; mit Abrechnung nicht.",
-  "Speech to text is not set up: Apple Speech on your Mac or iPhone, a cloud key (Gemini is free to start) or a model that fits this computer · Settings › Dictation": "Sprache zu Text ist nicht eingerichtet: Apple Speech auf deinem Mac oder iPhone, ein Cloud-Schlüssel (Gemini ist zum Start kostenlos) oder ein Modell, das zu diesem Computer passt · Einstellungen › Spracheingabe",
+  "Speech to text is not set up: Apple Speech on your Mac or iPhone, a cloud key (Gemini is free to start) or a model that fits this computer · Settings › Voice": "Sprache zu Text ist nicht eingerichtet: Apple Speech auf deinem Mac oder iPhone, ein Cloud-Schlüssel (Gemini ist zum Start kostenlos) oder ein Modell, das zu diesem Computer passt · Einstellungen › Spracheingabe",
   "Set up speech to text": "Sprache zu Text einrichten",
   "Names and terms to spell your way; words you correct after dictating are added automatically.": "Namen und Begriffe, die so geschrieben werden, wie du willst; Wörter, die du nach dem Diktieren korrigierst, kommen von selbst dazu.",
   "Learned from a correction": "Aus einer Korrektur gelernt",

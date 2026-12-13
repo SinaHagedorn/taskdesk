@@ -103,7 +103,7 @@ test('a notification reaches Apple as "A task needs you" plus a blob only the ph
   assert.ok(!relayCalls.join('').includes('Notifications work'));
 });
 
-test('the test notification reads in the language of the app (Settings › Language)', async () => {
+test('the test notification reads in the language of the app (Settings › App › Language)', async () => {
   const { saveSettings } = await import('./settings.ts');
   apple.length = 0;
   saveSettings({ language: 'de' }, null);

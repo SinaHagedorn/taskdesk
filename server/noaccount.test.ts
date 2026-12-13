@@ -55,7 +55,7 @@ function assertWaitingNoModel(taskId: string) {
   assert.ok(!after.limitLogin, 'nothing expired either');
   const said = store.getEvents(taskId).filter((e) => e.kind === 'status').map((e) => (e.kind === 'status' ? e.text : '')).join('\n');
   assert.ok(said.includes(NO_MODEL_TEXT), said);
-  assert.match(said, /Settings › AI models/);
+  assert.match(said, /Settings › AI providers/);
   assert.doesNotMatch(said, /usage limit|usage cap|all limited/i);
   assert.ok(!fs.existsSync(path.join(log, 'started')), 'no session started');
 }

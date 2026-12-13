@@ -2,13 +2,9 @@ name: Promote
 
 # Service and desktop promote on every release (docs/RELEASING.md). Manual betas can also opt into iPhone,
 # Android, or both. Stable inherits the exact phone builds and platform selection of its source beta.
-# Scheduled runs only promote service and desktop from master. They skip on regressions, missing builds or checks, or
-# when the last beta is under 20 hours old. NIGHTLY_BETA and STABLE_PROMOTE pause their respective channels.
+# Only by hand: no schedule cuts a beta or a stable (the maintainer decides each release). STABLE_PROMOTE holds stable.
 # Hotfixes for an older stable promote from release/X.Y via inputs.branch without touching edge.
 on:
-  schedule:
-    - cron: '17 2 * * *' # 04:17 in Berlin in summer (CEST); off the full hour, when GitHub's schedules are busiest
-    - cron: '17 3 * * *' # 04:17 in Berlin in winter (CET)
   workflow_dispatch:
     inputs:
       to:
@@ -38,10 +34,6 @@ on:
         description: 'Only print the plan, change nothing'
         type: boolean
         default: false
-      nightly:
-        description: 'Run the nightly beta exactly as the schedule does (to=beta, commit empty)'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -65,7 +57,6 @@ jobs:
       issues: read
     outputs:
       to: ${{ steps.plan.outputs.to }}
-      skip: ${{ steps.plan.outputs.skip }}
       sha: ${{ steps.plan.outputs.sha }}
       tag: ${{ steps.plan.outputs.tag }}
       version: ${{ steps.plan.outputs.version }}
@@ -79,36 +70,22 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
-      # The schedule: only the run that is 04:00 in Berlin goes on, and none while NIGHTLY_BETA is off.
       - name: Gate
         id: gate
         env:
-          EVENT: ${{ github.event_name }}
-          SCHEDULE: ${{ github.event.schedule }}
-          NIGHTLY_BETA: ${{ vars.NIGHTLY_BETA }}
           TO: ${{ inputs.to || 'beta' }}
           STABLE_PROMOTE: ${{ vars.STABLE_PROMOTE }}
         run: |
           lib="const l = await import('./scripts/release-lib.mjs');"
           # A release hold: STABLE_PROMOTE=off (or false, 0; any case) refuses every promotion to stable, so no agent or
           # person can ship one by mistake while the stores review a build. The run ends red and says why.
-          if [ "$TO" = stable ] && [ "$(node --input-type=module -e "$lib console.log(l.nightlyPaused(process.argv[1]))" "$STABLE_PROMOTE")" = true ]; then
+          if [ "$TO" = stable ] && [ "$(node --input-type=module -e "$lib console.log(l.isOff(process.argv[1]))" "$STABLE_PROMOTE")" = true ]; then
             echo "::error::Stable is on hold: the repository variable STABLE_PROMOTE=$STABLE_PROMOTE. Delete it to promote to stable again."
             echo "No stable: on hold (repository variable STABLE_PROMOTE=$STABLE_PROMOTE)." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          if [ "$EVENT" != schedule ]; then echo "go=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if [ "$(node --input-type=module -e "$lib console.log(l.nightlyPaused(process.argv[1]))" "$NIGHTLY_BETA")" = true ]; then
-            echo "No beta tonight: the nightly beta is paused (repository variable NIGHTLY_BETA=$NIGHTLY_BETA)." | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          offset="$(TZ=Europe/Berlin date +%z)"
-          go="$(node --input-type=module -e "$lib console.log(l.nightlyHour(process.argv[1], process.argv[2]))" "$SCHEDULE" "$offset")"
-          [ "$go" = true ] || echo "Not 04:xx in Berlin for the cron '$SCHEDULE' (Berlin is UTC$offset now, $(TZ=Europe/Berlin date +%H:%M)): the other nightly run promotes."
-          echo "go=$go" >> "$GITHUB_OUTPUT"
       - name: Plan
         id: plan
-        if: steps.gate.outputs.go == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TO: ${{ inputs.to || 'beta' }}
@@ -116,10 +93,7 @@ jobs:
           COMMIT: ${{ inputs.commit }}
           PLATFORMS: ${{ inputs.platforms || 'server,desktop' }}
           PLAY_PROMOTE: ${{ vars.PLAY_PROMOTE }}
-          NIGHTLY: ${{ (github.event_name == 'schedule' || inputs.nightly) && '--nightly' || '' }}
-          # A token that may tag such a commit: the release app or RELEASE_TOKEN (docs/RELEASING.md, "Release token").
-          HAS_RELEASE_TOKEN: ${{ vars.RELEASE_APP_CLIENT_ID != '' || secrets.RELEASE_TOKEN != '' }}
-        run: node scripts/promote.mjs plan --to "$TO" ${BRANCH:+--branch "$BRANCH"} --commit "$COMMIT" --platforms "$PLATFORMS" --out "$RUNNER_TEMP/plan.json" $NIGHTLY ${{ inputs.older_desktop && '--older-desktop' || '' }} ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: node scripts/promote.mjs plan --to "$TO" ${BRANCH:+--branch "$BRANCH"} --commit "$COMMIT" --platforms "$PLATFORMS" --out "$RUNNER_TEMP/plan.json" ${{ inputs.older_desktop && '--older-desktop' || '' }} ${{ inputs.dry_run && '--dry-run' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.plan.outcome == 'success'
         with:
@@ -216,7 +190,7 @@ jobs:
 
   android:
     needs: [plan, release]
-    if: ${{ always() && needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.skip != 'true' && needs.plan.outputs.android_code != '' && needs.release.result == 'success' }}
+    if: ${{ always() && needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.android_code != '' && needs.release.result == 'success' }}
     name: Android
     environment: play
     runs-on: ubuntu-24.04

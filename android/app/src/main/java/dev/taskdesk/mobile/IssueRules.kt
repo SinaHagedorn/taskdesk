@@ -45,6 +45,34 @@ object IssueRules {
         p(a).compareTo(p(b)).takeIf { it != 0 } ?: a.order.compareTo(b.order).takeIf { it != 0 } ?: b.at.compareTo(a.at)
     }
 
+    private val collator = java.text.Collator.getInstance(java.util.Locale.ROOT).apply { strength = java.text.Collator.PRIMARY }
+    private fun isDigit(c: Char) = c in '0'..'9'
+
+    /** A to Z like the web's localeCompare(…, { sensitivity: 'base', numeric: true }) and the iPhone's `.numeric`: case
+     *  and accents do not matter, and a run of digits counts as its number ("Step 2" before "Step 10"). Java's Collator
+     *  has no numeric mode, so the digit runs are compared here and the text between them by the Collator. */
+    fun natural(a: String, b: String): Int {
+        var i = 0
+        var j = 0
+        while (i < a.length && j < b.length) {
+            val si = i
+            val sj = j
+            val c = if (isDigit(a[i]) && isDigit(b[j])) {
+                while (i < a.length && isDigit(a[i])) i++
+                while (j < b.length && isDigit(b[j])) j++
+                val na = a.substring(si, i).trimStart('0')
+                val nb = b.substring(sj, j).trimStart('0')
+                if (na.length != nb.length) na.length.compareTo(nb.length) else na.compareTo(nb)
+            } else {
+                while (i < a.length && !isDigit(a[i])) i++
+                while (j < b.length && !isDigit(b[j])) j++
+                collator.compare(a.substring(si, i), b.substring(sj, j))
+            }
+            if (c != 0) return c
+        }
+        return (a.length - i).compareTo(b.length - j)
+    }
+
     /** Last done first (web/issues.ts byDone). */
     val byDone: Comparator<Issue> = Comparator { a, b -> (b.doneAt ?: b.updatedAt).compareTo(a.doneAt ?: a.updatedAt) }
 
@@ -81,7 +109,7 @@ object IssueRules {
         OrderBy.DUE -> dueKey(a.due ?: "").compareTo(dueKey(b.due ?: ""))
         OrderBy.UPDATED -> b.updatedAt.compareTo(a.updatedAt)
         OrderBy.CREATED -> b.at.compareTo(a.at)
-        OrderBy.TITLE -> java.text.Collator.getInstance(java.util.Locale.ROOT).apply { strength = java.text.Collator.PRIMARY }.compare(a.text, b.text)
+        OrderBy.TITLE -> natural(a.text, b.text)
         OrderBy.STATUS -> (STATUS_RANK[a.status] ?: 9).compareTo(STATUS_RANK[b.status] ?: 9)
         OrderBy.MANUAL -> a.order.compareTo(b.order)
     }
@@ -147,7 +175,7 @@ object IssueRules {
         GroupBy.WHO -> (listOf("agent", ctx.me) + ctx.people + seen.filter { it.isNotEmpty() }).distinct() + ""
         GroupBy.GROUP -> (ctx.groups + seen.filter { it.isNotEmpty() }).distinct() + ""
         GroupBy.LABEL -> (ctx.labels.map { it.lowercase() } + seen.filter { it != NO_LABEL }).distinct()
-            .sortedWith(java.text.Collator.getInstance(java.util.Locale.ROOT).apply { strength = java.text.Collator.PRIMARY }) + NO_LABEL
+            .sortedWith(Comparator<String>(::natural)) + NO_LABEL
         GroupBy.NONE -> listOf("all")
     }
 

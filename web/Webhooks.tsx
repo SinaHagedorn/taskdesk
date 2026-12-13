@@ -5,7 +5,7 @@ import { api, type WebhookItem } from "./api.ts";
 import { useT } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { Input } from "./components/ui/input.tsx";
-import { Badge, Button, Notice } from "./ui.tsx";
+import { Badge, Button, InfoTip, Notice } from "./ui.tsx";
 
 function curlExample(url: string): string {
   return `curl -X POST '${url}' -H 'Content-Type: application/json' -d '{"title":"CI failed","text":"Build #42 failed on main"}'`;
@@ -109,12 +109,6 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
     <>
       <SetTitle title={tr("Webhooks")} />
 
-      {privateBase && (
-        <Notice tone="warn" inline>
-          {tr("This address is reachable only on your private network (the Taskdesk network or a tailnet), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Taskdesk and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")}
-        </Notice>
-      )}
-
       {created && (
         <SetGroup
           title={tr("New webhook URL")}
@@ -138,8 +132,19 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
 
 
       <SetGroup
-        title={tr("Active webhooks")}
-        foot={tr("Start a task from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Taskdesk (a reverse proxy with a public name).")}
+        // The page's long texts sit behind signs next to the title: the private-address problem as a warning, what a
+        // webhook is and its risk behind the ⓘ.
+        title={
+          <>
+            {tr("Active webhooks")}
+            {privateBase && (
+              <InfoTip warn label={tr("Active webhooks")}>
+                {tr("This address is reachable only on your private network (the Taskdesk network or a tailnet), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Taskdesk and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")}
+              </InfoTip>
+            )}
+          </>
+        }
+        note={tr("Start a task from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Taskdesk (a reverse proxy with a public name).")}
         actions={
           !adding && (
             <Button size="sm" onClick={() => setAdding(true)}>

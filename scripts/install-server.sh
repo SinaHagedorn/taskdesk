@@ -440,7 +440,7 @@ ok "installed and built"
 # the app's build, so the two compilers never share the memory of a small server. Its step below waits for it.
 # Not by default: on a machine without a fast GPU the model is far too slow (the CPU stays full, voice messages break
 # off). People use speech to text on their own device (Apple Speech on a Mac or iPhone), a cloud key, or a local model
-# that fits this machine from Settings › Dictation. WITH_DICTATION=1 builds whisper.cpp as before.
+# that fits this machine from Settings › Voice. WITH_DICTATION=1 builds whisper.cpp as before.
 dictation_job() { TASKDESK_USER="$USER_NAME" TASKDESK_HOME="$HOME_DIR" "$ROOT/scripts/server/dictation.sh" build; }
 [ "${WITH_DICTATION:-0}" != 1 ] || bg_start dictation dictation_job
 # The Codex CLI of that lockfile, shared root-owned, so every person runs Codex as themselves (OpenAI Codex engine).
@@ -577,7 +577,7 @@ ok "Claude Code $(as_user "$HOME_DIR/.local/bin/claude" --version 2>/dev/null | 
 
 step "Speech to text"
 if [ "${WITH_DICTATION:-0}" != 1 ]; then
-  info "skipped: speech to text runs on each person's device or with a cloud key (Settings › Dictation); WITH_DICTATION=1 builds whisper.cpp here"
+  info "skipped: speech to text runs on each person's device or with a cloud key (Settings › Voice); WITH_DICTATION=1 builds whisper.cpp here"
 else
   bg_wait dictation || true
 fi
@@ -829,7 +829,7 @@ elif [ -n "${UPD_DIR:-}" ] && { [ "${TASKDESK_MULTIPLAYER:-}" = 1 ] || [ -f "$DR
   chmod 0644 /etc/systemd/system/taskdesk-people.service /etc/systemd/system/taskdesk-people.path
   systemctl daemon-reload
   systemctl enable --now taskdesk-people.path >/dev/null 2>&1 \
-    && ok "an admin can add people from the app (Settings › People)" \
+    && ok "an admin can add people from the app (Settings › Team)" \
     || warn "could not start taskdesk-people.path: systemctl status taskdesk-people.path"
 fi
 
@@ -856,7 +856,7 @@ else
 fi
 
 step "Speech to text from the app"
-# "Install local dictation" (Settings › Tasks and replies, POST /api/server-dictation) leaves the word `install` in
+# "Install local dictation" (Settings › Sessions, POST /api/server-dictation) leaves the word `install` in
 # $DATA/dictation/request; the path unit starts scripts/server/dictation.sh as root from the root-owned deploy checkout,
 # which builds whisper.cpp, downloads the model, sets TASKDESK_DICTATION=1 and writes /var/lib/taskdesk-dictation/status.json.
 if ! systemd_up; then
@@ -869,7 +869,7 @@ elif [ -n "${UPD_DIR:-}" ]; then
   chmod 0644 /etc/systemd/system/taskdesk-dictation.service /etc/systemd/system/taskdesk-dictation.path
   systemctl daemon-reload
   systemctl enable --now taskdesk-dictation.path >/dev/null 2>&1 \
-    && ok "local speech to text can be installed from the app (Settings › Tasks and replies)" \
+    && ok "local speech to text can be installed from the app (Settings › Sessions)" \
     || warn "could not start taskdesk-dictation.path: systemctl status taskdesk-dictation.path"
 else
   info "no root-owned deploy checkout: the app cannot install speech to text; run sudo $ROOT/scripts/server/dictation.sh install by hand"

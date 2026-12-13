@@ -1,7 +1,7 @@
 // How fast local speech to text runs on this machine: one short clip on first run (dictate.ts speechFirstRun) and every
 // real request of the server's whisper.cpp. An engine that is far too slow here (a small server without a GPU: whisper.cpp
 // large-v3-turbo took 118 s for a 1.8 s clip on 4 shared vCPUs, #1238) is marked slow, and Automatic no longer picks it:
-// Settings › Dictation then says so instead of every voice message running into a timeout. The marks are per machine
+// Settings › Voice then says so instead of every voice message running into a timeout. The marks are per machine
 // (<data>/speech/bench.json) and count only for the number of cores they were measured with. Pure parts tested in
 // speech.test.ts.
 import fs from 'node:fs';

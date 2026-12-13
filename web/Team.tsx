@@ -9,7 +9,7 @@ import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
 import { getMe, initial, myId, personAvatar, personColor, personName } from './team.ts';
 import { isTyping, inOverlay } from './typing.ts';
-import { Notice, Chip, Button, Kbd, Shimmer } from "./ui.tsx";
+import { Notice, Chip, Button, Kbd, Select, Shimmer } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Label } from "./components/ui/label.tsx";
@@ -103,13 +103,14 @@ export function Sharing({ a, onSaved, onError, onChange, saveGrant, onClose }: {
       </div>
       <div className="team-sharing-row">
         <span className="muted">{tr("Owner")}</span>
-        <div className="team-sharing-chips">
-          {['company', ...people.map((p) => p.id)].map((o) => (
-            <Chip on={a.owner === o} key={o} onClick={() => pickOwner(o)}>
-              <Avatar person={o} size={14} /> {o === 'company' ? tr('Company') : personName(o)}
-            </Chip>
-          ))}
-        </div>
+        {/* One pick from a list that grows with the team: a dropdown, not a row of chips. */}
+        <Select
+          value={a.owner}
+          ariaLabel={tr("Owner")}
+          withIcon
+          onChange={(o) => pickOwner(o)}
+          options={['company', ...people.map((p) => p.id)].map((o) => ({ value: o, label: o === 'company' ? tr('Company') : personName(o), icon: <Avatar person={o} size={18} /> }))}
+        />
       </div>
       <div className="team-sharing-row">
         <span className="muted">{tr("Shared with")}</span>
@@ -134,7 +135,7 @@ export function Sharing({ a, onSaved, onError, onChange, saveGrant, onClose }: {
 }
 
 /** Add a Claude account (or sign one in again): its email address, then Claude's sign-in page, then the code it shows. No name: accounts show as their email. */
-/** `dialog`: its own window over the page (the AI models page); Esc or a click outside cancels. `own`: a person who is
+/** `dialog`: its own window over the page (the AI providers page); Esc or a click outside cancels. `own`: a person who is
  *  not an admin adds their own account, always with their claude.ai connectors (they cannot add shared accounts). */
 /** `upgrade`: an account already here gets a full sign-in, so it brings the person's claude.ai connectors (their own
  *  account alone becomes the full login; a shared one stays as it is and the person gets an account of their own next to it). */

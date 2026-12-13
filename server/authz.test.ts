@@ -547,6 +547,9 @@ describe('service: multiplayer', () => {
     assert.equal(r.json().error, 'Only Bob can rename this task.');
     for (const a of ['archive', 'delete', 'remind', 'unschedule', 'model', 'place', 'restore']) assert.equal((await as('ann@example.com', 'POST', `/api/tasks/bobt/${a}`, {})).status, 403, a);
     assert.equal((await as('ann@example.com', 'POST', '/api/tasks/bobt/terminal', {})).status, 403);
+    // Dev servers (also reachable from the phone apps): only the task's owner lists, starts or stops them.
+    assert.equal((await as('ann@example.com', 'GET', '/api/tasks/bobt/devservers')).status, 403);
+    for (const a of ['start', 'restart', 'stop']) assert.equal((await as('ann@example.com', 'POST', `/api/tasks/bobt/devservers/web/${a}`, {})).status, 403, a);
     assert.equal((await as('bob@example.com', 'POST', '/api/tasks/bobt/rename', { title: 'Mine' })).status, 200);
     // Terminals run as the person through the run-as wrapper: the task's for its owner, a plain one in their home.
     assert.equal((await as('bob@example.com', 'POST', '/api/tasks/bobt/terminal', {})).status, 200);

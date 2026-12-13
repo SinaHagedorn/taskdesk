@@ -46,6 +46,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import dev.taskdesk.mobile.api.DevServer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,16 +72,62 @@ import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.TaskItem
 
 /**
- * The chat's Previews button: one page opens at once, several show a list (newest first) to pick from. `fresh`: the
- * agent just opened a page that is not shown yet (tinted, like the iPhone's).
+ * The chat's Previews button: one page opens at once, several show a list (newest first; the newest 8, then Show more
+ * adds 8 at a time) to pick from. `fresh`: the agent just opened a page that is not shown yet (tinted, like the
+ * iPhone's). Below the pages the task's dev servers (web/PreviewList.tsx, server/devservers.ts): each with its state,
+ * Start, or Restart and Stop; a running one opens in the preview like a page (`onOpenServer`). They load when the
+ * button shows and again every 5 s while the list is open; with any, one page shows the list too.
  */
 @Composable
-fun PreviewsButton(previews: List<TaskItem.PreviewRef>, fresh: Boolean = false, onOpen: (TaskItem.PreviewRef) -> Unit) {
+fun PreviewsButton(
+    previews: List<TaskItem.PreviewRef>,
+    fresh: Boolean = false,
+    api: Api? = null,
+    taskId: String? = null,
+    onOpenServer: (TaskItem.PreviewRef) -> Unit = {},
+    onOpen: (TaskItem.PreviewRef) -> Unit,
+) {
     if (previews.isEmpty()) return
     val p = LocalPalette.current
     var menu by remember { mutableStateOf(false) }
+    var shown by remember(taskId) { mutableStateOf(PREVIEWS_STEP) }
+    var servers by remember(taskId) { mutableStateOf<List<DevServer>>(emptyList()) }
+    var busy by remember(taskId) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var failed by remember(taskId) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val scope = rememberCoroutineScope()
+    suspend fun load() {
+        if (api == null || taskId == null) return
+        val list = try { api.devServers(taskId) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; return }
+        servers = list.servers.filter { it.configured || it.running }
+    }
+    LaunchedEffect(taskId) { load() }
+    LaunchedEffect(taskId, menu) {
+        while (menu) {
+            load()
+            delay(5_000)
+        }
+    }
+    fun run(s: DevServer, action: String) {
+        if (api == null || taskId == null || busy.containsKey(s.name)) return
+        busy = busy + (s.name to action)
+        failed = failed - s.name
+        scope.launch {
+            try {
+                val r = api.devServer(taskId, s.name, action)
+                if (action != "stop") {
+                    if (!r.ok) failed = failed + (s.name to (r.error ?: tr("The server did not start.")))
+                    else r.url?.let { u -> menu = false; onOpenServer(TaskItem.PreviewRef(u, s.name, System.currentTimeMillis().toDouble())) }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                failed = failed + (s.name to (e.message ?: tr("The server did not start.")))
+            }
+            busy = busy - s.name
+            load()
+        }
+    }
     Box {
-        IconButton(onClick = { if (previews.size == 1) onOpen(previews[0]) else menu = true }) {
+        IconButton(onClick = { if (previews.size == 1 && servers.isEmpty()) onOpen(previews[0]) else menu = true }) {
             Box {
                 Icon(Glyphs.Preview, if (previews.size == 1) tr("Open the preview") else tr("Previews ({n})", "n" to previews.size), tint = if (fresh) p.info else androidx.compose.ui.graphics.Color.Unspecified)
                 // A dot while the agent's newest page was not opened on this phone (#1413).
@@ -87,7 +141,7 @@ fun PreviewsButton(previews: List<TaskItem.PreviewRef>, fresh: Boolean = false, 
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             Text(tr("Previews"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             val now = System.currentTimeMillis().toDouble()
-            previews.forEach { pv ->
+            previews.take(shown).forEach { pv ->
                 DropdownMenuItem(
                     leadingIcon = { Icon(Glyphs.Preview, null, tint = p.inkMuted) },
                     text = {
@@ -102,9 +156,57 @@ fun PreviewsButton(previews: List<TaskItem.PreviewRef>, fresh: Boolean = false, 
                     onClick = { menu = false; onOpen(pv) },
                 )
             }
+            if (previews.size > shown) DropdownMenuItem(
+                text = { Text(tr("Show more"), style = MaterialTheme.typography.labelLarge, color = p.inkMuted) },
+                onClick = { shown += PREVIEWS_STEP },
+            )
+            if (servers.isNotEmpty()) {
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text(tr("Dev servers"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                servers.forEach { s ->
+                    val doing = busy[s.name]
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Box(
+                                Modifier.size(8.dp).background(if (s.running) p.live else p.inkFaint, androidx.compose.foundation.shape.CircleShape)
+                                    .semantics { contentDescription = if (s.running) tr("Running") else tr("Stopped") },
+                            )
+                        },
+                        text = {
+                            Column {
+                                Text(s.name, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    if (s.running) s.port?.let { ":$it" } ?: s.url.orEmpty() else tr("Stopped"),
+                                    style = MaterialTheme.typography.labelSmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                failed[s.name]?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = p.danger, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                            }
+                        },
+                        trailingIcon = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                when {
+                                    doing != null -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    s.running -> {
+                                        TextButton(onClick = { run(s, "restart") }) { Text(tr("Restart")) }
+                                        TextButton(onClick = { run(s, "stop") }) { Text(tr("Stop")) }
+                                    }
+                                    else -> TextButton(onClick = { run(s, "start") }, enabled = s.configured) { Text(tr("Start")) }
+                                }
+                            }
+                        },
+                        onClick = {
+                            val u = s.url
+                            if (s.running && u != null) { menu = false; onOpenServer(TaskItem.PreviewRef(u, s.name, now)) }
+                        },
+                    )
+                }
+            }
         }
     }
 }
+
+/** Pages shown at first and added by each Show more. */
+private const val PREVIEWS_STEP = 8
 
 /** Previews.ago in the app's language ("now", "5 min", "2 h", "3 d"; Previews.ago stays English for its tests). */
 private fun shownAgo(at: Double, now: Double): String {

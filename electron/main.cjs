@@ -282,7 +282,7 @@ ipcMain.on('window:clicked', (e) => {
   w.focus();
 });
 
-// A task newly needs the person (web/App.tsx, Settings › Tasks and replies › "Bring Taskdesk to the front", on by default):
+// A task newly needs the person (web/App.tsx, Settings › Sessions › "Bring Taskdesk to the front", on by default):
 // the window that asked comes to the front. Only the top frame of the main or the private window may ask, and
 // nothing happens while Taskdesk is already the active app (no jumping while the person works in it). Answers true
 // when it brought the window forward: the page then opens the task that needs the person, and only then.
@@ -548,7 +548,7 @@ ipcMain.handle('permissions:ask', async (e, kind) => {
   return true;
 });
 
-// Settings › Updates and system › Server › Add server… (also File › Server › Add Server…): the start page with Cancel; a server
+// Settings › Environments › Connection › Add server… (also File › Server › Add Server…): the start page with Cancel; a server
 // it connects to joins the saved ones and becomes the current one.
 ipcMain.handle('server:change', (e) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
@@ -745,7 +745,7 @@ ipcMain.handle('dictation:toggle', (e) => {
   return true;
 });
 
-// Settings › Dictation › "On this Mac: Apple Speech" (applespeech.cjs): this Mac makes the text of a dictation, also when
+// Settings › Voice › "On this Mac: Apple Speech" (applespeech.cjs): this Mac makes the text of a dictation, also when
 // the app shows a server.
 ipcMain.handle('speech:apple', async (e) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
@@ -1055,7 +1055,7 @@ async function ensureChromeRelay() {
     const port = await mesh.freePort(want);
     relayPort = await relay.listen(port);
     if (relayPort !== MESH.chromePort) {
-      // A new port: the extension connected before must be connected again (Settings › Your computer › Chrome).
+      // A new port: the extension connected before must be connected again (Settings › Agent browser › Your Chrome).
       if (MESH.chromePort) console.log('[chrome relay] port', MESH.chromePort, 'taken, now', relayPort);
       MESH.chromePort = relayPort;
       server.writeMesh(SERVER_FILE, { ...MESH, chromePort: relayPort });
@@ -1810,7 +1810,7 @@ function deviceOf(where) {
 let cua = null;
 // The Mac app from the download (it carries the service, BUNDLE) keeps Cua Driver too, with or without a server: the
 // Mac's own tasks and the server's `cua_mac` both use it. It installs a missing one only after the person's yes to
-// computer use (the welcome tour, Settings › Optional features: this Mac's service or the server says `computerUse: true`),
+// computer use (the welcome tour, Settings › Your computer › Computer use: this Mac's service or the server says `computerUse: true`),
 // keeps an installed one current, and serves the welcome tour's install (server/installer.ts asks through a file). A
 // Mac whose service is not the app's (install.sh's checkout, a service run by hand) keeps it with
 // scripts/cua-maintain.sh instead; the smoke test installs nothing.
@@ -1858,7 +1858,7 @@ function startComputer() {
     stateFile: path.join(app.getPath('userData'), 'cua-driver.json'),
     log: (...a) => console.log('[cua]', ...a),
     // Like the Mac: a missing Cua Driver is installed only after the person's yes to computer use (the server's tour,
-    // Settings › Optional features), never unasked; an installed one is kept current.
+    // Settings › Your computer › Computer use), never unasked; an installed one is kept current.
     consent: async () => cuaDriver.consented(await settingsAt(URL, meshHeaders())),
     onChange: () => computer?.refresh(),
   });
@@ -1899,7 +1899,7 @@ function menu() {
   // Windows, Linux: no app menu; its items go into File and Help (Exit, About), as Windows apps have them.
   const appItems = [
     item('Settings…', 'settings', 'Cmd+,'),
-    item('AI Models and Providers…', 'account', 'Shift+A', true),
+    item('AI Providers…', 'account', 'Shift+A', true),
     item('Connectors…', 'connectors', 'Shift+M', true),
     // The computer's own page and "I'm closing my computer" (server/closing.ts) only while the window shows a server:
     // a Mac's own local service has no server to run on or tasks elsewhere to move. The page's keys are ⇧D and ⇧D, then C.
@@ -2155,7 +2155,7 @@ async function confirmJoin(code, { expect = '' } = {}) {
     type: 'question',
     // A short question and button; the server's address stays in the detail, so a strange invite link still shows.
     message: L('Join your Taskdesk network?'),
-    detail: `${L('Server: {host}', { host })}\n\n${expect ? `${expect}\n\n` : ''}${current && current !== host ? L("This computer connects to that server's Taskdesk network, and Taskdesk opens on it instead of {current}.", { current }) : L("This computer connects to that server's Taskdesk network, and Taskdesk opens on it.")} ${L('Only connect to a server you set up yourself, with an invite link you made in Settings › Taskdesk network or a setup you started.')}`,
+    detail: `${L('Server: {host}', { host })}\n\n${expect ? `${expect}\n\n` : ''}${current && current !== host ? L("This computer connects to that server's Taskdesk network, and Taskdesk opens on it instead of {current}.", { current }) : L("This computer connects to that server's Taskdesk network, and Taskdesk opens on it.")} ${L('Only connect to a server you set up yourself, with an invite link you made in Settings › Environments › Taskdesk network or a setup you started.')}`,
     buttons: [L('Join Taskdesk Network'), L('Cancel')],
     defaultId: 0,
     cancelId: 1,
@@ -2206,7 +2206,7 @@ function keepServiceLoaded() {
   });
 }
 
-// File › Server › Add Server… (every computer, also Settings › Updates and system and the welcome tour's "Join your server"): the start
+// File › Server › Add Server… (every computer, also Settings › Environments › Connection and the welcome tour's "Join your server"): the start
 // page with the invite link field, the current address filled in, and a Cancel back to it.
 function changeServer() {
   if (!win) return;
@@ -2217,13 +2217,13 @@ function changeServer() {
   showingOffline = false;
   showOffline({
     ...connect.pageState({ url: URL, reason: { kind: 'starting' }, mac: MAC, selfService: SELF_SERVICE, changing: true }),
-    body: L('Paste the invite link of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Taskdesk network. Taskdesk starts again on it.'),
+    body: L('Paste the invite link of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Environments › Taskdesk network. Taskdesk starts again on it.'),
   });
 }
 
 // File › Server (every computer, one code path): one item per saved server (⌘⌥1 to ⌘⌥9, Ctrl+Alt elsewhere; the
 // checked one is current), Add Server… (the start page with Cancel) and Remove This Server…. The page has the same
-// list (Settings › Updates and system › Server, ⌘K, the sidebar's switcher; web/serverswitch.ts).
+// list (Settings › Environments › Connection, ⌘K, the sidebar's switcher; web/serverswitch.ts).
 function serverMenu() {
   let saved = { list: [], current: null };
   try {

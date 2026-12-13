@@ -167,6 +167,8 @@ fun ChatScreen(
     openBrowser: (() -> Unit)? = null,
     /** Opens a page of the preview (the task's `previews`): beside the chat or full screen (MainActivity). */
     openPreview: ((TaskItem.PreviewRef) -> Unit)? = null,
+    /** For the Previews list's dev servers (GET/POST /api/tasks/:id/devservers); null: no Dev servers section. */
+    previewApi: dev.taskdesk.mobile.api.Api? = null,
     /** Who this phone acts as (a person id): a reply to their own message quotes "my message". */
     me: String? = null,
     /** The preview stands beside the chat (a foldable, two screens, a tablet): a page the agent opens shows there at once. */
@@ -354,7 +356,7 @@ fun ChatScreen(
                 },
                 actions = {
                     setupAction?.invoke()
-                    if (task != null && openPreview != null) PreviewsButton(task.previews.orEmpty(), unseen != null) { pv -> showPreview(pv) }
+                    if (task != null && openPreview != null) PreviewsButton(task.previews.orEmpty(), unseen != null, previewApi, task.id, onOpenServer = { pv -> openPreview(pv) }) { pv -> showPreview(pv) }
                     openBrowser?.let { IconButton(onClick = it) { Icon(Glyphs.Globe, tr("Server browser")) } }
                     if (task != null) {
                         if (task.placeWait != null && !archived) TextButton(onClick = actions.startNow, enabled = !offline) { Text(tr("Start now")) }

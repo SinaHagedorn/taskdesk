@@ -286,7 +286,7 @@ private fun proposalIcon(kind: String?): androidx.compose.ui.graphics.vector.Ima
     else -> null
 }
 
-/** A card's link chips: a tap opens the link the set way (Settings › Tasks and replies › Open links in), holding it the other way once. */
+/** A card's link chips: a tap opens the link the set way (Settings › App › Links › Open links in), holding it the other way once. */
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun Links(card: ChatEvent, a: CardActions) {

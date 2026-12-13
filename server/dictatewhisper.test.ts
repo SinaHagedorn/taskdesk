@@ -123,7 +123,7 @@ test('a short clip that runs out of time marks whisper.cpp too slow: a clear mes
   const r = speechRoute(null);
   assert.equal(r.engine, 'none');
   assert.equal(r.slow, true);
-  assert.match(r.label, /too slow on this server. Add a cloud key in Settings › Dictation, or pick a faster model/);
+  assert.match(r.label, /too slow on this server. Add a cloud key in Settings › Voice, or pick a faster model/);
   // The mic hides (no speech to text that works) and the next request fails at once with the reason.
   assert.equal(dictationStatus(null).installed, false);
   const n = pids().length;
@@ -180,7 +180,7 @@ test('first run on a CPU-only server: the CPU model is set up even with whisper.
   });
   assert.deepEqual(got, [want.id]);
   assert.deepEqual(timed, [want.id]);
-  // Automatic now uses it, and Settings › Dictation names it.
+  // Automatic now uses it, and Settings › Voice names it.
   assert.equal(speechRoute(null).engine, 'local');
   assert.equal(speechRoute(null).label, want.name);
   // Measured once: a second start does not time it again.

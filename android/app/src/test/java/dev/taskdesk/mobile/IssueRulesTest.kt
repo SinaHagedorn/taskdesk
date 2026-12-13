@@ -126,6 +126,13 @@ class IssueRulesTest {
                 .map { (k, items) -> "${if (k == IssueRules.NO_LABEL) "-" else k}:${items.joinToString("") { it.key }}" }
             assertEquals("${c["by"]}", c["expect"]!!.jsonArray.map { it.jsonPrimitive.content }, got)
         }
+        val names = root["names"]!!.jsonObject
+        fun strs(k: String) = names[k]!!.jsonArray.map { it.jsonPrimitive.content }
+        val named = strs("titles").mapIndexed { k, t -> i("n$k", text = t) }
+        assertEquals("titles A to Z", strs("titleOrder"), named.sortedWith(IssueRules.sorter(IssueRules.OrderBy.TITLE)).map { it.text })
+        val labelCtx = IssueRules.GroupCtx("", emptyList(), emptyList(), strs("labels"))
+        val labelKeys = IssueRules.groupIssues(emptyList(), IssueRules.GroupBy.LABEL, labelCtx, cmp, true).map { (k, _) -> if (k == IssueRules.NO_LABEL) "-" else k }
+        assertEquals("label groups A to Z", strs("labelOrder"), labelKeys)
         val d = root["defaults"]!!.jsonObject
         assertEquals(d["list"].str(), IssueRules.GroupBy.default(false).name.lowercase())
         assertEquals(d["board"].str(), IssueRules.GroupBy.default(true).name.lowercase())

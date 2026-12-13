@@ -1,7 +1,9 @@
 /* decision-stack: loaded after styles.css (main.tsx imports every file in web/css). */
 /* The decision stack (web/Stack.tsx, docs/cards.md "Decision stack"): one card at a time, a row of state squares, the
    overview table, and the folded line in the chat. */
-.stack-card { gap: 10px; }
+.stack-card { gap: 10px; padding: 14px 0 10px; }
+/* .dock-card has no padding of its own (its body brings 16px); the rest of the stack's rows need the same inset, or they touch the border. */
+.stack-card > :not(.dock-body) { margin-inline: 16px; }
 .stack-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .stack-title { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stack-meta { flex: 1; min-width: 0; color: var(--ink-faint); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

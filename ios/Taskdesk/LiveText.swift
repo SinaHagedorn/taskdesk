@@ -14,7 +14,7 @@ final class LiveText: ObservableObject {
     /// nil: German and English at once.
     var locale: Locale? { language == "auto" ? nil : Locale(identifier: language) }
 
-    /// The person's speech languages from Settings › Dictation (the same list the web and the desktop app use). Kept on
+    /// The person's speech languages from Settings › Voice (the same list the web and the desktop app use). Kept on
     /// this phone, read again before each transcription on the device.
     @Published var speechLanguages: [String] = UserDefaults.standard.stringArray(forKey: "speechLanguages") ?? [] {
         didSet { UserDefaults.standard.set(speechLanguages, forKey: "speechLanguages") }

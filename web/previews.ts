@@ -4,6 +4,12 @@
  *  (host.tailXXXX.ts.net: host); an IP address stays whole, or 127.0.0.1 would show as "127". */
 export function previewName(p: { url: string; label: string }): string {
   if (p.label.trim()) return p.label.trim();
+  // A share link the agent opened without a label: say what it is, not "netshare/<id>/".
+  const share = /^taskdesk:\/\/(?:net)?share\/[a-f0-9]{12,32}(\/[^?#]*)?([?#].*)?$/i.exec(p.url);
+  if (share) {
+    const rest = `${share[1] && share[1] !== '/' ? share[1] : ''}${share[2] ?? ''}`;
+    return rest ? `Shared page ${rest}` : 'Shared page';
+  }
   try {
     const u = new URL(p.url);
     const ip = /^\d{1,3}(\.\d{1,3}){3}$/.test(u.hostname) || u.hostname.startsWith('[');
@@ -43,5 +49,36 @@ export function previewAddress(url: string): string {
     return u.port ? `${u.hostname}:${u.port}` : u.hostname;
   } catch {
     return '';
+  }
+}
+
+/** How many pages a Previews list shows at first, and how many more each "Show more" adds (the phone apps too). */
+export const PAGE_STEP = 8;
+
+/** What kind of page a row is: a task's own file (server/preview.ts), a share link of the server, or a web page. */
+export function previewKind(url: string): 'file' | 'share' | 'web' {
+  if (url.startsWith('/preview/') || url.startsWith('/') || url.startsWith('file://')) return 'file';
+  return url.startsWith('taskdesk://netshare/') ? 'share' : 'web';
+}
+
+/** The quiet second part of a row: the file's name, "Shared page", or host:port and path. */
+export function previewDetail(url: string): string {
+  const kind = previewKind(url);
+  if (kind === 'share') return 'Shared page';
+  if (kind === 'file') {
+    const m = /^\/preview\/[\w-]+\/(.*)$/.exec(url);
+    const rest = m ? m[1] : url.replace(/^file:\/\//, '');
+    const name = rest.split('/').filter(Boolean).pop() ?? '';
+    try {
+      return decodeURIComponent(name) || 'Files of this task';
+    } catch {
+      return name || 'Files of this task';
+    }
+  }
+  try {
+    const u = new URL(url);
+    return `${u.hostname}${u.port ? `:${u.port}` : ''}${u.pathname === '/' ? '' : u.pathname}`;
+  } catch {
+    return url;
   }
 }

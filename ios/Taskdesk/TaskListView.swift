@@ -63,7 +63,7 @@ struct TaskListView: View {
     @State private var showVault = false
     @State private var showMac = false
     @State private var showBrowser = false
-    /// The quick link (Settings › Tasks and replies › Quick link, e.g. the team intranet): opens in an in-app Safari view, not the server browser.
+    /// The quick link (Settings › App › This device › Quick link, e.g. the team intranet): opens in an in-app Safari view, not the server browser.
     @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
     @State private var showQuickLink = false
     /// "Add server…" in the server switcher: the pairing screen as a sheet (Servers.swift).
@@ -74,7 +74,7 @@ struct TaskListView: View {
     @State private var selected: String?
     /// Two columns: list and chat, or the chat alone over the full width (the button in the chat's top bar).
     @State private var columns: NavigationSplitViewVisibility = .all
-    /// Settings › Tasks and replies: a task opens with the chat full width (the list hidden), e.g. for the Duo turned.
+    /// Settings › App › This device: a task opens with the chat full width (the list hidden), e.g. for the Duo turned.
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
     /// Two columns: the server browser in the detail column; the open task's chat then moves to the list column.
     @State private var beside: Beside?
@@ -1548,7 +1548,7 @@ struct FlashBar: View {
     }
 }
 
-/// One web page a tap away in the list's toolbar (Settings › Tasks and replies › Quick link). It opens in Safari's in-app view, which keeps
+/// One web page a tap away in the list's toolbar (Settings › App › This device › Quick link). It opens in Safari's in-app view, which keeps
 /// its sign-ins (Cloudflare Access, Google) between openings, unlike a login in the server browser.
 enum QuickLink {
     static let key = "quickLink"

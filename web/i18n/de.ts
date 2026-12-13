@@ -19,7 +19,7 @@ export const DE_CORE: Record<string, string> = {
   'admin': 'Admin',
   'offline': 'offline',
   'Service offline · ': 'Dienst offline · ',
-  'Settings, AI models, shortcuts, language and help': 'Einstellungen, KI-Modelle, Tastenkürzel, Sprache und Hilfe',
+  'Settings, AI providers, shortcuts, language and help': 'Einstellungen, KI-Anbieter, Tastenkürzel, Sprache und Hilfe',
 
   // Sidebar
   'Needs you': 'Braucht dich',
@@ -95,8 +95,6 @@ export const DE_CORE: Record<string, string> = {
   'Notifications': 'Benachrichtigungen',
   'Bug reports': 'Fehlerberichte',
   'Care': 'Pflege',
-  'AI models': 'KI-Modelle',
-  'AI models and providers': 'KI-Modelle und Anbieter',
   'Places': 'Orte',
   'Memory': 'Gedächtnis',
   'Connectors': 'Konnektoren',

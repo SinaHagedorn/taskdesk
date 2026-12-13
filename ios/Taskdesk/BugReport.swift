@@ -467,7 +467,7 @@ struct BugReportPreview: View {
 // MARK: - Settings: Report a bug and the sent reports
 
 /// Settings › Maintenance › Bug reports: the Report a bug or share an idea row, and one row that opens the person's sent
-/// reports (the GitHub row is in Care's Advanced group).
+/// reports.
 struct BugReportsSection: View {
     @EnvironmentObject var store: Store
     @State private var page: BugReportsPage?
@@ -555,10 +555,10 @@ struct BugReportsList: View {
     }
 }
 
-// MARK: - Care › Advanced: offers on errors and the GitHub sign-in
+// MARK: - Care › Advanced: offers on errors
 
-/// Settings › Maintenance › Advanced: GitHub (who reports go out as) and "Offer a report when Taskdesk hits an error" (the
-/// person's own setting on the server, `bugOffers`). Rows only: they sit in Care's Advanced section.
+/// Settings › Maintenance › Advanced: "Offer a report when Taskdesk hits an error" (the person's own setting on the
+/// server, `bugOffers`). Rows only: they sit in Care's Advanced section.
 struct BugOfferRows: View {
     @EnvironmentObject var store: Store
     @Binding var error: String?
@@ -568,9 +568,6 @@ struct BugOfferRows: View {
     var body: some View {
         Group {
             if let page {
-                LabeledContent(tr(C.github)) {
-                    Text(page.githubText).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
-                }
                 Toggle(tr(C.offerReport), isOn: Binding(get: { page.offers }, set: { v in Task { await set(v) } }))
                     .tint(Palette.live)
             } else {

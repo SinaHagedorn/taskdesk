@@ -6,10 +6,10 @@
 // Every upload (testflight.yml) goes only to the internal group "Team" (the edge channel). This waits until App Store
 // Connect has processed the build (up to 40 min), copies "What to Test" from the build before (or a default), adds
 // the build to the group and submits it (a build submitted before is only reported; another build in Apple's review is a
-// warning, retried by the next nightly run). Fails when the group does not exist (make the external group with its public
+// warning, retried by the next promotion). Fails when the group does not exist (make the external group with its public
 // link in App Store Connect).
 // Env: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_FILE (the .p8), ASC_BUNDLE_ID (the app's bundle id), BUILD (the build
-//      number, or the first argument), ASC_PUBLIC_GROUP (default Public Beta), RETRY=1 (a night without a new beta: an expired build only warns).
+//      number, or the first argument), ASC_PUBLIC_GROUP (default Public Beta), RETRY=1 (only a retry of the current beta's build: an expired build only warns).
 import { createPrivateKey, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { reviewOutcome } from './release-lib.mjs';
@@ -52,7 +52,7 @@ for (const until = Date.now() + WAIT_MIN * 60_000; Date.now() < until; await new
 }
 if (build?.attributes.processingState !== 'VALID') throw new Error(`Build ${BUILD} was not processed within ${WAIT_MIN} min; add it to ${GROUP} by hand.`);
 if (build.attributes.expired) {
-  // A night without a new beta only retries the current beta's build (RETRY=1): an expired one is no reason to fail it.
+  // A retry of the current beta's build without a new beta (RETRY=1): an expired one is no reason to fail it.
   if (process.env.RETRY === '1') { console.log(`::warning::Build ${BUILD} of the current beta has expired in TestFlight (90 days); the next beta brings a newer one.`); process.exit(0); }
   throw new Error(`Build ${BUILD} has expired in TestFlight (90 days): promote a newer one.`);
 }
@@ -66,7 +66,7 @@ const mine = locs.find((l) => l.attributes.locale === 'en-US');
 if (mine) { if (!mine.attributes.whatsNew) await api('PATCH', `/v1/betaBuildLocalizations/${mine.id}`, { data: { type: 'betaBuildLocalizations', id: mine.id, attributes: { whatsNew } } }); }
 else await api('POST', '/v1/betaBuildLocalizations', { data: { type: 'betaBuildLocalizations', attributes: { locale: 'en-US', whatsNew }, relationships: { build: { data: { type: 'builds', id: build.id } } } } });
 
-// Submitted already (an earlier promotion, or the nightly run that retries a build Apple did not take yet)? Then only say
+// Submitted already (an earlier promotion, or a later promotion that retries a build Apple did not take yet)? Then only say
 // where it stands.
 const had = (await api('GET', `/v1/builds/${build.id}/betaAppReviewSubmission`).catch((e) => { if (e.status === 404) return null; throw e; }))?.data;
 if (had) { console.log(`Build ${BUILD} was submitted to Apple's beta review before: ${had.attributes.betaReviewState}.`); process.exit(0); }
@@ -77,8 +77,8 @@ try {
 } catch (e) {
   const outcome = reviewOutcome(e.status, e.message);
   if (outcome === 'error') throw e;
-  // Apple reviews one build of an app at a time: this one waits in the group, and the next nightly promotion
+  // Apple reviews one build of an app at a time: this one waits in the group, and the next promotion
   // (promote.yml) submits it again. Not a failure of the run.
-  if (outcome === 'waiting') console.log(`::warning::Build ${BUILD} is in ${GROUP}, but Apple is reviewing another build of the app: the next nightly promotion submits it again.`);
+  if (outcome === 'waiting') console.log(`::warning::Build ${BUILD} is in ${GROUP}, but Apple is reviewing another build of the app: the next promotion submits it again.`);
   else console.log(`Build ${BUILD} is in ${GROUP}; beta review: ${e.message.slice(0, 200)}`);
 }

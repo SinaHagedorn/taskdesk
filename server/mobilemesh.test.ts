@@ -1,4 +1,4 @@
-// The phone apps' Settings › Devices and places: which mesh and place calls the phone listener lets through.
+// The phone apps' Settings › Environments: which mesh and place calls the phone listener lets through.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { allowed } from './mobile.ts';

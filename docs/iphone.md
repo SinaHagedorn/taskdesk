@@ -61,7 +61,7 @@ when the iPhone is unlocked and on the same Wi-Fi as the Mac.
 - **Taskdesk on this Mac:** the install pairs it (`TASKDESK_PAIR=local`, the default). Again later: `pnpm mobile:pair`
   shows a QR code; the app's first screen scans it with the camera (or the iPhone's Camera app opens the link).
 - **Taskdesk on a server:** install with `TASKDESK_PAIR=skip`, then open the web UI, press `⇧I` (or ⌘K → "Connect phone",
-  Settings › Phone app) and scan the QR code on the app's first screen, or tap "Open in the app" in Safari on the iPhone. "Enter the
+  Settings › Environments › Taskdesk network › Add a phone) and scan the QR code on the app's first screen, or tap "Open in the app" in Safari on the iPhone. "Enter the
   details instead" there takes address, port and token (or the pasted link) by hand.
   On a server with the Taskdesk network, `⇧I` shows the phone invite link instead (the same as Settings › Environments ›
   Taskdesk network › Add a phone): one scan joins the network and pairs, no Tailscale on the iPhone. When the server
@@ -94,7 +94,7 @@ The web UI and the Mac app can notify you too (⌘K → "Browser notifications: 
 
 ## Optional parts
 
-- **Connectors that ask you** (Settings › Protected › Connectors that ask you): approve each task's use of a connector
+- **Connectors that ask you** (Settings › Connectors › Connectors that ask you): approve each task's use of a connector
   at the level "Asks you" with Face ID. They are added in Taskdesk › Connectors; every sign-in stays on the server. A
   Google or Microsoft account added on the iPhone earlier keeps working until 2027-06-30 and asks to be signed in
   again on the server.

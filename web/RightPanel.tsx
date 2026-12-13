@@ -86,9 +86,9 @@ export function RightPanel({ off = false, tabs, active, narrow, items, launcher,
             </span>
           ))}
         </div>
-        {/* The + menu opens only over a tab: without one the same list stands in the panel's middle. A menu left open
-            there (a tool picked from the middle) kept the whole page from taking clicks (the menu is modal). */}
-        {items.length > 0 && <DropdownMenu open={launcher && active !== null} onOpenChange={(v) => setLauncher(v && active !== null)}>
+        {/* The + menu, also while the panel has no tab yet (the same list stands in its middle then). Picking a tool from
+            the middle closes it first (`setLauncher(false)`): a menu left open (it is modal) kept the page from taking clicks. */}
+        {items.length > 0 && <DropdownMenu open={launcher && !off} onOpenChange={(v) => setLauncher(v && !off)}>
           <DropdownMenuTrigger asChild>
             <IconButton className="rp-add" tip={tr("Open a tool · +")} label={tr("Open a tool")}>
               <I.plus />
@@ -114,7 +114,7 @@ export function RightPanel({ off = false, tabs, active, narrow, items, launcher,
         {!off && active === null && (
           <div className="rp-empty" role="group" aria-label={tr("Open a tool")}>
             <p className="rp-empty-title">{tr("Open a tool")}</p>
-            {list(false)}
+            <div className="rp-launch-group">{list(false)}</div>
           </div>
         )}
       </div>

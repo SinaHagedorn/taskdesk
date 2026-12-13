@@ -43,7 +43,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** The current server (SavedServers), the demo, or null: not connected (the pairing screen). */
     val pairing = MutableStateFlow(Pairing.load(app))
-    /** The servers this phone is connected to, in the order they were added (Settings › Updates and system, the list's switcher). */
+    /** The servers this phone is connected to, in the order they were added (Settings › Environments, the list's switcher). */
     val servers = MutableStateFlow(SavedServers.list(app))
     /** The current entry's id (SavedServers.DEMO in the demo, null when not connected). */
     val currentServer = MutableStateFlow(SavedServers.current(app))
@@ -115,7 +115,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     val sharePick = MutableStateFlow<Shared?>(null)
     /** A share sent into one of my tasks: that task's chat puts it into its reply box (ChatScreen `sharedIn`). */
     val sharedInto = MutableStateFlow<Pair<String, Shared>?>(null)
-    /** Settings › Tasks and replies: open the next task in Needs you after Archive or a reminder (this device, off by default). */
+    /** Settings › Sessions: open the next task in Needs you after Archive or a reminder (this device, off by default). */
     val autoNext = MutableStateFlow(prefs.getBoolean("autoNext", false))
     /** Settings › Bug reports: the sent reports and whether Taskdesk offers reports on errors. */
     val bugReports = MutableStateFlow<BugReportsPage?>(null)
@@ -281,7 +281,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Another saved server becomes the current one (Settings › Updates and system, the task list's switcher). The old server stops
+     * Another saved server becomes the current one (Settings › Environments, the task list's switcher). The old server stops
      * pushing to this phone (the seal key stays), its state on the phone is put aside and the new one's comes back
      * (ServerFiles), the list and me load again. Refused while a voice message is going out (it belongs to the old
      * server): false, with a note.
@@ -943,7 +943,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     private fun decided(id: String, text: String, undo: (() -> Unit)? = null, leave: Boolean = false) {
         val next = nextNeedsYou(id)
-        // Settings › Tasks and replies: the next task opens at once after Archive or a reminder.
+        // Settings › Sessions: the next task opens at once after Archive or a reminder.
         if (leave && autoNext.value && next != null) { toast.value = Toast(text, undo); open(next); return }
         toast.value = Toast(text, undo, next)
         if (leave && openTask.value == id) open(null)

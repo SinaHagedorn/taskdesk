@@ -87,9 +87,9 @@
 .voice-pill > .icon-btn { width: 28px; height: 28px; border-radius: 50%; color: var(--ink-muted); flex: none; }
 .voice-pill-text { font-size: var(--fs-sm); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 10px; }
 .voice-bar { width: min(300px, 46vw); max-width: 100%; }
-.composer-bar:has(.voice-bar) { flex-wrap: wrap; row-gap: 6px; }
-.composer-bar:has(.voice-bar) .composer-btns { flex: 1 1 160px; justify-content: flex-end; min-width: 0; }
-.composer-bar:has(.voice-bar) .voice-bar { flex: 0 1 300px; width: 100%; max-width: 300px; min-width: 112px; }
+.composer.voicing .composer-bar { flex-wrap: wrap; row-gap: 6px; }
+.composer.voicing .composer-bar .composer-btns { flex: 1 1 160px; justify-content: flex-end; min-width: 0; }
+.composer.voicing .composer-bar .voice-bar { flex: 0 1 300px; width: 100%; max-width: 300px; min-width: 112px; }
 .voice-mic.voice-setup { opacity: 0.45; }
 .voice-mic.voice-setup:hover { opacity: 1; }
 .voice-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); flex: none; }

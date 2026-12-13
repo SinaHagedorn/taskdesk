@@ -5,7 +5,7 @@
 // protected store, Windows Hello or the app's own dialog, electron/devicekey.cjs). One path here for all of them; each
 // works alone; linking them (the pairing, whose one code covers both
 // keys) gives each the other's vaults:
-// - `setUpComputer`: the person's click (Settings › Passwords and keys › This computer; never an agent): the computer's helper
+// - `setUpComputer`: the person's click (Settings › Passwords and keys › Your devices › Computers; never an agent): the computer's helper
 //   makes its logins key, the server records it (sitelogins.ts registerComputerKey). New vaults that need an approval
 //   are sealed to it from now on, also without a phone.
 // - the phone's half of linking: right after the pairing it seals its own copies to the computer key itself

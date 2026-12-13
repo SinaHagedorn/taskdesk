@@ -1,5 +1,5 @@
 // The server's state in a few words: the Server page of the phone apps (iPhone ServerView, Android ServerPage) and
-// the desktop app's Settings › Updates and system › Server. One rule, the same cases everywhere (serverinfo.cases.json, run by
+// the desktop app's Settings › Environments › Connection. One rule, the same cases everywhere (serverinfo.cases.json, run by
 // web/serverinfo.test.ts, ios/TaskdeskTests/ServerInfoTests.swift and Android's ServerInfoTest): change them together.
 
 /** What the phone and the web know of a server's updates (GET /api/server-update, the fields the words need). */

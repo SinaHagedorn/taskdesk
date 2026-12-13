@@ -1,4 +1,4 @@
-// A secret's name that opens it on Settings › Keys (docs/secrets.md): Connectors rows and AI models provider cards
+// A secret's name that opens it on Settings › Keys (docs/secrets.md): Connectors rows and AI providers provider cards
 // name the key they use with it. openSecret() asks App to show the page; the page takes the pending id when it loads.
 import { useT } from "./i18n.ts";
 import { Button } from "./ui.tsx";
@@ -9,6 +9,13 @@ let pending: string | null = null;
 /** Opens Settings › Keys, on this secret when given (`service/name`, or a bare name of the kit's own service). */
 export function openSecret(id?: string) {
   pending = !id ? null : id.includes("/") ? id : `taskdesk/${id}`;
+  window.dispatchEvent(new CustomEvent(OPEN_SECRET, { detail: pending }));
+}
+/** ⌘K "New key": Settings › Keys with the new-key form. Like openSecret, the page takes it when it loads (on its
+ *  first opening that is after this call), so no timed key press. */
+export const NEW_SECRET = "+new";
+export function newSecret() {
+  pending = NEW_SECRET;
   window.dispatchEvent(new CustomEvent(OPEN_SECRET, { detail: pending }));
 }
 /** Opens Settings › Passwords and keys (Your devices: where the phone app or this computer is set up). */

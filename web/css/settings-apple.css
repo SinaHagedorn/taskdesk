@@ -18,21 +18,16 @@
 .set-tile svg { width: 13px; height: 13px; stroke-width: 2.2; }
 .set-tile[data-group] { color: var(--on-tile); }
 .set-tile[data-group="preferences"] { background: var(--tile-blue); }
-.set-tile[data-group="ai"] { background: var(--tile-purple); }
-.set-tile[data-group="access"] { background: var(--tile-green); }
-.set-tile[data-group="devices"] { background: var(--tile-orange); }
-.set-tile[data-group="taskdesk"] { background: var(--tile-gray); }
+.set-tile[data-group="ai agents"] { background: var(--tile-purple); }
+.set-tile[data-group="connections"] { background: var(--tile-green); }
+.set-tile[data-group="taskdesk"] { background: var(--tile-orange); }
 
 /* The account card */
-.settings .settings-who { display: flex; height: auto; justify-content: flex-start; font-weight: 400; align-items: center; gap: 10px; width: 100%; margin: 0 0 14px; padding: 8px; border: 0; border-radius: var(--radius-lg); background: none; color: var(--ink); text-align: left; cursor: pointer; }
-.settings-who:hover { background: var(--sidebar-hover); }
-.settings-who:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.settings-who-pic { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: var(--radius-full); background: var(--ink-muted); color: var(--bg); font-weight: 600; font-size: var(--fs-lg); }
-.settings-who-pic svg { width: 18px; height: 18px; }
-.settings-who-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
-.settings-who-text b { font-size: var(--fs-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.settings-who-text span { font-size: var(--fs-xs); color: var(--ink-faint); }
-.settings.beside .settings-who { display: none; }
+/* The profile row: a list row with the person's picture in the tile's place. */
+.settings .settings-me { width: 100%; justify-content: flex-start; margin: 0 0 14px; font-weight: 400; color: var(--ink); text-align: left; }
+.settings-me-pic { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--radius-full); background: var(--ink-muted); color: var(--bg); font-weight: 600; font-size: var(--fs-xs); }
+.settings-me-pic svg { width: 13px; height: 13px; }
+.settings.beside .settings-me-pic { width: 18px; height: 18px; }
 
 /* The page on the right: a large title over grouped boxes on a soft page */
 /* Light: a white list on the left, the page a faint gray so its white boxes still stand out */
@@ -57,7 +52,7 @@
 /* A phone: the list is one row that scrolls sideways (styles.css), so no account card and no headings */
 @media (max-width: 700px) {
   .settings:not(.beside) .settings-nav { width: auto; padding: 8px 10px; }
-  .settings .settings-who, .settings .settings-group-name { display: none; }
+  .settings .settings-group-name { display: none; }
   .settings .settings-group + .settings-group { margin-top: 0; }
   .settings .settings-item { width: auto; flex: none; white-space: nowrap; }
   .settings .settings-pane-inner { padding: 18px 16px 40px; }
@@ -90,17 +85,14 @@
 .settings .set-adv-body > .mrow:first-child { background: linear-gradient(var(--line), var(--line)) 16px 0 / calc(100% - 16px) 1px no-repeat; }
 
 /* The name card when Profile is open: picked like a row of the list */
-.settings .settings-who.sel, .settings .settings-who.sel:hover { background: var(--action); color: var(--on-action); }
-.settings .settings-who.sel .settings-who-text span { color: color-mix(in srgb, var(--on-action) 70%, transparent); }
-.settings .settings-who.sel .settings-who-pic { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--on-action) 50%, transparent); }
 
-/* AI models: each provider's accounts as one grouped list (no card per account), one compact line each: name and plan
+/* AI providers: each provider's accounts as one grouped list (no card per account), one compact line each: name and plan
    left, the usage bars right, reset times in the bar's tooltip. */
 .settings .pcards { gap: 0; }
 .settings .pcards-vendor { padding: 14px 4px 6px; min-height: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-faint); }
 .settings .pcards-vendor:first-child { padding-top: 0; }
 /* --set-box: the box colour of a group: the page colour in light, one step lighter in dark (as .mgroup) */
-.settings .pcard { --set-box: var(--bg); border: 0; border-radius: 0; background: var(--set-box); }
+.settings .pcard { container: pcard / inline-size; --set-box: var(--bg); border: 0; border-radius: 0; background: var(--set-box); }
 .settings .pcard + .pcard { background: linear-gradient(var(--line), var(--line)) 16px 0 / calc(100% - 16px) 1px no-repeat, var(--set-box); }
 .settings .pcards-vendor + .pcard, .settings .pcard:first-child { border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg); }
 .settings .pcard:last-child, .settings .pcard:has(+ :not(.pcard)) { border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
@@ -119,7 +111,9 @@
 .settings .pcard .ubar { gap: 3px; font-size: var(--fs-xs); }
 .settings .pcard .ubar-top > span + span { display: none; }
 .settings .pcard .pcard-menu { top: 50%; transform: translateY(-50%); }
-@media (max-width: 700px) {
+/* A narrow card (a small window, the phone, Settings beside a sidebar) stacks the usage under the name: by the card's
+   own width, not the window's, so the name never shrinks to "c…". */
+@container pcard (max-width: 560px) {
   .settings .pcard .pcard-pick { grid-template-columns: minmax(0, 1fr); }
   .settings .pcard .pcard-pick > .acct-bars, .settings .pcard .pcard-pick > .acct-note { grid-column: 1; grid-row: auto; text-align: left; }
 }

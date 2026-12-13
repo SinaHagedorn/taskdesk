@@ -30,7 +30,7 @@ export type CuaInput = {
   caps: readonly string[];
   /** The person lets their computer run without asking. */
   auto: boolean;
-  /** Computer use is on for the person (not turned off: Settings › Optional features, the first-start question). */
+  /** Computer use is on for the person (not turned off: Settings › Your computer › Computer use, the first-start question). */
   allowed?: boolean;
 };
 

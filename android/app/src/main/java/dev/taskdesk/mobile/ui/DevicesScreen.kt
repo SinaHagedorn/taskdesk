@@ -45,6 +45,8 @@ import dev.taskdesk.mobile.api.Me
 import dev.taskdesk.mobile.api.MeshPage
 import dev.taskdesk.mobile.api.Place
 import dev.taskdesk.mobile.DeviceGroups
+import dev.taskdesk.mobile.Pairing
+import dev.taskdesk.mobile.ServerInfo
 import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -55,24 +57,28 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Settings › Environments (the iPhone's DevicesView, the web's Settings › Environments): the server (one per Taskdesk network), then
- * My devices, each machine once: the person's devices on the server's own Taskdesk network (server/mesh.ts, docs/mesh.md; a
- * one-time code to add one, removing one) and the computers and SSH machines that run tasks (an admin adds an SSH machine,
- * removes one and picks the default, as on the web). A computer that is both is one row (DeviceGroups.kt). A computer's code is text
- * to paste into the desktop app, a phone's is a QR code the other phone's app scans. Only the person makes a code.
+ * My devices, each machine once: the person's devices on the server's own Taskdesk network (server/mesh.ts, docs/mesh.md;
+ * removing one) and the computers and SSH machines that run tasks (an admin adds an SSH machine, removes one and picks
+ * the default, as on the web). A computer that is both is one row (DeviceGroups.kt). Then Where new tasks run: whether
+ * new tasks go to your computer, and how many at once (with a paired computer). Then the network blocks
+ * (`networkBlocks`, ServerPage.kt): the Taskdesk network with Add a phone / Add a computer, the Connection (the server,
+ * your servers, Disconnect) and Shared links under Advanced; in the demo Leave the demo. The Tailscale banner is on top.
+ * `windowsOnly`: every paired computer is a Windows PC, where placement does not send tasks.
  */
 @Composable
-fun DevicesScreen(api: Api, me: Me? = null, route: String = "Internet", onBack: () -> Unit) {
+fun DevicesScreen(
+    api: Api, pairing: Pairing, me: Me? = null, route: String = "Internet", windowsOnly: Boolean = false,
+    offline: Boolean = false, onDisconnect: () -> Unit = {}, servers: ServerChoice? = null, onRemove: (String) -> Unit = {},
+    onBack: () -> Unit,
+) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
     val ctx = LocalContext.current
     var mesh by remember { mutableStateOf<MeshPage?>(null) }
     var places by remember { mutableStateOf<List<Place>?>(null) }
-    var join by remember { mutableStateOf<Join?>(null) }
     var removing by remember { mutableStateOf<MeshDevice?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var copied by remember { mutableStateOf(false) }
     var addingPlace by remember { mutableStateOf(false) }
     var placeName by remember { mutableStateOf("") }
     var placeSsh by remember { mutableStateOf("") }
@@ -85,6 +91,9 @@ fun DevicesScreen(api: Api, me: Me? = null, route: String = "Internet", onBack: 
     fun pickView(m: String) { viewMode = m; prefs.edit().putString("taskdesk-environments-view", m).apply() }
 
     suspend fun loadMesh() { runCatching { api.mesh() }.onSuccess { mesh = it; error = null }.onFailure { error = it.message } }
+    // The network blocks at the end; a device that joined with their code shows up in My devices too.
+    val net = rememberNetworkBlocks(api, pairing)
+    LaunchedEffect(net.mesh) { net.mesh?.let { mesh = it } }
     LaunchedEffect(Unit) {
         launch { loadMesh() }
         launch { runCatching { api.places() }.onSuccess { places = it } }
@@ -94,53 +103,17 @@ fun DevicesScreen(api: Api, me: Me? = null, route: String = "Internet", onBack: 
         runCatching { block() }.onSuccess { error = null }.onFailure { error = it.message }
         loadPlaces()
     }
-    // A new device shows up here once it joined.
-    LaunchedEffect(join) { while (join != null) { delay(4000); loadMesh() } }
     // An error shows at the top of the page: scroll up to it, or the tap looks like it did nothing.
     val list = rememberLazyListState()
     LaunchedEffect(error) { if (error != null) list.animateScrollToItem(0) }
 
-    fun add(kind: String) = scope.launch {
-        busy = true
-        runCatching { api.meshJoin(kind) }
-            .onSuccess { join = Join(kind, it.code, runCatching { Instant.parse(it.expires) }.getOrNull()); copied = false; error = null }
-            .onFailure { error = it.message }
-        busy = false
-    }
-
     val P = dev.taskdesk.mobile.SettingsTree.Places
     // The spec's blocks (web/settings.cases.json "places"): Map or List with Add environment, in the list the server and My
-    // devices, then the Taskdesk network (Add a phone, Add a computer) and Shared links.
+    // devices, then Where new tasks run, then the Taskdesk network, Connection and Shared links (networkBlocks).
     Page(tr(dev.taskdesk.mobile.SettingsTree.section("places").key), onBack, list) {
+        // Transition banner while the pairing is over Tailscale; remove with the Tailscale code (TAS-298).
+        if (!pairing.isDemo) ServerInfo.tailscaleNotice(pairing.overTailscale)?.let { t -> item { TailscaleNote(t) } }
         error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
-        join?.let { j ->
-            item { Head(if (j.kind == "phone") tr("Scan it with the other phone's Taskdesk app") else tr("Paste it into the desktop app on the computer")) }
-            item {
-                Panel {
-                    if (j.kind == "phone") {
-                        val qr = remember(j.code) { qrBitmap(j.code) }
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Image(qr.asImageBitmap(), tr("Invite link for the Taskdesk network"), Modifier.size(240.dp), filterQuality = FilterQuality.None)
-                        }
-                    } else {
-                        Text(j.code, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 4)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { clipboard.setText(AnnotatedString(j.code)); copied = true }, modifier = Modifier.weight(1f)) { Text(if (copied) tr("Copied") else tr("Copy the code")) }
-                            OutlinedButton(onClick = {
-                                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, j.code)
-                                ctx.startActivity(Intent.createChooser(send, tr("Send it to the computer")))
-                            }) { Text(tr("Send")) }
-                        }
-                    }
-                    TextButton(onClick = { join = null; copied = false }) { Text(tr("Done")) }
-                }
-            }
-            item {
-                val until = j.expires?.let { DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()).format(it) }
-                Foot((if (until != null) tr("Valid once, until {time}. Keep it private: whoever uses it acts as you.", "time" to until) else tr("Valid once. Keep it private: whoever uses it acts as you.")) + if (j.kind == "phone") "" else " " + tr("On the computer: the desktop app's start page, or its menu File › Server › Add Server…"))
-            }
-        }
-
         // Map or List, with Add environment (an admin), as the web's page head.
         item {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -177,20 +150,15 @@ fun DevicesScreen(api: Api, me: Me? = null, route: String = "Internet", onBack: 
             }
         }
 
-        // Taskdesk network: a one-time code for a phone (QR code) or a computer (pasted into the desktop app), as the web's.
-        item { Head(tr(P.NETWORK)) }
-        when {
-            m == null -> item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
-            !m.on -> item { Foot(tr("The Taskdesk network is off on this server. Devices reach it through Tailscale.")) }
-            else -> item {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { add("phone") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(tr(P.ADD_PHONE)) }
-                    OutlinedButton(onClick = { add("desktop") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(tr(P.ADD_COMPUTER)) }
-                }
-            }
+        // Where new tasks run: the person's placement settings (server/placement.ts), with a computer linked.
+        if (places?.any { it.mac == true } == true && !windowsOnly) {
+            item { Head(tr(P.WHERE_NEW_TASKS)) }
+            item { PlacementRows({ path, method, body -> api.call(path, method, body) }, windowsOnly) }
         }
-        sharedLinksBlock(api)
+
+        networkBlocks(net, api, pairing, me, offline, onDisconnect, servers)
     }
+    NetworkDialogs(net, me, onDisconnect, servers, onRemove)
 
     removingPlace?.let { pl ->
         AlertDialog(
@@ -270,7 +238,6 @@ private fun MachinePanel(pl: Place?, d: MeshDevice?, name: String, admin: Boolea
     }
 }
 
-private data class Join(val kind: String, val code: String, val expires: Instant?)
 
 private fun stateOf(d: MeshDevice): String {
     if (d.online) return tr("Online")

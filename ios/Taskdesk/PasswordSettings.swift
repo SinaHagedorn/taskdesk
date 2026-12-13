@@ -243,29 +243,36 @@ struct PwImportView: View {
     }
 }
 
-/// Your devices: the devices that hold the vaults' keys (the web's Your devices). Setting a computer up, giving the
-/// phone its vaults and removing one happen in Taskdesk on that computer.
+/// Your devices: the devices that hold the vaults' keys (the web's Your devices; `overview` nil: the server has no vaults
+/// of its own), then the paired computer as an approver of website logins (`mac`: only on the phone it paired with).
+/// Setting a computer up, giving the phone its vaults and removing one happen in Taskdesk on that computer.
 struct PwDevicesSection: View {
-    let overview: PwOverview
+    let overview: PwOverview?
+    var mac: VaultMac? = nil
+    var logins: WebLoginsPage? = nil
+    var reload: () async -> Void = {}
     private typealias P = SettingsTree.Passwords
 
     var body: some View {
         Section {
-            LabeledContent(tr(P.phone), value: overview.phone == true ? tr("Ready") : tr("Not set up"))
-            let computers = overview.computers ?? []
-            let toSetUp = overview.toSetUp ?? []
-            ForEach(computers) { c in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(c.host).font(.subheadline.weight(.medium))
-                    Text([c.online ? tr("Online") : tr("Offline"), c.linked ? tr("Linked with your phone") : tr("Not linked with your phone"), c.toShare > 0 ? tr("{n} vaults only there", ["n": c.toShare]) : ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) // i18n-ignore
+            if let overview {
+                LabeledContent(tr(P.phone), value: overview.phone == true ? tr("Ready") : tr("Not set up"))
+                let computers = overview.computers ?? []
+                let toSetUp = overview.toSetUp ?? []
+                ForEach(computers) { c in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(c.host).font(.subheadline.weight(.medium))
+                        Text([c.online ? tr("Online") : tr("Offline"), c.linked ? tr("Linked with your phone") : tr("Not linked with your phone"), c.toShare > 0 ? tr("{n} vaults only there", ["n": c.toShare]) : ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) // i18n-ignore
+                    }
+                }
+                ForEach(toSetUp) { t in
+                    LabeledContent(t.name, value: tr("Set it up in Taskdesk on this computer"))
+                }
+                if computers.isEmpty && toSetUp.isEmpty {
+                    LabeledContent(tr(P.computers), value: overview.anyComputer == true ? tr("Open Taskdesk on your computer to set it up") : tr("Connect a computer first"))
                 }
             }
-            ForEach(toSetUp) { t in
-                LabeledContent(t.name, value: tr("Set it up in Taskdesk on this computer"))
-            }
-            if computers.isEmpty && toSetUp.isEmpty {
-                LabeledContent(tr(P.computers), value: overview.anyComputer == true ? tr("Open Taskdesk on your computer to set it up") : tr("Connect a computer first"))
-            }
+            if let mac { ComputerLoginsRows(mac: mac, logins: logins, reload: reload) }
         } header: { Text(tr(P.devices)) } footer: {
             Text(tr("Each device keeps its own key for the vaults that ask you, and works on its own. Set up as many computers as you like; link your phone with each and they show the same vaults. A request goes to all of them, and any one decides."))
         }

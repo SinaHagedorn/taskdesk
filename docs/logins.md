@@ -131,7 +131,7 @@ is then the provider's account, so it is the one to keep in a vault:
 
 - At setup the token is sealed to the iPhone's key for the purpose `release` ("Sealed tokens" below). The server
   stores only the ciphertext.
-- A fill without an approval asks the phone: a push, and the request on Settings → Protected (site, item, vault, task,
+- A fill without an approval asks the phone: a push, and the request on Settings → Passwords and keys → Your devices → Website logins (site, item, vault, task,
   reason). Requests of one task within 2 minutes join the open request: one push, one card, one Face ID. The phone
   approves the revision it showed (`rev`): an item that joined since is refused until the person looks again; once
   approved, nothing joins. At most 4 requests per task in 10 minutes. A site with no known item asks for one vault
@@ -348,7 +348,7 @@ it, also not one that runs as the same person (an agent with a shell there):
   it, `setMacKey`). `server/loginsonmac.ts` asks the computer and takes its approval when the Computer guard is on
   or the key is bound (`macTrusted`). Item vaults (one item per approval) still need the guard: there the computer
   acts with its own 1Password token, not with the bound key.
-- A key made before (v 1): Settings › Passwords and keys › This computer › Bind key (C; the hello says `logins-bind` once the
+- A key made before (v 1): Settings › Passwords and keys › Your devices › Computers › Bind key (C; the hello says `logins-bind` once the
   helper there can bind) makes a new bound key (`key --rebind`, `setUpComputer(replace)`). The new key cannot open the
   old key's copies, so Bind waits until no vault lives only on this computer (give them to the phone first), and the
   phone links again with a new pairing (it seals its vaults to the key the pairing covers).
@@ -358,7 +358,7 @@ it, also not one that runs as the same person (an agent with a shell there):
 
 ## On the Mac (Touch ID)
 
-Once the person paired their iPhone with their Mac (iPhone → Settings → Your Mac → Pair, the Mac guard), an
+Once the person paired their iPhone with their Mac (iPhone → Settings → Your computer → Paired computers, the Mac guard), an
 on-request login can also be approved there, with Touch ID (or the Mac's password), whichever device answers first.
 There is no step of its own: the one pairing covers both (the older "Add this Mac" step is gone).
 
@@ -391,9 +391,9 @@ There is no step of its own: the one pairing covers both (the older "Add this Ma
      sealed copy of each on-request token and seals it to the Mac key on the phone; only the new ciphertexts and the
      signature go to the server (phone listener only, `/api/vault/logins/mac/approve`, `setMacKey`). The server takes
      only the key the last pairing covered and only with the signature of that pairing's phone key. Face ID
-     cancelled: Settings → Your Mac asks again (Face ID only, no code), also when the app comes to the front.
+     cancelled: Settings → Your computer asks again (Face ID only, no code), also when the app comes to the front.
   iPhone and Mac must both be updated (a Mac refuses the old pairing, an old Mac tells the phone to update it). A Mac
-  paired with an older version (that code covered only the phone key) needs **Pair again** once (Settings → Your Mac)
+  paired with an older version (that code covered only the phone key) needs **Pair again** once (Settings → Your computer)
   for Touch ID approvals. A new pairing that covers another logins key drops the old Mac key and its copies. Remove
   (⇧D, or on the phone) drops the Mac's copies; only a new pairing adds them back.
 - Left open: the logins key is what the helper `~/.taskdesk/bin/taskdesk-logins` on the Mac reports. Something that
@@ -657,7 +657,7 @@ Each device works alone, and pairing only joins them:
   everything itself while the Mac is offline: approve fills, make changes (also in free vaults: the server's own
   token there only reads), and read a vault's list and send it (`POST /api/vault/logins/list`, "Read the lists from
   1Password", and right after each change it made). Requests show on both devices.
-- **iPhone without a Mac:** Settings → Protected → Website logins → Set up, then **Add a vault**: paste a 1Password
+- **iPhone without a Mac:** Settings → Passwords and keys → Your devices → Website logins → Set up, then **Add a vault**: paste a 1Password
   service-account token (1Password › Developer › Service accounts), the phone checks it with the SDK and shows the
   vault it reads (one service account per vault: a token that reads several vaults is refused, on the phone and on
   the server). "Needs approval": the token is stored only sealed to the phone's key (an item vault); "Fills at once":
@@ -723,7 +723,7 @@ their tokens never reach the server in the clear.
 2. In 1Password: the vaults exist (business: "Agents", "Agents (on request)"; Families: "Private (on request)" with
    the private logins agents may ask for). Service accounts must be allowed for the accounts (business:
    Developer → Service Accounts; on Families the same page, for the family organizer).
-3. iPhone: Taskdesk → Settings → Protected → Website logins → **Set up** (Face ID). It makes the key and shows its
+3. iPhone: Taskdesk → Settings → Passwords and keys → Your devices → Website logins → **Set up** (Face ID). It makes the key and shows its
    code.
 4. Mac (1Password app with Settings → Developer → "Integrate with 1Password CLI" on; `brew install 1password-cli`):
 
@@ -743,7 +743,7 @@ their tokens never reach the server in the clear.
    (not through an agent).
 5. Check: the iPhone lists the vaults under Website logins; an agent's `login_list` shows the items.
 
-6. Approve on the Mac too: nothing extra. Pairing the iPhone with the Mac (Settings → Your Mac → Pair, one code)
+6. Approve on the Mac too: nothing extra. Pairing the iPhone with the Mac (Settings → Your computer → Paired computers, one code)
    adds it, with one Face ID right after. No setup run is needed; later setup runs seal to the Mac too.
 
 Again (rotate, a new iPhone): run step 4 again (a new iPhone first does step 3; "Use this iPhone" replaces the key).
@@ -755,7 +755,7 @@ Some sites send a code by SMS (bank TANs, smsTAN sign-ins). iOS lets no app read
 
 1. The agent makes the site send the SMS, then calls `sms_code {reason, from?, url?, submit?}`. Taskdesk opens a
    request for the task and the tab's site (`server/smscode.ts`) and pushes it to the iPhone (`open: vault`).
-2. On the iPhone (Settings › Protected, or the push) the request shows the site, the purpose, the task and the code
+2. On the iPhone (Settings › Connectors, or the push) the request shows the site, the purpose, the task and the code
    field. The code is already in it when the Shortcuts automation kept it; else iOS suggests it above the keyboard
    (`textContentType(.oneTimeCode)`). "Send with Face ID" posts it to `/api/vault/sms/<id>/approve` (phone listener only).
 3. Taskdesk types it once into the code field of the task's tab (`loginfill.ts`, the tab's exact host, https only)

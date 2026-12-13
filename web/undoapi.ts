@@ -52,11 +52,11 @@ export const UNDO_TABLE: Record<string, Entry> = {
     what: (a) => (a[2] ? t("Ticked a to-do") : t("Unticked a to-do")),
     inverse: (api, a) => () => api.todo(...([a[0], a[1], !a[2]] as never[])),
   },
-  // Settings › Dictation: the choices record at the click (VoiceSettings.tsx); a model's use too.
+  // Settings › Voice: the choices record at the click (VoiceSettings.tsx); a model's use too.
   speechModel: {
     what: (a) => (a[1] === "download" ? t("Downloaded a speech model") : a[1] === "delete" ? t("Deleted a speech model") : t("Stopped a model download")),
     skip: (a) => a[1] === "use",
-    why: (a) => (a[1] === "download" ? t("Delete it in Settings › Dictation.") : t("Download it again in Settings › Dictation.")),
+    why: (a) => (a[1] === "download" ? t("Delete it in Settings › Voice.") : t("Download it again in Settings › Voice.")),
     inverse: (api, a) => (a[1] === "cancel" ? () => api.speechModel(...([a[0], "download"] as never[])) : null),
   },
   speechKey: { what: () => t("Saved a speech to text key"), why: SECRET },
@@ -249,8 +249,8 @@ export const UNDO_TABLE: Record<string, Entry> = {
   chromeBridgeReload: { what: () => t("Reloaded the browser connection"), why: () => t("It already reloaded.") },
   chromeBridgeCode: { what: () => t("Made a browser connection code"), why: SECURITY },
   chromeBridgeRotate: { what: () => t("Made a new browser connection key"), why: SECURITY },
-  webPushSubscribe: { what: () => t("Turned on notifications in this browser"), why: () => t("Turn them off again in Settings › Profile › Notifications.") },
-  webPushRemove: { what: () => t("Turned off notifications in this browser"), why: () => t("Turn them on again in Settings › Profile › Notifications.") },
+  webPushSubscribe: { what: () => t("Turned on notifications in this browser"), why: () => t("Turn them off again in Settings › Notifications.") },
+  webPushRemove: { what: () => t("Turned off notifications in this browser"), why: () => t("Turn them on again in Settings › Notifications.") },
   onboardingFinish: { what: () => t("Finished the welcome tour"), why: () => t("Open it again with ⌘K › Welcome tour.") },
   // Incoming webhooks (Settings › Webhooks): secret tokens and reply permissions stay explicit clicks.
   createWebhook: { what: () => t("Created a webhook"), why: SECURITY },
@@ -286,11 +286,11 @@ export const NO_STEP = [
   "setProfilePicture",
   // A dev server (web/devservers.ts): starting it again is its own undo; nothing of the person's data changes.
   "devServerStart", "devServerRestart", "devServerStop",
-  // The desktop app reports its own version (Settings › Updates and system › Versions); nothing the person changed.
+  // The desktop app reports its own version (Settings › Maintenance › Versions); nothing the person changed.
   "deviceSeen",
   // The app reports the person's time zone on start (App.tsx): no click of the person's.
   "setTimeZone",
-  // Learned dictionary words from edits to dictated text (web/dictlearn.ts): automatic background learning, removable in Settings › Dictation › Dictionary.
+  // Learned dictionary words from edits to dictated text (web/dictlearn.ts): automatic background learning, removable in Settings › Voice › Dictionary.
   "speechLearn",
   // Bring in sessions (web/ImportSessions.tsx): the new tasks are the result; archive one to take it back.
   "importSessions",

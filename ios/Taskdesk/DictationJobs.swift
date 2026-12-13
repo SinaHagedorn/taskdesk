@@ -6,7 +6,7 @@ private let log = Logger(subsystem: "dev.taskdesk.mobile", category: "dictation"
 /// Dictation into a box (the reply box, New task), as on the web (web/voicetext.ts): the mic records, ■ stops it and
 /// the text comes into the box to edit; Send while it is still being written down sends the text once it is ready
 /// (VoiceOutbox with `asText`: the chat shows a plain message, no audio).
-/// The speech goes the way the person picked (Settings › Dictation › Speech service): Taskdesk transcribes the uploaded
+/// The speech goes the way the person picked (Settings › Voice › Speech service): Taskdesk transcribes the uploaded
 /// recording and cleans it up (server voice.ts), or Apple's speech to text on this phone with Taskdesk's clean-up.
 /// The jobs live here, not in a screen: leaving the task keeps them. A text no screen shows goes into the box's saved
 /// draft.

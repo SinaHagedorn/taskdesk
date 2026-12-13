@@ -89,7 +89,7 @@ struct ChatApp: Identifiable, Equatable {
     let warn: Bool
 
     /// The rows the web shows: WhatsApp when the server runs it, then the other messengers it offers. Empty while the
-    /// personal assistant is off (Settings › Optional features).
+    /// personal assistant is off (its switch on top of Settings › Chat apps).
     static func list(_ f: FeatureFacts) -> [ChatApp] {
         guard f.on("assistant") else { return [] }
         var out: [ChatApp] = []
@@ -123,6 +123,8 @@ struct ChatAppsView: View {
     var body: some View {
         Form {
             Section {
+                // The Personal assistant's own switch on top (a module goes with its domain); its messengers below.
+                FeatureSwitch(id: "assistant") { facts = $0 }
                 if let facts {
                     let apps = ChatApp.list(facts)
                     // The spec's rows in its order (SettingsTree.Chats), each only where this server offers it.
@@ -139,7 +141,6 @@ struct ChatAppsView: View {
                             }
                         }
                     }
-                    if apps.isEmpty { Text(tr("Turn on {name} in Settings › {section}.", ["name": tr(SettingsTree.Features.assistant), "section": tr(SettingsTree.entry("features").key)])).foregroundStyle(.secondary) }
                 } else if error == nil {
                     ProgressView()
                 }

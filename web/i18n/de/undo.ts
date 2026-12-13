@@ -232,9 +232,9 @@ export const DE_UNDO: Record<string, string> = {
   'Made a browser connection code': 'Code für die Browser-Verbindung erstellt',
   'Made a new browser connection key': 'Neuen Schlüssel für die Browser-Verbindung erstellt',
   'Turned on notifications in this browser': 'Benachrichtigungen in diesem Browser eingeschaltet',
-  'Turn them off again in Settings › Profile › Notifications.': 'Schalte sie unter Einstellungen › Profil › Benachrichtigungen wieder aus.',
+  'Turn them off again in Settings › Notifications.': 'Schalte sie unter Einstellungen › Profil › Benachrichtigungen wieder aus.',
   'Turned off notifications in this browser': 'Benachrichtigungen in diesem Browser ausgeschaltet',
-  'Turn them on again in Settings › Profile › Notifications.': 'Schalte sie unter Einstellungen › Profil › Benachrichtigungen wieder ein.',
+  'Turn them on again in Settings › Notifications.': 'Schalte sie unter Einstellungen › Profil › Benachrichtigungen wieder ein.',
   'Finished the welcome tour': 'Einführung abgeschlossen',
   'Open it again with ⌘K › Welcome tour.': 'Öffne sie wieder mit ⌘K › Einführung.',
 

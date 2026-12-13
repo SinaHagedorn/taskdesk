@@ -93,7 +93,7 @@ function contextText(d: SlashData, now: number): string {
   ]));
   const last = d.compactions?.at(-1);
   if (last) out.push('', `Compacted ${d.compactions!.length}× · last ${ago(last.at, now)} ago (${tok(last.before)}${last.after ? ` → ${tok(last.after)}` : ''})`);
-  if (!d.reportedWindow) out.push('', 'Compact now: /compact · Compact at: Settings › Tasks and replies · ⇧K changes this task');
+  if (!d.reportedWindow) out.push('', 'Compact now: /compact · Compact at: Settings › Sessions · ⇧K changes this task');
   return out.join('\n');
 }
 

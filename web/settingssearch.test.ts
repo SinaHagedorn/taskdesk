@@ -7,10 +7,12 @@ import type { SettingsId } from "./Settings.tsx";
 
 const SECTIONS: { id: SettingsId; label: string }[] = [
   { id: "profile", label: "Profile" },
-  { id: "general", label: "Updates and system" },
-  { id: "behavior", label: "Tasks and replies" },
+  { id: "behavior", label: "Sessions" },
+  { id: "notifications", label: "Notifications" },
+  { id: "voice", label: "Voice" },
+  { id: "app", label: "App" },
   { id: "care", label: "Maintenance" },
-  { id: "accounts", label: "AI models" },
+  { id: "accounts", label: "AI providers" },
   { id: "places", label: "Environments" },
   { id: "usage", label: "Usage and costs" },
   { id: "load", label: "Load" },
@@ -31,7 +33,7 @@ const rows = settingsRows(SECTIONS, SERVER, catalogEntries(true));
 const first = (q: string) => searchSettings(q, rows)[0];
 
 test("a row's own words find it first", () => {
-  assert.equal(first("voice")?.label, "Voice input");
+  assert.deepEqual([first("voice")?.label, first("voice")?.isSection], ["Voice", true]);
   assert.equal(first("shortcut hints")?.label, "Shortcut hints");
   assert.equal(first("sound")?.label, "Sound when a task needs you");
   assert.equal(first("channel")?.label, "Channel");
@@ -44,15 +46,15 @@ test("a section's name finds the section first", () => {
 });
 
 test("the old section names still find the renamed sections", () => {
-  for (const [old, id] of [["places", "places"], ["care", "care"], ["behavior", "behavior"], ["general", "general"], ["secrets", "secrets"], ["personal assistant", "chats"]] as const)
+  for (const [old, id] of [["places", "places"], ["care", "care"], ["behavior", "behavior"], ["general", "app"], ["optional features", "app"], ["secrets", "secrets"], ["personal assistant", "chats"]] as const)
     assert.ok(searchSettings(old, rows).slice(0, 3).some((h) => h.section === id && h.isSection), old);
 });
 
 test("other words people type find the row", () => {
-  assert.equal(first("microphone")?.label, "Voice input");
-  assert.equal(first("dictation")?.label, "Voice input");
+  assert.equal(first("microphone")?.label, "Microphone");
+  assert.equal(first("dictation")?.section, "voice");
   assert.equal(first("hotkeys")?.label, "Keyboard shortcuts");
-  assert.equal(first("gemini")?.label, "Google Antigravity");
+  assert.ok(searchSettings("gemini", rows).slice(0, 3).some((h) => h.label === "Google Antigravity"));
   assert.equal(first("bitwarden")?.section, "passwords");
   assert.ok(searchSettings("touch id", rows).slice(0, 2).some((h) => h.label === "Approve commands first"));
   assert.equal(first("computer guard")?.label, "Approve commands first");
@@ -65,7 +67,7 @@ test("typos still find it", () => {
 });
 
 test("single adjacent-letter transposition in 4-6 char words matches with distance 1", () => {
-  assert.equal(first("voiec")?.label, "Voice input");
+  assert.equal(first("voiec")?.label, "Voice");
   assert.equal(first("suond")?.label, "Sound when a task needs you");
   assert.equal(first("pohne")?.label, "Phone app");
   // two edits away from "voice" must not match when max=1

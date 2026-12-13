@@ -48,7 +48,7 @@ data class Pairing(val host: String, val port: Int, val token: String, val mesh:
 
         /**
          * taskdesk://join?control=https://…&target=<name>:<port>&key=…[&token=…] (docs/mesh.md, docs/phone-setup.md): the
-         * server's own network instead of Tailscale. With `token` (Settings › Taskdesk network › Add a phone) the target
+         * server's own network instead of Tailscale. With `token` (Settings › Environments › Taskdesk network › Add a phone) the target
          * is the phone listener and the pairing is complete. Without it (a computer's join code: a new server's setup
          * code, Add a computer) the target is the web UI (port 80): the phone joins there and asks for its own token
          * (`POST /api/mobile/token`, `Join.needsToken`, Store.join). The key joins this phone's node once; it is never

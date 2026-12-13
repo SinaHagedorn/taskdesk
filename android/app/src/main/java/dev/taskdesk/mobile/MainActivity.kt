@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
     private val store: Store by viewModels()
     /** The shortcuts of a hardware keyboard, handled by the screen while it is shown (Wide.kt `Shortcuts`). */
     private var onShortcut: ((Shortcuts.Key) -> Boolean)? = null
-    /** Settings › Passwords and keys, Connectors, General or Your computer, opened from Settings or a request's notification. */
+    /** Settings › Passwords and keys, Connectors, Environments or Your computer, opened from Settings or a request's notification. */
     private val subpage = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     /** A page to open in the preview from a link of the server or a share link (`openNet`), taken by the UI below. */
     private val netPreview = kotlinx.coroutines.flow.MutableStateFlow<dev.taskdesk.mobile.api.TaskItem.PreviewRef?>(null)
@@ -303,7 +303,7 @@ class MainActivity : ComponentActivity() {
                 val taskList: @Composable () -> Unit = { taskListFor(null) }
                 val media = remember(pairing) { MediaLoader(pairing?.let { Api(it) }, cacheDir) }
                 val voiceOn = me?.micShown != false
-                // Every link of a message follows Settings › Tasks and replies › Open links in (LinkOpening), like the iPhone's root openURL.
+                // Every link of a message follows Settings › App › Links › Open links in (LinkOpening), like the iPhone's root openURL.
                 val links = remember { object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) = LinkOpening.open(this@MainActivity, uri) } }
                 CompositionLocalProvider(LocalMedia provides media, androidx.compose.ui.platform.LocalUriHandler provides links) {
                 dev.taskdesk.mobile.ui.WideFrame(
@@ -323,7 +323,7 @@ class MainActivity : ComponentActivity() {
                             val joining by store.joining.collectAsState()
                             val joinError by store.joinError.collectAsState()
                             if (addingServer && pairing != null) {
-                                // Add server (Settings › Updates and system, the list's switcher): the code screen with a way back
+                                // Add server (Settings › Environments, the list's switcher): the code screen with a way back
                                 // (no demo); a pairing adds the server and switches to it.
                                 PairScreen(onPair = { store.pair(it) }, onBack = { store.addingServer.value = false; store.joinError.value = null }, joining = joining, joinError = joinError, adding = true)
                             } else {
@@ -379,19 +379,19 @@ class MainActivity : ComponentActivity() {
                         }
                         sub != null -> {
                             BackHandler { subpage.value = null }
-                            if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault) { subpage.value = null }
-                            else if (sub == "devices") dev.taskdesk.mobile.ui.DevicesScreen(Api(pairing!!), me, EnvMap.routeLabel(pairing!!.mesh != null, pairing!!.host)) { subpage.value = null }
-                            else if (sub == "server") dev.taskdesk.mobile.ui.ServerPage(
-                                Api(pairing!!), pairing!!, me, offline, onDisconnect = { if (servers.size <= 1) subpage.value = null; store.unpair() },
+                            if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault, offline) { subpage.value = null }
+                            // Environments, with the network blocks (the old pages Network and "server", Updates and system, open it too).
+                            else if (sub == "devices" || sub == "network" || sub == "server") dev.taskdesk.mobile.ui.DevicesScreen(
+                                Api(pairing!!), pairing!!, me, EnvMap.routeLabel(pairing!!.mesh != null, pairing!!.host), windowsOnly = store.vault.computerPlatform == "windows",
+                                offline = offline, onDisconnect = { if (servers.size <= 1) subpage.value = null; store.unpair() },
                                 servers = dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }),
                                 onRemove = { store.removeServer(it) },
-                                onTour = { subpage.value = null; tour = true },
                             ) { subpage.value = null }
                             else if (sub == "connectors") dev.taskdesk.mobile.ui.ConnectorsScreen(
                                 Api(pairing!!), loginReturn, offline, onBroken = { store.brokenLogins.value = it }, onOpenTask = { tid -> subpage.value = null; store.openNew(tid) },
                                 vault = if (pairing!!.isDemo) null else store.vault,
                             ) { subpage.value = null }
-                            else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault) { subpage.value = null }
+                            else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault, isServer = macPage?.side == "server" || me?.multiplayer == true, offline = offline) { subpage.value = null }
                         }
                         // "Share to…": what another app shared, for New task or any session I may write into (like
                         // WhatsApp's chat picker): the task list with its views, the Bots and Mine or Everyone.
@@ -428,6 +428,8 @@ class MainActivity : ComponentActivity() {
                                     cards = cardActions(id) { u -> liveUrl = u.orEmpty() },
                                     openBrowser = if (hasBrowser) ({ liveUrl = "" }) else null,
                                     openPreview = { pv -> preview = pv },
+                                    // The Previews list's dev servers (not in the demo).
+                                    previewApi = pairing?.takeUnless { it.isDemo }?.let { Api(it) },
                                     // With room beside the chat a page the agent opens shows there at once; else a banner offers it.
                                     previewBeside = split != null,
                                     me = me?.person,
@@ -575,8 +577,8 @@ class MainActivity : ComponentActivity() {
                                             brokenLogins = brokenLogins,
                                             switchAccount = if (accounts.isNotEmpty()) ({ accountSwitch = "settings" }) else null,
                                             computer = if (pairing?.isDemo != true && (macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null)) ({ subpage.value = "mac" }) else null,
-                                            // General: in the demo only Leave the demo and Help (ServerPage).
-                                            server = { subpage.value = "server" },
+                                            askUpdate = if (pairing?.isDemo == true) null else ({ b -> Api(pairing!!).askServerUpdate(b) }),
+                                            tour = { tour = true },
                                             loadServer = if (pairing?.isDemo == true) null else ({ dev.taskdesk.mobile.ui.loadServer(Api(pairing!!), dev.taskdesk.mobile.ui.appBuild(this@MainActivity), dev.taskdesk.mobile.ui.appVersionName(this@MainActivity)) }),
                                             loadCare = if (pairing?.isDemo == true) null else ({ Api(pairing!!).care() }),
                                             setCare = if (pairing?.isDemo == true) null else ({ body -> Api(pairing!!).setCare(body) }),
@@ -760,8 +762,13 @@ class MainActivity : ComponentActivity() {
             "todos" -> store.openTodos()
             // Settings › Connectors (with Connect a service), e.g. for screenshots: `am start … --es open connectors`.
             "connectors" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "connectors" }
-            // Settings › Environments (the map), for screenshots.
-            "devices" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "devices" }
+            // Settings › Environments (the map; for screenshots too). The old pages Network, Updates and system and the
+            // phone app's page land here too (their blocks are on Environments now).
+            "devices", "places", "network", "general", "server", "phone" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "devices" }
+            // Any other page of Settings by its spec id (an old one opens where its rows are now, SettingsTree.moved).
+            else -> intent?.getStringExtra(EXTRA_OPEN)?.takeIf { id -> id == SettingsTree.profile.id || SettingsTree.pages.containsKey(SettingsTree.moved[id] ?: id) }?.let { id ->
+                store.setTab(Store.Tab.SETTINGS); dev.taskdesk.mobile.ui.SettingsNav.page = id
+            }
         }
     }
 

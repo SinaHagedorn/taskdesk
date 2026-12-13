@@ -213,7 +213,7 @@ export const SubscriptionOrder = forwardRef<OrderHandle, OrderArgs & { /** Its o
   );
 });
 
-/** A label of the AI models page's top box with its ⓘ: the explanation shows on hover and is read out by screen readers. */
+/** A label of the AI providers page's top box with its ⓘ: the explanation shows on hover and is read out by screen readers. */
 export function TopLabel({ label, info }: { label: string; info: string }) {
   return (
     <span className="mtop-label">

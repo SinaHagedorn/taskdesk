@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Settings › Maintenance (docs/care.md), the web's Care section on the phone: how Taskdesk keeps itself healthy. Its groups
-/// are the spec's (SettingsTree.Care, web/settings.cases.json): Automatic repairs (updates, the nightly care run),
-/// Bug reports, the failures of the last 7 days (on their own page, `CareFailuresList`; a tap opens the task), then Advanced (repairs at once, reports of
-/// problems in Taskdesk itself, GitHub, the offer after an error). Android's CarePage (ui/CarePage.kt) is the same page;
+/// Settings › Maintenance (docs/care.md), the web's Care section on the phone: how Taskdesk keeps itself up to date and
+/// healthy. Its groups are the spec's (SettingsTree.Care, web/settings.cases.json): the updates and Update settings
+/// (ServerUpdatesSections, ServerView.swift), Automatic repairs (the nightly care run), Bug reports, the failures of the
+/// last 7 days (on their own page, `CareFailuresList`; a tap opens the task), then Advanced (repairs at once, reports of
+/// problems in Taskdesk itself, the offer after an error). Android's CarePage (ui/CarePage.kt) is the same page;
 /// the words come from CareRules (web/care.ts). In the demo: only the bug reports.
 struct CareView: View {
     @EnvironmentObject var store: Store
@@ -23,6 +24,7 @@ struct CareView: View {
             if store.pairing?.isDemo == true {
                 BugReportsSection()
             } else {
+                ServerUpdatesSections(care: care)
                 if let care { healthy(care) } else {
                     Section { if let failed { Text(failed).foregroundStyle(.secondary) } else { ProgressView() } }
                 }
@@ -41,12 +43,6 @@ struct CareView: View {
 
     @ViewBuilder private func healthy(_ c: CareStatus) -> some View {
         Section {
-            let up = CareRules.updateLine(c.update)
-            if c.update.mode == "server" {
-                NavigationLink { ServerView() } label: { updates(up) }
-            } else {
-                updates(up)
-            }
             Toggle(tr(C.nightly), isOn: Binding(get: { c.nightly.on }, set: { on in
                 change(["nightly": on], on ? tr("Nightly care is on.") : tr("Nightly care is off."))
             }))
@@ -92,12 +88,6 @@ struct CareView: View {
         case (true, false): return tr("Problems whose cause is in Taskdesk itself go to {repo} on GitHub as {github}, masked.", v)
         case (false, true): return tr("Problems whose cause is in Taskdesk itself go to {repo} on GitHub, else privately to the Taskdesk team, masked.", v)
         case (false, false): return tr("Problems whose cause is in Taskdesk itself go to {repo} on GitHub, masked.", v)
-        }
-    }
-
-    private func updates(_ up: CareRules.Line) -> some View {
-        LabeledContent(tr(C.updates)) {
-            Text(up.text).foregroundStyle(up.warn ? Color.orange : .secondary).multilineTextAlignment(.trailing)
         }
     }
 

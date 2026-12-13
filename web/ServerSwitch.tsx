@@ -1,15 +1,12 @@
 // Several servers, one switch (docs: .claude/rules/multi-server.md). The desktop app keeps the saved servers in
 // server.json (preload `servers()`, electron/servers.cjs) and starts again on the one picked; a plain browser keeps
 // them in this origin's localStorage and goes to the other origin, the list handed over in the URL fragment
-// (serverswitch.ts). The same `Servers` feeds the sidebar's switcher, Settings › Updates and system › Server, ⌘K and G S.
+// (serverswitch.ts). The same `Servers` feeds Settings › Environments › Connection (the only list on screen), ⌘K and G S.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Button, Dialog, Kbd } from "./ui.tsx";
-import { ariaKeys } from "./keys.ts";
+import { Button, Dialog } from "./ui.tsx";
 import { CloseButton } from "./surface.tsx";
 import { Input } from "./components/ui/input.tsx";
-import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 import { STORE_KEY, browserView, forget, mergeStores, normalizeAddress, readStore, switchHref, takeHandover, handoverTrust, withHere, type ServerItem, type ServerList, type StoredServer } from "./serverswitch.ts";
 import { serverKey } from "./servers.ts";
 
@@ -202,59 +199,6 @@ export function useServers(name: string): Servers {
 
   const closeAdd = useCallback(() => setAdding(false), []);
   return useMemo(() => ({ ...view, desktop: !!app, available: !inert, switchTo, remove, canRemove, add, adding, closeAdd, addAddress }), [view, app, inert, switchTo, remove, canRemove, add, adding, closeAdd, addAddress]);
-}
-
-/** The sidebar's top: the current server's name with a menu of the others. Only with two or more saved servers. */
-export function ServerSwitcher({ servers, onManage }: { servers: Servers; onManage: () => void }) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  const cur = servers.list.find((s) => s.current);
-  // Tasks that need the person on the other servers (the desktop app's watchers): a count on the button.
-  const elsewhere = servers.list.reduce((n, s) => n + (s.current ? 0 : s.needs ?? 0), 0);
-  if (servers.list.length < 2) return null;
-  return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className={`srv-switch ${open ? "on" : ""}`} tip={open ? undefined : elsewhere ? t("{n} need you on your other servers · {key}", { n: elsewhere, key: SERVER_PICK_KEY }) : t("Switch server · {key}", { key: SERVER_PICK_KEY })} aria-label={t("Switch server")}>
-          <span className="srv-switch-icon" aria-hidden>
-            <I.server />
-          </span>
-          <span className="srv-switch-name">{cur?.name ?? t("Choose a server")}</span>
-          {elsewhere > 0 && <span className="srv-needs">{elsewhere}</span>}
-          <span className="srv-switch-chev" aria-hidden>
-            <I.chevron />
-          </span>
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="bottom" align="start" className="srv-menu" aria-label={t("Your servers")}>
-        <DropdownMenuRadioGroup value={servers.current ?? ""} onValueChange={(id) => servers.switchTo(id)}>
-          {servers.list.map((s, i) => (
-            <DropdownMenuRadioItem key={s.id} value={s.id} aria-keyshortcuts={ariaKeys(serverKeyLabel(i + 1))}>
-              <span className="srv-menu-text">
-                <span className="srv-menu-name">{s.name}</span>
-                {s.host && s.host !== s.name && !s.name.endsWith(`(${s.host})`) && <span className="srv-menu-host">{s.host}</span>}
-              </span>
-              {!!s.needs && !s.current && (
-                <span className="srv-needs" data-tip={t("{n} need you there", { n: s.needs })}>
-                  {s.needs}
-                </span>
-              )}
-              {serverKeyLabel(i + 1) && <Kbd hint>{serverKeyLabel(i + 1)}</Kbd>}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={servers.add}>
-          <I.plus />
-          <span className="srv-menu-name">{t("Add server…")}</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onManage}>
-          <I.gear />
-          <span className="srv-menu-name">{t("Manage servers…")}</span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
 }
 
 /** The browser's "Add server…": the address of another Taskdesk server; the page then goes there. */

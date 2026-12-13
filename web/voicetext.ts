@@ -1,6 +1,6 @@
 // Dictation into a box (the reply box, New task): the mic records, the text comes into the box to edit, and Send while
 // it is still being transcribed sends the text once it is ready. The speech goes the way the person picked
-// (Settings › Dictation): through Taskdesk (the service transcribes the uploaded recording and cleans it up, server/voice.ts)
+// (Settings › Voice): through Taskdesk (the service transcribes the uploaded recording and cleans it up, server/voice.ts)
 // or Apple Speech on this Mac (the desktop app, electron/dictation.cjs `appleTest`, with the same clean-up).
 // The jobs live here, not in a box: leaving the task (or closing the box) keeps them. A text nobody shows goes into that
 // box's saved draft; a send waits for it in the background (with Taskdesk transcribing, the service does the wait, so
@@ -67,7 +67,7 @@ export const draftKey = (box: string) => (box === "new" ? "new-draft" : `draft:$
 type DesktopSpeech = { appleSpeech?: () => Promise<{ on: boolean }>; appleSpeechTest?: (wav: ArrayBuffer) => Promise<{ raw: string; text: string }> };
 const desktop = () => (typeof window === "undefined" ? undefined : (window as Window & { taskdeskApp?: DesktopSpeech }).taskdeskApp);
 
-/** Apple Speech on this Mac is on (Settings › Dictation, the desktop app showing a server): asked once per recording. */
+/** Apple Speech on this Mac is on (Settings › Voice, the desktop app showing a server): asked once per recording. */
 async function appleHere(): Promise<boolean> {
   const d = desktop();
   if (!d?.appleSpeech || !d.appleSpeechTest) return false;

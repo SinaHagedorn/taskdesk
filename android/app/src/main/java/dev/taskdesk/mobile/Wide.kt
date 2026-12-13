@@ -33,7 +33,7 @@ object Wide {
         else -> hidden
     }
 
-    /** "Chat full width by default" (Settings › Tasks and replies): this device only, like the iPhone's `Store.chatFullscreenKey`. */
+    /** "Chat full width by default" (Settings › App › This device): this device only, like the iPhone's `Store.chatFullscreenKey`. */
     private const val KEY = "chatFullscreen"
     private var flow: MutableStateFlow<Boolean>? = null
 

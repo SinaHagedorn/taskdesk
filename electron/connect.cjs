@@ -58,7 +58,7 @@ const TEXT = {
   // the invite link the server's setup ended with (docs/deploy.md). (A tailnet address still works until the Tailscale code goes, TAS-298.)
   noservice: {
     title: 'Connect to your Taskdesk server',
-    body: 'Paste the invite link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.',
+    body: 'Paste the invite link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Environments › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.',
   },
   // A server on the Taskdesk network (docs/mesh.md): no Tailscale, the app's own helper connects.
   meshdown: {

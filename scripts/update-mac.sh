@@ -17,7 +17,7 @@
 #
 # Only merged code runs: the copy follows its update channel (scripts/update-channel.sh: stable = the newest release tag,
 # beta = the newest beta or release tag, edge = origin's trunk; the channel is in ~/.taskdesk/update-channel, which
-# Settings › Updates and system › Updates writes, or TASKDESK_UPDATE_CHANNEL), refuses local changes and never goes back to an
+# Settings › Maintenance › Update settings writes, or TASKDESK_UPDATE_CHANNEL), refuses local changes and never goes back to an
 # older commit.
 # FORCE=1 installs again also when nothing changed. TASKDESK_APP_DIR moves the copy. To run a checkout of your own
 # instead (developing Taskdesk itself): TASKDESK_INSTALL_HERE=1 ./scripts/install.sh in that checkout.

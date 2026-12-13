@@ -16,8 +16,8 @@ import { Skeleton } from './components/ui/skeleton.tsx';
 import { OrderChoice, TopLabel, useSubscriptionOrder } from './SubscriptionOrder.tsx';
 import { SubChips } from './SubChips.tsx';
 import { roomOf } from './suborder.ts';
-import { KIND_INFO, OneBar, claudeWins, resetText } from './dialogs.tsx';
-import { SecretLink } from './secretlink.tsx';
+import { OneBar, claudeWins, resetText } from './dialogs.tsx';
+import { openSecret } from './secretlink.tsx';
 import { ProviderCard } from './ProviderCard.tsx';
 import { ProviderWizard } from './ProviderWizard.tsx';
 import { mergeProvider } from './providerwizard.ts';
@@ -29,7 +29,7 @@ import { amAdmin, moveInOrder, myId, personName, sortByRank } from './team.ts';
 import { CloseButton, Embedded, Surface } from './surface.tsx';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
 import { t, uiLocale, useT } from './i18n.ts';
-import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerWins, vendorOf, vendorOrder, type Section } from './vendors.ts';
+import { NO_PROVIDER, VENDORS, byVendor, providerGroups, providerLimit, providerWins, vendorOf, vendorOrder, type Section } from './vendors.ts';
 import { Badge, Button, Chip, Dot, Notice, Segmented, Shimmer, Kbd } from "./ui.tsx";
 import { SetTitle } from './Settings.tsx';
 import { Input } from './components/ui/input.tsx';
@@ -119,6 +119,26 @@ function providerState(p: ProviderStatus, limit: { resetsAt: number | null } | n
   if (!p.ready) return { text: t('Not ready'), tone: 'bad' };
   if (limit) return { text: limit.resetsAt ? t('Limited · {reset}', { reset: resetText(limit.resetsAt) }) : t('Limited'), tone: 'bad' };
   return { text: t('Ready'), tone: 'ok' };
+}
+
+/** A provider that cannot run: one short line with a warning sign; the full text (what to do) on hover. Signed out
+ *  with a sign-in of its own (Codex, Antigravity): the line is the Sign in again button itself. */
+function NotReady({ status, onSignIn }: { status: string; onSignIn?: () => void }) {
+  const signedOut = /^not signed in/i.test(status);
+  if (signedOut && onSignIn)
+    return (
+      <Button size="sm" variant="ghost" className="pcard-warn pcard-signin" icon={<I.warn />} onClick={onSignIn} tip={status}>
+        {t('Sign in again')}
+      </Button>
+    );
+  const head = status.split(':')[0].trim();
+  const text = signedOut ? t('Not signed in') : head.length <= 40 ? head : `${head.slice(0, 40)}…`;
+  return (
+    <span className="pcard-warn" data-tip={status} aria-label={status}>
+      <I.warn />
+      <span>{text}</span>
+    </span>
+  );
 }
 
 /** Shimmer placeholder matching a ProviderCard inside `.mcards` while its subsection loads. */
@@ -367,11 +387,28 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const order = useSubscriptionOrder({ providers, claudeReady: usable.length > 0, rev: providers, claudeRoom, initialSubs: fastSubs, initialFallback: fastFallback, onSaved, onError: fail });
   const vendorOfSub = (id: string) => (id === 'claude' ? 'claude' : (() => { const p = (stubs ?? providers).find((x) => x.id === id); return p ? vendorOf(p.kind, p.agent) : null; })());
   const subsPending = !metaLoaded || claudeLoading || (fastSubs ?? []).some((id) => id !== 'claude' && !loadedIds.has(id));
-  const ordered = !subsPending && order.ready.length > 1;
-  const showOrderSkeleton = subsPending && (fastSubs?.length ?? 0) > 1;
+  const ordered = !subsPending && new Set(order.ready.map((id) => vendorOfSub(id) ?? id)).size > 1;
+  const showOrderSkeleton = subsPending && new Set((fastSubs ?? []).map((id) => vendorOfSub(id) ?? id)).size > 1;
   const orderIds = subsPending ? (fastSubs ?? []) : order.shown;
   const ranked: string[] = ordered || showOrderSkeleton ? [...new Set(orderIds.map(vendorOfSub))].filter((v): v is NonNullable<typeof v> => !!v && unordered.some((x) => x.id === v)) : [];
   const sections: Shown[] = [...ranked.map((v) => unordered.find((x) => x.id === v)!), ...unordered.filter((x) => !ranked.includes(x.id))];
+  // The priority list on top: one chip per provider (vendor), like Claude with its accounts. A vendor's subscriptions
+  // stay together in the saved order; the cards below set their order inside the vendor (Move up / Move down).
+  const subVendor = (id: string) => vendorOfSub(id) ?? id;
+  const groupChips = (ids: string[]) => ids.filter((id, i) => ids.findIndex((x) => subVendor(x) === subVendor(id)) === i);
+  const expandChips = (chips: string[]) => chips.flatMap((c) => order.ready.filter((id) => subVendor(id) === subVendor(c)));
+  const chipIds = groupChips(subsPending ? (fastSubs ?? []) : order.shown);
+  const chipNames = Object.fromEntries(chipIds.map((id) => [id, id === 'claude' ? 'Claude' : (() => { const v = VENDORS.find((x) => x.id === subVendor(id)); return v ? tr(v.label) : id; })()]));
+  const chipRoom = (id: string) => {
+    const rooms = order.ready.filter((x) => subVendor(x) === subVendor(id)).map(order.roomFor).filter((r): r is number => r != null);
+    return rooms.length ? Math.max(...rooms) : null;
+  };
+  const reorderInVendor = (vendorIds: string[], id: string, delta: number) => {
+    const moved = moveInOrder(vendorIds, id, delta);
+    let k = 0;
+    order.reorder(order.ready.map((x) => (vendorIds.includes(x) ? moved[k++] : x)));
+  };
+  const subRank = (id: string) => { const i = order.ready.indexOf(id); return i < 0 ? Infinity : i; };
   const current = use ?? cached.use;
   const providersChanged = () => (loadProviders(), void refreshModels());
   const reorder = (id: string, delta: number) => {
@@ -511,7 +548,9 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     api.providerAccountOrder(p.id, [grant.id, ...others]).then(loadProviders, fail);
   };
   const providerRow = (p: ProviderStatus) => {
-    const kindLabel = KIND_INFO.find((k) => k.kind === p.kind)?.label;
+    const canSignIn = !!(onSignIn && p.loginCommand && signsIn(p));
+    const vendorSubs = order.ready.filter((id) => id !== 'claude' && vendorOfSub(id) === vendorOf(p.kind, p.agent));
+    const subPos = vendorSubs.indexOf(p.id);
     const editing = edit?.id === p.id;
     const groups = p.ready ? providerGroups(p.usage) : [];
     const limit = p.ready ? providerLimit(p) : null;
@@ -519,9 +558,23 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     // The providers are shared by everyone of a server: only an admin edits or removes one; each person's key is their own.
     const items: Item[] = [
       ...(admin && p.accountGrants?.length ? [{ label: tr('Sharing'), run: () => setSharing((id) => id === p.id ? null : p.id) }] : []),
-      ...(!p.emailReported && !p.sharedFrom ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
+      // Move up / Move down among the vendor's subscriptions, like the Claude accounts: Automatic tries them in this order.
+      ...(subPos >= 0 && vendorSubs.length > 1
+        ? [
+            { label: tr('Move up'), icon: '↑', disabled: subPos === 0, run: () => reorderInVendor(vendorSubs, p.id, -1) },
+            { label: tr('Move down'), icon: '↓', disabled: subPos === vendorSubs.length - 1, run: () => reorderInVendor(vendorSubs, p.id, 1) },
+          ]
+        : []),
+      // The account's email and the other accounts to use first, in the menu instead of extra lines on the card.
+      ...(p.email
+        ? [{ label: tr('Account: {email}', { email: p.email }), run: () => (p.emailReported || p.sharedFrom ? void navigator.clipboard?.writeText(p.email!).then(() => onSaved(tr('Copied'))) : setEmailFor(p.id)) }]
+        : !p.emailReported && !p.sharedFrom ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
+      ...((p.accountGrants?.length ?? 0) > 1
+        ? (p.accountGrants ?? []).filter((g) => eligible(g) && p.accountOrder?.[0] !== g.id).map((g) => ({ label: tr('Use {name} first', { name: g.email || personName(g.source) }), run: () => preferAccount(p, g) }))
+        : []),
+      ...(p.key && p.kind !== 'claude' ? [{ label: tr('Key {name}', { name: p.key }), run: () => openSecret(`taskdesk/${p.key}`) }] : []),
       // A provider with a sign-in of its own (Codex, Antigravity): sign in with the person's own subscription, no key.
-      ...(onSignIn && p.loginCommand && signsIn(p) ? [{ label: p.ready ? tr('Sign in again') : p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), run: () => signIn(p) }] : []),
+      ...(canSignIn ? [{ label: p.ready ? tr('Sign in again') : p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), run: () => signIn(p) }] : []),
       ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', key: p.key ?? '', keyless: !!p.keyless, models: p.models.join(' ') }) }] : []),
       ...(p.key ? [{ label: p.ready ? tr('Replace key') : tr('Enter key'), run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
       ...(admin ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => removeProvider(p) }] : []),
@@ -538,45 +591,31 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
             <Badge>{tr('Checking…')}</Badge>
           ) : (
             <>
-              <Badge tone={st.tone}>{st.text}</Badge>
+              {p.ready && <Badge tone={st.tone}>{st.text}</Badge>}
               {groups.length > 1 && groups.filter((g) => g.limited).map((g) => <Badge key={g.group} tone="bad">{g.group} · {g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}</Badge>)}
             </>
           )
         }
-        sub={[p.email, p.name !== kindLabel && kindLabel ? tr(kindLabel) : ''].filter(Boolean).join(' · ')}
-        note={checking ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? p.status : undefined}
+        note={checking ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? <NotReady status={p.status} onSignIn={canSignIn ? () => signIn(p) : undefined} /> : undefined}
         noteBad={!p.ready && !checking}
         bars={p.ready ? <OneBar wins={providerWins(p.usage)} /> : undefined}
         items={items}
       >
-        {p.key && p.kind !== 'claude' && (
-          <div className="pcard-secret">
-            <SecretLink name={p.key} />
+        {admin && sharing === p.id && p.accountGrants?.map((g) => (
+          <div className="team-grant" key={g.id}>
+            {(p.accountGrants?.length ?? 0) > 1 && (
+              <div className="team-grant-head">
+                <span className="team-grant-label">
+                  {g.email || personName(g.source)} · {g.owner === 'company' ? tr('Company') : personName(g.owner)}
+                </span>
+              </div>
+            )}
+            <Sharing a={{ ...g, id: p.id }} onClose={() => setSharing(null)} onSaved={loadProviders} onError={setError}
+              onChange={(change) => setProviders((list) => list.map((item) => item.id === p.id
+                ? { ...item, accountGrants: item.accountGrants?.map((grant) => grant.id === g.id ? { ...grant, ...change } : grant) } : item))}
+              saveGrant={(change) => api.providerAccountSharing(p.id, g.id, change)} />
           </div>
-        )}
-        {p.accountGrants?.filter((g) => g.source !== me || sharing === p.id || (p.accountGrants?.length ?? 0) > 1).map((g) => {
-          const showMeta = g.source !== me || (p.accountGrants?.length ?? 0) > 1;
-          return (
-            <div className="team-grant" key={g.id}>
-              {showMeta && (
-                <div className="team-grant-head">
-                  <span className="team-grant-label">
-                    {g.email || personName(g.source)} · {g.owner === 'company' ? tr('Company') : personName(g.owner)}
-                    {g.source !== me && <span className="muted"> · {eligible(g) ? tr('Shared account') : tr('Private account')}</span>}
-                  </span>
-                  {p.accountGrants && p.accountGrants.length > 1 && eligible(g) &&
-                    <Button size="sm" variant="ghost" disabled={p.accountOrder?.[0] === g.id} onClick={() => preferAccount(p, g)}>
-                      {p.accountOrder?.[0] === g.id ? tr('First choice') : tr('Use first')}
-                    </Button>}
-                </div>
-              )}
-              {admin && sharing === p.id && <Sharing a={{ ...g, id: p.id }} onClose={() => setSharing(null)} onSaved={loadProviders} onError={setError}
-                onChange={(change) => setProviders((list) => list.map((item) => item.id === p.id
-                  ? { ...item, accountGrants: item.accountGrants?.map((grant) => grant.id === g.id ? { ...grant, ...change } : grant) } : item))}
-                saveGrant={(change) => api.providerAccountSharing(p.id, g.id, change)} />}
-            </div>
-          );
-        })}
+        ))}
         {emailFor === p.id && <ProviderEmailForm provider={p} onClose={() => setEmailFor(null)} onSaved={providersChanged} />}
         {keyFor === p.id && (
           <div className="mrow-form team-keyform">
@@ -649,7 +688,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     <Surface onClose={onClose} className="acct-dialog models-page pcards-page">
       {/* The head like T3 Code's provider settings: title and what the page does on the left, Refresh and the one
           primary action, Add provider (A), on the right; it wraps under the text on a narrow window. */}
-      <SetTitle title={tr('AI models')}>
+      <SetTitle title={tr('AI providers')}>
         <span className="pcards-head-acts">
           <Button variant="ghost" size="sm" busy={loading || providersLoading} icon={<I.refresh />} onClick={() => load(true)} tip={tr('Check the usage again · R')}>
             {tr('Refresh')}
@@ -704,7 +743,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
               <span className="mtop-ctl mtop-stack" role="status" aria-busy="true" aria-label={tr('Loading')}>
                 <Skeleton shape="block" className="mtop-skel-order" />
                 <div className="msubs-skel" aria-hidden="true">
-                  {(fastSubs ?? []).map((id) => (
+                  {chipIds.map((id) => (
                     <Skeleton key={id} shape="block" className="mtop-skel-chip" />
                   ))}
                 </div>
@@ -712,7 +751,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
             ) : (
               <span className="mtop-ctl mtop-stack td-enter">
                 <OrderChoice value={order.fb.by} onChange={order.pick} />
-                <SubChips ids={order.shown} auto={order.auto} providers={providers} room={order.roomFor} onOrder={order.reorder} />
+                <SubChips ids={chipIds} names={chipNames} auto={order.auto} providers={providers} room={chipRoom} onOrder={(ids) => order.reorder(expandChips(ids))} />
               </span>
             )}
           </div>
@@ -743,7 +782,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                   <Logo kind={logoKind} size={18} />
                   <span>
                     {sec.label}
-                    {claude && !shut ? <span className="muted"> · {tr('tasks use the first account with room')}</span> : null}
+                    {(claude || sec.list.filter((p) => order.ready.includes(p.id)).length > 1) && !shut ? <span className="muted"> · {tr('tasks use the first account with room')}</span> : null}
                     {shut && !sec.loading ? <span className="muted"> · {count}</span> : null}
                   </span>
                 </button>
@@ -760,7 +799,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                           {notShared.map((a) => accountRow(a, -1))}
                         </>
                       ) : (
-                        sec.list.map(providerRow)
+                        [...sec.list].sort((a, b) => subRank(a.id) - subRank(b.id)).map(providerRow)
                       )}
                     </div>
                   )

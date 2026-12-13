@@ -78,7 +78,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="taskdesk" android:host="share" />
             </intent-filter>
-            <!-- A connector's sign-in in the in-app browser tab ends here (Settings › Access › Connectors, server logins.ts APP_RETURN). -->
+            <!-- A connector's sign-in in the in-app browser tab ends here (Settings › Connectors, server logins.ts APP_RETURN). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

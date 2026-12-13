@@ -41,10 +41,10 @@ const calls = {
   useChromeSignIn: (dir) => ipcRenderer.invoke('claude-session:import', String(dir)),
   // Start or stop dictation (the mic button in the reply box); the text goes where the cursor is.
   dictate: () => ipcRenderer.invoke('dictation:toggle'),
-  // Settings › Dictation: Apple Speech on this Mac ({available, why, locales, on}), and choosing it for this Mac.
+  // Settings › Voice: Apple Speech on this Mac ({available, why, locales, on}), and choosing it for this Mac.
   appleSpeech: () => ipcRenderer.invoke('speech:apple'),
   setAppleSpeech: (on) => ipcRenderer.invoke('speech:apple-set', on === true),
-  // Settings › Dictation › Test: a recording (WAV bytes) through Apple Speech and the clean-up, as dictation does it.
+  // Settings › Voice › Test: a recording (WAV bytes) through Apple Speech and the clean-up, as dictation does it.
   appleSpeechTest: (wav) => ipcRenderer.invoke('speech:apple-test', wav instanceof ArrayBuffer ? wav : new ArrayBuffer(0)),
   // Live on-device Apple Speech preview while recording in a composer box.
   appleSpeechLiveStart: () => ipcRenderer.invoke('speech:apple-live-start'),
@@ -55,7 +55,7 @@ const calls = {
     ipcRenderer.on('speech:apple-live-text', on);
     return () => ipcRenderer.removeListener('speech:apple-live-text', on);
   },
-  // Settings › Dictation › Microphone: the order this computer's dictation uses (labels).
+  // Settings › Voice › Microphone: the order this computer's dictation uses (labels).
   setMics: (order) => ipcRenderer.invoke('speech:mics', Array.isArray(order) ? order.map(String) : []),
   // The Needs you sound asks first (web/sound.ts): false on a Mac whose output device is also an input while the
   // microphone is not granted (soundgate.cjs, #1374); true everywhere else.
@@ -84,7 +84,7 @@ const calls = {
   // The channel this app updates on (stable, beta, edge) and its switch. The page keeps it equal to the server's (web/App.tsx).
   updateChannel: () => ipcRenderer.invoke('update:channel'),
   setUpdateChannel: (channel) => ipcRenderer.invoke('update:set-channel', String(channel)),
-  // The saved servers (servers.cjs; Settings › Updates and system › Server, ⌘K, the sidebar's switcher, File › Server): the list
+  // The saved servers (servers.cjs; Settings › Environments › Connection, ⌘K, the sidebar's switcher, File › Server): the list
   // {list: [{id, name, host, current}], current}, switch to one (the app starts again on it), remove one (the app asks
   // first), add one (the start page with Cancel), and the current server's own name (GET /api/setup's hub).
   servers: () => ipcRenderer.invoke('servers:list'),

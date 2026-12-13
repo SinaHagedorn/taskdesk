@@ -66,7 +66,7 @@ test('the menu lists the real inputs by name; a picked one is found by name', ()
   assert.equal(chosenDevice(mac, 'Default - AirPods Pro (Bluetooth)'), null);
 });
 
-// The same cases as web/mics.ts (Settings › Dictation › Microphone).
+// The same cases as web/mics.ts (Settings › Voice › Microphone).
 for (const c of JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'web', 'mics.cases.json'), 'utf8'))) {
   test(`firstMic: ${c.name}`, () => {
     assert.equal(firstMic(c.order, c.devices.map(([deviceId, label]) => ({ deviceId, label, kind: 'audioinput' }))), c.want);

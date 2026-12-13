@@ -58,13 +58,13 @@ export function register(router: Router) {
       const source: Source = src === 'store' || src === 'testflight' ? src : 'unknown';
       if (!platform) return json(res, 200, { server, state: 'unknown', phone: [], actions: [] });
       const builds = knownBuilds(originOf());
-      // Settings › Updates and system › Versions (devices.ts): this phone, its version and the channels its build can be on.
+      // Settings › Maintenance › Versions (devices.ts): this phone, its version and the channels its build can be on.
       // Older builds send no `device`: one entry per platform then.
       const q = url.searchParams;
       noteDevice(ctx.person, { kind: platform === 'ios' ? 'iphone' : 'android', id: q.get('device') || platform, name: q.get('name') || (platform === 'ios' ? 'iPhone' : 'Android phone'), version: q.get('version'), build, channels: phoneChannels(platform as Platform, build, builds, source) });
       return json(res, 200, trackReport(server, platform as Platform, build, builds, source));
     }
-    // Settings › Updates and system › Versions: this server (or this computer) first, then every device of the person heard from.
+    // Settings › Maintenance › Versions: this server (or this computer) first, then every device of the person heard from.
     if (parts[1] === 'devices' && parts.length === 2 && method === 'GET') {
       const v = versionInfo();
       const self: SeenDevice = {
@@ -86,7 +86,7 @@ export function register(router: Router) {
       return d ? json(res, 200, d) : json(res, 400, { error: 'id is missing' });
     }
     if (parts[1] === 'update-channel' && parts.length === 2 && method === 'POST') {
-      if (isServer()) return json(res, 404, { error: 'A server switches its channel in Settings › Updates and system › Server updates (POST /api/server-update).' });
+      if (isServer()) return json(res, 404, { error: 'A server switches its channel in Settings › Maintenance › Server updates (POST /api/server-update).' });
       if (!isAdmin(ctx)) return json(res, 403, { error: 'Only the owner of this computer can change its update channel.' });
       const channel = channelOf((await readBody(req)).channel);
       if (!channel) return json(res, 400, { error: 'channel must be stable, beta or edge' });
@@ -107,7 +107,7 @@ export function register(router: Router) {
         return json(res, 202, { asked: true, note: proposeSecurity(ctx.actor.taskId, a as SecurityAction) });
       }
       if (!serverSecurity().installed) {
-        return json(res, 409, { error: 'The security hardening is not set up on this server yet. It comes with the next update (Settings › Updates and system › Server updates › Update now), or run once as root: sudo /opt/taskdesk-deploy/scripts/server/secure.sh apply' });
+        return json(res, 409, { error: 'The security hardening is not set up on this server yet. It comes with the next update (Settings › Maintenance › Server updates › Update now), or run once as root: sudo /opt/taskdesk-deploy/scripts/server/secure.sh apply' });
       }
       requestSecurity(a as SecurityAction);
       return json(res, 200, serverSecurity());

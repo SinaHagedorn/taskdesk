@@ -2,7 +2,7 @@
 //   - "sso": the picture of their sign-in account (Google, GitHub), which `tailscale serve` names in the
 //     Tailscale-User-Profile-Pic header of their own requests. Taskdesk fetches it once and keeps a copy, so the
 //     apps load it from Taskdesk itself (no request to Google from every client, works on every network).
-//   - "upload": a picture the person chose in Settings › Updates and system (the app makes it small first).
+//   - "upload": a picture the person chose in Settings › Profile (the app makes it small first).
 //   - none: the apps draw the initial in the person's colour (the default while neither picture is known).
 // Files in <data>/avatars/: <id>.img (the picture) and index.json (what each person picked, the source URL, a version
 // for the apps' cache). Single-user Taskdesk never uses this.

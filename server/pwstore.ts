@@ -15,7 +15,7 @@
 //   never     the token is only sealed to the devices for "keep": agents can never use it; only the person's own
 //             devices read it.
 //
-// Each device is a key holder of its own: a phone alone, a computer alone (Settings › Passwords and keys › This computer), or
+// Each device is a key holder of its own: a phone alone, a computer alone (Settings › Passwords and keys › Your devices › Computers), or
 // both. Linking them (the pairing) gives each device the other's vaults: the phone seals its copies to the computer
 // (setMacKey + `setKeepMac`), the computer seals its copies to the phone (`macShareNeeds` + `setKeepPhone`).
 //
@@ -35,6 +35,7 @@ import { type Manager, decodeToken, encodeToken, managerFor } from './pwmanagers
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, hostOf, parseTotp, slugOf, totpCode, totpLeft } from './onepass.ts';
 import { type MacKey, COMPUTERS_COMPAT_UNTIL, boxFor, byName, computersOf, macKeyOf, onComputerRemoved, phoneKeyOf, withBox, withoutBox, putVault, setPhoneRelease, removeVault as removeLoginVault, renameVault as renameLoginVault, setIndex, tokenHashOf, vaultsOf as loginVaultsOf } from './sitelogins.ts';
 import { readLoginToken as readVaultToken } from './tokenstore.ts';
+import { setAside } from './setaside.ts';
 import type { ImportedItem } from './pwimport.ts';
 import { suggestProtected, type SplitSuggestion } from './pwsplit.ts';
 
@@ -125,7 +126,7 @@ const MAX_ITEMS = 20_000;
 
 // ---------- devices ----------
 
-const NO_DEVICE = 'A vault that needs your approval opens on your devices: set up the phone app (Settings › Protected › Website logins) or this computer (Settings › Passwords and keys › This computer) first.';
+const NO_DEVICE = 'A vault that needs your approval opens on your devices: set up the phone app (Settings › Passwords and keys › Your devices › Website logins) or this computer (Settings › Passwords and keys › Your devices › Computers) first.';
 /** The computer the phone's linking is about (its last pairing), once it is set up (by itself or added by the phone). */
 const computerKey = (person: string) => {
   const m = macKeyOf(person);
@@ -218,7 +219,9 @@ function read(person: string, slug: string): StoredVault | null {
     if (!v || v.v !== 1 || !Array.isArray(v.items)) return null;
     migrateKeep(v);
     return v;
-  } catch {
+  } catch (e) {
+    // A file that does not parse is kept aside, never saved over: a `never` vault's key lives only in it.
+    if (e instanceof SyntaxError) setAside(fileOf(person, slug), e);
     return null;
   }
 }

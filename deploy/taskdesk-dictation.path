@@ -1,4 +1,4 @@
-# "Install local dictation" in the app (Settings › Tasks and replies, admins): the service (unprivileged) leaves
+# "Install local dictation" in the app (Settings › Sessions, admins): the service (unprivileged) leaves
 # @DATA@/dictation/request (server/serverdictation.ts) and this starts deploy/taskdesk-dictation.service at once, which
 # reads the word and removes the file. Installed by scripts/install-server.sh.
 [Unit]

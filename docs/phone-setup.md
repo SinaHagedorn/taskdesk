@@ -23,7 +23,7 @@ What a phone leaves out, and why (`PHONE_WHY` in `web/setupflow.ts`):
 - **P4 Bring your work, P5 computer use, P6 the macOS permissions**: they are about a computer. The setup checklist
   shows their reason and a join code for the desktop app.
 - **ChatGPT and Google Gemini on P2**: their sign-in runs in a terminal on the server, which the phone has not. The
-  phone says to sign in there from the desktop app or a browser (Settings › AI models) and goes on by itself once a
+  phone says to sign in there from the desktop app or a browser (Settings › AI providers) and goes on by itself once a
   model is connected. Claude (its sign-in page and code) and OpenRouter (a key) connect right on the phone.
 
 What only a phone has: **Try the demo** below S1, and on J1 the invite link can be **scanned as a QR code**.
@@ -83,7 +83,7 @@ listener on `target` (5272) with that token. The node's state folder is per cont
 
 After the join the app runs the server's welcome tour (`GET`/`POST /api/onboarding`, above): it registers its steps
 (hello, use, model, github, intro), the model step adds a Claude account or an OpenRouter key with the same flow as
-Settings › AI models, and
+Settings › AI providers, and
 GitHub signs in by device code (`POST /api/github/login`, then `GET /api/github/login/<id>` for the one-time code,
 `server/ghdevice.ts`). Finishing starts the setup session (`then: "agent"`), and its chat has the checklist
 (`GET /api/setup-items`) as a sheet: per item I did it, Later and No; an item with `phone` (`server/setupitems.ts`)

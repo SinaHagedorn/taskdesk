@@ -46,8 +46,8 @@ export type Task = {
   prompt: string;
   /** One sentence on what the task is, for the details panel. */
   brief?: string;
-  /** Pages the agent opened in the preview next to the chat (`ui` open_artifact), newest first, at most 8: the
-   *  Artifacts tab at the top of the details panel opens them again (web/Artifacts.tsx). */
+  /** Pages the agent opened in the preview next to the chat (`ui` open_artifact), newest first, at most 30 (`MAX_PREVIEWS`; the lists show 8 and
+   *  "Show more"): the Artifacts tab at the top of the details panel opens them again (web/Artifacts.tsx). */
   previews?: TaskPreview[];
   cwd: string;
   model: string;
@@ -1166,9 +1166,12 @@ export function setMailDelivered(taskId: string, eventId: string, delivered: Mai
   patchEvent(taskId, eventId, { delivered });
 }
 
-/** A page the agent showed in the preview: newest first, one entry per address, at most 8. */
+/** How many pages a task keeps. The lists show the newest 8 and "Show more" (web/PreviewList.tsx, the phone apps). */
+export const MAX_PREVIEWS = 30;
+
+/** A page the agent showed in the preview: newest first, one entry per address, at most `MAX_PREVIEWS`. */
 export function addPreview(list: TaskPreview[] | undefined, url: string, label: string, at = Date.now(), file?: string): TaskPreview[] {
   const old = (list ?? []).find((p) => p.url === url);
   const where = file ?? old?.path;
-  return [{ url, label: label || old?.label || '', at, ...(where ? { path: where } : {}) }, ...(list ?? []).filter((p) => p.url !== url)].slice(0, 8);
+  return [{ url, label: label || old?.label || '', at, ...(where ? { path: where } : {}) }, ...(list ?? []).filter((p) => p.url !== url)].slice(0, MAX_PREVIEWS);
 }

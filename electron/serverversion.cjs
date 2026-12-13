@@ -37,7 +37,7 @@ function oldServiceNotice(url, status, body) {
   return {
     message: L('This server runs an older Taskdesk than this app.'),
     detail:
-      L('The app shows what the server runs, so new features and texts appear only after the server is updated. Admins: Settings › Updates and system › Server updates › Update now (⇧U). A server without that section updates once with this command as root (it also sets up automatic updates):') +
+      L('The app shows what the server runs, so new features and texts appear only after the server is updated. Admins: Settings › Maintenance › Server updates › Update now (⇧U). A server without that section updates once with this command as root (it also sets up automatic updates):') +
       '\n\n' +
       UPDATE_COMMAND,
     command: UPDATE_COMMAND,

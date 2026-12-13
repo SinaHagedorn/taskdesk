@@ -112,7 +112,10 @@ const TAILNET = /^https:\/\/[\w-]+\.[\w-]+\.ts\.net(:\d+)?(\/|$)/;
 /** A share link of the server (server/meshshare.ts) on this page's own origin: `/s/<id>/`, which the server sends on to
  *  the share's tailnet address or serves in a sandbox (a browser; the desktop app shows it in its webview). */
 const sharePage = (url: string) => !inElectron && typeof location !== "undefined" && /^\/s\/[a-f0-9]{12,32}(\/|$)/.test(url.startsWith(location.origin) ? url.slice(location.origin.length) : url);
-const inFrame = (url: string) => isFilePreview(url) || sharePage(url) || (!inElectron && TAILNET.test(url));
+/** A share's own origin on this computer (`<id>.share.localhost`, netlinks.ts `shareUrlHere`): a browser resolves it to
+ *  this computer like the page itself, and it is an origin of its own, so it frames safely. */
+const SHARE_LOCAL = /^http:\/\/[a-f0-9]{12,32}\.share\.localhost(:\d+)?(\/|$)/;
+const inFrame = (url: string) => isFilePreview(url) || sharePage(url) || (!inElectron && (TAILNET.test(url) || SHARE_LOCAL.test(url)));
 /** A task's files (/preview/…) show in every client, tailnet pages in a browser too; the rest only in the desktop
  *  app's webview (links.ts `PREVIEW_OK`). */
 export const canPreview = (url: string) => inFrame(url) || (inElectron && PREVIEW_OK.test(url));

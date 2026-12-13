@@ -76,7 +76,7 @@ struct AddAccountsView: View {
                         Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Palette.danger)
                     }
                     if !adds {
-                        Text(tr("Here accounts and keys are added on the computer (Settings › AI models in the desktop app). Update Taskdesk there to add them from the phone too."))
+                        Text(tr("Here accounts and keys are added on the computer (Settings › AI providers in the desktop app). Update Taskdesk there to add them from the phone too."))
                             .font(.footnote).foregroundStyle(Palette.inkMuted)
                     } else {
                         // Every kind as an equal, in name order (Claude, OpenRouter, the keys added): no special top place.

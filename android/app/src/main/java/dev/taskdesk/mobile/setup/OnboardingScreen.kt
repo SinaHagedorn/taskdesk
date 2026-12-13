@@ -216,7 +216,7 @@ private fun HelloScreen(known: String, onNext: (String, Boolean, Boolean) -> Uni
     Text(tr("What will you use Taskdesk for? Pick one or both."), color = p.inkMuted)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Tick(everyday, tr("Everyday work"), tr("Email, documents, research, websites.")) { everyday = it }
-        Tick(dev, tr("Also for code"), tr("Agents work in your GitHub repositories. Turns on the developer view; Settings › Optional features can change it.")) { dev = it }
+        Tick(dev, tr("Also for code"), tr("Agents work in your GitHub repositories. Turns on the developer view; Settings › App can change it.")) { dev = it }
     }
     Primary(tr("Continue")) { onNext(typed, everyday, dev) }
 }
@@ -240,7 +240,7 @@ private fun Tick(on: Boolean, title: String, about: String, onChange: (Boolean) 
 }
 
 /**
- * P2: the AI account, required on a server (no Skip). Claude and OpenRouter connect here (Settings › AI models' add
+ * P2: the AI account, required on a server (no Skip). Claude and OpenRouter connect here (Settings › AI providers' add
  * flow); ChatGPT and Google Gemini sign in with a terminal on the server, so this screen says where (PHONE_WHY
  * "model:signin") and goes on once a model is connected: it checks every few seconds.
  */
@@ -273,7 +273,7 @@ private fun ModelScreen(api: Api, onAdd: () -> Unit, onContinue: ((String?) -> U
         else -> Surface(shape = RoundedCornerShape(12.dp), color = p.bubble, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(if (pick == "codex") tr("Sign in with ChatGPT") else tr("Sign in with Google"), color = p.ink, fontWeight = FontWeight.SemiBold)
-                Text(tr("Its sign-in runs in a terminal on your server. Sign in from the desktop app or a browser in Settings › AI models; this screen goes on once it is connected."), color = p.ink, style = MaterialTheme.typography.bodyMedium)
+                Text(tr("Its sign-in runs in a terminal on your server. Sign in from the desktop app or a browser in Settings › AI providers; this screen goes on once it is connected."), color = p.ink, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

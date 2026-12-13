@@ -28,7 +28,7 @@ const LONG_PRESS = 350;
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const boxOf = (el: HTMLElement): Box => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
 
-export function SubChips({ ids, auto, providers, room, onOrder }: { ids: string[]; auto: boolean; providers: ProviderStatus[]; room?: (id: string) => number | null; onOrder: (ids: string[]) => void }) {
+export function SubChips({ ids, names, auto, providers, room, onOrder }: { ids: string[]; /** A chip's name instead of its provider's (one chip per vendor). */ names?: Record<string, string>; auto: boolean; providers: ProviderStatus[]; room?: (id: string) => number | null; onOrder: (ids: string[]) => void }) {
   const tr = useT();
   const list = useRef<HTMLOListElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -179,7 +179,7 @@ export function SubChips({ ids, auto, providers, room, onOrder }: { ids: string[
     <ol ref={list} className={`msubs ${auto ? "auto" : ""} ${preview ? "dragging" : ""}`} aria-label={tr("Your subscriptions")}>
       {shown.map((id, i) => {
         const p = providers.find((x) => x.id === id);
-        const name = id === "claude" ? "Claude" : (p?.name ?? id);
+        const name = names?.[id] ?? (id === "claude" ? "Claude" : (p?.name ?? id));
         const left = auto ? room?.(id) : null;
         return (
           <li

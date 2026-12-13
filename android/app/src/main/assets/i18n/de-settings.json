@@ -309,5 +309,14 @@
   "{n} sites through {exit}": "{n} Websites über {exit}",
   "No site matches “{q}”": "Keine Website passt zu „{q}“",
   "Search {n} sites": "{n} Websites durchsuchen",
-  "Find a site": "Website finden"
+  "Find a site": "Website finden",
+  "AI agents": "KI-Agenten",
+  "Connections": "Verbindungen",
+  "Developer tools": "Entwicklerwerkzeuge",
+  "Network": "Netzwerk",
+  "On all your devices.": "Auf allen deinen Geräten.",
+  "Profile settings": "Profileinstellungen",
+  "Sessions": "Sitzungen",
+  "Voice##settings section": "Spracheingabe",
+  "Where new tasks run": "Wo neue Aufgaben laufen"
 }

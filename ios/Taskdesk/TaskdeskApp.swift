@@ -43,7 +43,7 @@ struct TaskdeskApp: App {
             .id(l10n.lang)
             .environment(\.locale, l10n.locale)
             .tint(Palette.ink)
-            // Every link (cards, messages): Safari, or Safari's in-app view when Settings › Tasks and replies says so.
+            // Every link (cards, messages): Safari, or Safari's in-app view when Settings › App › Links says so.
             .environment(\.openURL, RootLinks.open)
             .onOpenURL { url in
                 // otpauth://: a verification code to keep (a site's QR code, iOS's "Set Up Verification Codes Using").
@@ -165,7 +165,7 @@ enum RootLinks {
 /// in its own NavigationStack from Add server (`onClose`).
 struct PairView: View {
     @EnvironmentObject var store: Store
-    /// Opened from Settings › Updates and system › Add server or the switcher in the task list (a sheet): Cancel closes it, and a
+    /// Opened from Settings › Environments › Connection › Your servers › Add server or the switcher in the task list (a sheet): Cancel closes it, and a
     /// new server closes it once it is added and current. nil: the first start (no server yet).
     var onClose: (() -> Void)? = nil
     @Environment(\.scenePhase) private var phase

@@ -59,15 +59,17 @@ async function postToken(body: Record<string, string>): Promise<TokenAnswer> {
   const r = await http(tokenUrl(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
   if (r.status !== 200) {
     let why = '';
+    let code = '';
     try {
-      const j = (await r.json()) as { error_description?: string; error?: string | { message?: string } };
+      const j = (await r.json()) as { error_description?: string; error?: string | { message?: string; type?: string } };
+      code = typeof j.error === 'string' ? j.error : (j.error?.type ?? '');
       why = j.error_description || (typeof j.error === 'string' ? j.error : (j.error?.message ?? ''));
     } catch {
       // no JSON
     }
     const e = new Error(`Claude refused (${r.status}${why ? `: ${why}` : ''}).`);
     (e as Error & { status?: number; grant?: boolean }).status = r.status;
-    (e as Error & { grant?: boolean }).grant = /invalid_grant/i.test(why);
+    (e as Error & { grant?: boolean }).grant = code.toLowerCase() === 'invalid_grant' || /invalid_grant/i.test(why);
     throw e;
   }
   return (await r.json()) as TokenAnswer;

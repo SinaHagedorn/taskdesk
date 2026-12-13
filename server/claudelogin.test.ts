@@ -180,8 +180,13 @@ test('a login Claude ended for good: the account is marked, the turn goes on wit
   const id = accounts.accountOrderOf('kim')[0];
   const l = store.readFullLogin(id)!;
   store.writeFullLogin(id, store.readToken(id)!, { ...l, expiresAt: 0 });
-  login._setLoginFetch((async () => new Response(JSON.stringify({ error: 'invalid_grant', error_description: 'invalid_grant' }), { status: 400 })) as unknown as typeof fetch);
+  let hits = 0;
+  login._setLoginFetch((async () => {
+    hits++;
+    return new Response(JSON.stringify({ error: 'invalid_grant', error_description: 'Refresh token has expired' }), { status: 400 });
+  }) as unknown as typeof fetch);
   const next = await accounts.loginFor('kim');
+  assert.equal(hits, 1, 'no second renewal attempt after invalid_grant');
   assert.equal(accounts.accountByKeyMp(id)!.rejected! > 0, true);
   assert.notEqual(next?.accountId, id);
 });
@@ -225,4 +230,20 @@ test('a refused token of a full login: renewed first, not marked rejected while 
   const a = accounts.accountByKeyMp(id)!;
   assert.ok(!a.rejected, 'not rejected');
   assert.ok(!a.problem, 'no problem left');
+});
+
+test('a refused token of a full login whose renewal fails with invalid_grant: marked rejected at once', async () => {
+  const v = await accounts.startAddAccount(sam, { email: 'revoked@example.com', connectors: true });
+  login._setLoginFetch((async () => new Response(JSON.stringify(grant('revoked@example.com')().body), { status: 200 })) as unknown as typeof fetch);
+  const done = await accounts.addAccountCodeAny(sam, v.id, 'code-12345678');
+  assert.equal(done.state, 'done', done.message);
+  const id = done.accountId!;
+  let hits = 0;
+  login._setLoginFetch((async () => {
+    hits++;
+    return new Response(JSON.stringify({ error: 'invalid_grant', error_description: 'Token has been revoked' }), { status: 400 });
+  }) as unknown as typeof fetch);
+  accounts.accountProblemHit(id, { reason: 'OAuth token has expired', auth: true }, 'sam');
+  await until('the account is marked rejected', () => (accounts.accountByKeyMp(id)?.rejected ?? 0) > 0);
+  assert.equal(hits, 1, 'only one renewal attempt');
 });

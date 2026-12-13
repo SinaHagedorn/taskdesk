@@ -1,4 +1,4 @@
-// Settings › Dictation › Microphone: your microphones in your order; voice input uses the first one that
+// Settings › Voice › Microphone: your microphones in your order; voice input uses the first one that
 // is connected. Kept per device (this browser's local storage; the desktop app also keeps it for its dictation,
 // electron/micpick.cjs `firstMic`, the same rule: both run web/mics.cases.json). Microphones are named by their label:
 // device ids differ between the page and the desktop app's own recorder.

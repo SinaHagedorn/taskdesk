@@ -224,7 +224,7 @@ struct TaskChat: View {
     }
 
     /// A tapped link in the chat or on a card: a server path opens the task's preview of it, or says it is on the
-    /// server (#1413); anything else as before (Settings › Tasks and replies › Open links in).
+    /// server (#1413); anything else as before (Settings › App › Links › Open links in).
     /// A share link, a task's files elsewhere or (on the Taskdesk network) a page of the server open in the app's
     /// preview (NetLinks, `LinkOpening.handle` → `NetOpen`), never in a browser.
     private func openLink(_ url: URL) -> OpenURLAction.Result {
@@ -564,7 +564,7 @@ struct TaskChat: View {
             seenPreviewAt = newest
             if let previewBeside { markPreviewSeen(p.at); previewBeside(p.url) }
         }
-        .fullScreenCover(isPresented: $showPreviews) { PreviewsSheet(previews: task?.previews ?? [], api: store.api, start: previewStart) }
+        .fullScreenCover(isPresented: $showPreviews) { PreviewsSheet(previews: task?.previews ?? [], api: store.api, taskId: taskId, start: previewStart) }
         // Links in the chat and on the cards: a path on the server opens its preview or says why it cannot (#1413).
         // One action for the chat's life (ChatModel): a new one on each build changed every message's environment.
         .environment(\.openURL, model.openURL { openLink($0) })
@@ -1183,7 +1183,7 @@ struct TaskChat: View {
                 // As in WhatsApp: the mic while no text is typed (attached files stay and go with the voice reply);
                 // the send button when there is something to send. Files alone: both, so they can go without a word.
                 let noText = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                // Voice input off (Settings › Tasks and replies, the person's own): no mic, only the send button.
+                // Voice input off (Settings › Voice, the person's own): no mic, only the send button.
                 // While a dictated text is still being written down, the send button shows: it sends it once ready.
                 // While recording, the pill's ✓ takes the mic's place.
                 let mic = store.me?.micShown != false && voice.phase == .idle && noText && !sending && !dictation.busy && !dictationJobs.working(taskId)

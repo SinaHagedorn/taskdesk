@@ -88,7 +88,7 @@ export const hasApiKey = (p: Provider, person: string | null) => !!readSharedKey
 export const subscriptionOf = (p: Provider, person: string | null) => isSubscription(p, hasApiKey(p, person));
 
 /**
- * The person's subscriptions in their order (Settings › AI models: their own order, else their default provider first,
+ * The person's subscriptions in their order (Settings › AI providers: their own order, else their default provider first,
  * then by name). Not checked for readiness.
  */
 export function subscriptionsFor(person: string | null, providers: Provider[] = listProviders()): Provider[] {

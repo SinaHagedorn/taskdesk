@@ -42,9 +42,9 @@ import dev.taskdesk.mobile.push.NotifyKinds
 import dev.taskdesk.mobile.push.Push
 import kotlinx.coroutines.launch
 
-/** Settings › Profile › Notifications and What reaches this device, like the iPhone's ProfileView: this phone's main
- *  switch, its status, a test, and one switch per kind (server/push.ts NOTIFY_KINDS, sent as `off`). A Column of rows
- *  for one item of the Profile page's list. */
+/** Settings › Notifications, like the iPhone's NotificationsView: this phone's main switch, its status, a test, then What
+ *  reaches this device, one switch per kind (server/push.ts NOTIFY_KINDS, sent as `off`). A Column of rows for one item
+ *  of the page's list. */
 @Composable
 fun NotificationsSection(demo: Boolean) {
     val p = LocalPalette.current
@@ -66,8 +66,8 @@ fun NotificationsSection(demo: Boolean) {
     val built = TaskdeskApp.pushBuilt
     val on = enabled && osAllowed
     Column {
-        Head(tr(SettingsTree.Profile.NOTIFICATIONS))
-        Toggle(tr(SettingsTree.Profile.NOTIFICATIONS), null, on, built) { v ->
+        Spacer8()
+        Toggle(tr(SettingsTree.Notifications.NOTIFICATIONS), null, on, built) { v ->
             if (v && !osAllowed) openAppNotificationSettings(ctx)
             else { testResult = null; Push.setEnabled(ctx, v) }
         }
@@ -97,7 +97,7 @@ fun NotificationsSection(demo: Boolean) {
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
         if (built && on) {
-            Head(tr(SettingsTree.Profile.REACHES))
+            Head(tr(SettingsTree.Notifications.REACHES))
             NotifyKinds.all.forEach { k ->
                 Toggle(tr(k.title), tr(k.detail), k.id !in off, true) { v -> Push.setKind(ctx, k.id, v) }
             }

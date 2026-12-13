@@ -1,106 +1,49 @@
 import SwiftUI
 
-/// Settings › Updates and system: the Taskdesk this phone is paired with, in one place, in the spec's groups (SettingsTree.General,
-/// web/settings.cases.json): the server's updates first (Update now), then Server (its address, how the app reaches it,
-/// the saved servers: switch, add, remove; Servers.swift; Disconnect), Update settings (for an admin automatic updates
-/// and the channel; the version and how far it is behind) and Help (the privacy policy). In the demo: Leave the demo.
-/// Android's ServerPage (ui/ServerPage.kt) is the same page; the words come from ServerInfo (web/serverinfo.ts).
-struct ServerView: View {
+/// Settings › Maintenance, its first two blocks (SettingsTree.Care, web/settings.cases.json): the updates (on a server
+/// their state and Update now; on a single computer the care run's line), then Update settings (for an admin automatic
+/// updates and the channel; the version and how far it is behind). Above them, when this app is not on the server's
+/// channel, One track. Sections only: CareView puts them on top of its Form. Android's CarePage (ui/CarePage.kt) shows
+/// the same blocks; the words come from ServerInfo (web/serverinfo.ts).
+struct ServerUpdatesSections: View {
     @EnvironmentObject var store: Store
-    @Environment(\.dismiss) private var dismiss
-    @State private var showTour = false
+    /// Settings › Maintenance's care state: its updates line where the phone is not paired with a server.
+    let care: CareStatus?
     @State private var update: ServerUpdate?
     @State private var version: VersionInfo?
     @State private var track: TrackReport?
     @Environment(\.openURL) private var openURL
     @State private var busy = false
     @State private var note: (ok: Bool, text: String)?
-    @State private var confirmDisconnect = false
-    @State private var adding = false
-    @State private var removing: SavedServer?
     private let timer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
-    private typealias G = SettingsTree.General
+    private typealias C = SettingsTree.Care
 
     var body: some View {
-        Form {
-            if store.pairing?.isDemo == true {
+        Group {
+            if let note {
+                Section { Label(note.text, systemImage: note.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(note.ok ? Color.green : Color.red).font(.subheadline) }
+            }
+            if let t = track, t.mismatch { trackSection(t) }
+            if Host.isServer, let u = update {
+                updates(u)
+            } else if let c = care {
+                let up = CareRules.updateLine(c.update)
                 Section {
-                    Text(tr("The demo: sample tasks, nothing runs."))
-                    Button(tr("Leave the demo"), role: .destructive) { store.unpair(); dismiss() }
-                } header: { Text(tr("Demo")) } footer: {
-                    Text(tr("To use your own Taskdesk, leave the demo and connect to it: open Settings › Phone app in Taskdesk on your computer and scan the code."))
-                }
-            } else {
-                // Transition banner while the pairing is over Tailscale; remove with the Tailscale code (TAS-298).
-                if let text = ServerInfo.tailscaleNotice(tailscale: store.pairing?.overTailscale == true) {
-                    Section { TailscaleNote(text: text) }
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
-                if let note {
-                    Section { Label(note.text, systemImage: note.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(note.ok ? Color.green : Color.red).font(.subheadline) }
-                }
-                if let t = track, t.mismatch { trackSection(t) }
-                if Host.isServer, let u = update { updates(u) }
-                serverSection
-                serversSection
-                Section {
-                    Button(role: .destructive) { confirmDisconnect = true } label: {
-                        Label(Host.isServer ? tr("Disconnect from the server") : tr("Disconnect from Taskdesk"), systemImage: "rectangle.portrait.and.arrow.right")
+                    LabeledContent(tr(C.updates)) {
+                        Text(up.text).foregroundStyle(up.warn ? Color.orange : .secondary).multilineTextAlignment(.trailing)
                     }
-                } footer: {
-                    Text(store.servers.count > 1
-                        ? (Host.isServer ? tr("This {device} forgets the server and switches to the next saved one.", ["device": Device.name]) : tr("This {device} forgets this Taskdesk and switches to the next saved server.", ["device": Device.name]))
-                        : (Host.isServer ? tr("This {device} forgets the server. Connect it again, or to another server, any time.", ["device": Device.name]) : tr("This {device} forgets Taskdesk. Connect it again, or to another server, any time.", ["device": Device.name])))
                 }
-                updateSettings
             }
-            Section {
-                Button { showTour = true } label: { Label(tr(G.welcomeTour), systemImage: "hand.wave") }
-                Link(destination: Privacy.url) { Label(tr(G.privacy), systemImage: "hand.raised") }
-            } header: { Text(tr(G.help)) }
+            updateSettings
         }
-        .navigationTitle(tr(SettingsTree.entry("general").key))
-        .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(Host.isServer ? tr("Disconnect from the server?") : tr("Disconnect from Taskdesk?"), isPresented: $confirmDisconnect, titleVisibility: .visible) {
-            Button(tr("Disconnect"), role: .destructive) {
-                // Another saved server takes over and this page shows it; the last one leads to the pairing screen.
-                let last = store.servers.count <= 1
-                store.unpair()
-                if last { dismiss() }
-            }
-            Button(tr("Cancel"), role: .cancel) {}
-        } message: {
-            Text(Host.isServer ? tr("Your tasks stay on the server. Connect this {device} again, or to another server, any time.", ["device": Device.name]) : tr("Your tasks stay in Taskdesk. Connect this {device} again, or to another server, any time.", ["device": Device.name]))
-        }
-        .fullScreenCover(isPresented: $showTour) { OnboardingView { showTour = false }.environmentObject(store) }
-        .sheet(isPresented: $adding) {
-            NavigationStack { PairView(onClose: { adding = false }) }.environmentObject(store)
-        }
-        // Another server became current: what the page shows is read again from it.
+        // Another server became current: what the blocks show is read again from it.
         .task(id: store.pairing?.id) {
             update = nil; version = nil; track = nil; note = nil
             await load()
         }
-        .refreshable { await load() }
         .onReceive(timer) { _ in
-            // Follow an update while it runs; otherwise the page shows what it loaded.
+            // Follow an update while it runs; otherwise the blocks show what they loaded.
             if update?.pending == true || update?.state == "updating" || update?.state == "waiting" { Task { await load() } }
-        }
-    }
-
-    /// Server: the address first, then how the app reaches it.
-    @ViewBuilder private var serverSection: some View {
-        if let p = store.pairing {
-            Section {
-                LabeledContent(tr(G.address), value: p.mesh?.controlHost ?? "\(p.host):\(p.port)")
-                LabeledContent(tr("Connected via"), value: ServerInfo.connectionWord(mesh: p.mesh != nil))
-                LabeledContent(tr("Status"), value: store.offline ? tr("Offline (view only)") : tr("Connected"))
-            } header: { Text(tr(G.server)) } footer: {
-                Text(p.mesh != nil
-                    ? (Host.isServer ? tr("The app reaches the server over the Taskdesk network, through its own connection in the app. Nothing else to keep on.") : tr("The app reaches Taskdesk over the Taskdesk network, through its own connection in the app. Nothing else to keep on."))
-                    : (Host.isServer ? tr("The app reaches the server over Tailscale. Keep Tailscale on, on this {device} and where Taskdesk runs.", ["device": Device.name]) : tr("The app reaches Taskdesk over Tailscale. Keep Tailscale on, on this {device} and where Taskdesk runs.", ["device": Device.name])))
-            }
         }
     }
 
@@ -143,7 +86,7 @@ struct ServerView: View {
                     }
                     LabeledContent(tr("Newest"), value: ServerInfo.behindLabel(v.behind?.commits) ?? tr("Up to date"))
                 }
-            } header: { Text(tr(G.updateSettings)) } footer: {
+            } header: { Text(tr(C.updateSettings)) } footer: {
                 Text(updateSettingsNote(u, v))
             }
         }
@@ -164,55 +107,12 @@ struct ServerView: View {
         return parts.joined(separator: " ")
     }
 
-    /// The saved servers: tap one to switch to it, swipe to remove it, Add server to pair another one. The current one
-    /// has the checkmark. The names come from Servers.labels (the host when there is none).
-    @ViewBuilder private var serversSection: some View {
-        let list = store.servers
-        let labels = Servers.labels(list)
-        let current = store.pairing?.id
-        Section {
-            ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
-                Button {
-                    if s.id != current { Haptics.selection(); store.switchServer(s.id) }
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(labels[i]).foregroundStyle(Palette.ink)
-                            Text(ServerInfo.connectionWord(mesh: s.mesh != nil))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if s.id == current { Image(systemName: "checkmark").foregroundStyle(Palette.live).accessibilityLabel(tr("Current server")) }
-                    }
-                }
-                .swipeActions(edge: .trailing) {
-                    Button(role: .destructive) { removing = s } label: { Label(tr("Remove"), systemImage: "trash") }
-                }
-            }
-            Button { adding = true } label: { Label(tr("Add server"), systemImage: "plus") }
-        } header: { Text(tr(G.yourServers)) } footer: {
-            Text(tr("Tap a server to switch to it. Notifications come from every saved server."))
-        }
-        // On the section, not the page: the page has its own dialog (Disconnect).
-        .confirmationDialog(tr("Remove this server?"), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { s in
-            Button(tr("Remove"), role: .destructive) { store.removeServer(s.id); removing = nil }
-            Button(tr("Cancel"), role: .cancel) { removing = nil }
-        } message: { s in
-            Text(tr("This {device} forgets {server}. Your tasks stay there; add it again any time.", ["device": Device.name, "server": label(of: s)]))
-        }
-    }
-
-    private func label(of s: SavedServer) -> String {
-        guard let i = store.servers.firstIndex(where: { $0.id == s.id }) else { return s.name.isEmpty ? s.host : s.name }
-        return Servers.labels(store.servers)[i]
-    }
-
-    /// The updates, first on the page: their state and Update now (everyone of the server). Automatic updates and the
-    /// channel are in Update settings.
+    /// The updates of a server, first on the page: their state and Update now (everyone of the server). Automatic updates
+    /// and the channel are in Update settings.
     @ViewBuilder private func updates(_ u: ServerUpdate) -> some View {
         Section {
             if let l = ServerInfo.updateLabel(u) {
-                LabeledContent(tr(G.updates)) {
+                LabeledContent(tr(C.updates)) {
                     Text(l.text).foregroundStyle(l.tone == "warn" ? Color.orange : l.tone == "now" ? Palette.live : .secondary)
                 }
             }

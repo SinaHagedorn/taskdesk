@@ -497,3 +497,11 @@ test('Sign in on your computer: the page of the server’s own Codex sign-in ope
   assert.doesNotMatch(fs.readFileSync(opened, 'utf8'), /evil/);
   routes._test.setTerminalReader(() => null);
 });
+
+test('localKit: large stdin when the kit process exits immediately rejects cleanly instead of crashing on EPIPE', async () => {
+  ci.setKitRunner(null);
+  await assert.rejects(
+    ci.runKitAs(null, ['__not_a_real_subcommand__'], 'x'.repeat(2 * 1024 * 1024)),
+    Error,
+  );
+});

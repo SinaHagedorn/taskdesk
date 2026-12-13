@@ -154,6 +154,7 @@ function runPerson(person: RunAsPerson, mode: 'pty' | 'git', argv: string[], cwd
       clearTimeout(timer);
       resolve({ code, out: afterMark(Buffer.concat(chunks), mode === 'pty') });
     });
+    child.stdin?.on('error', () => {}); // EPIPE when it exited first: never crash the service
     child.stdin?.end(input ?? '');
   });
 }

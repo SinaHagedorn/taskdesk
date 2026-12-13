@@ -1,4 +1,4 @@
-// The pure parts of Settings › Dictation (web/VoiceSettings.tsx): which models show, in which order, and the short facts
+// The pure parts of Settings › Voice (web/VoiceSettings.tsx): which models show, in which order, and the short facts
 // on each card. Tested in speech.test.ts.
 import type { SpeechModelRow } from "./api.ts";
 
@@ -75,7 +75,7 @@ export function browserLanguages(list: readonly string[]): string[] {
 /** Download progress in whole percent; 100 only once checked. */
 export const downloadPercent = (downloaded: number, size: number) => Math.min(99, Math.floor((downloaded * 100) / size));
 
-/** Languages most speech engines know, offered in Settings › Dictation besides the local models' own. */
+/** Languages most speech engines know, offered in Settings › Voice besides the local models' own. */
 const COMMON_LANGUAGES = ["en", "de", "fr", "es", "it", "pt", "nl", "pl", "tr", "sv", "da", "no", "fi", "cs", "ru", "uk", "ja", "zh", "ko", "ar", "hi"];
 
 /** The languages to offer for adding: the common ones and every local model's, without the ones already picked. */

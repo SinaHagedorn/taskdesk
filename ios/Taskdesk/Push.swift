@@ -34,7 +34,7 @@ final class Push: NSObject, ObservableObject {
     private var token: String?
     /// What each saved server was last told (server id → token and switches): an unchanged one is not sent again.
     private var sentFor: [String: String] = [:]
-    /// This iPhone's own switch (Settings › Profile › Notifications): off, Taskdesk sends it nothing (server/push.ts `muted`).
+    /// This iPhone's own switch (Settings › Notifications): off, Taskdesk sends it nothing (server/push.ts `muted`).
     @Published private(set) var enabled: Bool = UserDefaults.standard.object(forKey: Push.enabledKey) as? Bool ?? true
     private static let enabledKey = "pushEnabled"
 
@@ -147,7 +147,7 @@ final class Push: NSObject, ObservableObject {
         await send(force: true)
     }
 
-    /// One kind on or off (Settings › Profile › Notifications). Kept when the server is not reachable now: the next start sends it.
+    /// One kind on or off (Settings › Notifications). Kept when the server is not reachable now: the next start sends it.
     func setKind(_ id: String, on: Bool) async {
         if on { off.remove(id) } else { off.insert(id) }
         UserDefaults.standard.set(off.sorted(), forKey: Self.offKey)

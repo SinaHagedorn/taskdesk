@@ -8,7 +8,7 @@ import android.os.Bundle
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
- * Where a web link opens (Settings › Tasks and replies › Open links in), like ios/Taskdesk/InAppBrowser.swift: the default browser
+ * Where a web link opens (Settings › App › Links › Open links in), like ios/Taskdesk/InAppBrowser.swift: the default browser
  * (default) or a Custom Tab over the app, with an X at the top to close it again. Every link of a card and a message
  * follows it (the root's `LocalUriHandler` in MainActivity); holding a link chip on a card opens it the other way once.
  * And the Quick link: one page a tap away in the task list's bar, always in a Custom Tab (it keeps its sign-ins).

@@ -1,6 +1,6 @@
 # Taskdesk's own updates on a server (scripts/update-server.sh --auto). Installed by scripts/install-server.sh to
 # /etc/systemd/system/taskdesk-update.service with the deploy checkout filled in. Started by taskdesk-update.timer
-# (every 5 minutes) and by taskdesk-update.path (at once, when an admin asks in the app: ⇧U, Settings › Updates and system).
+# (every 5 minutes) and by taskdesk-update.path (at once, when an admin asks in the app: ⇧U, Settings › Maintenance).
 # It follows the update channel (/etc/taskdesk/update-channel: stable, beta or edge) and restarts taskdesk.service only when
 # server code changed. State for the app: /var/lib/taskdesk-update/status.json; the last run's output: last.log there.
 # Off: TASKDESK_AUTO_UPDATE=0 when you run install-server.sh, or the switch in the app (Update now keeps working).

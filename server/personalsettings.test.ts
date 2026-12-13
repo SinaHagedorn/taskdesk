@@ -1,4 +1,4 @@
-// Settings › Tasks and replies on the phone apps: GET/POST /api/settings/personal (routes/settings.ts) and the dictation
+// Settings › Sessions on the phone apps: GET/POST /api/settings/personal (routes/settings.ts) and the dictation
 // choices at GET /api/speech/prefs (routes/speech.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,7 +46,7 @@ test('POST /api/settings/personal refuses anything else', async () => {
   assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/personal', { onboarded: true })).status, 400);
 });
 
-test('AI models and Your computer: Automatic, the subscriptions order and where tasks run, one at a time', async () => {
+test('AI providers and Your computer: Automatic, the subscriptions order and where tasks run, one at a time', async () => {
   const post = (body: Record<string, unknown>) => callApi(LOCAL_CTX, 'POST', '/api/settings/personal', body);
   assert.equal(((await post({ routeMode: 'quality' })).body as View).routeMode, 'quality');
   assert.equal(getSettings(null).routeMode, 'quality');

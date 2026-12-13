@@ -17,7 +17,7 @@ export const isAuto = (v: { provider?: unknown; model?: unknown } | null | undef
 /** `turns`: turns done on Sonnet (the early check runs after EARLY_CHECK_TURN of them); `checked`: the early check ran. */
 export type Route = { pick: 'pending' | 'opus' | 'sonnet'; reason?: string; up?: boolean; errors?: number; turns?: number; checked?: boolean };
 
-/** How much Automatic leans to the strong model (Settings › AI models, each person's own). Economy: one start call, doubt →
+/** How much Automatic leans to the strong model (Settings › AI providers, each person's own). Economy: one start call, doubt →
  *  fast. Balanced (default): two start calls, fast only when both agree, doubt → strong. Quality: every task on the strong
  *  model, no call. */
 export type RouteMode = 'economy' | 'balanced' | 'quality';

@@ -41,8 +41,8 @@ export function readableConnectorError(raw: unknown): VaultError {
   // The phone refused a read approval: the provider handed out writing the account granted earlier (the phone's text
   // says what to do; it names the consent page, so it must not read as an expired sign-in).
   if (/more than read access/i.test(m)) return { text: m.slice(0, 400), limited: false, retry: false };
-  if (/invalid_grant|expired|revoked|consent|reauth|interaction_required/i.test(m)) return { text: `The account's sign-in on the phone no longer works: sign in again on the phone (Settings › Protected). (${short})`, limited: false, retry: false };
-  if (/keychain|not set up on this iphone/i.test(m)) return { text: `The account's sign-in is not on this phone: add it again in Settings › Protected. (${short})`, limited: false, retry: false };
+  if (/invalid_grant|expired|revoked|consent|reauth|interaction_required/i.test(m)) return { text: `The account's sign-in on the phone no longer works: sign in again on the phone (Settings › Connectors). (${short})`, limited: false, retry: false };
+  if (/keychain|not set up on this iphone/i.test(m)) return { text: `The account's sign-in is not on this phone: add it again in Settings › Connectors. (${short})`, limited: false, retry: false };
   if (/network|internet connection|offline|timed out|could not connect/i.test(m)) return { text: `The provider could not be reached (network). Try again in a moment. (${short})`, limited: false, retry: true };
   return { text: m.slice(0, 300), limited: false, retry: true };
 }

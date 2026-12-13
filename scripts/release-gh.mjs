@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process'
 import {
   betaVersion, buildTags, changelogSection, ciState, compareVersions, hoursSince, isGreen, newestBeta, newestStable, nextBetaNumber,
   mobilePlatforms, releasePlatformChoice, phoneBuildsFromNotes, chromeChoice, newestChromeTag,
-  desktopProblem, marketingVersionOf, notesFromCommits, parseReleaseBranch, thanksLines, versionGap, versionLabel, parseVersion, pickBuild, nightlyCi, pickNightly, pickStableBeta, releaseTags, retagAfterStable, trunkTags, unreleasedEntries,
+  desktopProblem, marketingVersionOf, notesFromCommits, parseReleaseBranch, thanksLines, versionGap, versionLabel, parseVersion, pickBuild, pickStableBeta, releaseTags, retagAfterStable, trunkTags, unreleasedEntries,
 } from './release-lib.mjs'
 import { parseInfo } from './desktop-files.mjs'
 
@@ -79,10 +79,10 @@ export function commitsBetween(base, head) {
 const checkRuns = (sha) => gh(`repos/${REPO}/commits/${sha}/check-runs?per_page=100`, { jq: '.check_runs[] | {name, status, conclusion, started_at}' }) ?? []
 
 /** A commit's CI state (release-lib.mjs ciState): its own checks, else the ones of the pull request it came from. */
-export function ciOf(sha, { nightly = false } = {}) {
+export function ciOf(sha) {
   const own = checkRuns(sha)
   const pr = (gh(`repos/${REPO}/commits/${sha}/pulls`, { jq: '.[] | select(.merged_at != null) | {sha: .head.sha}' }) ?? [])[0]?.sha
-  return (nightly ? nightlyCi : ciState)(own, pr ? checkRuns(pr) : null)
+  return ciState(own, pr ? checkRuns(pr) : null)
 }
 
 /** The text of a file at a commit, null when it is not there. */
@@ -203,21 +203,6 @@ export function versionBumpState(tags) {
 /** Open issues with a label (pull requests left out): { number, title, url, createdAt }. */
 export const openIssues = (label) => gh(`repos/${REPO}/issues?labels=${label}&state=open&per_page=100`, { paginate: true, jq: '.[] | select(.pull_request == null) | {number, title, url: .html_url, createdAt: .created_at}' }) ?? []
 
-/**
- * The desktop build of a commit itself (release-lib pickNightly): 'complete' (a desktop-v* build tag on it with its
- * macOS files), 'incomplete' (one without them), else what desktop-release.yml did on it: 'running', 'failed' or 'none'.
- */
-export function desktopStateOf(sha, tags) {
-  const tag = buildTags(tags).desktop.find((d) => d.sha === sha)
-  if (tag) return hasMacFiles(tag.name) ? 'complete' : 'incomplete'
-  const runs = gh(`repos/${REPO}/actions/workflows/desktop-release.yml/runs?head_sha=${sha}&per_page=5`, { jq: '.workflow_runs[] | {status, conclusion}' }) ?? []
-  if (runs.some((r) => r.status !== 'completed')) return 'running'
-  if (runs.some((r) => ['failure', 'timed_out', 'cancelled', 'startup_failure'].includes(r.conclusion))) return 'failed'
-  return 'none'
-}
-
-/** The changed file names between two commits (GitHub lists up to 300; enough to tell a user-visible change). */
-
 /** The extension's files that count (build-chrome-extension.mjs packs chrome-extension/extension). */
 export const CHROME_DIR = 'chrome-extension/extension/'
 
@@ -234,52 +219,8 @@ export function chromeOn(sha, tags, to, warnings) {
   return c ? { ...c, zip: `chrome-extension-${c.version}.zip`, since: last?.name ?? null } : null
 }
 
+/** The changed file names between two commits (GitHub lists up to 300; enough to tell whether a folder changed). */
 export const filesBetween = (base, head) => base ? (gh(`repos/${REPO}/compare/${base}...${head}`, { jq: '.files[]?.filename | tojson' }) ?? []) : ['(no earlier release)']
-
-/**
- * The nightly beta (promote.yml on schedule): the plan of planBeta for the commit pickNightly chooses, or
- * a plan with `skip` when nothing qualifies. Nightly runs never submit a phone build.
- * `releaseToken`: whether the workflow has a release token, the release app or RELEASE_TOKEN (without one GitHub refuses
- * a tag on a commit whose workflow files differ from master's; docs/RELEASING.md, "Release token").
- */
-export async function planNightly({ releaseToken = true } = {}) {
-  const tags = allTags()
-  const names = tags.map((t) => t.name)
-  const head = commitOf(BRANCH)
-  // A hotfix's beta (release/X.Y, an older minor) is not on the trunk: the night starts from the trunk's own last beta.
-  const last = newestBeta(trunkTags(names, pkgVersionAt(head.sha)))
-  const lastSha = last ? tags.find((t) => t.name === last.tag).sha : newestStableSha(tags, names)
-  const skip = (reason) => ({ to: 'beta', skip: reason, since: last?.tag ?? null })
-  const commits = []
-  for (const c of branchCommits(100)) {
-    if (c.sha === lastSha) break
-    commits.push(c)
-  }
-  const regressions = openIssues('regression')
-  // Lazy: pickNightly stops at the first commit with a desktop build, so older commits cost no API calls.
-  const lazy = { length: commits.length, *[Symbol.iterator]() { for (const c of commits) { const desktop = desktopStateOf(c.sha, tags); yield { ...c, desktop, ci: desktop === 'complete' ? ciOf(c.sha, { nightly: true }) : undefined } } } }
-  const r = pickNightly({
-    commits: lazy,
-    regressions,
-    filesSince: (sha) => filesBetween(lastSha, sha),
-    lastBetaHours: last ? hoursSince(releaseDate(last.tag, lastSha)) : null,
-    // Without a release token GitHub refuses a tag on a commit whose workflow files differ from master's.
-    tagOk: (sha) => releaseToken || !(gh(`repos/${REPO}/compare/${sha}...${head.sha}`, { jq: '.files[]?.filename | tojson' }) ?? []).some((f) => f.startsWith('.github/workflows/'))
-      || `${sha.slice(0, 8)} has other workflow files than ${BRANCH}, and without a release token (the release app or the secret RELEASE_TOKEN) GitHub refuses its tag`,
-  })
-  if (r.skip) return skip(r.skip)
-  let p
-  try {
-    p = await planBeta({ commit: r.pick.sha })
-  } catch (e) {
-    // The version bump of the last stable is not merged yet: no beta can carry a new version, so the night skips
-    // with the reason (release-status.mjs flags it too).
-    if (e.versionGap) return skip(e.message.replace(/\.$/, ''))
-    throw e
-  }
-  if (r.passed.length) p.warnings.unshift(`Newer commits passed over (no complete desktop build of their own yet): ${r.passed.map((x) => `${x.sha.slice(0, 8)} ${x.desktop}`).join(', ')}.`)
-  return { ...p, nightly: true }
-}
 
 export function releaseNotes(tag) {
   if (!tag) return ''
@@ -390,7 +331,7 @@ export async function planStable({ commit, branch, olderDesktop = false } = {}) 
     }
   } else {
     // The newest beta that is 72 h old (2 h for a hotfix on release/X.Y) while no regression is open
-    // (docs/RELEASING.md, the release train): with a beta every night, the newest beta is never 72 h old.
+    // (docs/RELEASING.md, the release train): the newest beta may be younger than that.
     const stable = newestStable(names)
     const head = rb ? commitOf(ref) : null
     if (rb && !head) throw new Error(`No branch ${ref}.`)
@@ -456,10 +397,7 @@ export async function planStable({ commit, branch, olderDesktop = false } = {}) 
 
 /** Plan as text for the job summary and the log. */
 export function planText(p, dryRun) {
-  if (p.skip) {
-    return [`No beta tonight: ${p.skip}.`, p.since ? `The beta stays ${p.since}.` : ''].filter(Boolean).join('\n')
-  }
-  const out = [`${dryRun ? 'Dry run: nothing changes.' : 'Promotion'}${p.nightly ? ' (nightly)' : p.hotfix ? ` (hotfix from ${p.branch})` : ''} to ${p.to}: ${p.tag} on ${p.sha.slice(0, 8)} "${p.subject ?? ''}"${p.ci ? ` (checks: ${p.ci})` : ''}`]
+  const out = [`${dryRun ? 'Dry run: nothing changes.' : 'Promotion'}${p.hotfix ? ` (hotfix from ${p.branch})` : ''} to ${p.to}: ${p.tag} on ${p.sha.slice(0, 8)} "${p.subject ?? ''}"${p.ci ? ` (checks: ${p.ci})` : ''}`]
   if (p.beta) out.push(`From the beta ${p.beta}.`)
   out.push(`Service installs on the ${p.to} channel: tag ${p.tag}${p.prerelease ? ' (GitHub pre-release)' : ' (GitHub release, Latest)'}.`)
   out.push(`Platforms: ${p.platforms}`)

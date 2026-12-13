@@ -1,6 +1,6 @@
 // Server mode: a link the person clicks for a task that runs on the server opens where they choose: the server
 // browser (the live view: the server's sign-ins, the page the agent sees) or the browser on this device. Without a
-// remembered choice (`linkChoice`, Settings › Tasks and replies › Open links in) a click asks; ⌥-click always asks; ⌘, Ctrl,
+// remembered choice (`linkChoice`, Settings › App › Open links in) a click asks; ⌥-click always asks; ⌘, Ctrl,
 // ⇧ or the middle button open it on this device. Tasks on the person's Mac keep opening links here.
 import type { Task } from './api.ts';
 

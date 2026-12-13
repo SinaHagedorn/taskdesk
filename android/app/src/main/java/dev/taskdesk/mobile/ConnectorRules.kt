@@ -9,7 +9,7 @@ import dev.taskdesk.mobile.api.PersonItem
 import dev.taskdesk.mobile.api.TaskItem
 
 /**
- * Settings › Access › Connectors (server/logins.ts): the rules of the iPhone's LoginsView.swift, written again here.
+ * Settings › Connectors (server/logins.ts): the rules of the iPhone's LoginsView.swift, written again here.
  * Everything your agents use on the server, grouped by how it signs in, and the one action that fixes each row.
  */
 object ConnectorRules {

@@ -243,7 +243,7 @@ final class Store: ObservableObject {
         move(from: old, to: p)
     }
 
-    /// Switches to a saved server (Settings › Updates and system, the switcher in the task list, a tap on another server's
+    /// Switches to a saved server (Settings › Environments › Connection › Your servers, the switcher in the task list, a tap on another server's
     /// notification). Every saved server keeps sending notifications; the new one is told again (a server on the
     /// Taskdesk network is registered only while the app is on it).
     func switchServer(_ id: String) {
@@ -351,7 +351,7 @@ final class Store: ObservableObject {
         pair(Demo.pairing)
     }
 
-    /// Removes a saved server (Settings › Updates and system: swipe, or Disconnect for the current one). The current one removed:
+    /// Removes a saved server (Settings › Environments › Connection › Your servers: swipe, or Disconnect for the current one). The current one removed:
     /// the next saved server becomes current; the last one removed: the pairing screen, as before.
     /// `tellServer: false`: the server is not told to stop its notifications (a join with a computer's code of the same
     /// network, Store.join: the farewell would wait on the node the join replaces).
@@ -386,7 +386,7 @@ final class Store: ObservableObject {
         }
     }
 
-    /// Disconnect from the current server (Settings › Updates and system, Leave the demo).
+    /// Disconnect from the current server (Settings › Environments, Leave the demo).
     func unpair(tellServer: Bool = true) {
         guard let id = pairing?.id else { return }
         removeServer(id, tellServer: tellServer)

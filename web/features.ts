@@ -12,7 +12,7 @@ export type FeatureUse = Partial<Record<Feature, boolean>>;
 
 // The labels and abouts stay English here (ids for the switches); Settings › Optional features translates them at render.
 export const FEATURES: { id: Feature; label: string; about: string }[] = [
-  { id: 'developer', label: 'Developer', about: 'Folders and branches on New task, the terminal, code changes, places, the machine list and model details' }, // i18n-ignore (translated at render)
+  { id: 'developer', label: 'Developer tools', about: 'Folders and branches on New task, the terminal, code changes, places, the machine list and model details' }, // i18n-ignore (translated at render)
   { id: 'inbox', label: 'Inbox', about: 'Mail and chats other people send you, sorted and drafted by agents (G M)' }, // i18n-ignore (translated at render)
   { id: 'assistant', label: 'Personal assistant', about: 'Talk to your agent from WhatsApp, Telegram, Slack, Discord or email' }, // i18n-ignore (translated at render)
   { id: 'passwords', label: 'Passwords', about: "Taskdesk's own vaults: logins, cards and passkeys for agents and your phone" }, // i18n-ignore (translated at render)

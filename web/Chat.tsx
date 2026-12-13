@@ -48,6 +48,7 @@ import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
 import { proposalShown } from "./takeover.ts";
+import { stickToEnd } from "./stickend.ts";
 import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { askIsOpen, letGoOfBox, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
@@ -1899,15 +1900,11 @@ export function Chat(props: {
   const strip = task.busy && showPlan(steps) ? <StepStrip key={task.id} plan={steps} /> : null;
 
   useEffect(() => {
-    const el = scrollRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    stickToEnd(scrollRef.current, () => stick.current);
   }, [items.length, hasStream, task.busy, events, full]);
 
   useEffect(() => {
-    const onMedia = () => {
-      const el = scrollRef.current;
-      if (el && stick.current) el.scrollTop = el.scrollHeight;
-    };
+    const onMedia = () => stickToEnd(scrollRef.current, () => stick.current);
     window.addEventListener("taskdesk:media", onMedia);
     return () => window.removeEventListener("taskdesk:media", onMedia);
   }, []);
@@ -2462,8 +2459,11 @@ export function Chat(props: {
             ↻ {ev.text.split("\n")[0]}
           </div>
         );
+      const author = isMultiplayer() && ev.by === "person" ? authorOf(ev, task) : undefined;
+      // A teammate's message sits on the left: a class on the row, not `:has()` over every row (styles.css).
+      const other = !!author && author !== myId();
       return (
-        <div key={ev.id} className={`msg-row user${ev.queued ? " queued" : ""}`} data-ev={ev.id}>
+        <div key={ev.id} className={`msg-row user${ev.queued ? " queued" : ""}${other ? " other" : ""}`} data-ev={ev.id}>
         <div className="msg-line">
         {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
           <div className="queued-tools">
@@ -2483,7 +2483,7 @@ export function Chat(props: {
           voice={ev.voice}
           onVoiceRetry={ev.voice && !ev.local ? () => api.retryVoice(task.id, ev.id) : undefined}
           onVoiceCancel={ev.voice && !ev.local ? () => api.cancelVoice(task.id, ev.id) : undefined}
-          author={isMultiplayer() && ev.by === "person" ? authorOf(ev, task) : undefined}
+          author={author}
           label={ev.by === "coordinator" ? (isMultiplayer() && ev.person && ev.person !== task.owner ? tr("from {name}’s Coordinator", { name: personName(ev.person) }) : tr("from Coordinator")) : undefined}
         >
           {ev.mode === "wait" && !ev.explain && <span className="msg-mode">{tr("question only")}</span>}
@@ -2997,7 +2997,8 @@ export function Chat(props: {
       <div className="chat-foot-main">
         {composing && strip}
         {composing && (
-          <div className="composer">
+          // Its state as classes, not `:has()` in the CSS (the box changes on every key; styles.css).
+          <div className={`composer${voice.recording ? " voicing" : ""}${canSend || dictation.working ? " can-send" : ""}`}>
             {quote && (
               <QuoteBlock
                 quote={quote}
@@ -3232,9 +3233,6 @@ export function stepText(s: { description?: string; kind: string; reply?: string
  *  keeps the chat at the bottom while the person has not scrolled up (`stick`). */
 function StreamBubble({ taskId, scrollRef, stick }: { taskId: string; scrollRef: React.RefObject<HTMLDivElement | null>; stick: React.RefObject<boolean> }) {
   const text = useStream(taskId);
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [text, scrollRef, stick]);
+  useEffect(() => stickToEnd(scrollRef.current, () => !!stick.current), [text, scrollRef, stick]);
   return text ? <Md text={text} className="msg-agent streaming" /> : null;
 }

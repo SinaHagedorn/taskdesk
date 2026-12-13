@@ -9,7 +9,7 @@
 #   sudo ./scripts/server/dictation.sh --from-request DATA   # the word the service left in DATA/dictation/request
 #
 # --from-request is what deploy/taskdesk-dictation.service runs when an admin clicks "Install local dictation" in
-# Settings › Tasks and replies (POST /api/server-dictation, server/serverdictation.ts). The only word it takes is `install`;
+# Settings › Sessions (POST /api/server-dictation, server/serverdictation.ts). The only word it takes is `install`;
 # nothing else from the request reaches a command. The result for the app: /var/lib/taskdesk-dictation/status.json.
 # Safe to run again: a whisper-server of the pinned commit and models with the right checksum are kept.
 #

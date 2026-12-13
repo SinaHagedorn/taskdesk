@@ -73,7 +73,7 @@ internal fun counts(v: PwVault): String = listOfNotNull(
 ).joinToString(" · ")
 
 /**
- * Settings › Access › Passwords and keys: the person's Taskdesk vaults (docs/passwords.md). A tap opens one (its own page),
+ * Settings › Passwords and keys: the person's Taskdesk vaults (docs/passwords.md). A tap opens one (its own page),
  * and the last row turns Taskdesk on as this phone's password service for other apps and browsers.
  */
 internal fun LazyListScope.passwordsSection(list: PwList?, onOpen: (String) -> Unit) {

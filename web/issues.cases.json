@@ -45,6 +45,13 @@
     { "by": "none", "expect": ["all:dbaec"] }
   ],
   "groupingOrder": "priority",
+  "names": {
+    "about": "A to Z for titles (Ordering: Title) and label groups: case and accents do not matter, a number counts as a number (Step 2 before Step 10).",
+    "titles": ["Step 10", "step 2", "Step 1", "Écrire la note", "Zoom fix", "edit docs"],
+    "titleOrder": ["Écrire la note", "edit docs", "Step 1", "step 2", "Step 10", "Zoom fix"],
+    "labels": ["zeta", "v10", "v2", "école", "alpha"],
+    "labelOrder": ["alpha", "école", "v2", "v10", "zeta", "-"]
+  },
   "defaults": { "list": "status", "board": "who", "boardHasNone": false },
   "recent": { "now": 8640000000, "days": 14, "cases": [
     { "status": "done", "doneAgoDays": 3, "shown": true },

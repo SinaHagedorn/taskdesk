@@ -263,14 +263,14 @@ object Demo {
     fun reset() { synchronized(this) { state = State(System.currentTimeMillis()) } }
 
     /** One call of the phone listener, answered here: the JSON text the server would send. */
-    /** Settings › Tasks and replies: the person's own switches (the demo keeps them with the person). */
+    /** Settings › Sessions: the person's own switches (the demo keeps them with the person). */
     private fun personal(s: State): Map<String, Any?> = mapOf(
         "smartOrder" to (s.me["smartOrder"] ?: false), "bots" to (s.me["bots"] ?: true), "onlyMine" to (s.me["onlyMine"] ?: false),
         "sameTask" to (s.me["sameTask"] ?: false), "quietFyi" to (s.me["quietFyi"] ?: true), "fullContext" to (s.me["fullContext"] ?: false),
         "defaultFolder" to s.me["defaultFolder"],
     )
 
-    /** Settings › Dictation: languages, dictionary and snippets of the demo person. */
+    /** Settings › Voice: languages, dictionary and snippets of the demo person. */
     private fun speechPrefs(s: State): Map<String, Any?> = mapOf(
         "languages" to (s.me["speech.languages"] ?: emptyList<String>()), "words" to (s.me["speech.words"] ?: emptyList<Any>()), "snippets" to (s.me["speech.snippets"] ?: emptyList<Any>()),
     )
@@ -627,7 +627,7 @@ object Demo {
 
     private const val OK = "{\"ok\":true}"
 
-    /** Settings › Access › Connectors in the demo: one connector of each kind, the Stripe key broken until replaced. */
+    /** Settings › Connectors in the demo: one connector of each kind, the Stripe key broken until replaced. */
     private val CATALOG_TITLES = mapOf("google" to "Google Workspace", "ms365" to "Microsoft 365", "slack" to "Slack", "notion" to "Notion", "github" to "GitHub", "linear" to "Linear", "hubspot" to "HubSpot")
     private fun logins(s: State, now: Long): String {
         fun iso(ago: Long) = java.time.Instant.ofEpochMilli(now - ago).toString()

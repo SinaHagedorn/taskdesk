@@ -251,7 +251,7 @@ jobs:
     if: needs.decide.outputs.publish == 'true' && needs.decide.outputs.mac == 'true'
     name: Build, sign and notarize macOS (${{ matrix.arch }})
     # macOS 26 (Xcode 26) for Apple silicon and the universal app: the Apple speech helper (native/applespeech.swift,
-    # Settings › Dictation › Apple Speech) needs its SDK; an older one leaves the helper out (scripts/desktop-mac.mjs).
+    # Settings › Voice › Apple Speech) needs its SDK; an older one leaves the helper out (scripts/desktop-mac.mjs).
     runs-on: ${{ matrix.arch == 'x64' && 'macos-15-intel' || (vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-macos-26' || 'macos-26') }}
     strategy:
       fail-fast: false

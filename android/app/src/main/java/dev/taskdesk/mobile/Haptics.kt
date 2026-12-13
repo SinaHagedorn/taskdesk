@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Every tap the person feels goes through here (the iPhone's Haptics.swift): a light tick when a message is sent, a
- * firmer one on a long press that opens a menu. Settings › Tasks and replies › Haptics turns them all off (this device only,
+ * firmer one on a long press that opens a menu. Settings › App › This device › Haptics turns them all off (this device only,
  * default on); the phone's own touch feedback setting still applies.
  */
 object Haptics {

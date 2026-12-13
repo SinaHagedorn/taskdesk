@@ -25,7 +25,7 @@ const keyBytes = (b64url: string) => {
 
 const sameKey = (a: ArrayBuffer | null, b: Uint8Array) => !!a && a.byteLength === b.length && new Uint8Array(a).every((x, i) => x === b[i]);
 
-/** The person turned Web Push off in this browser (Settings › Profile › Notifications): the app's start does not turn it on again. */
+/** The person turned Web Push off in this browser (Settings › Notifications): the app's start does not turn it on again. */
 const OFF = 'taskdesk-webpush-off';
 const turnedOff = () => {
   try {

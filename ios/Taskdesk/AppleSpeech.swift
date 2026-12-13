@@ -3,7 +3,7 @@ import Foundation
 import NaturalLanguage
 import Speech
 
-/// Settings › Dictation › Speech service (this device only): who makes the final text of a dictation.
+/// Settings › Voice › Speech service (this device only): who makes the final text of a dictation.
 /// - Taskdesk (default): the server or the computer (POST /api/dictate).
 /// - This device: Apple's on-device speech to text (SpeechAnalyzer, iOS 26). The audio never leaves the phone; the AI
 ///   clean-up (POST /api/dictate/cleanup) still runs in Taskdesk. Voice messages stay with Taskdesk either way.
@@ -23,7 +23,7 @@ enum SpeechToText {
     /// This device's speech to text unless the person picked Taskdesk: the default where the phone has it (nothing to
     /// download, nothing on the server's CPU).
     static var onDevice: Bool { (UserDefaults.standard.string(forKey: key) ?? device) == device && deviceAvailable }
-    /// What Settings › Dictation shows while the person picked nothing.
+    /// What Settings › Voice shows while the person picked nothing.
     static var standard: String { deviceAvailable ? device : taskdesk }
 }
 
@@ -42,7 +42,7 @@ enum AppleSpeech {
 
     /// The language to transcribe: the live text's language when one is set; for German + English the one the live
     /// text reads like, else the phone's own language (English or German).
-    /// `languages`: the person's speech languages (Settings › Dictation): one is always used; several: the one the live
+    /// `languages`: the person's speech languages (Settings › Voice): one is always used; several: the one the live
     /// text reads like (German and English by their own scores, others by Apple's language recognizer).
     static func locale(chosen: Locale?, heard: String, languages: [String] = []) -> Locale {
         if let chosen { return chosen }

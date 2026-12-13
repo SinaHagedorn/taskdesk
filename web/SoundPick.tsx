@@ -1,12 +1,13 @@
-// Settings › Tasks and replies: which sound plays when a task needs you. A click on a sound picks it and plays it (this
-// device); "Add a sound…" shares an audio file (MP3, WAV, M4A, …) with everyone on this Taskdesk; × removes a sound
-// you added.
+// Settings › Notifications: which sound plays when a task needs you. One dropdown (ui.tsx Select): picking a sound plays
+// it (this device); its last item, "Add a sound…", shares an audio file (MP3, WAV, M4A, …) with everyone on this
+// Taskdesk. A sound someone added gets a remove button next to the dropdown while it is the picked one.
 import { useEffect, useRef, useState } from "react";
 import { useT } from "./i18n.ts";
 import { I } from "./icons.tsx";
-import { Button, IconButton } from "./ui.tsx";
-import { Button as UiButton } from "./components/ui/button.tsx";
+import { IconButton, Select } from "./ui.tsx";
 import { addOwnSound, loadSharedSounds, pickedSound, pickSound, playSound, removeOwnSound, soundChoices } from "./sound.ts";
+
+const ADD = "__add";
 
 export function SoundPick({ flash }: { flash: (text: string) => void }) {
   const tr = useT();
@@ -17,7 +18,10 @@ export function SoundPick({ flash }: { flash: (text: string) => void }) {
   }, []);
   const picked = pickedSound();
   const choices = soundChoices();
+  const cur = choices.find((c) => c.id === picked);
+  const name = (c: (typeof choices)[number]) => (c.own ? c.name : tr(c.name));
   const pick = (id: string) => {
+    if (id === ADD) return file.current?.click();
     pickSound(id);
     playSound(id);
     redraw((n) => n + 1);
@@ -34,39 +38,36 @@ export function SoundPick({ flash }: { flash: (text: string) => void }) {
     redraw((n) => n + 1);
   };
   return (
-    <div className="mrow set-row sound-row">
-      <span className="set-label">{tr("Sound")}</span>
-      <span className="sound-pick" role="radiogroup" aria-label={tr("Sound")}>
-        {choices.map((c) => (
-          <span key={c.id} className={`sound-chip ${c.id === picked ? "on" : ""}`}>
-            {/* The chip draws the face (styles.css .sound-chip); the plain shadcn button inside keeps no .btn hook class,
-                so the Settings group's own .btn rules do not paint over it. */}
-            <UiButton variant="ghost" size="sm" role="radio" aria-checked={c.id === picked} onClick={() => pick(c.id)} data-tip={c.own ? (c.mine ? tr("Pick and play · you shared it") : tr("Pick and play · shared on this Taskdesk")) : tr("Pick and play")}>
-              {c.id === picked && <I.check />}
-              <span className="sound-name">{c.own ? c.name : tr(c.name)}</span>
-            </UiButton>
-            {c.removable && (
-              <IconButton
-                size="xs"
-                className="sound-x"
-                label={`${tr("Remove")} ${c.own ? c.name : tr(c.name)}`}
-                tip={tr("Remove this sound for everyone")}
-                onClick={() => {
-                  void removeOwnSound(c.id).then(
-                    () => redraw((n) => n + 1),
-                    (e) => flash((e as Error).message),
-                  );
-                }}
-              >
-                <I.close />
-              </IconButton>
-            )}
-          </span>
-        ))}
-        <Button variant="ghost" size="sm" className="sound-chip sound-add" onClick={() => file.current?.click()} data-tip={tr("An MP3, WAV or M4A up to 1 MB; everyone on this Taskdesk can pick it")}>
-          <I.plus />
-          {tr("Add a sound…")}
-        </Button>
+    <div className="mrow set-row">
+      <span className="set-label">
+        <span className="set-label-text">{tr("Sound")}</span>
+      </span>
+      <span className="set-value">
+        {cur?.removable && (
+          <IconButton
+            size="sm"
+            label={`${tr("Remove")} ${name(cur)}`}
+            tip={tr("Remove this sound for everyone")}
+            onClick={() => {
+              void removeOwnSound(cur.id).then(
+                () => redraw((n) => n + 1),
+                (e) => flash((e as Error).message),
+              );
+            }}
+          >
+            <I.close />
+          </IconButton>
+        )}
+        <Select
+          value={picked}
+          ariaLabel={tr("Sound")}
+          tip={tr("Pick and play")}
+          onChange={pick}
+          options={[
+            ...choices.map((c) => ({ value: c.id, label: name(c) })),
+            { value: ADD, label: tr("Add a sound…"), icon: <I.plus /> },
+          ]}
+        />
         <input
           ref={file}
           type="file"

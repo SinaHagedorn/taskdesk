@@ -615,13 +615,7 @@ function Owner({ was, owner, setOwner, team }: { was: string; owner: string; set
   return (
     <div className="bot-team">
       <span className="bot-team-label">{tr("Owner")}</span>
-      <div className="bot-chips" role="radiogroup" aria-label={tr("Owner")}>
-        {people.map((p) => (
-          <Chip key={p.id} radio on={owner === p.id} onClick={() => setOwner(p.id)}>
-            {p.name}
-          </Chip>
-        ))}
-      </div>
+      <Select value={owner} ariaLabel={tr("Owner")} withIcon onChange={setOwner} options={people.map((p) => ({ value: p.id, label: p.name, icon: <Avatar person={p.id} size={18} /> }))} />
       <span className="bot-hint">
         {owner !== was
           ? tr("Save offers it to {name}. Once {name} takes it over, it runs as {name} with their accounts and logins, its cards, approvals and to-dos go to them, and you leave it. Files in your home stay there.", { name: personName(owner) })

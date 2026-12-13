@@ -522,7 +522,7 @@ function badgeFor(person: string | null): number {
 /** The browsers (Web Push, webpush.ts) of the person a task belongs to: the same rule as the phones. */
 export const browsersFor = (task: Pick<Task, 'owner'> & PeopleTask) => (s: WebSub) => s.person === null || needsPerson(task, s.person);
 
-/** A push text in the person's app language (Settings › Language): the server's own words in German from
+/** A push text in the person's app language (Settings › App › Language): the server's own words in German from
  *  web/i18n/de/server.ts, the agent's words as they are. `message` and `previewOf` stay English (they compare). */
 export function inLang(person: string | null, text: string): string {
   try {

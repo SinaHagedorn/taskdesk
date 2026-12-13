@@ -11,7 +11,7 @@ import { askSpeechAgain, clock, micErrorHere, Recorder, voiceBubble, type Record
 import { clearError, dropWorking, errorOf, insertAt, previewOf, showBox, watch as watchDictation, working } from "./voicetext.ts";
 import { getLang, translate, useT } from "./i18n.ts";
 
-/** Speech to text for this person: works (`ready`), not set up anywhere yet (`setup`: the mic leads to Settings › Dictation),
+/** Speech to text for this person: works (`ready`), not set up anywhere yet (`setup`: the mic leads to Settings › Voice),
  *  or voice input turned off (`off`: no mic). Apple Speech in the desktop app on a Mac counts as ready even when the
  *  service has no speech to text. */
 type SpeechState = "ready" | "setup" | "off";
@@ -92,7 +92,7 @@ function useVoiceAvailable(): SpeechState {
 
 export type Voice = {
   available: boolean;
-  /** Speech to text is not set up yet: the mic leads to Settings › Dictation. */
+  /** Speech to text is not set up yet: the mic leads to Settings › Voice. */
   setup: boolean;
   recording: boolean;
   started: number;
@@ -246,7 +246,7 @@ export function VoiceMic({ voice }: { voice: Voice }) {
         className="voice-mic voice-setup"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => (location.hash = "#/settings/voice")}
-        tip={tr("Speech to text is not set up: Apple Speech on your Mac or iPhone, a cloud key (Gemini is free to start) or a model that fits this computer · Settings › Dictation")}
+        tip={tr("Speech to text is not set up: Apple Speech on your Mac or iPhone, a cloud key (Gemini is free to start) or a model that fits this computer · Settings › Voice")}
         label={tr("Set up speech to text")}
       >
         <I.mic />
@@ -300,7 +300,7 @@ export function VoiceBar({ voice }: { voice: Voice }) {
   );
 }
 
-/** The live waveform of a recording (the reply box's recording bar, Settings › Dictation › Test). */
+/** The live waveform of a recording (the reply box's recording bar, Settings › Voice › Test). */
 export function Bars({ levels }: { levels: number[] }) {
   const shown = levels.slice(-72);
   return (

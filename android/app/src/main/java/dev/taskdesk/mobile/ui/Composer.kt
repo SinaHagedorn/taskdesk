@@ -160,7 +160,7 @@ fun MicButton(enabled: Boolean, recording: Boolean, onStart: () -> Unit) {
 @Composable
 fun RecordingBar(recorder: Recorder, level: Float, onCancel: () -> Unit, onText: (ByteArray) -> Unit, onSend: (ByteArray) -> Unit, live: String = "") {
     val p = LocalPalette.current
-    // The live preview (Settings › Dictation › Live text): the last words, the final text comes from Taskdesk.
+    // The live preview (Settings › Voice › Live text): the last words, the final text comes from Taskdesk.
     if (live.isNotBlank()) Text(
         if (live.length > 160) "…" + live.takeLast(160).substringAfter(" ") else live, style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, maxLines = 3, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
@@ -228,7 +228,7 @@ fun ReplyBox(
     focus: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     val rec = rememberRecording()
-    // A light tick when a message goes (Settings › Tasks and replies › Haptics).
+    // A light tick when a message goes (Settings › App › This device › Haptics).
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val send = { dev.taskdesk.mobile.Haptics.send(haptic); onSend() }
     Column {

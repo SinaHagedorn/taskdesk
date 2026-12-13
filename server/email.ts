@@ -17,7 +17,7 @@ import nodemailer from 'nodemailer';
 import { readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
 
 type Server = { host: string; port: number; secure: boolean };
 /**
@@ -106,13 +106,27 @@ export function toEmail(md: string): string {
 // agent sent in the same thread is left out: the agent wrote it and has it already. Commands and link codes read the
 // own words alone.
 
-/** "On Mon, 7 Dec 2026 at 22:01, Taskdesk <…> wrote:" (may wrap onto the next line), German "Am … schrieb …:": how many lines. */
+/** An address in <…>, also when the line wraps right after the "<" ("Ada <" / "ada@example.com>"). */
+const BRACKETED = /<\s?[^\s<>@]+@[^\s<>]+>/;
+/** A quote header by its shape, in any language: it names the sender's address, a date or time beside it, and ends with ":". */
+const namesSender = (s: string) => s.length <= 400 && BRACKETED.test(s) && /\d/.test(s.replace(BRACKETED, '')) && /:\s*$/.test(s);
+/** The next line with text is a "> " line. */
+const quoteBelow = (lines: string[], i: number) => isQuote(lines.slice(i).find((l) => l.trim()) ?? '');
+
+/**
+ * "On Mon, 7 Dec 2026 at 22:01, Taskdesk <…> wrote:" (may wrap onto the next line), German "Am … schrieb …:": how many lines.
+ * Other languages by the header's shape, right above the quote: "El lun, 7 dic 2026 a las 22:01, Taskdesk (<…>) escribió:",
+ * "Le lun. 7 déc. 2026 à 22:01, Taskdesk <…> a écrit :", "În lun., 7 dec. 2026 la 22:01, Taskdesk <…> a" / "scris:".
+ */
 function attribAt(lines: string[], i: number): number {
   const l = lines[i] ?? '';
   const n = lines[i + 1] ?? '';
   if (/^On .{4,200} wrote:\s*$/.test(l) || /^Am .{4,200} schrieb .{0,200}:\s*$/.test(l)) return 1;
   if (/^On .{4,200}$/.test(l) && /^[^>].{0,200}wrote:\s*$/.test(n)) return 2;
   if (/^Am .{4,200}$/.test(l) && /^[^>].{0,200}schrieb.{0,200}:\s*$/.test(n)) return 2;
+  if (isQuote(l)) return 0;
+  if (namesSender(l) && quoteBelow(lines, i + 1)) return 1;
+  if (n.trim() && !isQuote(n) && !/:\s*$/.test(l) && !namesSender(n) && namesSender(`${l} ${n}`) && quoteBelow(lines, i + 2)) return 2;
   return 0;
 }
 /** A line below which the mail is no longer the person's message: a signature ("-- "), an earlier or forwarded mail. */
@@ -537,7 +551,7 @@ async function onMail(person: string | null, mail: ParsedMail) {
   const id = mail.messageId ?? '';
   const refs = [...([] as string[]).concat(mail.references ?? []), ...(id ? [id] : [])].slice(-20);
   files.write(person, { to: from, thread: id ? { id, refs, subject: subject.replace(/^((re|aw|fwd?|wg)\s*:\s*)+/i, '') || 'Taskdesk' } : files.read(person).thread });
-  if (who === 'joined') return say(person, 'Linked. This mail thread is your Taskdesk agent now: write or reply to start. "help" lists the commands.', [], { via: emailChannel });
+  if (who === 'joined') return say(person, ownWords(person, 'Linked. This mail thread is your Taskdesk agent now: write or reply to start. "help" lists the commands.'), [], { via: emailChannel });
   // A new thread's subject is part of what the person says; a reply's "Re: …" is not.
   const fresh = !mail.inReplyTo && subject && !/^TD-[0-9A-F]{8}$/i.test(subject);
   const command = commandOf(parts.own) ?? (fresh && !parts.own ? commandOf(subject) : null);

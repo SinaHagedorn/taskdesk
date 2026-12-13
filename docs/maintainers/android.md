@@ -11,7 +11,7 @@ everyone: [../android.md](../android.md).
 | Keychain token (`Pairing.writeToken`) | Android Keystore AES key + an encrypted file | Token never in plain preferences or backups. |
 | `taskdesk://pair?host&port&token` (QR from ⇧I) | Same link: the pairing screen scans it (CameraX + ZXing, `ui/QrScanner.kt`), intent filter on `taskdesk://pair`, "Enter the details instead" (fields or pasted link) | Scanned in the app first; the camera app can open it too. Only tailnet hosts (`isTailnet`). |
 | `Store.swift` (poll every 4 s, optimistic) | `Store` (ViewModel + StateFlow, poll every 4 s while in front) | Same rules; the optimistic changes live in `Store.kt` (no file of their own), sends in order (`Store.inOrder`, like web/sendorder.ts). |
-| `TaskListView.swift` (TabView, segments Active · Later · Archive · Flows) | `NavigationBar` Tasks · To-dos · Browser (only when the server has a server browser) · Settings, segmented buttons | Material 3. A wide window (600 dp and up: a tablet, an opened foldable, a phone turned) gets the split view: a `NavigationRail`, the list (320–400 dp) and the chat or New task beside it, the open row shaded, "No task open" when none is; the chat's top-left button (Ctrl+Shift+S) is "Chat full width" / "Show the list" (Settings › Tasks and replies "Chat full width by default", this device). The chat keeps a readable width (820 dp). `Wide.kt` (rules, tested in `WideTest`) and `ui/WideFrame.kt`. |
+| `TaskListView.swift` (TabView, segments Active · Later · Archive · Flows) | `NavigationBar` Tasks · To-dos · Browser (only when the server has a server browser) · Settings, segmented buttons | Material 3. A wide window (600 dp and up: a tablet, an opened foldable, a phone turned) gets the split view: a `NavigationRail`, the list (320–400 dp) and the chat or New task beside it, the open row shaded, "No task open" when none is; the chat's top-left button (Ctrl+Shift+S) is "Chat full width" / "Show the list" (Settings › Sessions "Chat full width by default", this device). The chat keeps a readable width (820 dp). `Wide.kt` (rules, tested in `WideTest`) and `ui/WideFrame.kt`. |
 | `TaskDetailView.swift` (chat), `Markdown.swift` | `ChatScreen`, a small Markdown renderer | Same events as `slimEvents`. |
 | iPad keyboard shortcuts (`keyboardShortcut`, ⌘ and ⌃⌘) | `Shortcuts` in `Wide.kt`, handled in `MainActivity.dispatchKeyEvent`: Ctrl+1…4 tabs, Ctrl+N new task, Ctrl+R refresh (in a chat also the reply box), Ctrl+[ back, Ctrl+Shift+S list, Ctrl+Shift+A archive; Ctrl+Enter sends in the reply box | Listed in Android's shortcut helper (Meta+/). |
 | `Dock.swift` (question card, done card, "?", remind chips, commands) | `Dock.kt` | docs/cards.md is the spec for both. |
@@ -37,7 +37,7 @@ Effort in agent days (one focused task), plus what only the maintainers can do.
 | --- | --- | --- |
 | 1. Foundation (done) | Server: FCM in `push.ts` with tests. App: Gradle project, theme from `Theme.swift`, pairing (link + paste, Keystore), API client, task list with the four segments and the view rule (tests against `view.cases.json`), chat (messages, tool rows, markdown) with a plain reply, push registration and notifications that open the task. CI: build and unit tests on every PR, debug APK as an artifact. | 3–4 |
 | 2. Cards and actions (done) | Dock: question card (single / multi, option + note, "?" Explain, remind chips, commands via `card-command`, approval link), done card (next steps, to-dos, Archive), folded past cards (`cardAnswers` rules); Later, Archive, Stop, Resume, rename; New task (folder, place; the model picker moved to phase 3); the toast with Undo / Next; notification actions (answer the recommended option, Archive a done card). | 3–4 |
-| 3. Daily use (done) | Model picker for New task and a task, to-dos page and editor, voice messages and dictation, attachments (Photo Picker, camera, share target), media viewer, usage, Bots section, Settings › Tasks and replies, offline view-only, chat cache. | 3–4 |
+| 3. Daily use (done) | Model picker for New task and a task, to-dos page and editor, voice messages and dictation, attachments (Photo Picker, camera, share target), media viewer, usage, Bots section, Settings › Sessions, offline view-only, chat cache. | 3–4 |
 | 4. Protected (done) | Keystore + BiometricPrompt keys; protected connectors (vault grants, Google/Microsoft sign-in), Mac guard pairing and grants, website logins (sealed tokens, 1Password SDK in a WebView), SMS codes (SMS User Consent API instead of the Shortcuts automation), card approvals. Needs a security review like the iOS ones. | 6–8 |
 | 5. Live browser and release (done) | Server browser live view ("Decisions taken in phase 5"); signed release builds and Play Console internal testing from GitHub Actions ("Release (Google Play)" below); the install guide in SETUP.md. | 2–3 |
 
@@ -84,7 +84,7 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 
 ## Decisions taken in phase 3
 
-- Three tabs at the bottom: Tasks, To-dos, Settings (phase 5 added Browser as a fourth, shown only when the server has a server browser). Usage lives in Settings, next to Behavior; Settings › Server has the connection, version, updates and Disconnect (formerly Unpair).
+- Three tabs at the bottom: Tasks, To-dos, Settings (phase 5 added Browser as a fourth, shown only when the server has a server browser). Usage lives in Settings, next to Behavior; Settings › Environments › Connection has the connection and Disconnect (formerly Unpair); Settings › Maintenance has the version and updates.
 - Model: New task has a Model picker (Default, Automatic, every model of `GET /api/models` as "Provider · Model"); a
   task's ⋮ menu has Model…, which posts the `model` action (`provider: "auto"` for Automatic). The phone listener allows
   both (`server/mobile.ts`, tested in `mobileallow.test.ts`).
@@ -111,12 +111,12 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   VideoView). Voice messages play from `/media?voice=`.
 - Bots: the Bots section under Active from `GET /api/bots`, grouped by company like the iPhone (`Bots.kt`, tested). A
   Bot idle between wake-ups is not listed in Flows.
-- Settings › Tasks and replies: "Open the next task after a decision" (this phone), "Working tasks in their own tab" and Voice input
+- Settings › Sessions: "Open the next task after a decision" (this phone), "Working tasks in their own tab" and Voice input
   (the person's settings on the server, `POST /api/settings/working-chip` and `/voice`). With the chip on, the list has
   five segments (Needs you, Working, Later, Archive, Flows).
-- Settings follows the iPhone's SettingsView row for row (`ui/SettingsScreen.kt`; the pages AI models, Usage and costs, Tasks and replies
+- Settings follows the iPhone's SettingsView row for row (`ui/SettingsScreen.kt`; the pages AI providers, Usage and costs, Sessions
   and Reported bugs in `ui/SettingsPages.kt`, Notifications in `ui/NotificationsScreen.kt`; each with a summary on its row; the pure rules in
-  `SettingsRules.kt`, tested). Tasks and replies is its own page: the switches above, Offer bug reports on errors, Links and the
+  `SettingsRules.kt`, tested). Sessions is its own page: the switches above, Offer bug reports on errors, Links and the
   Quick link.
 - Notifications: the main switch (registers with `muted`), the status, the system's notification settings, Send a
   test notification (`/api/push/test`) and one switch per kind of `NOTIFY_KINDS`, sent as `off` (`Push.kt`, `NotifyKinds.kt`; the
@@ -186,7 +186,7 @@ The pages an agent opens with `ui` open_artifact (`Task.previews`) show like on 
   as a card in its chat (`ApprovalsCard`), and Settings has Access › Protected and Your computer (the latter on a
   server). A notification's `open: vault|mac` + `grant` opens the page with that request in front.
 
-- Taskdesk's own vaults (docs/passwords.md, "On the phone"): Settings › Protected › Passwords lists them; a vault
+- Taskdesk's own vaults (docs/passwords.md, "On the phone"): Settings › Passwords and keys lists them; a vault
   opens with one approval (its `keep` box, then the fields on the phone), shows logins, cards, notes and one-time
   codes, and changes its level (less protection hands the key over once). While a vault is open, New login, Edit
   ("Generate a strong password") and Delete work on the phone: only changed fields go, each sealed here to the
