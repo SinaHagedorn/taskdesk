@@ -359,30 +359,6 @@ export function picks(text: string, n: number): number[] | null {
 /** An agent's issue text for GitHub (bugreport.ts `offerDraft`): its options are Send (`report-send`) and Not now. */
 export const isDraftCard = (ev: AskEv) => !!ev.report && !ev.proposal && ev.options.some((o) => o.reply === 'report-send');
 
-const NO_WORDS = /\b(nicht|nein|kein\w*|no|nope|not|don'?t|do not|never|nie|warte?|wait|stop|stopp|lass|leave|cancel|abbrechen|ändere?|aender\w*|change|edit|fix|korrigier\w*|aber|but|statt|instead|erst|first)\b/i;
-const SEND_WORDS = /\b(send\w*|absend\w*|abschick\w*|schick\w*|post\w*|posten|veröffentlich\w*|einreich\w*|submit\w*|melde\w*|report)\b/i;
-const YES_ONLY = /^(ok(ay)?|ja|jap|jo|yes|yep|yeah|sure|klar|gerne?|go|los|passt|perfekt|perfect|super|top|mach( das| es|s)?( so)?|do it|go ahead|genau|richtig|stimmt|einverstanden|agreed|approved?|freigegeben|bitte|please|danke|thanks|👍|✅|👌)$/i;
-const NO_ONLY = /^(nein|no|nope|nicht|lass( es| das)?|lieber nicht|not now|jetzt nicht|später|later|abbrechen|cancel|👎|❌)$/i;
-
-/**
- * A short answer in words to an open GitHub card in a messenger: "ok, mach das!", "bitte absenden" → 'send'; "nein",
- * "lass es" → 'drop'; anything else (a change, a question, "send it, but…") → null and goes to the agent as before.
- * The message is the person's own (a linked messenger account), so a clear yes is the same approval as Send.
- */
-export function draftWords(text: string): 'send' | 'drop' | null {
-  const t = text.trim().toLowerCase();
-  if (!t || t.length > 80 || t.includes('?') || t.includes('\n')) return null;
-  const words = t.replace(/[.,;:!]+/g, ' ').split(/\s+/).filter(Boolean);
-  if (!words.length || words.length > 8) return null;
-  const phrase = words.join(' ');
-  if (NO_ONLY.test(phrase)) return 'drop';
-  if (NO_WORDS.test(phrase)) return null;
-  // Every word a consent ("ok mach das bitte"), or a send verb among a few words ("bitte als pull request absenden").
-  const consent = (w: string) => YES_ONLY.test(w) || /^(das|es|so|dann|gleich|jetzt|now|it|this|that|bitte|please|danke|thanks|mach|machs|ab)$/.test(w);
-  if (YES_ONLY.test(phrase) || words.every(consent)) return 'send';
-  return SEND_WORDS.test(phrase) ? 'send' : null;
-}
-
 /** The person's app language (Settings › Language) for the cards' own texts; English if the settings do not read. */
 export function langOf(person: string | null): Language {
   try {
@@ -408,8 +384,8 @@ export function cardAsk(ev: AskEv, buttons = false, lang: Language = 'en', repea
   if (opts.length) {
     if (!repeat) lines.push('', ...opts.map((o, i) => `${i + 1}. ${o.label}${o.description ? ` – ${o.description}` : ''}`));
     const how = buttons ? 'Tap a choice' : 'Answer with a number';
-    // A GitHub card is approved right here: the person's pick (or a clear "ok, send it") is the Send.
-    const hint = isDraftCard(ev) ? (buttons ? 'Tap Send (or write "ok, send it") to post it, Not now to drop it, or write what to change.' : 'Answer 1 (or "ok, send it") to post it, 2 to drop it, or write what to change.') : ev.input ? `${how} or answer in your own words.` : ev.multi ? (buttons ? 'Tap one, or write several numbers (e.g. 1, 3).' : 'Answer with one or more numbers (e.g. 1, 3), or write.') : `${how}, or write.`;
+    // A GitHub card is approved right here: the person's pick is the Send.
+    const hint = isDraftCard(ev) ? (buttons ? 'Tap Send to post it, Not now to drop it, or write what to change.' : 'Answer 1 to send it, 2 to drop it, or write what to change.') : ev.input ? `${how} or answer in your own words.` : ev.multi ? (buttons ? 'Tap one, or write several numbers (e.g. 1, 3).' : 'Answer with one or more numbers (e.g. 1, 3), or write.') : `${how}, or write.`;
     lines.push('', `_${tr(hint)}_`);
   }
   for (const c of ev.commands ?? []) lines.push('', `▶ ${c.label}:`, '```\n' + c.command + '\n```');
@@ -543,8 +519,6 @@ export function routeReply(events: ChatEvent[], text: string, voice?: string): {
       const chosen = nums.map((i) => opts[i - 1].reply ?? opts[i - 1].label);
       return { action: 'reply', body: { text: chosen.join('\n'), askId: ask.id } };
     }
-    const said = !voice && isDraftCard(ask) ? draftWords(text) : null;
-    if (said) return { action: 'reply', body: { text: said === 'send' ? 'report-send' : 'report-no', askId: ask.id } };
     return { action: 'reply', body: { text, askId: ask.id, ...(voice ? { voice } : {}) } };
   }
   const done = openDone(events);
