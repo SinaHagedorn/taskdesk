@@ -144,6 +144,31 @@ test('a restart: a waiting send goes out after it; one in the middle of sending 
   assert.equal(t4.draft?.text, 'Was sending.');
 });
 
+test('cancel preserves a newer draft and restore refuses the superseded reply', async () => {
+  const id = await thread('new-draft');
+  const key = 'cancel-new-draft';
+  await out.createSend(null, { key, kind: 'reply', thread: id, body: { text: 'Earlier reply' }, sendAt: now + 60_000 });
+  inbox.updateThread(null, id, { draft: 'Newer reply' }, 'person');
+  const cancelled = await out.cancelSend(null, key);
+  assert.equal(cancelled.body.text, 'Earlier reply');
+  assert.equal(inbox.findThread(null, id)?.draft?.text, 'Newer reply');
+  await assert.rejects(out.restoreSend(null, key), /changed the text/);
+});
+
+test('cancel puts back a pending snooze without overwriting a newer one', async () => {
+  for (const changed of [false, true]) {
+    const id = await thread(`snooze-${changed}`);
+    const key = `cancel-snooze-${changed}`;
+    const until = now + 3600_000;
+    inbox.updateThread(null, id, { snoozeUntil: until }, 'person');
+    await out.createSend(null, { key, kind: 'reply', thread: id, body: { text: 'Later' }, sendAt: now + 60_000 });
+    assert.equal(inbox.findThread(null, id)?.snoozeUntil, undefined);
+    if (changed) inbox.updateThread(null, id, { snoozeUntil: until + 1000 }, 'person');
+    await out.cancelSend(null, key);
+    assert.equal(inbox.findThread(null, id)?.snoozeUntil, changed ? until + 1000 : until);
+  }
+});
+
 test('send later: persisted, the thread goes to Done with "Scheduled", out at its time; cancel is undone by restore', async () => {
   const id = await thread('t5');
   const at = Date.UTC(2026, 11, 10, 7, 0); // tomorrow 8:00 in Berlin

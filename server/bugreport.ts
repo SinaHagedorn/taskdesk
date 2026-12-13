@@ -499,7 +499,7 @@ export function startReportTimers() {
 
 /** Errors that are not Taskdesk's bugs: limits, the person's own stop, a computer that went away, sign-ins. */
 export function notABug(text: string): boolean {
-  return /usage limit|rate.?limit|quota|out of (?:credits|quota)|stopped by|you stopped|not logged in|not signed in|please run \/login|invalid api key|refused the key|overloaded|credit balance|went offline|is offline|not connected|is not installed/i.test(text);
+  return /usage limit|rate.?limit|quota|out of (?:credits|quota)|stopped by|you stopped|not logged in|not signed in|please run \/login|invalid api key|refused the key|overloaded|credit balance|went offline|is offline|not connected|is not installed|runs only on |cannot reach\. Move this task to /i.test(text);
 }
 
 const offered = new Map<string, number>();

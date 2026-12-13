@@ -22,7 +22,8 @@ import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, timeLabel, zoneOrNull } from '../cronzone.ts';
 import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
-import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
+import { elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
+import { hubName, isServer } from '../mode.ts';
 import { unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
@@ -32,7 +33,7 @@ import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
 import { openTerminal, plainTail } from '../terminal.ts';
 import { botsShown, currentPerson, getSettings, noteGitFolder, saveSettings, userName } from '../settings.ts';
-import { getPlace, listPlaces } from '../places.ts';
+import { getPlace, isRemote, listPlaces } from '../places.ts';
 import { AUTO, choosePlace } from '../auto.ts';
 import type { Ctx } from '../ctx.ts';
 import { actorPerson, can, ctxPerson, deniedMessage, dropMcpToken, insideHome, isAdmin, personHome, trackTerminal, type Action } from '../authz.ts';
@@ -1232,6 +1233,12 @@ export function register(router: Router) {
           const p = getProvider(want);
           const noIncog = task.incognito ? (unsupported(engineOf(p), 'incognito', p.name) ?? incognitoEngineProblem(engineOf(p), p.name)) : null;
           if (noIncog) return json(res, 400, { error: noIncog });
+          if (task.place && task.place !== 'mac') {
+            const place = getPlace(task.place, task.owner ?? currentPerson());
+            const placeName = place.id === task.place ? place.name : task.place;
+            const elsewhere = elsewhereProblem(p, placeName, isServer() ? hubName() : 'This Mac', isRemote(place));
+            if (elsewhere) return json(res, 400, { error: elsewhere });
+          }
           const model = await modelFor(p, body.model);
           if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
           // A move off Claude (or off a flat-rate fallback of Claude) at a usage limit is for the limit only: the task comes back when an account has room.

@@ -296,7 +296,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "whatsapp", label: "Share this number", words: "invite share guest code another person team", only: ["mp"] }, // i18n-ignore
   { section: "whatsapp", label: "Invite", group: "Share this number", words: "invite code guest person share", only: ["mp"] }, // i18n-ignore
   // Browser
-  { section: "browser", label: "Live view", group: "Server browser", words: "watch browser sign in screen", only: ["server"] }, // i18n-ignore
   { section: "browser", label: "Taskdesk Chrome and the server", words: "chrome profile send login share", find: "Taskdesk Chrome", only: ["mac"] }, // i18n-ignore
   // Webhooks
   { section: "webhooks", label: "Webhooks", words: "incoming webhook url token ci sentry form funnel" }, // i18n-ignore

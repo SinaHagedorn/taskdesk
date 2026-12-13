@@ -243,16 +243,22 @@ test('git name and email: on a Mac without the Command Line Tools the scan never
   fs.writeFileSync(path.join(mac, 'uname'), '#!/bin/sh\necho Darwin\n', { mode: 0o755 });
   const env = (PATH: string) => ({ HOME: h, PATH, GIT_CONFIG_GLOBAL: path.join(h, 'other.gitconfig') });
   const sh = (PATH: string, what: string) => spawnSync('/bin/sh', ['-c', `${GITCFG_SH}gitcfg ${what}`], { env: env(PATH), encoding: 'utf8' }).stdout.trim();
-  assert.equal(sh(`${mac}:/usr/bin:/bin`, 'name'), 'Ann File', 'the file, not git');
-  assert.equal(sh(`${mac}:/usr/bin:/bin`, 'email'), 'ann@example.com', 'the [user] section, case-insensitive, last value, quotes off');
+  // A real Mac with the tools has /usr/bin/xcode-select, so it cannot play one without them.
+  const hasTools = spawnSync('/usr/bin/xcode-select', ['-p']).status === 0;
+  if (!hasTools) {
+    assert.equal(sh(`${mac}:/usr/bin:/bin`, 'name'), 'Ann File', 'the file, not git');
+    assert.equal(sh(`${mac}:/usr/bin:/bin`, 'email'), 'ann@example.com', 'the [user] section, case-insensitive, last value, quotes off');
+  }
   assert.equal(sh('/usr/bin:/bin', 'name'), 'Ann Git', 'off a Mac: git itself');
   // A git of the person's own (Homebrew) on a Mac: used as is.
   const brew = fs.mkdtempSync(path.join(dir, 'brew-'));
   fs.writeFileSync(path.join(brew, 'git'), '#!/bin/sh\necho brew-git\n', { mode: 0o755 });
   assert.equal(sh(`${mac}:${brew}:/usr/bin:/bin`, 'name'), 'brew-git');
   // The whole scan as such a Mac: the name and email come from the file.
-  const r = spawnSync('/bin/sh', ['-s'], { input: scanSh(false), env: env(`${mac}:/usr/bin:/bin`), encoding: 'utf8' });
-  assert.deepEqual([parseScan(r.stdout).gitName, parseScan(r.stdout).gitEmail], ['Ann File', 'ann@example.com']);
+  if (!hasTools) {
+    const r = spawnSync('/bin/sh', ['-s'], { input: scanSh(false), env: env(`${mac}:/usr/bin:/bin`), encoding: 'utf8' });
+    assert.deepEqual([parseScan(r.stdout).gitName, parseScan(r.stdout).gitEmail], ['Ann File', 'ann@example.com']);
+  }
   assert.ok(!/(^|[;&|\n]\s*)git /m.test(SCAN_SH.replace(GITCFG_SH, '')), 'no other git call in the scan');
 });
 
@@ -303,7 +309,10 @@ test('the look tells a folder it may not read from an empty one', { skip: proces
   }
 });
 
-test('a person imports from their Linux desktop; an agent cannot; no key in an answer', async () => {
+// The computer here is a Linux desktop. On a Mac its kit would look for keys in the Keychain instead of the file.
+const notLinuxLike = process.platform === 'darwin' && 'plays a Linux desktop; a Mac keeps keys in the Keychain';
+
+test('a person imports from their Linux desktop; an agent cannot; no key in an answer', { skip: notLinuxLike }, async () => {
   const ann = { person: 'ann', actor: { kind: 'person', person: 'ann' } };
   const agent = { person: 'ann', actor: { kind: 'agent', taskId: 't1', person: 'ann' } };
   const call = async (ctx: unknown, method: string, p: string, body?: Record<string, unknown>) => (await callApi(ctx as never, method as never, p, body)) as { status: number; body: Record<string, unknown> };

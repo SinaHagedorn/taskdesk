@@ -9,6 +9,8 @@ import path from 'node:path';
 
 const SCRIPT = new URL('./server/dictation.sh', import.meta.url).pathname;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-dict-sh-'));
+// dictation.sh runs on the Linux server only and uses GNU mv and dd, which a Mac does not have.
+const skip = process.platform === 'darwin' && 'needs the GNU tools of the Linux server';
 
 /** Runs `fn args...` from dictation.sh in bash with extra env; returns its output. */
 function runEnv(env, fn, ...args) {
@@ -20,7 +22,7 @@ function run(fn, ...args) {
   return execFileSync('bash', ['-c', `TD_DICTATION_LIB=1 . "$0"; ${fn} "$@"`, SCRIPT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-test('take_request: only the word install, read once and deleted', () => {
+test('take_request: only the word install, read once and deleted', { skip }, () => {
   const data = path.join(tmp, 'd1');
   fs.mkdirSync(path.join(data, 'dictation'), { recursive: true });
   const req = path.join(data, 'dictation', 'request');
@@ -35,7 +37,7 @@ test('take_request: only the word install, read once and deleted', () => {
   assert.equal(run('take_request', data), '', 'no file: nothing');
 });
 
-test('take_request: never through a link', () => {
+test('take_request: never through a link', { skip }, () => {
   const data = path.join(tmp, 'd2');
   fs.mkdirSync(path.join(data, 'dictation'), { recursive: true });
   const target = path.join(tmp, 'target');
@@ -60,7 +62,7 @@ test('take_request: never through a link', () => {
   assert.equal(run('take_request', path.join(tmp, 'nothing-here')), '');
 });
 
-test('take_request: a folder named request is moved aside, so the path unit stops', () => {
+test('take_request: a folder named request is moved aside, so the path unit stops', { skip }, () => {
   const data = path.join(tmp, 'd4');
   fs.mkdirSync(path.join(data, 'dictation', 'request'), { recursive: true });
   fs.writeFileSync(path.join(data, 'dictation', 'request', 'x'), 'keep');
@@ -71,7 +73,7 @@ test('take_request: a folder named request is moved aside, so the path unit stop
   assert.equal(fs.readFileSync(path.join(data, 'dictation', aside, 'x'), 'utf8'), 'keep', 'nothing in it deleted');
 });
 
-test('fetch_model: every step in the user\'s folder runs as the service user', () => {
+test('fetch_model: every step in the user\'s folder runs as the service user', { skip }, () => {
   const src = fs.readFileSync(SCRIPT, 'utf8');
   const body = src.slice(src.indexOf('fetch_model() {'), src.indexOf('\n}\n', src.indexOf('fetch_model() {')));
   for (const line of body.split('\n').slice(1)) {

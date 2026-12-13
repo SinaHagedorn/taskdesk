@@ -45,3 +45,48 @@ test('a person’s job: fresh runs with every connector; the same cron again rep
   assert.deepEqual(again[0].connectors, []);
   assert.ok(store.getEvents(t.id).some((e) => e.kind === 'activity' && e.text.startsWith('Scheduled 0 9 * * 1-5')));
 });
+
+// Day of week in a cron: 0 and 7 are both Sunday (crontab(5)). From Monday 7 Dec 2026, 10:00 local time.
+const { nextCron } = await import('./runner.ts');
+const MONDAY = new Date(2026, 11, 7, 10, 0).getTime();
+/** The weekdays (0 = Sunday) of the next `n` runs of `cron`. */
+const weekdays = (cron: string, n: number) => {
+  const out: number[] = [];
+  let at = MONDAY;
+  for (let i = 0; i < n; i++) {
+    const next = nextCron(cron, at);
+    if (next === null) break;
+    out.push(new Date(next).getDay());
+    at = next;
+  }
+  return out;
+};
+
+test('day of week: a range that ends at 7 reaches Sunday', async (t) => {
+  const cases: [string, number[]][] = [
+    ['0 9 * * 0-7', [2, 3, 4, 5, 6, 0, 1]],
+    ['0 9 * * 6-7', [6, 0, 6, 0]],
+    ['0 9 * * 5-7', [5, 6, 0]],
+    ['0 9 * * 1-7/2', [3, 5, 0, 1]],
+    ['0 9 * * 0-7/2', [2, 4, 6, 0]],
+  ];
+  for (const [cron, want] of cases) await t.test(cron, () => assert.deepEqual(weekdays(cron, want.length), want));
+  await t.test('checkCron accepts 6-7', () => assert.equal(checkCron('0 10 * * 6-7').ok, true));
+});
+
+test('day of week: forms that already worked read the same', async (t) => {
+  const cases: [string, number[]][] = [
+    ['0 9 * * 7', [0, 0]],
+    ['0 9 * * 7-7', [0, 0]],
+    ['0 9 * * 7-1', [0, 1, 0]],
+    ['0 9 * * 7/2', [2, 4, 6, 0]],
+    ['0 9 * * 1/2', [3, 5, 1, 3]],
+    ['0 9 * * */2', [2, 4, 6, 0]],
+    ['0 9 * * 1-5', [2, 3, 4, 5, 1]],
+  ];
+  for (const [cron, want] of cases) await t.test(cron, () => assert.deepEqual(weekdays(cron, want.length), want));
+  await t.test('out of range stays invalid', () => {
+    assert.equal(nextCron('0 9 * * 8', MONDAY), null);
+    assert.equal(nextCron('0 9 * * 0-8', MONDAY), null);
+  });
+});

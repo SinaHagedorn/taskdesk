@@ -23,7 +23,7 @@ function run(outcomes, { lists = true, tries = 4 } = {}) {
     fake,
     `#!/usr/bin/env bash
 n=$(( $(cat "${dir}/n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "${dir}/n"; echo "$*" >> "${dir}/args"
-IFS=, read -ra o <<< "${outcomes}"; what="\${o[$((n - 1))]:-\${o[-1]}}"
+IFS=, read -ra o <<< "${outcomes}"; what="\${o[$((n - 1))]:-\${o[\${#o[@]}-1]}}"
 case "$what" in
   ok) exit 0 ;;
   sync) cat "${dir}/sync.txt" >&2; exit 100 ;;

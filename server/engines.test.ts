@@ -166,6 +166,8 @@ test('a Codex turn without a sign-in says how to sign in, not the raw transport 
   assert.match(agySignedOut({ id: 'agy', kind: 'antigravity', name: 'Google Antigravity', models: [''] } as never, 'Tim'), /not signed in for Tim: Tim signs in once/);
   const { notABug } = await import('./bugreport.ts');
   assert.ok(notABug(agySignedOut({ id: 'agy', kind: 'antigravity', name: 'Google Antigravity', models: [''] } as never, 'Tim')));
+  assert.ok(notABug(elsewhereProblem({ id: 'codex', kind: 'codex', name: 'OpenAI Codex', models: [''] }, 'My Mac', 'Server')!));
+  assert.ok(notABug(elsewhereProblem({ id: 'ollama', kind: 'ollama', name: 'Ollama', baseUrl: 'http://127.0.0.1:11434', models: [''] }, 'My Mac', 'Server')!));
   // Both move the task on to the next ready provider (Claude first), like a quota hit.
   const { signedOutError } = await import('./fallback.ts');
   assert.ok(signedOutError(agySignedOut({ id: 'agy', kind: 'antigravity', name: 'Google Antigravity', models: [''] } as never, 'Tim')));

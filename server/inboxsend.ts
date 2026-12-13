@@ -208,13 +208,13 @@ async function giveBack(person: string | null, item: OutItem, error?: string) {
   const t = findThread(person, item.thread);
   if (!t) return;
   const fields: Record<string, unknown> = {};
-  // A failed send: a newer draft (the person's or an agent's, written while it waited) stays; the failed text is in the
-  // outbox's failed list.
-  const newer = !!error && !!t.draft && t.draft.state === 'ready' && t.draft.text !== item.body.text;
+  // A newer draft stays on failure or cancellation. Restore checks it before requeueing the old text.
+  const newer = t.draft?.state === 'ready' && t.draft.text !== item.body.text;
   if (item.body.mode !== 'forward' && item.body.text?.trim() && t.draft?.state !== 'sending' && !newer) fields.draft = item.body.text;
   if (item.body.mode !== 'forward' && t.state === 'done' && !error) {
     fields.state = item.before?.state && item.before.state !== 'done' ? item.before.state : 'needs';
-    if (item.before?.snoozeUntil) fields.snoozeUntil = item.before.snoozeUntil;
+    const until = item.before?.snoozeUntil;
+    if (!t.snoozeUntil && until && until > clock()) fields.snoozeUntil = until;
   }
   if (error) Object.assign(fields, { state: 'needs', unread: true, snoozeUntil: null });
   if (!Object.keys(fields).length) return;

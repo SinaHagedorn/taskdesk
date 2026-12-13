@@ -256,7 +256,7 @@ async function openTransport(name: string, cfg: Cfg, cwd: string): Promise<Trans
   throw new Error(`${name}: connector type "${type}" is not supported on another place`);
 }
 
-type Up = { client: Promise<Client>; last: number; timer: NodeJS.Timeout | null };
+type Up = { client: Promise<Client>; last: number; timer: NodeJS.Timeout | null; /** Calls running on this connection now. */ busy: number };
 const ups = new Map<string, Up>();
 /** The processes of the shared local connectors, stopped when the service exits. */
 const pids = new Set<number>();
@@ -304,16 +304,23 @@ function upstream(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: st
     client.catch(() => {
       if (ups.get(key)?.client === client) ups.delete(key);
     });
-    u = { client, last: Date.now(), timer: null };
+    u = { client, last: Date.now(), timer: null, busy: 0 };
     ups.set(key, u);
   }
   u.last = Date.now();
   if (u.timer) clearTimeout(u.timer);
-  const mine = u;
-  u.timer = setTimeout(() => {
-    if (ups.get(key) === mine && Date.now() - mine.last >= IDLE_MS) closeUp(key);
-  }, IDLE_MS + 1000);
+  armIdle(key, u, IDLE_MS + 1000);
   return u.client;
+}
+
+/** Closes the connection once it has been idle for IDLE_MS; a connection with a call running is never idle. */
+function armIdle(key: string, u: Up, ms: number) {
+  u.timer = setTimeout(() => {
+    if (ups.get(key) !== u) return;
+    const idle = u.busy > 0 ? 0 : Date.now() - u.last;
+    if (idle >= IDLE_MS) closeUp(key);
+    else armIdle(key, u, IDLE_MS - idle + 1000);
+  }, ms);
 }
 
 /** A connector that runs on the person's Mac (not on a Windows PC or a Linux desktop): macOS-only notes apply. */
@@ -343,7 +350,17 @@ async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd
   const isList = m.method.endsWith('/list') && !m.params?.cursor;
   if (isList && fresh(cached) && cached!.lists[m.method]) return { result: cached!.lists[m.method] };
   const client = await upstream(key, cacheKey, name, cfg, cwd);
-  const result = await client.request({ method: m.method, params: m.params } as never, ResultSchema, { timeout: CALL_TIMEOUT, resetTimeoutOnProgress: true });
+  const running = ups.get(key);
+  if (running) running.busy++;
+  let result;
+  try {
+    result = await client.request({ method: m.method, params: m.params } as never, ResultSchema, { timeout: CALL_TIMEOUT, resetTimeoutOnProgress: true });
+  } finally {
+    if (running) {
+      running.busy--;
+      running.last = Date.now();
+    }
+  }
   if (isList) {
     const entry = currentEntry(cacheKey);
     // The same list again (the common case) changes nothing on disk: no rewrite of the whole file.

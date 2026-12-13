@@ -72,7 +72,8 @@ test('marks: the current step is the first open one; computer off skips the perm
 test('an agent skips every step and finishes the tour through the API alone', async () => {
   const first = await get();
   assert.equal(first.current, firstStep);
-  assert.deepEqual(first.steps.map((s) => s.id), ['hello', 'use', 'model', 'github', 'intro']);
+  const macSteps = process.platform === 'darwin' ? ['computer', 'access'] : []; // the tour asks about computer use on a Mac only
+  assert.deepEqual(first.steps.map((s) => s.id), ['hello', 'use', 'model', 'github', ...macSteps, 'intro']);
   assert.equal(first.finished, false);
   // An older agent that still posts the gone install step: accepted, nothing changes, a note says where it went.
   for (const action of ['done', 'skip']) {

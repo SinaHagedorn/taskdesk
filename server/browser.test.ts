@@ -739,3 +739,87 @@ test("browser_mac endpoint: a task's connection needs the service's signature fo
     for (const s of ep.servers) s.close();
   }
 });
+
+test('live view touch drag: a screenshot clearing inputK mid-drag does not re-probe or cancel the touch', async () => {
+  const view = new LiveView('default', () => null) as any;
+  const touches: Array<{ type: string; touchPoints: Array<{ x: number; y: number; id: number }> }> = [];
+  let lastProbe: [number, number] | null = null;
+  view.client = { closed: false };
+  view.session = 's1';
+  view.cssW = 390;
+  view.metaW = 390;
+  view.cssForW = 390;
+  view.cdp = {
+    call: async (method: string, params: any) => {
+      if (method === 'Input.dispatchTouchEvent') {
+        touches.push({ type: params.type, touchPoints: params.touchPoints });
+        if (params.type === 'touchStart' && params.touchPoints?.[0]) {
+          // Simulate Chrome scaling touches by 0.5x.
+          lastProbe = [params.touchPoints[0].x * 0.5, params.touchPoints[0].y * 0.5];
+        }
+        return {};
+      }
+      if (method === 'Runtime.evaluate' && typeof params?.expression === 'string' && params.expression.includes('window.__taskdeskT;')) {
+        return { result: { value: lastProbe } };
+      }
+      return {};
+    },
+  };
+  const v = { ws: { readyState: WebSocket.OPEN, send: () => {} }, fit: { w: 390, h: 700, dpr: 3, mobile: true }, picW: 390 };
+  view.viewers.add(v);
+
+  await view.input(v, { t: 'touch', type: 'touchStart', points: [{ x: 200, y: 600 }] });
+  const afterStart = touches.length;
+  assert.equal(touches[afterStart - 1].type, 'touchStart');
+  assert.equal(touches[afterStart - 1].touchPoints[0].y, 1200, 'touchStart undoes the 0.5x scaling');
+  assert.equal(view.touchActive, true);
+
+  await view.input(v, { t: 'touch', type: 'touchMove', points: [{ x: 200, y: 580 }] });
+  // Simulate a concurrent snapshot() or sendStill() finishing mid-drag and clearing inputK.
+  view.inputK = null;
+  await view.input(v, { t: 'touch', type: 'touchMove', points: [{ x: 200, y: 200 }] });
+  await view.input(v, { t: 'touch', type: 'touchEnd' });
+
+  const duringDrag = touches.slice(afterStart);
+  assert.deepEqual(
+    duringDrag.map((e) => [e.type, e.touchPoints[0]?.y ?? null]),
+    [
+      ['touchMove', 1160],
+      ['touchMove', 400],
+      ['touchEnd', null],
+    ],
+    'touchMove reuses touchStart scaling without dispatching probe touchStart/touchCancel mid-drag',
+  );
+  assert.equal(view.touchActive, false);
+  assert.equal(view.touchK, null);
+});
+
+test('live view snapshot: a pending initial snapshot does not block pointer input', async () => {
+  const view = new LiveView('default', () => null) as any;
+  const clicks: string[] = [];
+  let releaseShot!: () => void;
+  view.client = { closed: false };
+  view.session = 's1';
+  view.cssW = 800;
+  view.metaW = 800;
+  view.cssForW = 800;
+  view.cdp = {
+    call: async (method: string, params: any) => {
+      if (method === 'Page.captureScreenshot') {
+        await new Promise<void>((r) => (releaseShot = r));
+        return { data: '' };
+      }
+      if (method === 'Page.getLayoutMetrics') return { cssVisualViewport: { clientWidth: 800, clientHeight: 600, scale: 1 } };
+      if (method === 'Input.dispatchMouseEvent') clicks.push(params.type);
+      return {};
+    },
+  };
+  const v = { ws: { readyState: WebSocket.OPEN, send: () => {} }, fit: null, picW: 800 };
+  view.viewers.add(v);
+
+  const snap = view.snapshot();
+  await view.input(v, { t: 'mouse', type: 'mousePressed', x: 60, y: 40 });
+  assert.deepEqual(clicks, ['mousePressed'], 'click reached the page while snapshot() was still pending');
+  releaseShot();
+  await snap;
+});

@@ -148,3 +148,22 @@ test('creditFallbacks only offers credit-based providers once all resetting prov
   assert.equal(creditBalance('Key works · $49.76 left'), '$49.76 left');
   assert.equal(creditBalance('https://api.abliteration.ai'), null);
 });
+
+test('fallbacks on another place skip server-only and local providers (#1551)', () => {
+  const now = 1_000_000;
+  const providers = [
+    { id: 'claude', kind: 'claude' as const, name: 'Claude', ready: true, status: 'Claude account' },
+    { id: 'codex-plan', kind: 'codex' as const, name: 'Codex Plan', ready: true, status: 'Logged in using ChatGPT' },
+    { id: 'antigravity', kind: 'antigravity' as const, name: 'Google Antigravity', ready: true, status: 'Signed in' },
+    { id: 'ollama', kind: 'ollama' as const, name: 'Ollama', ready: true, status: 'Running' },
+    { id: 'local-custom', kind: 'anthropic' as const, name: 'Local Proxy', ready: true, status: 'http://127.0.0.1:4000', baseUrl: 'http://127.0.0.1:4000' },
+    { id: 'remote-custom', kind: 'anthropic' as const, name: 'Remote Proxy', ready: true, status: 'https://api.example.com', baseUrl: 'https://api.example.com' },
+    { id: 'openrouter', kind: 'openrouter' as const, name: 'OpenRouter', ready: true, status: 'Key works · $49.76 left' },
+    { id: 'loop-or', kind: 'openrouter' as const, name: 'Loop OR', ready: true, status: 'Key works · $10.00 left', caps: { label: 'Loop', rewind: false, forkSession: false, compact: false, liveMessages: false, incognito: false, elsewhere: false, ssh: false, sharedServer: true, contextSize: true } },
+  ];
+
+  assert.deepEqual(freeFallbacks(providers, undefined, now, true).map((p) => p.id), ['antigravity']);
+  // Antigravity runs on the person's computer too, so it is the free offer there; without it, the credit ones.
+  const credit = providers.filter((p) => p.id !== 'antigravity');
+  assert.deepEqual(creditFallbacks(credit, undefined, now, true).map((p) => p.id), ['openrouter', 'remote-custom']);
+});

@@ -2621,7 +2621,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       signal: run.abort.signal,
       // The checks Claude Code runs before a tool call: the person's and the project's PreToolUse hooks, the Bot's level,
       // and on a server the heavy-job slots (loophooks.ts).
-      guard: loopGuard({ cwd: task.cwd, env, sessionId, botLevel: env.TASKDESK_BOT_LEVEL, signal: run.abort.signal, rewrite: heavyOn() ? (tool, input) => (tool === 'Bash' ? heavyInput(input) : null) : undefined }),
+      guard: loopGuard({ cwd: task.cwd, env, sessionId, botLevel: env.TASKDESK_BOT_LEVEL, signal: run.abort.signal, rewrite: heavyOn() ? (tool, input) => (tool === 'Bash' ? heavyInput(input, undefined, undefined, task.cwd) : null) : undefined }),
       contextWindow: window,
       onText: (text) => addEvent(task.id, { kind: 'assistant', text }),
       onTool: (id, display, input, result) => {
@@ -5423,6 +5423,13 @@ export function resumeLimited(to: { provider: string; model: string }, move = fa
     if (auto && isMultiplayer() && t.owner && (t.provider || 'claude') === p.id && p.kind === 'claude' && !accountReadyFor(t.owner)) continue;
     const same = (t.provider || 'claude') === p.id;
     if (!same && !move) continue;
+    // Only to a provider the task can run on: not one its place or incognito cannot use (#1551).
+    if (!same && t.incognito && (unsupported(engineOf(p), 'incognito', p.name) ?? incognitoEngineProblem(engineOf(p), p.name))) continue;
+    if (isMultiplayer() && !can(engineOf(p), 'sharedServer')) continue;
+    if (t.place && t.place !== 'mac') {
+      const place = getPlace(t.place, t.owner);
+      if (elsewhereProblem(p, place.name, '', isRemote(place))) continue;
+    }
     // Off a subscription because of the limit: back to it later (returnFromLimit).
     const from = same ? null : backOf(t, getProvider(t.provider), p);
     // An automatic task on OpenRouter gets the open model of its tier (openmodels.ts): simple work the cheap one.
