@@ -12,6 +12,7 @@
   "Answer in the reply box below.": "Antworte unten im Antwortfeld.",
   "Answered": "Beantwortet",
   "You replied below": "Du hast unten geantwortet",
+  "Answered by Taskdesk": "Von Taskdesk beantwortet",
   "Approve: {label}": "Freigeben: {label}",
   "The request expired at {time}. Pick New request below for a fresh one.": "Die Anfrage ist um {time} abgelaufen. Wähle unten „New request“ für eine neue.",
   "Valid until {time}.": "Gültig bis {time}.",

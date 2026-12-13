@@ -641,6 +641,8 @@ struct PastAnswerLine: View {
         } else if event.approval?.done != nil {
             (Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold)) + Text(" " + tr("Approved with your passkey")).font(.footnote.weight(.semibold)))
                 .foregroundStyle(Palette.ink)
+        } else if event.byOrchestrator == true {
+            Text(tr("Answered by Taskdesk")).font(.footnote).foregroundStyle(Palette.inkMuted)
         } else if let a = answer, !a.picked.isEmpty {
             let labels = a.picked.compactMap { opts[safe: $0]?.label }.joined(separator: " · ")
             (Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold)) + Text(" " + labels).font(.footnote.weight(.semibold))

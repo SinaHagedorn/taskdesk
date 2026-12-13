@@ -802,6 +802,8 @@ function AnsweredWith({ ev, answer }: { ev: Ev<"ask">; answer?: CardAnswer }) {
         </span>
       </div>
     );
+  // The orchestrator answered it in the person's place: they never saw it (#1218).
+  if (ev.byOrchestrator) return <div className="fold-answer muted">{tr("Answered by Taskdesk")}</div>;
   if (!answer) return null;
   const picked = answer.picked.flatMap((i) => (ev.options[i] ? [{ o: ev.options[i], i }] : []));
   // Like Claude's: each picked option as a row with its letter, label, description and a check.
@@ -894,6 +896,7 @@ export function AskCard({
           )}
         </div>
       )}
+      {ev.byOrchestrator && <AnsweredWith ev={ev} />}
       {answer && !ev.closed && (answer.picked.length ? answer.note && <div className="fold-answer flush"><span className="fold-note">{answer.note}</span></div> : <AnsweredWith ev={ev} answer={answer} />)}
       {ev.commands.length > 0 && (
         <div className="cmds">

@@ -305,6 +305,8 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var approval: ApprovalInfo?
     var media: [String]?
     var answered: Bool?
+    /// The orchestrator answered it in the person's place, not the person: "Answered by Taskdesk".
+    var byOrchestrator: Bool?
     /// The agent closed the question card because it no longer applies: why.
     var closed: String?
     var nextSteps: [NextStep]?

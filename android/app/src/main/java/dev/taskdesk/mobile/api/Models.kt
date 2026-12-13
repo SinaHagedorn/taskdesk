@@ -156,6 +156,8 @@ data class ChatEvent(
     val context: String? = null,
     val options: List<Option>? = null,
     val answered: Boolean? = null,
+    /** The orchestrator answered it in the person's place, not the person: "Answered by Taskdesk". */
+    val byOrchestrator: Boolean? = null,
     val closed: String? = null,
     val deciding: Boolean? = null,
     val multi: Boolean? = null,

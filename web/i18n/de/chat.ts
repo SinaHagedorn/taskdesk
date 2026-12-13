@@ -79,6 +79,7 @@ export const DE_CHAT: Record<string, string> = {
   'No longer needed': 'Nicht mehr nötig',
   'Approved with your passkey': 'Mit deinem Passkey freigegeben',
   'You replied below': 'Du hast unten geantwortet',
+  'Answered by Taskdesk': 'Von Taskdesk beantwortet',
   'Show the whole card': 'Ganze Karte zeigen',
   'Answered by {name}': 'Beantwortet von {name}',
   'Fold the card': 'Karte einklappen',

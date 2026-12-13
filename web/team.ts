@@ -97,7 +97,8 @@ export const authorOf = (e: UserEv, task: Pick<Task, 'owner'>): string | undefin
  */
 export function answeredBy(events: ChatEvent[], askId: string, task: Pick<Task, 'owner'>): string | undefined {
   const i = events.findIndex((e) => e.id === askId);
-  if (i === -1 || events[i].kind !== 'ask' || !events[i].answered) return undefined;
+  const ask = events[i];
+  if (i === -1 || ask.kind !== 'ask' || !ask.answered || ask.byOrchestrator) return undefined;
   for (const e of events.slice(i + 1)) if (isPersonEv(e)) return authorOf(e, task);
   return undefined;
 }
