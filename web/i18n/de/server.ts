@@ -429,6 +429,8 @@ export const DE_SERVER: Record<string, string> = {
   'Answer with one or more numbers (e.g. 1, 3), or write.': 'Antworte mit einer oder mehreren Zahlen (z. B. 1, 3) oder schreib.',
   'Tap a choice, or write.': 'Tippe auf eine Auswahl oder schreib.',
   'Answer with a number, or write.': 'Antworte mit einer Zahl oder schreib.',
+  'Answer 1 (or "ok, send it") to post it, 2 to drop it, or write what to change.': 'Antworte 1 (oder „ok, schick es ab“), um es zu posten, 2, um es zu verwerfen, oder schreib, was du ändern willst.',
+  'Tap Send (or write "ok, send it") to post it, Not now to drop it, or write what to change.': 'Tippe auf Send (oder schreib „ok, schick es ab“), um es zu posten, auf Not now, um es zu verwerfen, oder schreib, was du ändern willst.',
   'Commands run from the Taskdesk app.': 'Befehle laufen aus der Taskdesk-App.',
   'A passkey approval waits in the Taskdesk app.': 'Eine Passkey-Freigabe wartet in der Taskdesk-App.',
   '{label} waits in the Taskdesk app.': '{label} wartet in der Taskdesk-App.',

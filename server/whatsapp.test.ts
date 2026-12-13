@@ -81,6 +81,22 @@ test('a typed number answers the open card or picks next steps; other text is a 
   assert.deepEqual(wa.routeReply([], 'hi', 'v1'), { action: 'reply', body: { text: 'hi', voice: 'v1' } });
 });
 
+test('a GitHub card in the messenger: 1 or a clear yes in words sends it, a no drops it, other words go to the agent', () => {
+  const card = ev({ id: 'g1', kind: 'ask', question: 'Send this bug report to the Taskdesk team on GitHub?', context: '**Title**\n\nBody', report: 'br_1', options: [{ label: 'Send', reply: 'report-send' }, { label: 'Not now', reply: 'report-no' }], links: [], commands: [] });
+  const sent = { action: 'reply', body: { text: 'report-send', askId: 'g1' } };
+  const dropped = { action: 'reply', body: { text: 'report-no', askId: 'g1' } };
+  assert.deepEqual(wa.routeReply([card], '1'), sent);
+  for (const yes of ['Ok mach das!', 'ok', 'Ja', 'Bitte als Pull Request absenden', 'send it', 'ja, schick ab', '👍']) assert.deepEqual(wa.routeReply([card], yes), sent, yes);
+  for (const no of ['2', 'nein', 'Lass es', 'not now']) assert.deepEqual(wa.routeReply([card], no), dropped, no);
+  for (const other of ['nicht senden', 'ok, aber ändere den Titel', 'send it but without the second paragraph', 'was steht da drin?', 'the bug is also on Telegram, add that']) assert.deepEqual(wa.routeReply([card], other), { action: 'reply', body: { text: other, askId: 'g1' } }, other);
+  // a voice note is never a Send, and the words do nothing on an ordinary question
+  assert.deepEqual(wa.routeReply([card], 'ok', 'v1'), { action: 'reply', body: { text: 'ok', askId: 'g1', voice: 'v1' } });
+  const plain = ev({ id: 'q2', kind: 'ask', question: 'Which?', options: [{ label: 'A' }, { label: 'B' }], links: [], commands: [] });
+  assert.deepEqual(wa.routeReply([plain], 'ok'), { action: 'reply', body: { text: 'ok', askId: 'q2' } });
+  // the card says how to answer it here
+  assert.match(wa.outgoing(card)!.text, /Answer 1 \(or "ok, send it"\) to post it, 2 to drop it/);
+});
+
 test('shared line: a guest joins with a one-time code and then writes to their own agent', () => {
   const bob = { person: 'bob', actor: { kind: 'person', person: 'bob' } } as const;
   const agent = { person: 'bob', actor: { kind: 'agent', taskId: 'abcd1234', person: 'bob' } } as const;
