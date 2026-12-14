@@ -15,6 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { answerText, answered, emptyPage, pagesOf, pickOn, type PageState } from "./multiask.ts";
 import { loadCardDraft, saveCardDraft } from "./carddraft.ts";
 import { ariaKeys, modKey } from "./keys.ts";
+import { useOwns } from "./chatowner.ts";
 import { archiveKey } from "./view.ts";
 import {
   ExplainBtn,
@@ -67,6 +68,7 @@ export type DockProps = {
   onExplain: (cardId: string, index: number, text?: string) => void;
   onRemind: (until: number | null, from?: RemindFrom) => void;
   onArchive: () => void;
+  onUndo: () => void;
   onNext: (index: number, note: string) => void;
   onNextMany: (indices: number[], note: string) => void;
   onTodo: (index: number, done: boolean) => void;
@@ -95,7 +97,7 @@ export function OpenCards(p: DockProps) {
   if (dock.stack) {
     return (
       <section className="dock" aria-label={tr("Needs you")}>
-        <StackDock key={dock.stack.id} task={p.task} stack={dock.stack} />
+        <StackDock key={dock.stack.id} task={p.task} stack={dock.stack} onUndo={p.onUndo} />
       </section>
     );
   }
@@ -132,9 +134,10 @@ export function FoldedOpenCard({ card, onOpen }: { card: AskEv | DoneEv; onOpen:
 function useDockKey(on: boolean, f: (n: number) => void) {
   const ref = useRef(f);
   ref.current = f;
+  const mine = useOwns();
   useEffect(() => {
     if (!on) return;
-    const h = (e: Event) => ref.current((e as CustomEvent<number>).detail);
+    const h = (e: Event) => mine() && ref.current((e as CustomEvent<number>).detail);
     window.addEventListener(DOCK_KEY, h);
     return () => window.removeEventListener(DOCK_KEY, h);
   }, [on]);
@@ -469,9 +472,10 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
     else if (k === page.options.length) choose(-1);
   });
   // ⌘↵ (Ctrl+↵): Next, or Submit on the last page. Not while the reply box holds text (↵ sends that).
+  const mineQ = useOwns();
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" || !modKey(e)) return;
+      if (e.key !== "Enter" || !modKey(e) || !mineQ()) return;
       const t = e.target as HTMLElement | null;
       if (t && t !== otherRef.current && (t.tagName === "TEXTAREA" || t.tagName === "INPUT") && (t as HTMLInputElement).value.trim()) return;
       e.preventDefault();
@@ -561,10 +565,11 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
 export function useModEnter(on: boolean, f: () => void) {
   const ref = useRef(f);
   ref.current = f;
+  const mine = useOwns();
   useEffect(() => {
     if (!on) return;
     const h = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" || !modKey(e)) return;
+      if (e.key !== "Enter" || !modKey(e) || !mine()) return;
       const t = e.target as HTMLInputElement | null;
       if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT") && t.value.trim()) return;
       e.preventDefault();

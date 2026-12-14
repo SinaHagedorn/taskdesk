@@ -77,9 +77,11 @@ const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, ac
 const ASK_KEY = "taskdesk:ask";
 
 import { toItems, type Ev, type Item, type Tool } from "./chatitems.ts";
+import { FIRST_PAINT, MORE, countFor, moreCount, openCount, rowOf, wantsMore } from "./chatwindow.ts";
 import { cachedRows, newRowCache, type RowCache } from "./chatrows.ts";
 import { useHasStream, useStream } from "./streamstore.ts";
 import { StackRow } from "./Stack.tsx";
+import { EmbeddedChat, owns, useOwns } from "./chatowner.ts";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
 function explainText(text: string): string {
@@ -280,8 +282,6 @@ export function mediaOf(ev: { media?: string[]; links: Link[] }): string[] {
 }
 
 /** A video or image got its size: the chat scrolls down again, so the card's links and actions stay in view. */
-/** How many chat items a task shows in its first frame (Chat: the rest follows right after). */
-const FIRST_PAINT = 60;
 const mediaLoaded = () => window.dispatchEvent(new Event("taskdesk:media"));
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -701,6 +701,7 @@ export const PICK_SEND = "taskdesk:pick-send";
 /** `offset`: how many numbered rows come before the first tickable one (the commands of a question card). */
 export function usePicks(keys: boolean, onSend: (picked: number[]) => void, offset = 0) {
   const [picked, setPicked] = useState<number[]>([]);
+  const mine = useOwns();
   const toggle = useCallback((i: number) => setPicked((p) => (p.includes(i) ? p.filter((x) => x !== i) : [...p, i].sort((a, b) => a - b))), []);
   const send = useCallback(() => {
     setPicked((p) => {
@@ -712,13 +713,14 @@ export function usePicks(keys: boolean, onSend: (picked: number[]) => void, offs
     if (!keys) return;
     const t = (e: Event) => {
       const i = (e as CustomEvent<number>).detail - offset;
-      if (i >= 0) toggle(i);
+      if (i >= 0 && mine()) toggle(i);
     };
+    const go = () => mine() && send();
     window.addEventListener(PICK_TOGGLE, t);
-    window.addEventListener(PICK_SEND, send);
+    window.addEventListener(PICK_SEND, go);
     return () => {
       window.removeEventListener(PICK_TOGGLE, t);
-      window.removeEventListener(PICK_SEND, send);
+      window.removeEventListener(PICK_SEND, go);
     };
   }, [keys, toggle, send, offset]);
   return { picked, toggle, send, clear: () => setPicked([]) };
@@ -747,9 +749,10 @@ export function PickBox({ on, n, keys, onToggle }: { on: boolean; n: number; key
  *  the index). */
 export const EXPLAIN = "taskdesk:explain";
 export function useExplainKey(keys: boolean, onExplain: (i: number) => void) {
+  const mine = useOwns();
   useEffect(() => {
     if (!keys) return;
-    const f = (e: Event) => onExplain((e as CustomEvent<number>).detail);
+    const f = (e: Event) => mine() && onExplain((e as CustomEvent<number>).detail);
     window.addEventListener(EXPLAIN, f);
     return () => window.removeEventListener(EXPLAIN, f);
   }, [keys, onExplain]);
@@ -1607,6 +1610,7 @@ export function Chat(props: {
   /** Edit on a message that did not get through: out of the chat, its text back into the reply box. */
   onDiscardUnsent?: (eventId: string) => string | null;
   onArchive: () => void;
+  onUndo: () => void;
   /** Phone width: the chat is a page of its own; this goes back to the list (the back chevron). */
   onBack?: () => void;
   /** `note`: the reply box's text along with the step ("option + note"). */
@@ -1621,6 +1625,8 @@ export function Chat(props: {
   onRemind: (until: number | null, from?: RemindFrom) => void;
   onRemindCustom: () => void;
   onShell: () => void;
+  /** The side panel offers the terminal (developer view): the ⋯ menu then leaves it out. */
+  shellInPanel?: boolean;
   onOpenClaude: () => void;
   onTogglePanel: () => void;
   onExport?: () => void;
@@ -1639,9 +1645,16 @@ export function Chat(props: {
   onOpenTask?: (id: string) => boolean | void;
   /** Shown right under the header: a Bot's stat tiles (web/Bots.tsx). */
   top?: ReactNode;
+  /** A side chat in the side panel's Side chat tab (App.tsx): no header (the tab strip above names it), its own reply
+   *  box, and the app's chat keys only while the person works in it (chatowner.ts). */
+  embedded?: boolean;
 }) {
   const tr = useT();
   const { task, events, composerRef } = props;
+  // The side chat in the side panel (`embedded`) and the main chat can both be on screen: the app's chat keys and
+  // events reach the one that has the input now (chatowner.ts).
+  const embedded = !!props.embedded;
+  const mine = () => owns(embedded);
   const actions = useContext(TaskActions);
   const { providers } = useModels();
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
@@ -1787,6 +1800,7 @@ export function Chat(props: {
   // A (App) and ⌘K: quote the agent's last message (else the last message at all).
   useEffect(() => {
     const on = () => {
+      if (!mine()) return;
       const all = quotableRef.current;
       const last = [...all].reverse().find((e) => e.kind === "assistant") ?? all[all.length - 1];
       if (last) startQuoteRef.current(last);
@@ -1798,6 +1812,7 @@ export function Chat(props: {
   // ⌃⌥T and ⌘K "Transcribe the voice message again": the newest voice message whose transcription failed.
   useEffect(() => {
     const retry = () => {
+      if (!mine()) return;
       const ev = retryableVoice(eventsRef.current ?? []);
       if (!ev) return flashNote(tr("No voice message to transcribe again"));
       api
@@ -1806,7 +1821,7 @@ export function Chat(props: {
         .catch((e: Error) => flashNote(e.message));
     };
     const key = (e: KeyboardEvent) => {
-      if (!isVoiceRetryKey(e)) return;
+      if (!isVoiceRetryKey(e) || !mine()) return;
       e.preventDefault();
       e.stopPropagation();
       retry();
@@ -1821,12 +1836,13 @@ export function Chat(props: {
   // ⌃⌥X and ⌘K "Cancel the transcription": the newest voice message still transcribing (#1238).
   useEffect(() => {
     const cancel = () => {
+      if (!mine()) return;
       const ev = cancelableVoice(eventsRef.current ?? []);
       if (!ev) return flashNote(tr("No voice message is being transcribed"));
       api.cancelVoice(task.id, ev.id).catch((e: Error) => flashNote(e.message));
     };
     const key = (e: KeyboardEvent) => {
-      if (!isVoiceCancelKey(e)) return;
+      if (!isVoiceCancelKey(e) || !mine()) return;
       e.preventDefault();
       e.stopPropagation();
       cancel();
@@ -1862,6 +1878,7 @@ export function Chat(props: {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l" && quoteSelection()) e.preventDefault();
     };
     const onEvent = () => {
+      if (!mine()) return;
       if (!quoteSelection()) flashNote(tr("Select text in one message first"));
     };
     window.addEventListener("keydown", onKey);
@@ -1880,7 +1897,7 @@ export function Chat(props: {
   };
   useEffect(() => {
     const on = (e: Event) => {
-      if (dropQuoteRef.current()) e.preventDefault();
+      if (mine() && dropQuoteRef.current()) e.preventDefault();
     };
     window.addEventListener(DROP_QUOTE, on);
     return () => window.removeEventListener(DROP_QUOTE, on);
@@ -1896,7 +1913,14 @@ export function Chat(props: {
   // A click on a quote: the chat scrolls to that message and marks it for a moment.
   const scrollToEvent = (id: string, mark = true) => {
     const el = scrollRef.current?.querySelector<HTMLElement>(`[data-ev="${CSS.escape(id)}"]`);
-    if (!el) return false;
+    if (!el) {
+      // Not drawn (older than the chat's window, chatwindow.ts): draw down to it, then jump there.
+      const at = rowOf(items, id);
+      if (at < 0 || items.length - at <= count) return false;
+      setCount((c) => countFor(at, items.length, c));
+      pendingJump.current = { id, mark };
+      return true;
+    }
     const fold = el.closest("details");
     if (fold && !fold.open) fold.open = true;
     el.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -1912,19 +1936,42 @@ export function Chat(props: {
     const src = sourceOf(quotable, q, reply);
     if (!src || !scrollToEvent(src.id)) flashNote(tr("That message is no longer in this chat"));
   };
-  // A long chat paints its end first, so the task opens at once; the rest follows right after the first frame.
-  const [full, setFull] = useState(false);
+  // A long chat draws a window of its newest rows (chatwindow.ts): its end in the first frame, so the task opens at
+  // once, the window right after it, older rows when the person scrolls near the top. Drawing all of a Bot's 2,600
+  // rows (100,000 nodes) blocked the window for seconds, and every restyle of the page after it for 1.5 s more.
+  const [count, setCount] = useState(FIRST_PAINT);
+  const opened = useRef(false);
+  const pendingJump = useRef<{ id: string; mark: boolean } | null>(null);
   const loaded = !!events;
   useEffect(() => {
-    if (!loaded || full) return;
+    if (!loaded || opened.current) return;
     let t = 0;
-    const r = requestAnimationFrame(() => (t = window.setTimeout(() => setFull(true), 30)));
+    const r = requestAnimationFrame(
+      () =>
+        (t = window.setTimeout(() => {
+          opened.current = true;
+          setCount((c) => Math.max(c, openCount(items.length, newMarkIndex(items, seenAtOpen))));
+        }, 30)),
+    );
     return () => {
       cancelAnimationFrame(r);
       clearTimeout(t);
     };
-  }, [loaded, full]);
-  const shown = full || items.length <= FIRST_PAINT ? items : items.slice(-FIRST_PAINT);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+  const shown = count >= items.length ? items : items.slice(-count);
+  const hiddenRows = items.length - shown.length;
+  const itemsLenRef = useRef(items.length);
+  itemsLenRef.current = items.length;
+  const showEarlier = useCallback(() => setCount((c) => moreCount(c, itemsLenRef.current)), []);
+  // A jump to a row that was not drawn yet (scrollToEvent): once it is drawn.
+  useEffect(() => {
+    const j = pendingJump.current;
+    if (!j) return;
+    pendingJump.current = null;
+    requestAnimationFrame(() => scrollToEvent(j.id, j.mark));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [count]);
   const lastDone = useMemo(
     () => [...(events ?? [])].reverse().find((e) => e.kind === "done")?.id,
     [events],
@@ -1935,7 +1982,7 @@ export function Chat(props: {
 
   useEffect(() => {
     stickToEnd(scrollRef.current, () => stick.current);
-  }, [items.length, hasStream, task.busy, events, full]);
+  }, [items.length, hasStream, task.busy, events, count]);
 
   useEffect(() => {
     const onMedia = () => stickToEnd(scrollRef.current, () => stick.current);
@@ -1948,13 +1995,17 @@ export function Chat(props: {
   // ⌘F: the find bar over this chat (App sends OPEN_FIND; a second ⌘F focuses the open bar again).
   const [finding, setFinding] = useState(false);
   useEffect(() => {
-    const open = () => setFinding(true);
+    const open = () => mine() && setFinding(true);
     window.addEventListener(OPEN_FIND, open);
     return () => window.removeEventListener(OPEN_FIND, open);
   }, []);
   useEffect(() => setFinding(false), [task.id]);
+  // ⌘F searches what is drawn: the whole chat while the find bar is open (chatwindow.ts draws only its newest rows).
   useEffect(() => {
-    const on = () => setRewindAt((r) => r ?? "");
+    if (finding) setCount((c) => Math.max(c, itemsLenRef.current));
+  }, [finding]);
+  useEffect(() => {
+    const on = () => mine() && setRewindAt((r) => r ?? "");
     window.addEventListener("taskdesk:rewind", on);
     return () => window.removeEventListener("taskdesk:rewind", on);
   }, []);
@@ -2175,6 +2226,8 @@ export function Chat(props: {
   const voice = useVoice(toBox);
   const dictation = useDictationBox(task.id, composerRef, setDraft);
   const liveText = [dictation.preview, voice.live].map((s) => s.trim()).filter(Boolean).join(" ");
+  // Only files, and an upload failed: they are back in the box, the error shows (#2971).
+  const notSent = (e: Error) => flashNote(tr("Not sent: {error}", { error: e.message }));
   const sendDictated = (take: Dictated) => {
     const typed = withQuote(draft.trim(), quote);
     // The reply box stays open for the next message (esc leaves it), unless the reply decided a waiting task (App's `decided` closes it).
@@ -2184,13 +2237,14 @@ export function Chat(props: {
     scroll.follow();
     const mode = asking ? "wait" : "continue";
     const askId = asking ? undefined : focused?.id;
-    deferSend(files, typed, (t, full) => props.onDictated(take, t, mode, askId, full));
+    deferSend(files, typed, (t, full) => props.onDictated(take, t, mode, askId, full), notSent);
   };
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
   // ⌃⌥R anywhere in the chat: open the reply box and record; again: send.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (!mine()) return;
       const v = voiceRef.current;
       // While recording: ↵ is the pill's ✓ (the text comes into the box), esc deletes the recording.
       if (v.recording && (e.key === "Enter" || e.key === "Escape") && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -2208,7 +2262,7 @@ export function Chat(props: {
     };
     // ⌘K "Record a voice message".
     const fromPalette = () => {
-      if (!voiceRef.current.available) return;
+      if (!mine() || !voiceRef.current.available) return;
       if (!composing) onOpenComposer();
       if (!voiceRef.current.recording) void voiceRef.current.start();
     };
@@ -2249,9 +2303,9 @@ export function Chat(props: {
     scroll.follow();
     // A question (Q) only gets an answer: the task stays where it is. Else the reply answers the focused card, never
     // silently the newest one.
-    if (asking) return deferSend(files, typed, (t, full) => void props.onReply(t, "wait", undefined, full));
+    if (asking) return deferSend(files, typed, (t, full) => void props.onReply(t, "wait", undefined, full), notSent);
     const askId = command ? undefined : focused?.id;
-    deferSend(files, typed, (t, full) => void props.onReply(t, "continue", askId, full));
+    deferSend(files, typed, (t, full) => void props.onReply(t, "continue", askId, full), notSent);
   };
 
   const sendRef = useRef(send);
@@ -2308,9 +2362,10 @@ export function Chat(props: {
     requestAnimationFrame(() => composerRef.current?.focus());
   }, [onOpenComposer, composerRef]);
   useEffect(() => {
-    window.addEventListener(ASK_KEY, openAsk);
-    return () => window.removeEventListener(ASK_KEY, openAsk);
-  }, [openAsk]);
+    const on = () => mine() && openAsk();
+    window.addEventListener(ASK_KEY, on);
+    return () => window.removeEventListener(ASK_KEY, on);
+  }, [openAsk]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Slash commands (slash.ts): "/" and a name opens the menu; Taskdesk's own run here, the rest go to the agent.
   const slashes = useMemo(() => slashList(task.commands), [task.commands]);
@@ -2370,7 +2425,7 @@ export function Chat(props: {
   // A number key on the folded line opens the card first (no pick of an option the person cannot see).
   useEffect(() => {
     if (!folded) return;
-    const h = () => unfold();
+    const h = () => mine() && unfold();
     window.addEventListener(DOCK_KEY, h);
     return () => window.removeEventListener(DOCK_KEY, h);
   }, [folded, unfold]);
@@ -2695,7 +2750,8 @@ export function Chat(props: {
   );
 
   return (
-    <div className="chat" {...files.dropProps}>
+    <EmbeddedChat.Provider value={embedded}>
+    <div className={`chat${embedded ? " chat-embedded" : ""}`} {...files.dropProps}>
       {rewindAt !== null && (
         <RewindDialog
           task={task}
@@ -2710,7 +2766,7 @@ export function Chat(props: {
         />
       )}
       {files.overlay}
-      <header className="chat-head">
+      {!embedded && <header className="chat-head">
         {props.onBack && (
           <Button variant="ghost" className="phone-back" onClick={props.onBack} aria-label={tr("Back to the tasks")}>
             <I.back />
@@ -2836,11 +2892,6 @@ export function Chat(props: {
               </Button>
             )}
             {laterArchive("")}
-            {props.onServerBrowser && (
-              <IconButton onClick={props.onServerBrowser} tip={tr("Server browser · ⇧B")} label={tr("Server browser")}>
-                <I.server />
-              </IconButton>
-            )}
           </div>
           {/* Details and the side panel take turns in the right column: both buttons always show (also in a narrow header). */}
           <div className="panel-toggles">
@@ -2874,33 +2925,36 @@ export function Chat(props: {
                 run: props.onArchive,
                 off: !canDo(task, task.status === "archived" ? "unarchive" : "archive"),
               },
-              { icon: I.panel, label: props.panelOpen ? tr("Hide details") : tr("Details: folder, model, files"), keys: "⌘\\", run: props.onTogglePanel },
               ...(props.onToggleSidePanel ? [{ icon: I.sidePanel, label: props.sidePanelOpen ? tr("Hide the side panel") : tr("Side panel: preview, changes, files, terminal"), keys: "⇧⌘\\", run: props.onToggleSidePanel }] : []),
-              // An incognito task has no folder on the server: no terminal, no CLI TUI (server/incognito.ts).
+              // Details (the header's button), the server browser and, in the developer view, the terminal are in the side
+              // panel's tools, not repeated here. An incognito task has no folder on the server: no terminal, no CLI TUI
+              // (server/incognito.ts).
               ...(!task.incognito
                 ? [
-                    { icon: I.terminal, label: tr("Terminal in the task folder"), keys: "T", run: props.onShell, off: !canDo(task, "terminal") },
+                    ...(!props.shellInPanel ? [{ icon: I.terminal, label: tr("Terminal in the task folder"), keys: "T", run: props.onShell, off: !canDo(task, "terminal") }] : []),
                     ...(providerCliName(task.provider)
                       ? [{ icon: I.code, label: tr("Open in {cli}", { cli: providerCliName(task.provider)! }), hint: tr("stops the background run"), run: props.onOpenClaude, off: !canDo(task, "open-claude") }]
                       : []),
                   ]
                 : []),
-              ...(props.onServerBrowser ? [{ icon: I.globe, label: tr("Server browser"), keys: "⇧B", run: props.onServerBrowser }] : []),
               ...(props.onExport ? [{ icon: I.download, label: tr("Export as Markdown"), keys: "M", run: props.onExport }] : []),
               { icon: I.pencil, label: tr("Rename"), run: () => setRenaming(true), off: !canDo(task, "rename") },
             ]}
           />
         </div>
-      </header>
-      {props.top}
+      </header>}
+      {!embedded && props.top}
 
       <div className="chat-row">
       <div className="chat-col">
-      {finding && <ChatFind scrollRef={scrollRef} version={`${events?.length ?? 0}:${full}:${hasStream}`} onClose={() => setFinding(false)} />}
+      {finding && <ChatFind scrollRef={scrollRef} version={`${events?.length ?? 0}:${count}:${hasStream}`} onClose={() => setFinding(false)} />}
       <div
         className="chat-scroll"
         ref={scrollRef}
-        onScroll={scroll.onScroll}
+        onScroll={(e) => {
+          scroll.onScroll();
+          if (wantsMore(e.currentTarget.scrollTop, count, items.length)) showEarlier();
+        }}
       >
         <div className="chat-body-wrap">
         <div className="chat-body">
@@ -2917,7 +2971,16 @@ export function Chat(props: {
               <div />
             </div>
           ) : (
-            rowsEl
+            <>
+              {hiddenRows > 0 && (
+                <div className="chat-earlier">
+                  <Button size="sm" variant="ghost" onClick={showEarlier} data-tip={tr("Scrolling up shows them too")}>
+                    {hiddenRows === 1 ? tr("Show 1 earlier item") : tr("Show {n} earlier items", { n: Math.min(hiddenRows, MORE) })}
+                  </Button>
+                </div>
+              )}
+              {rowsEl}
+            </>
           )}
           {liveRows}
           {/* An approval this task waits for (1Password, a card, a protected account, an SMS code): Touch ID / iPhone. */}
@@ -2950,6 +3013,7 @@ export function Chat(props: {
               onExplain={onExplain}
               onRemind={props.onRemind}
               onArchive={props.onArchive}
+              onUndo={props.onUndo}
               onNext={(i, note) => {
                 if (note) {
                   setDraft("");
@@ -2976,6 +3040,10 @@ export function Chat(props: {
                   ? tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.")
                   : task.limitLogin
                   ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
+                  : task.limitRemoved
+                  ? tr("{provider} was removed. Pick another model to go on.", { provider: task.limitRemoved })
+                  : task.limitFailed
+                  ? tr("{provider} could not finish the turn. Taskdesk goes on when another subscription has room.", { provider: task.limitFailed })
                   : creditOffers.length > 0
                     ? tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.")
                     : task.limitSignedOut && task.incognito && task.provider && task.provider !== "claude"
@@ -3201,6 +3269,7 @@ export function Chat(props: {
       </div>
       </div>
     </div>
+    </EmbeddedChat.Provider>
   );
 }
 

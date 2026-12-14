@@ -147,7 +147,7 @@ let local = null;
 // The live network on this computer (mesh.writeLive): the Mac's own service (its computer channel, server/macagent.ts)
 // and the kit's commands on every platform (kit/lib/meshlive.mjs) read it.
 const MESH_LIVE = path.join(app.getPath('userData'), 'mesh-live.json');
-// Private sessions: the Mac's own Taskdesk in a window of its own, while the main window shows a server (null: no server).
+// Private chats: the Mac's own Taskdesk in a window of its own, while the main window shows a server (null: no server).
 // Only on the Mac: elsewhere there is no local service to be the private side.
 const PRIVATE_URL = MAC ? server.privateUrl(URL, !!MESH) : null;
 // Not on a Taskdesk network (any more): a proxy file left from before (a relaunch ends the helper without its exit
@@ -232,6 +232,11 @@ function openInBrowser(url) {
 const ARTIFACT_PARTITION = 'persist:claude';
 const WEBVIEW_OK =
   /^(https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site|[\w-]+\.[\w-]+\.ts\.net)(:\d+)?|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|http:\/\/[a-f0-9]{12,32}\.share\.localhost(:\d+)?)(\/|$)/;
+// The preview's "Preview" choice for any other site (web/links.ts `openLinkAs` 'app'): a session of its own, apart from
+// the claude.ai one, so an outside page never sees the claude.ai sign-in. Any http(s) page may load there, like a tab
+// in a browser; still without Node and without a preload.
+const WEB_PARTITION = 'persist:web';
+const WEB_OK = /^https?:\/\//i;
 // Sign-in pages may open as a popup inside the preview session; all other links go to the default browser.
 const AUTH_OK = /^https:\/\/((?:[\w-]+\.)*claude\.ai|accounts\.google\.com|appleid\.apple\.com|(?:[\w-]+\.)*anthropic\.com)(\/|$)/;
 
@@ -239,6 +244,15 @@ function setupArtifactSession() {
   // A plain Chrome user agent: Google sign-in refuses browsers that say "Electron".
   const ua = app.userAgentFallback.replace(/\s(Electron|Taskdesk|taskdesk)\/\S+/g, '');
   session.fromPartition(ARTIFACT_PARTITION).setUserAgent(ua);
+  // Outside sites get no permissions: no clipboard read, microphone, camera, location, notifications, devices or
+  // external protocol handlers (Electron grants every request when no handler is set). Full screen and writing to
+  // the clipboard stay, like a browser tab without prompts.
+  const web = session.fromPartition(WEB_PARTITION);
+  web.setUserAgent(ua);
+  const WEB_ALLOWED = new Set(['fullscreen', 'clipboard-sanitized-write']);
+  web.setPermissionRequestHandler((_wc, permission, cb) => cb(WEB_ALLOWED.has(permission)));
+  web.setPermissionCheckHandler((_wc, permission) => WEB_ALLOWED.has(permission));
+  web.setDevicePermissionHandler(() => false);
 }
 
 // The page may ask to copy the claude.ai sign-in of a Chrome profile into the preview session.
@@ -284,7 +298,7 @@ ipcMain.on('window:clicked', (e) => {
   w.focus();
 });
 
-// A task newly needs the person (web/App.tsx, Settings › Sessions › "Bring Taskdesk to the front", on by default):
+// A task newly needs the person (web/App.tsx, Settings › Chats › "Bring Taskdesk to the front", on by default):
 // the window that asked comes to the front. Only the top frame of the main or the private window may ask, and
 // nothing happens while Taskdesk is already the active app (no jumping while the person works in it). Answers true
 // when it brought the window forward: the page then opens the task that needs the person, and only then.
@@ -828,7 +842,9 @@ app.on('web-contents-created', (_e, contents) => {
     prefs.nodeIntegrationInSubFrames = false;
     prefs.contextIsolation = true;
     prefs.sandbox = true;
-    if (params.partition !== ARTIFACT_PARTITION || !WEBVIEW_OK.test(params.src || '')) ev.preventDefault();
+    const src = params.src || '';
+    const ok = (params.partition === ARTIFACT_PARTITION && WEBVIEW_OK.test(src)) || (params.partition === WEB_PARTITION && WEB_OK.test(src));
+    if (!ok) ev.preventDefault();
   });
   if (contents.getType() !== 'webview') return;
   // Keys inside the preview's page never reach Taskdesk's page: ⌘[ / ⌘] go back and forward here, like Chrome.
@@ -841,6 +857,8 @@ app.on('web-contents-created', (_e, contents) => {
     ev.preventDefault();
   });
   contents.setWindowOpenHandler(({ url }) => {
+    // An outside site's own popups (a sign-in with Google, a payment) stay in its session, like a browser's.
+    if (contents.session === session.fromPartition(WEB_PARTITION) && WEB_OK.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, webPreferences: { partition: WEB_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false } } };
     if (AUTH_OK.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, webPreferences: { partition: ARTIFACT_PARTITION } } };
     openInBrowser(url);
     return { action: 'deny' };
@@ -1156,7 +1174,7 @@ async function joinServer(code) {
     state = mesh.stateDir(app.getPath('userData'), j.control);
     const fresh = mesh.freshJoinDir(state);
     node = await mesh.start({ bin: mesh.helperPath(__dirname), control: j.control, target: j.target, key: j.key, state: fresh, port, log: (l) => console.log('[mesh]', l) });
-    // The app showed its own service until now (the welcome tour, the setup session): hand what the person set up here
+    // The app showed its own service until now (the welcome tour, the setup chat): hand what the person set up here
     // to the server while the join helper is up, so the server goes on where this computer stopped instead of
     // starting its tour from zero (joinhandover.cjs). Never blocks the join: a failure only leaves the server's own
     // tour and "Import from your computer". Only the outcome is logged, never the bundle.
@@ -2060,7 +2078,7 @@ function menu() {
       // window list. Zoom and Bring All to Front exist only on the Mac.
       ...(MAC ? { role: 'window' } : {}),
       submenu: [
-        ...(PRIVATE_URL ? [{ label: L('Private Sessions (Only This Computer)'), accelerator: 'Alt+Cmd+P', click: () => openPrivate() }, { type: 'separator' }] : []),
+        ...(PRIVATE_URL ? [{ label: L('Private Chats (Only This Computer)'), accelerator: 'Alt+Cmd+P', click: () => openPrivate() }, { type: 'separator' }] : []),
         role('minimize', 'Minimize'),
         ...(MAC ? [role('zoom', 'Zoom')] : []),
         role('close', 'Close Window'),
@@ -2119,6 +2137,7 @@ const hookedSharePartitions = new Set();
 function openShareWindow(shareId) {
   if (!URL) return;
   const partition = `share:${shareId}`;
+  hookDownloads(session.fromPartition(partition));
   const shareUrl = mesh.shareOrigin(URL, shareId);
   const shareWin = new BrowserWindow({
     width: 1120,
@@ -2494,6 +2513,29 @@ function takeOpen() {
   fs.rmSync(OPEN_FILE, { force: true });
   return watch.pendingOpen(saved, server.savedServers(SERVER_FILE, serversOpts()).current);
 }
+// Downloads go straight into the Downloads folder, never through the system's Save dialog (downloads.cjs): the main
+// and private windows, the preview's webview and every share window. The page that started one (a webview's: its
+// host page; a share window: the main window) gets `download:done` and shows the file's name in a toast.
+const downloads = require('./downloads.cjs');
+const downloadSessions = new WeakSet();
+function hookDownloads(ses) {
+  if (!ses || downloadSessions.has(ses)) return;
+  downloadSessions.add(ses);
+  downloads.attach(ses, {
+    dir: () => app.getPath('downloads'),
+    tell: (contents, info) => {
+      const host = contents && !contents.isDestroyed() ? contents.hostWebContents || contents : null;
+      const w = host ? BrowserWindow.fromWebContents(host) : null;
+      const page = w && (w === win || w === privateWin) ? host : win?.webContents;
+      if (page && !page.isDestroyed()) page.send('download:done', info);
+    },
+  });
+}
+app.whenReady().then(() => {
+  hookDownloads(session.defaultSession);
+  hookDownloads(session.fromPartition(ARTIFACT_PARTITION));
+});
+
 // The watchers start a little after the app (the current server and its node first) and follow the list every 5 min.
 app.whenReady().then(() => {
   setTimeout(() => void syncWatchers(), 20_000).unref?.();

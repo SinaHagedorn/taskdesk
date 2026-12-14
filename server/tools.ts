@@ -42,7 +42,7 @@ import { addJob, checkCron, normalizeCron } from './addjob.ts';
 import { workText } from './worklist.ts';
 import { can, deniedMessage, isAdmin, personHome } from './authz.ts';
 import { proposeSplit } from './streams.ts';
-import { readChat, renderChat, searchChat } from './chatlog.ts';
+import { instantAt, readChat, renderChat, searchChat } from './chatlog.ts';
 import { MAX_MS, approveCardCommand, askMacCard, autoBy, computerPlatform, macAutoRuns, macGraceLeft, macGraceMs, macStatus, resolveMac, resultText, runOnMac, untilComputerBack, waitsForComputer, type MacResult } from './macchannel.ts';
 import { frontingCommand, frontingRefusal } from './macpointer.ts';
 import { type ComputerPlatform, computerName } from '../web/device.ts';
@@ -56,8 +56,8 @@ import { type Grant, accountLabel, allAccountsOf, grantWaited, onGrantChange, wa
 import { askAhead, taskVaults } from './vaultmcp.ts';
 import { type MacGrant, macGrantWaited, onMacGrantChange } from './macguard.ts';
 import { notifyVault } from './push.ts';
-import { type LoginGrant, getLoginGrant, hasVaults, onLoginGrantChange, vaultsOf } from './sitelogins.ts';
-import { cardFill, cardList, loginFill, loginChange, loginList, loginWaited, endedText } from './loginflow.ts';
+import { type LoginGrant, getLoginGrant, hasVaults, loginWaited, onLoginGrantChange, vaultsOf } from './sitelogins.ts';
+import { cardFill, cardList, loginFill, loginChange, loginList, endedText } from './loginflow.ts';
 import { getSms, onSmsChange } from './smscode.ts';
 import { smsCode, smsWaited } from './smsflow.ts';
 import { openPrs, prRefs } from './prcheck.ts';
@@ -1037,19 +1037,20 @@ export function pageRow(taskId: string, url: string, label: string, where: 'prev
   addEvent(taskId, { kind: 'activity', act: 'page', text: `Opened ${host} in the ${where === 'browser' ? 'browser' : 'preview'}`, url, label: label.slice(0, 120), where });
 }
 
-/** "2026-12-03" or "2026-12-03 18:30" (local time) as ms; a bare day as its start, or its end with `end`. */
-export function parseWhen(v: string | undefined, end = false): number | undefined {
+/** "2026-12-03" or "2026-12-03 18:30" on the clock of `tz` (the person's zone; the server's without one) as ms; a bare
+ *  day as its start, or its end with `end`. */
+export function parseWhen(v: string | undefined, end = false, tz?: string | null): number | undefined {
   if (!v?.trim()) return undefined;
   const bad = () => new Error(`Not a date: "${v}" (use 2026-12-03 or 2026-12-03 18:30)`);
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?$/.exec(v.trim());
   if (!m) throw bad();
   const [y, mo, d, h, mi] = m.slice(1).map((x) => (x === undefined ? undefined : Number(x)));
-  // new Date rolls out-of-range fields over instead of failing (2026-02-31 → Mar 3, 25:10 → 1:10 next
+  // Date.UTC rolls out-of-range fields over instead of failing (2026-02-31 → Mar 3, 25:10 → 1:10 next
   // day); a field that moved means the caller reads a silently shifted range, so it is refused too.
-  const dt = new Date(y!, mo! - 1, d!, h ?? 0, mi ?? 0);
-  if (dt.getFullYear() !== y || dt.getMonth() !== mo! - 1 || dt.getDate() !== d || dt.getHours() !== (h ?? 0) || dt.getMinutes() !== (mi ?? 0)) throw bad();
-  if (h !== undefined) return dt.getTime();
-  return end ? new Date(y!, mo! - 1, d! + 1).getTime() - 1 : dt.getTime();
+  const dt = new Date(Date.UTC(y!, mo! - 1, d!, h ?? 0, mi ?? 0));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo! - 1 || dt.getUTCDate() !== d || dt.getUTCHours() !== (h ?? 0) || dt.getUTCMinutes() !== (mi ?? 0)) throw bad();
+  if (h !== undefined || !end) return instantAt(dt.getTime(), tz);
+  return instantAt(dt.getTime() + 86_400_000, tz) - 1;
 }
 
 /** `cwd` with a home-dir prefix shown as `~`; a home-dir string mid-path is left alone. */
@@ -1156,7 +1157,8 @@ function chatTools(taskId: string, n: string): ToolDef[] {
       },
       async (a) => {
         try {
-          return text(searchChat(person, { query: a.query, regex: a.regex, from: a.from, since: parseWhen(a.since), until: parseWhen(a.until, true), context: a.context, limit: a.limit }, n).text);
+          const tz = personZone(person);
+          return text(searchChat(person, { query: a.query, regex: a.regex, from: a.from, since: parseWhen(a.since, false, tz), until: parseWhen(a.until, true, tz), context: a.context, limit: a.limit, tz }, n).text);
         } catch (e) {
           return fail(e);
         }
@@ -1171,11 +1173,12 @@ function chatTools(taskId: string, n: string): ToolDef[] {
       },
       async (a) => {
         try {
-          const since = parseWhen(a.since);
+          const tz = personZone(person);
+          const since = parseWhen(a.since, false, tz);
           if (since === undefined) throw new Error('chat_read needs a since date (use 2026-12-03 or 2026-12-03 18:30)');
-          const until = a.until ? parseWhen(a.until, true)! : /^\d{4}-\d{2}-\d{2}$/.test(a.since.trim()) ? parseWhen(a.since, true)! : Date.now();
+          const until = a.until ? parseWhen(a.until, true, tz)! : /^\d{4}-\d{2}-\d{2}$/.test(a.since.trim()) ? parseWhen(a.since, true, tz)! : Date.now();
           const list = readChat(person, since, until);
-          return text(list.length ? renderChat(list, n, 80_000) : 'No messages in this range.');
+          return text(list.length ? renderChat(list, n, 80_000, tz) : 'No messages in this range.');
         } catch (e) {
           return fail(e);
         }
@@ -1649,6 +1652,11 @@ onLoginGrantChange((g, change) => {
   // A failed approval (Face ID passed, the device could not fetch it): not a denial, the agent may ask again.
   if (!loginWaited(g.id) && g.state === 'ended' && g.failedOn) {
     void send(g.taskId, `[Taskdesk: ${endedText({ name }, g, g.kind === 'card' ? 'card_fill' : 'login_fill')}]`, 'continue', 'system');
+    return;
+  }
+  if (g.kind === 'secret') {
+    // A key (`taskdesk secret get`): a read that waits gets the decision itself; otherwise the command runs again.
+    if (!loginWaited(g.id) && (g.state === 'active' || g.state === 'denied')) void send(g.taskId, g.state === 'active' ? `[Taskdesk: ${name} approved ${sitesText(g)} for this task. Run the command that asked for it again now.]` : `[Taskdesk: ${name} said no to ${sitesText(g)} for this task. Do not try another way to get it.]`, 'continue', 'system');
     return;
   }
   if (!loginWaited(g.id) && (g.state === 'active' || g.state === 'denied'))

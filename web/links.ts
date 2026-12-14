@@ -107,18 +107,8 @@ export type LinkRemember = 'once' | 'session' | 'forever';
 const CHOICE_KEY = 'taskdesk:link-choice';
 export const isHow = (v: string | null): v is LinkHow => v === 'server' || v === 'here' || v === 'app';
 
-/** Whether "In the app" is offered here: only in the desktop app. Its preview is a <webview>, which shows any site; a
- *  plain browser's preview is an <iframe>, and most sites refuse to be framed, so there the choice would open a blank
- *  pane. A stored 'app' read in a plain browser opens a new tab instead (`usableHow`). */
-export const appLinksHere = (): boolean => typeof navigator !== 'undefined' && navigator.userAgent.includes('Electron');
-
-/** The choice as it can run here: 'app' falls back to a new tab where there is no preview to open it in. */
-export function usableHow(how: LinkHow | null, inApp: boolean): LinkHow | null {
-  return how === 'app' && !inApp ? 'here' : how;
-}
-
-/** Asks App to open a link in the preview of the open task (the "In the app" choice); false when App did not take it
- *  (a plain browser, no open task). */
+/** Asks App to open a link in the preview of the open task (the "Preview" choice); false when App did not take it
+ *  (no open task). */
 export const APP_LINK = 'taskdesk:app-link';
 function appLink(url: string): boolean {
   return !window.dispatchEvent(new CustomEvent(APP_LINK, { detail: url, cancelable: true }));
@@ -157,13 +147,12 @@ export function forgetLinkChoice() {
   }
 }
 
-/** Opens a link where the person chose: the server browser (live view), the preview next to the chat (desktop app,
- *  an open task) or a new tab on this device (also when the preview cannot take it). */
+/** Opens a link where the person chose: the server browser (live view), the preview next to the chat (an open task) or a new tab on this device (also when the preview cannot take it). */
 export function openLinkAs(url: string, how: LinkHow) {
   const safe = safeHref(url);
   if (!safe) return;
   if (how === 'server') window.dispatchEvent(new CustomEvent('taskdesk:browser', { detail: safe }));
-  else if (usableHow(how, appLinksHere()) === 'app' && appLink(safe)) return;
+  else if (how === 'app' && appLink(safe)) return;
   else openExternal(safe, 'noreferrer');
 }
 

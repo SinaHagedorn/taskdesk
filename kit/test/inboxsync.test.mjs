@@ -41,6 +41,16 @@ test('stripQuoted: a quote line that Gmail wrapped onto two lines goes with the 
   assert.equal(s.stripQuoted('On Monday I emailed jane@example.com\n> wrote:\nPlease keep this.'), 'On Monday I emailed jane@example.com\nPlease keep this.')
 })
 
+test('stripQuoted: a quote header in another language goes by its shape, the person\'s own words stay (#3060)', () => {
+  for (const head of [
+    'Le lun. 14 déc. 2026 à 10:15, Jane Weber <jane.weber@example.com> a\nécrit :',
+    'El lun, 14 dic 2026 a las 10:15, Jane Weber (<jane@example.com>) escribió:',
+  ]) assert.equal(s.stripQuoted(`Parfait.\n\n${head}\n> Jeudi ?\nOui.\n> À 10 h ?`), 'Parfait.\n\nOui.', head)
+  // No date beside the address, or no quote below: the person's own line
+  assert.equal(s.stripQuoted('On se voit à 10 h.\nDemande à Ada <ada@example.com> :\n> Quel jour ?'), 'On se voit à 10 h.\nDemande à Ada <ada@example.com> :')
+  assert.equal(s.stripQuoted('Le 14, écris à Ada <ada@example.com> :\nelle a le devis.'), 'Le 14, écris à Ada <ada@example.com> :\nelle a le devis.')
+})
+
 test('isAutoAddress: the no_reply underscore form is automatic (#2307)', () => {
   assert.equal(s.isAutoAddress('no_reply@example.com'), true)
 })
@@ -327,6 +337,16 @@ test('gmailReply: reply all to the newest message from someone else, never to me
   assert.deepEqual(own.cc, [])
   assert.doesNotMatch(Buffer.from(own.raw, 'base64url').toString('utf8'), /^Bcc:/m)
   assert.match(Buffer.from(s.gmailReply({ messages: [{ id: 'u', labelIds: ['INBOX'], payload: { headers: [h('From', 'a@example.com'), h('Subject', 'Grüße aus Köln')] } }] }, 'me@example.com', 'x').raw, 'base64url').toString('utf8'), /^Subject: =\?UTF-8\?B\?/m)
+})
+
+test('gmailReply: an encoded name with a comma stays one recipient', () => {
+  const h = (n, v) => ({ name: n, value: v })
+  const enc = '=?UTF-8?Q?M=C3=BCller=2C_Anna?= <anna@example.com>'
+  const th = { messages: [{ id: 'a', labelIds: ['INBOX'], payload: { headers: [h('From', enc), h('To', 'me@example.com'), h('Cc', `${enc}, bob@example.com`), h('Subject', 'Hi')] } }] }
+  const r = s.gmailReply(th, 'me@example.com', 'x')
+  assert.deepEqual(r.to, ['Müller, Anna <anna@example.com>'])
+  assert.deepEqual(r.cc, ['bob@example.com'])
+  assert.match(Buffer.from(r.raw, 'base64url').toString('utf8'), /^To: =\?UTF-8\?Q\?M=C3=BCller=2C_Anna\?= <anna@example\.com>$/m)
 })
 
 test('gmailReply modes: Reply only to the sender, Forward with its block, typed Cc, a picked message', () => {

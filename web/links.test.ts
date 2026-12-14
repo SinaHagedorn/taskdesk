@@ -137,11 +137,3 @@ test('link choice: In the app is a stored choice like the others', async () => {
   }
 });
 
-test('usableHow: In the app opens a new tab where there is no preview for it', async () => {
-  const { usableHow } = await import('./links.ts');
-  assert.equal(usableHow('app', true), 'app');
-  assert.equal(usableHow('app', false), 'here');
-  assert.equal(usableHow('server', false), 'server');
-  assert.equal(usableHow('here', true), 'here');
-  assert.equal(usableHow(null, false), null);
-});

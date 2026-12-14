@@ -188,6 +188,16 @@ test('search ranks title words over body words; brief puts this folder first and
   assert.equal(small.total, 2)
   assert.equal(small.shown + small.more, 2)
   assert.ok(small.more >= 1)
+  // Two-letter words count in search too ("AI", "Go", "db").
+  store.save({ type: 'reference', description: 'AI model routing', body: 'Use the cheap AI model.', new: true })
+  assert.equal(store.search('AI')[0]?.name, 'ai-model-routing')
+  assert.equal(store.search('db').length, 0)
+  // ... only as the exact word: "go" hits no "google" or "good", and "google" no "go".
+  store.save({ type: 'reference', description: 'Google sign-in is good', body: 'Works well.', new: true })
+  assert.ok(!store.search('go').some((h) => h.name === 'google-sign-in-is-good'))
+  store.save({ type: 'reference', description: 'Go toolchain', body: 'Pinned go version.', new: true })
+  assert.deepEqual(store.search('go').map((h) => h.name), ['go-toolchain'])
+  assert.ok(!store.search('googl').some((h) => h.name === 'go-toolchain'))
 })
 
 test('lint finds duplicates, missing types, index drift and paths that are gone', () => {

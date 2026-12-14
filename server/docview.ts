@@ -371,6 +371,17 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   const sec = code.split(';');
   const pick = v < 0 && sec[1] ? sec[1] : v === 0 && sec[2] ? sec[2] : sec[0]!;
   const bare = pick.replace(/"[^"]*"/g, '').replace(/\\./g, '').replace(BRACKETS, '');
+  // An elapsed time counts on past a day: `[h]:mm` (also `[hh]`, or after `[Red]` or `[$-409]`) is 36:00 for 1.5 days,
+  // `[mm]:ss` 2160:00, `[ss]` 129600; the unit in brackets has no limit, the ones after it wrap as on a clock.
+  const elapsed = /\[(h+|m+|s+)\]/i.exec(pick.replace(/"[^"]*"/g, '').replace(/\\./g, ''))?.[1];
+  if (elapsed) {
+    const unit = elapsed[0]!.toLowerCase();
+    const total = Math.round(Math.abs(v) * 86400);
+    const big = unit === 'h' ? Math.floor(total / 3600) : unit === 'm' ? Math.floor(total / 60) : total;
+    const mins = unit === 'h' && /m/i.test(bare) ? `:${pad(Math.floor((total % 3600) / 60))}` : '';
+    const secs = unit !== 's' && /s/i.test(bare) ? `:${pad(total % 60)}` : '';
+    return `${v < 0 ? '-' : ''}${pad(big, elapsed.length)}${mins}${secs}`;
+  }
   if (/[dmyhs]/i.test(bare) && !/^[#0.,%\sE+-]*$/.test(bare)) {
     const ms = Math.round(((date1904 ? v + 1462 : v) - 25569) * 86400000);
     const d = new Date(ms);
@@ -380,10 +391,6 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
     const date = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
     const secs = /s/i.test(bare);
     const time = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}${secs ? `:${pad(d.getUTCSeconds())}` : ''}`;
-    if (/^\[h\]/i.test(pick.trim())) {
-      const total = Math.round(v * 86400);
-      return `${Math.floor(total / 3600)}:${pad(Math.floor((total % 3600) / 60))}${secs ? `:${pad(total % 60)}` : ''}`;
-    }
     return hasDate && hasTime ? `${date} ${time}` : hasTime ? time : date;
   }
   const pct = bare.includes('%');
