@@ -89,9 +89,13 @@ const RENEW_BEFORE_MS = 60 * 60_000
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
+/** How long one request to GitHub may take: a stalled one must not hold the renewal for good. */
+const REQUEST_MS = 30_000
+
 async function post(url, params, fetchImpl = fetch) {
   const res = await fetchImpl(url, {
     method: 'POST',
+    signal: AbortSignal.timeout(REQUEST_MS),
     headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'taskdesk' },
     body: new URLSearchParams(params).toString(),
   })
@@ -299,8 +303,16 @@ export async function refresh({ fetchImpl = fetch, file = TOKEN_FILE, force = fa
   // A refresh token goes only to the app that issued it: after a change of the app, only a new sign-in helps.
   const clientId = tokenClientId(t)
   if (clientId !== appFor(file).clientId) return 'other-app'
+  // GitHub's refresh tokens are single use. Another process (a session, the gateway) may renew at the same time:
+  // read the file again right before sending, and once more on bad_refresh_token, and use its renewal.
+  const renewedElsewhere = () => {
+    const latest = loadToken(file)
+    return latest && latest.refresh_token !== t.refresh_token && !needsRenewal(latest, now)
+  }
+  if (renewedElsewhere()) return 'fresh'
   const a = await post('https://github.com/login/oauth/access_token', { client_id: clientId, grant_type: 'refresh_token', refresh_token: t.refresh_token }, fetchImpl)
   if (!a.access_token) {
+    if (a.error === 'bad_refresh_token' && renewedElsewhere()) return 'fresh'
     // bad_refresh_token: revoked on GitHub, or used twice; only a new sign-in helps.
     if (a.error === 'bad_refresh_token') return 'expired'
     throw new Error(`GitHub: ${a.error_description || a.error || 'no token'}`)

@@ -72,10 +72,10 @@ test('linked: the vaults first, the old copy while a key is not moved, never a d
   sec.getItem('taskdesk', 'IN_VAULT')
   assert.equal(calls.filter((c) => c.p === '/kitapi/secret/get' && c.body.name === 'IN_VAULT').length, 1)
 
-  // Deleted in Settings › Keys after the move: the old copy does not come back.
+  // Deleted in Settings › Passwords and keys › Keys after the move: the old copy does not come back.
   fake({}, { archived: ['taskdesk/GONE'] })
   sec.keychainWrite('taskdesk', 'GONE', 'old-copy')
-  assert.throws(() => sec.readValueOrThrow('taskdesk', 'GONE'), /deleted in Settings › Keys/)
+  assert.throws(() => sec.readValueOrThrow('taskdesk', 'GONE'), /deleted in Settings › Passwords and keys › Keys/)
   assert.equal(sec.listItems().some((i) => i.name === 'GONE'), false)
   assert.equal(sec.hasSecret('GONE'), false)
 })
@@ -92,9 +92,16 @@ test('a refusal carries its reason; whether a key exists never reads it', () => 
     assert.equal(sec.readValueOrThrow('taskdesk', 'ASKS'), 'a')
     assert.equal(calls.at(-1).body.task, 't-1', 'the task goes along: the approval is per task')
     assert.equal(calls.at(-1).body.taskKey, 'task-key-example')
+    // On a shared server the same key arrives as TASKDESK_MCP_TOKEN (a secret of the unit, server/runas.ts splitEnv).
+    delete process.env.TASKDESK_TASK_KEY
+    process.env.TASKDESK_MCP_TOKEN = 'unit-key-example'
+    const unit = fake({ ASKS: { value: 'a', level: 'approval' } })
+    assert.equal(sec.readValueOrThrow('taskdesk', 'ASKS'), 'a')
+    assert.equal(unit.at(-1).body.taskKey, 'unit-key-example')
   } finally {
     delete process.env.TASKDESK_TASK
     delete process.env.TASKDESK_TASK_KEY
+    delete process.env.TASKDESK_MCP_TOKEN
   }
   fake({ ASKS: { value: 'a', level: 'approval' } })
   const before = sec.listItems()

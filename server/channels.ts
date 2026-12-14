@@ -156,7 +156,7 @@ export function readJson<T>(file: string, fallback: T): T {
   }
 }
 
-/** The plain keys of a messenger: kept as secrets in the person's vaults (Settings › Keys, secrets.ts), under
+/** The plain keys of a messenger: kept as secrets in the person's vaults (Settings › Passwords and keys › Keys, secrets.ts), under
  *  these names; secret.json keeps only the rest (an email account's servers). */
 export const MESSENGER_KEYS: Partial<Record<ChannelId, Record<string, string>>> = {
   telegram: { token: 'MESSENGER_TELEGRAM_TOKEN' },

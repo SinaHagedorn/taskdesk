@@ -1,4 +1,4 @@
-// Settings › Keys (server/secrets.ts, docs/secrets.md): the keys programs and agents use, in the person's vaults.
+// Settings › Passwords and keys › Keys (server/secrets.ts, docs/secrets.md): the keys programs and agents use, in the person's vaults.
 //   GET  /api/secrets                 { secrets, vaults, devices, move }: every secret (never a value) with its level,
 //                                     check, last use and "Used by", and the keys a connector needs that are not
 //                                     stored yet (`missing: true`, "No value yet")
@@ -148,7 +148,7 @@ export function register(router: Router) {
       }
       if (method === 'GET' && what === 'needs') return json(res, 200, await needsOf(p));
       if (method !== 'POST' || !what) return json(res, 404, { error: 'Not found' });
-      if (byAgent(ctx) && !AGENT_OK.has(what)) return json(res, 403, { error: 'Only the person does that, in Settings › Keys. Agents store keys with `taskdesk secret set`.' });
+      if (byAgent(ctx) && !AGENT_OK.has(what)) return json(res, 403, { error: 'Only the person does that, in Settings › Passwords and keys › Keys. Agents store keys with `taskdesk secret set`.' });
       if (what === 'reveal' && isMultiplayer() && fromThisMachine(req)) return json(res, 403, { error: 'Secrets are shown in the app only.' });
       const body = await readBody(req);
       const { name, service } = checkName(body.name, body.service);

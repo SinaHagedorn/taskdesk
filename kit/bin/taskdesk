@@ -11,7 +11,7 @@ import { LINK_NAME, callLink } from '../lib/vaultlink.mjs'
 import { builtinSecret } from '../lib/googleclient.mjs'
 import { checkSecret, hasCheck } from '../lib/secretcheck.mjs'
 import { COMPUTER_PARTS, computerBundle, exportTo, importBundle, importFromComputer, useLocal, useServer } from '../lib/export.mjs'
-import { TOKEN_NAME, checkConnector, ensureToken, loginState, finishLogin, gatewayConfig, gatewayPort, isOpen, loadLogins, login as gatewayLogin, ownPerson, serveWhenReady, startLogin } from '../lib/gateway.mjs'
+import { TOKEN_NAME, checkConnector, ensureToken, loginState, finishLogin, gatewayConfig, gatewayPort, isOpen, loadLogins, sameUrl, login as gatewayLogin, ownPerson, serveWhenReady, startLogin } from '../lib/gateway.mjs'
 import { LOG, WATCH_LOG, agentStatus, watchStatus, availableProfiles, loadConfig, needs, setup, strictMode, strictState } from '../lib/setup.mjs'
 import { applyStrict, strictSeenAt } from '../lib/strict.mjs'
 import { focusState } from '../lib/focus.mjs'
@@ -95,7 +95,7 @@ Connectors
                              JSON (redirect: https, or http on localhost), --finish takes the address the browser
                              ended on and saves the login
 
-Keys: in your Taskdesk vaults (Settings › Keys) once Taskdesk linked this kit; before that, and as the kit's own
+Keys: in your Taskdesk vaults (Settings › Passwords and keys › Keys) once Taskdesk linked this kit; before that, and as the kit's own
 store, the macOS Keychain (service "taskdesk") or ~/.config/taskdesk/secrets.json (mode 600) elsewhere
   secret set <NAME>          store a key (hidden input;
                              --stdin reads it from a pipe)
@@ -104,7 +104,7 @@ store, the macOS Keychain (service "taskdesk") or ~/.config/taskdesk/secrets.jso
   secret get <NAME>          the value on stdout, for $(…) in scripts and agents (--service s: a Keychain-style service)
   secret check <NAME>        one cheap request to the service: does the key still work? (secret-checks.json, prefixes)
   secret import <file>       store a Google OAuth client file (client_secret_….json)
-  secret rm <NAME>           delete a key kept on this computer (one in your vaults: Settings › Keys)
+  secret rm <NAME>           delete a key kept on this computer (one in your vaults: Settings › Passwords and keys › Keys)
   secret where               where keys are kept now
   secret link [--stdin|--hash]  the link to Taskdesk's vaults (Taskdesk sets it; --hash prints the key's hash and address)
   secret migrate [--json]    move this computer's own keys into the vaults (Taskdesk runs it; again changes nothing)
@@ -244,7 +244,7 @@ async function listAccounts() {
 function removeCommand(service, name) {
   const label = service === DEFAULT_SERVICE ? name : `${service}/${name}`
   const r = removeKey(service, name)
-  if (r.inVault) throw new Error(`${label} is in your vaults: deleting it is your click in Settings › Keys.${r.local ? ' Its old copy on this computer is deleted.' : ''}`)
+  if (r.inVault) throw new Error(`${label} is in your vaults: deleting it is your click in Settings › Passwords and keys › Keys.${r.local ? ' Its old copy on this computer is deleted.' : ''}`)
   return console.log(r.local ? `Deleted ${label}` : `No key ${label}`)
 }
 
@@ -426,7 +426,8 @@ async function main() {
       if (sub === 'status') {
         const logins = loadLogins()
         const rows = Object.entries(loadConnectors()).sort(([a], [b]) => a.localeCompare(b)).map(([n, c]) => {
-          const l = logins[n]
+          // A sign-in made at another address than the connector's now is none (lib/gateway.mjs loginOf).
+          const l = logins[n] && (!logins[n].serverUrl || sameUrl(logins[n].serverUrl, c.url)) ? logins[n] : undefined
           // The GitHub connector signs in with the GitHub App login (lib/github.mjs), which Taskdesk renews itself:
           // a login row, never a key to replace.
           if (c.source === 'github-app') {
@@ -498,6 +499,9 @@ async function main() {
         // by accident: on a terminal it needs --show.
         if (!name) throw new Error('taskdesk secret get <NAME> [--service s]')
         checkItem(service, name)
+        // The link to Taskdesk and the gateway's key are the kit's own: a program gets a connector's key through
+        // `taskdesk headers`, never these two in the clear.
+        if (service === DEFAULT_SERVICE && (name === LINK_NAME || name === TOKEN_NAME)) throw new Error(`${name} is the kit's own key: it is not handed out.`)
         let v
         try {
           v = readValueOrThrow(service, name)
@@ -517,7 +521,7 @@ async function main() {
       if (sub === 'check') {
         if (!name) throw new Error('taskdesk secret check <NAME> [--service s] [--json]')
         const r = await checkSecret(service, name)
-        // The vaults keep the result too (Settings › Keys shows it).
+        // The vaults keep the result too (Settings › Passwords and keys › Keys shows it).
         if (vaultLink()) callLink(vaultLink(), '/kitapi/secret/checked', { body: { name, service, ok: r.ok, detail: r.detail } })
         if (flag('--json')) return console.log(JSON.stringify(r))
         return console.log(`${r.ok === true ? 'ok' : r.ok === false ? 'FAILED' : '?'}  ${r.detail}`)
@@ -531,7 +535,7 @@ async function main() {
         setItem(service, name, value)
         return console.log(`Stored ${service}/${name}.`)
       }
-      if (sub === 'where') return console.log(vaultLink() ? `Taskdesk's vaults (Settings › Keys), through ${vaultLink().url}` : secretBackend() === 'keychain' ? 'macOS Keychain, service "taskdesk"' : path.join(CONFIG_DIR, 'secrets.json'))
+      if (sub === 'where') return console.log(vaultLink() ? `Taskdesk's vaults (Settings › Passwords and keys › Keys), through ${vaultLink().url}` : secretBackend() === 'keychain' ? 'macOS Keychain, service "taskdesk"' : path.join(CONFIG_DIR, 'secrets.json'))
       if (sub === 'link') {
         // Taskdesk hands the kit its link (server/kitlink.ts): the address and the person's key, on stdin.
         if (flag('--stdin')) {
@@ -547,7 +551,7 @@ async function main() {
         const l = vaultLink()
         if (!l) return console.log('Not linked: keys stay in this computer\'s own store.')
         const r = callLink(l, '/kitapi/ping', {})
-        return console.log(r.status === 200 ? `Linked to Taskdesk at ${l.url}: keys are in your vaults (Settings › Keys).` : `Linked to ${l.url}, but it ${r.status === 0 ? 'does not answer' : `answered ${r.status}`}: keys are read from this computer's old copies until it does.`)
+        return console.log(r.status === 200 ? `Linked to Taskdesk at ${l.url}: keys are in your vaults (Settings › Passwords and keys › Keys).` : `Linked to ${l.url}, but it ${r.status === 0 ? 'does not answer' : `answered ${r.status}`}: keys are read from this computer's old copies until it does.`)
       }
       if (sub === 'tidy') {
         // Taskdesk runs it after a key changed in the vaults (another level, a new value, deleted): the old copy here goes.
@@ -565,7 +569,7 @@ async function main() {
         const results = r.body?.results ?? []
         if (flag('--json')) return console.log(JSON.stringify({ results: results.map(({ service, name, status, error }) => ({ service, name, status, ...(error ? { error } : {}) })) }))
         const n = (st) => results.filter((x) => x.status === st).length
-        console.log(`Moved ${n('added')} key${n('added') === 1 ? '' : 's'} into your vaults; ${n('kept')} were there already${n('conflict') ? `; ${n('conflict')} had another value there (kept the vaults' one, see Settings › Keys)` : ''}${n('error') ? `; ${n('error')} failed (run again)` : ''}.`)
+        console.log(`Moved ${n('added')} key${n('added') === 1 ? '' : 's'} into your vaults; ${n('kept')} were there already${n('conflict') ? `; ${n('conflict')} had another value there (kept the vaults' one, see Settings › Passwords and keys › Keys)` : ''}${n('error') ? `; ${n('error')} failed (run again)` : ''}.`)
         for (const x of results.filter((x) => x.status === 'error')) console.error(`  ${x.service === DEFAULT_SERVICE ? x.name : `${x.service}/${x.name}`}: ${x.error}`)
         return
       }
@@ -721,7 +725,7 @@ async function main() {
       return statusline()
     case 'codex-usage': {
       const { codexUsageRows } = await import('../lib/codexusage.mjs')
-      console.log(JSON.stringify(await codexUsageRows(...rest.slice(0, 3))))
+      console.log(JSON.stringify(await codexUsageRows(...rest.slice(0, 3), opt('--account'))))
       return
     }
     case 'usage': {

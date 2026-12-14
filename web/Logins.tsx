@@ -1,11 +1,11 @@
-// ⇧L (multiplayer): Connectors, my logins on the server, from any device, listed by state (Direction 1 of
+// ⇧M (multiplayer): Connectors, my logins on the server, from any device, listed by state (Direction 1 of
 // Settings › Passwords and keys and Secrets): what needs me on top, then every connector that works, by name; each row names its
-// access (a sign-in, or the key it uses as a link to Settings › Keys with that key's level) and its level, the same
+// access (a sign-in, or the key it uses as a link to Settings › Passwords and keys › Keys with that key's level) and its level, the same
 // three as passwords and secrets (Fills at once, Asks you, Never for agents; server/logins.ts `levelOf` says which it can
 // have). A Google or Microsoft account whose sign-in stays on the phone is a connector like the others at "Asks you"
 // (code name protected, server/vault.ts). A login that broke shows the service's reason; "Sign in again" opens
 // the provider's sign-in, which comes back to /oauth/cb/… and then to /?connectorLogin=…; a missing key is added right in
-// the row (Add key). Keys themselves live on Settings › Keys (docs/secrets.md). Also search and add a connector (/),
+// the row (Add key). Keys themselves live on Settings › Passwords and keys › Keys (docs/secrets.md). Also search and add a connector (/),
 // remove one (× twice).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type ConnectorLevel, type KitSearchHit, type LoginConnector, type LoginGroup, type LoginSecret, type LoginsPage } from './api.ts';
@@ -37,7 +37,7 @@ const GROUPS: { id: LoginGroup; title: string; about: string }[] = [
 /** How a connector gets in, in the row (Settings › Connectors lists by state; the access names the way in). */
 const ACCESS: Record<LoginGroup, string> = { login: 'Sign-in', key: 'Key', account: 'Account sign-in', protected: 'Sign-in on your phone', server: 'No sign-in' }; // i18n-ignore: translated at render
 const LEVEL_TEXT: Record<string, string> = { free: 'Fills at once', approval: 'Asks you', never: 'Never for agents' }; // i18n-ignore: translated at render
-/** A connector's levels, named and explained as on Settings › Keys. */
+/** A connector's levels, named and explained as on Settings › Passwords and keys › Keys. */
 const LEVELS: { value: ConnectorLevel; label: string; tip: string }[] = [
   { value: 'free', label: 'Fills at once', tip: 'Your agents use it without asking you' }, // i18n-ignore
   { value: 'approval', label: 'Asks you', tip: 'Each task asks you first, on your phone (face or fingerprint)' }, // i18n-ignore
@@ -517,7 +517,7 @@ export function Logins({
   const brokenNames = new Set((data?.broken ?? []).filter((b) => b.kind === 'connector').map((b) => b.name));
   const needsRows = (data?.connectors ?? []).filter((c) => brokenNames.has(c.name) || (c.keys ?? []).some((k) => brokenSecrets.has(k)));
   const needsYou = new Set(needsRows.map((c) => c.name));
-  // A failed key no connector uses needs you on Settings › Keys, not here (docs/secrets.md).
+  // A failed key no connector uses needs you on Settings › Passwords and keys › Keys, not here (docs/secrets.md).
   const keyForm = (s: LoginSecret) => (
     <div className="mrow-form team-keyform">
       <Input
@@ -735,7 +735,7 @@ export function Logins({
             <div className="mrow">
               <div className="mrow-main">
                 <span className="mrow-name">{tr('Keys and tokens')}</span>
-                <span className="mrow-usage logins-desc" title={tr('Every key, also the ones agents use in scripts, is on Settings › Keys: its level, what uses it, its check.')}>{tr('Every key, with its level and what uses it')}</span>
+                <span className="mrow-usage logins-desc" title={tr('Every key, also the ones agents use in scripts, is on Settings › Passwords and keys › Keys: its level, what uses it, its check.')}>{tr('Every key, with its level and what uses it')}</span>
                 <span className="mrow-fill" />
                 <SecretLink label={tr('Open Keys')} />
               </div>

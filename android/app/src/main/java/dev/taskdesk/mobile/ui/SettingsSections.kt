@@ -882,7 +882,7 @@ private fun checkText(r: SecretRow): Pair<String, Boolean> = when {
 }
 
 /**
- * Settings › Keys (web SecretsPage): New key, then the keys in three parts (Needs you, In use, Agents and scripts),
+ * Settings › Passwords and keys › Keys (web SecretsPage): New key, then the keys in three parts (Needs you, In use, Agents and scripts),
  * each opening below its row: its level, what uses it, its check, last use, the name for scripts, Replace and Delete.
  * A value goes to the server only; the phone never shows one (Show and Copy stay on the computer).
  */
@@ -1173,6 +1173,7 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
     var busy by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var sitesOpen by remember { mutableStateOf(false) }
+    var signOutOpen by remember { mutableStateOf(false) }
     suspend fun load() {
         error = null
         runCatching { call.read<BrowserRoutes>("/api/browser/routes") }
@@ -1250,23 +1251,11 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
         return
     }
 
-    ColumnPage(tr(SettingsTree.section("browser").key), onBack) {
-        if (server) {
-            SetFoot(tr("The Chrome on this server that agents use for websites. Sign-ins made there stay for later tasks."))
-            Block("")
-            if (openLive != null) SettingsRow(tr(B.LIVE_VIEW), value = tr("Watch the agents, sign in to a site yourself, paste a key"), onClick = openLive)
-            // One line for the sites page's row: how many sites go out another way, by exit (the web's summary).
-            val counts = r?.sites?.values?.groupingBy { it }?.eachCount().orEmpty()
-            val summary = when {
-                r == null -> tr("Loading…")
-                counts.isEmpty() -> tr("Every site uses the default exit")
-                else -> counts.entries.sortedBy { it.key }.joinToString(" · ") { tr("{n} sites through {exit}", "n" to it.value, "exit" to exitName(it.key, true)) }
-            }
-            SettingsRow(tr(B.EXITS), value = summary) { sitesOpen = true }
+    // Agent browser › Sign out after each task (its own page, like Network exit per site).
+    if (signOutOpen) {
+        androidx.activity.compose.BackHandler { signOutOpen = false }
+        ColumnPage(tr(B.SIGN_OUT), { signOutOpen = false }) {
             NoteRow(note)
-            error?.let { e -> LabeledRow(e) { OutlinedButton(onClick = { scope.launch { load() } }) { Text(tr("Try again")) } } }
-
-            Head(tr(B.SIGN_OUT))
             val sen = sensitive
             when {
                 sen == null -> Plain(tr("Loading…"))
@@ -1289,7 +1278,31 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
                     }, enabled = newSensitive.isNotBlank() && busy != "sensitive" && !offline) { Text(tr("Add")) }
                 }
             }
+
             SetFoot((if (sen != null && !sen.canEditSites) tr("Only an admin changes this list.") + " " else "") + tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in."))
+        }
+        return
+    }
+
+    ColumnPage(tr(SettingsTree.section("browser").key), onBack) {
+        if (server) {
+            SetFoot(tr("The Chrome on this server that agents use for websites. Sign-ins made there stay for later tasks."))
+            Block("")
+            if (openLive != null) SettingsRow(tr(B.LIVE_VIEW), value = tr("Watch the agents, sign in to a site yourself, paste a key"), onClick = openLive)
+            // One line for the sites page's row: how many sites go out another way, by exit (the web's summary).
+            val counts = r?.sites?.values?.groupingBy { it }?.eachCount().orEmpty()
+            val summary = when {
+                r == null -> tr("Loading…")
+                counts.isEmpty() -> tr("Every site uses the default exit")
+                else -> counts.entries.sortedBy { it.key }.joinToString(" · ") { tr("{n} sites through {exit}", "n" to it.value, "exit" to exitName(it.key, true)) }
+            }
+            SettingsRow(tr(B.EXITS), value = summary) { sitesOpen = true }
+            NoteRow(note)
+            error?.let { e -> LabeledRow(e) { OutlinedButton(onClick = { scope.launch { load() } }) { Text(tr("Try again")) } } }
+
+            val senCount = sensitive?.sites?.size
+            SettingsRow(tr(B.SIGN_OUT), value = when (senCount) { null -> tr("Loading…"); 0 -> tr("No sites yet"); 1 -> tr("{n} site", "n" to 1); else -> tr("{n} sites", "n" to senCount) }) { signOutOpen = true }
+            SetFoot(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in."))
         }
         // Your Chrome: the person's own Chrome on their computer (server/chromebridge.ts) and the retry there.
         if (computer) {

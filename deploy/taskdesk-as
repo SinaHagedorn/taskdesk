@@ -340,7 +340,9 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || usage
       account=$2; shift 2
       case "$mode" in codex|agy|pty|incognito) ;; *) die "--account is for the modes codex, agy, pty and incognito (with --engine agy)" ;; esac
-      [[ ${#account} -le 40 && $account =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "invalid account: $account"
+      if [ "$mode" != codex ] || [[ ! $account =~ ^shared-td-[a-z][a-z0-9-]{0,30}(-codex-[0-9]{1,34})?$ ]]; then
+        [[ ${#account} -le 40 && $account =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "invalid account: $account"
+      fi
       ;;
     --shared-from)
       [ $# -ge 2 ] || usage

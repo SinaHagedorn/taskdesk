@@ -5,6 +5,7 @@
 import type { ChatEvent, Task } from './store.ts';
 import { costOf, type UsageRow } from './usagelog.ts';
 import { botDirOf, slugOf } from '../web/botdir.ts';
+import { instantOf, wallOf } from '../web/wallclock.ts';
 
 /** What the Bot may do without asking (everything above it becomes a card). */
 /** A face as text for titles and sentences: a drawn glyph ("g:<glyph>:<color>", web/BotFace.tsx) has none. */
@@ -131,23 +132,25 @@ export function unitOf(raw: string): string {
     .join(' / ');
 }
 
-/** Monday 00:00 local time of the week `now` is in. */
-export function weekStart(now = Date.now()): number {
-  const d = new Date(now);
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return d.getTime();
+/** The first instant of a day on the wall clock of `tz` (a UTC stamp whose fields are that day's), else of the
+ *  server's zone. A midnight the clocks skip is the time they skip to. */
+const dayStart = (day: number, tz?: string | null) => instantOf(day, -Infinity, tz ?? undefined) ?? day;
+
+/** Monday 00:00 of the week `now` is in, where the person is (`tz`, Settings `timeZone`), else in the server's zone. */
+export function weekStart(now = Date.now(), tz?: string | null): number {
+  const w = new Date(wallOf(now, tz ?? undefined));
+  return dayStart(Date.UTC(w.getUTCFullYear(), w.getUTCMonth(), w.getUTCDate() - ((w.getUTCDay() + 6) % 7)), tz);
 }
-/** The 1st of the month `now` is in, 00:00 local time. */
-export function monthStart(now = Date.now()): number {
-  const d = new Date(now);
-  return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+/** The 1st of the month `now` is in, 00:00 where the person is (`tz`), else in the server's zone. */
+export function monthStart(now = Date.now(), tz?: string | null): number {
+  const w = new Date(wallOf(now, tz ?? undefined));
+  return dayStart(Date.UTC(w.getUTCFullYear(), w.getUTCMonth(), 1), tz);
 }
-/** Company spend this month (the Bot's own records). */
-export const spentThisMonth = (b: Bot, now = Date.now()) => Math.round((b.spends ?? []).filter((s) => s.at >= monthStart(now)).reduce((n, s) => n + s.usd, 0) * 100) / 100;
-export const weekKey = (now = Date.now()) => {
-  const d = new Date(weekStart(now));
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** Company spend this month (the Bot's own records), the month of its owner's zone (`tz`). */
+export const spentThisMonth = (b: Bot, now = Date.now(), tz?: string | null) => Math.round((b.spends ?? []).filter((s) => s.at >= monthStart(now, tz)).reduce((n, s) => n + s.usd, 0) * 100) / 100;
+export const weekKey = (now = Date.now(), tz?: string | null) => {
+  const d = new Date(wallOf(weekStart(now, tz), tz ?? undefined));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 };
 
 /** The task and the tasks it started (workers, parentTaskId), as a set of ids. */
@@ -190,7 +193,7 @@ export type BotStats = {
   spent: number;
   budget: number;
   budgetState: BudgetState;
-  /** Claude use of the Bot and its workers this week (list-price equivalent, Settings › Usage and costs); information only. */
+  /** Claude use of the Bot and its workers this week (list-price equivalent, Settings › AI cost); information only. */
   aiCost: number;
   /** All its routines: checks, runs started and runs that ended quiet (WorkflowJob.tally). */
   tally?: { checks: number; runs: number; quiet: number };
@@ -250,8 +253,9 @@ export function assistantStats(
   wa: { linked: boolean; via?: string[]; state: string; number: string | null; allowed: number; guests: number },
   aiCost: number,
   now = Date.now(),
+  tz?: string | null,
 ): BotStats {
-  const since = weekStart(now);
+  const since = weekStart(now, tz);
   const week = chat.filter((e) => e.at >= since);
   const jobs = t.workflow?.jobs ?? [];
   const routines = jobs.map((j) => ({ cron: j.cron, what: j.title || (j.prompt.split('\n')[0] ?? '').replace(/\s+/g, ' ').trim().slice(0, 90), nextRunAt: j.paused ? null : (j.nextRunAt ?? null), paused: !!j.paused }));
@@ -281,12 +285,12 @@ export function assistantStats(
   };
 }
 
-export function statsOf(t: Task, events: ChatEvent[], aiCost: number, now = Date.now()): BotStats {
+export function statsOf(t: Task, events: ChatEvent[], aiCost: number, now = Date.now(), tz?: string | null): BotStats {
   const bot = t.bot!;
   const jobs = t.workflow?.jobs ?? [];
   const runs = jobs.map((j) => j.lastRunAt ?? 0).filter(Boolean);
   const next = jobs.filter((j) => !j.paused).map((j) => j.nextRunAt);
-  const spent = spentThisMonth(bot, now);
+  const spent = spentThisMonth(bot, now, tz);
   const state = budgetState(bot.budget, spent);
   // Paused after failed runs (countFailure in runner.ts) is stuck; a routine the person paused by hand is not.
   const paused = jobs.find((j) => j.paused && (j.failures ?? 0) >= 3);
@@ -364,8 +368,8 @@ const levelRule = (l: Level) =>
   ][l];
 
 /** The budget line for run_input. */
-export function budgetLine(b: Bot, now = Date.now()): string {
-  const spent = spentThisMonth(b, now);
+export function budgetLine(b: Bot, now = Date.now(), tz?: string | null): string {
+  const spent = spentThisMonth(b, now, tz);
   return b.budget > 0
     ? `Company budget: $${spent.toFixed(2)} of $${b.budget} spent this month, $${Math.max(0, b.budget - spent).toFixed(2)} left (resets on the 1st).`
     : `Company budget: none; every payment is a card first ($${spent.toFixed(2)} spent this month after approval).`;

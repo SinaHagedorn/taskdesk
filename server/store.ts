@@ -147,6 +147,8 @@ export type Task = {
   limitResetsAt?: number | null;
   /** The Claude model this task ran on before it moved to another provider because of a usage limit: it goes back to
    * it as soon as a Claude account has room again (returnFromLimit in runner.ts). A model the person picks later clears it. */
+  /** Per-task cool-down after a provider failed to run a turn. */
+  providerRetryAt?: Record<string, number> | null;
   limitFrom?: { provider: string; model: string; until?: number } | null;
   /** Automatic model routing (modelroute.ts): on while set. A model the person picks by hand clears it. */
   route?: Route | null;
@@ -571,8 +573,12 @@ export const listTasks = () => tasks;
  *  conversation sessions (inbox.ts), which show in the Inbox page. Agents still see all. */
 export const isHiddenTask = (t: Pick<Task, 'channel' | 'listed'> | undefined) => t?.channel === 'whatsapp' || (t?.channel === 'inbox' && !t.listed);
 export const shownTasks = () => tasks.filter((t) => !isHiddenTask(t));
-/** The tasks a person's app gets: all but someone else's WhatsApp chat (its owner opens it from Bots). */
-export const tasksFor = (person: string | null) => tasks.filter((t) => !isHiddenTask(t) || person === null || t.owner === person);
+/** A task only its owner sees, in lists and live updates too: the WhatsApp chat, and any channel task with an owner
+ *  (an Inbox conversation, listed or not), as authz.ts `can` says for reading it. */
+export const ownerOnlyTask = (t: Pick<Task, 'channel' | 'listed' | 'owner'> | undefined) => isHiddenTask(t) || (!!t?.channel && !!t.owner);
+/** The tasks a person's app gets: all but someone else's WhatsApp chat (its owner opens it from Bots) and Inbox
+ *  conversations. */
+export const tasksFor = (person: string | null) => tasks.filter((t) => !ownerOnlyTask(t) || person === null || t.owner === person);
 export const getTask = (id: string): Task | undefined => byId.get(id);
 
 /** A task id as the service makes them: 8 hex digits. */

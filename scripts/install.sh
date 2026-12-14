@@ -408,6 +408,9 @@ else
   fi
 fi
 
+# The service runs the new version now; what follows (kit setup, Cua Driver) is its own step in the update panel.
+progress finishing
+
 # 3. Taskdesk's command line (kit/): it updates with this checkout. `taskdesk` on the PATH points here (also when
 # Taskdesk moved to its own copy); a Mac with saved choices gets its setup again (launchd jobs, hooks, connectors).
 TD_LINK="$HOME/.local/bin/taskdesk"
@@ -473,3 +476,5 @@ echo "Log: ~/.taskdesk/service.log. The welcome tour starts on the first open."
 if [ "$JOINING" = 0 ]; then
   echo "Have a Taskdesk server? Paste its invite link (taskdesk://join?…) in the app: the welcome tour's "Taskdesk is already on my server", or File › Server › Add Server…"
 fi
+echo
+echo "Taskdesk is open source. If it saves you time, a star helps others find it: https://github.com/taskdeskdev/taskdesk"

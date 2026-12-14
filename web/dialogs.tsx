@@ -1,6 +1,7 @@
 import { ProviderEmailForm } from './ProviderEmail.tsx';
 import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
 import { ariaKeys, keyText, modKey } from './keys.ts';
+import { paletteKeys } from './keymap.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { ProviderWizard } from './ProviderWizard.tsx';
@@ -11,7 +12,6 @@ import { api, logoKey, signsIn, type Account, type Fallback, type Model, type Pr
 import { record, recordCant } from './undo.ts';
 import { ModelPicker } from './ModelPicker.tsx';
 import { AUTO_PICK, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
-import { here, isServerMode, linkTarget } from './mode.ts';
 import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, tomorrowAt } from './when.ts';
@@ -19,14 +19,13 @@ import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Checkbox } from './components/ui/checkbox.tsx';
 import { Label } from './components/ui/label.tsx';
-import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
 import { NO_PROVIDER, VENDORS, byVendor, providerLimit, providerWins, vendorOf, vendorOrder, type Win } from './vendors.ts';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
 import { SecretLink } from './secretlink.tsx';
 import { ProviderCard, type KeyHint } from './ProviderCard.tsx';
 import { SetTitle } from './Settings.tsx';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
-import { englishOf, serverText, uiLocale, t, useT, whenAt } from './i18n.ts';
+import { serverText, uiLocale, t, useT, whenAt } from './i18n.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 
@@ -45,278 +44,6 @@ export function keycaps(text: string): ReactNode {
     );
   });
 }
-
-export function Help({ onClose, server = false, caps: given, whatsapp = false }: { onClose: () => void; server?: boolean; caps?: Caps; whatsapp?: boolean }) {
-  // What is set up here (caps.ts): a row shows only when its key works. Without caps: everything as before.
-  const tr = useT();
-  const caps: Caps = given ?? { ...serverCaps(null), incognito: server, multiplayer: isMultiplayer(), server, electron: inElectron, updater: true };
-  const rows = ([
-    ['#Tasks', ''],
-    ['C   or   ⌘N', 'New task'],
-    ['/', 'Search'],
-    ['G T', 'To-dos: board and list'],
-    ['⇧T', 'New to-do'], ['⇧J', 'To-dos beside the task (again: hide)'],
-    ['G M', 'Inbox: mail and chats'],
-    ['⌘K', 'All commands'],
-    ['G S', 'Switch server: your saved servers'],
-    ['⌥⌘1 – ⌥⌘9', 'Switch to your first to ninth saved server'],
-    ['G I   or   ⌘1', 'Needs you'],
-    ['G W   or   ⌘2', 'Working'],
-    ['G A   or   ⌘3', 'Archive'],
-    ['G R   or   ⌘4', 'Later'],
-    ['G F   or   ⌘5', 'Scheduled: tasks that repeat'],
-    ['G D', 'Design system: tokens and shared parts'],
-    ['G L', 'Load: is this machine big enough?'],
-    ['G P', 'Passwords: website logins of your vaults'],
-    ['G K', 'Keys (secrets): API keys and tokens for agents, connectors and models'],
-    ['⇧⌘E', 'New scheduled task (on New task: Repeat)'],
-    ['J / K   or   ↓ / ↑', 'Next / previous task'],
-    ['#Inbox', ''],
-    ['J / K', 'Next / previous conversation'],
-    ['Tab / ⇧Tab', 'Next / previous split (the tabs: Important, Other, …)'],
-    ['/', 'Search every conversation and your mailbox (Esc closes)'],
-    ['↵', 'Open the conversation'],
-    ['⌘↵', 'Send the draft'],
-    ['R', 'Reply to the sender (in a mail)'],
-    ['↵  or  ⇧R', 'Reply all (in a mail)'],
-    ['F', 'Forward (in a mail)'],
-    ['U', 'Mark unread and back to the list'],
-    ['S', 'Star or unstar (in a mail)'],
-    ['L', 'Labels (in a mail)'],
-    ['#', 'Move to trash (in a mail)'],
-    ['A', 'Ask this conversation’s agent about it'],
-    ['E', 'Archive (with its session)'],
-    ['H', 'Later (with its session)'],
-    ['C', 'New mail: ⌘↵ sends, Esc closes and keeps the draft'],
-    ['⌘;  or  ;name', 'Insert a snippet in a reply or new mail; Tab moves to its next field'],
-    ['⌘K › Manage snippets', 'Make, change and delete snippets (N new, ↵ edit, ⌫ delete)'],
-    ['⌘⇧↵', 'Send later: tomorrow 8:00, Monday 8:00, in 1 hour or a time you type'],
-    ['⇧H   or   ⌘⇧H  (in a reply or New mail)', 'Remind me if no reply: 1 day, 3 days, 1 week or a time'],
-    ['Z  (after Send)', 'Undo send: the text goes back into the compose'],
-    ['U', 'Mark read or unread (in the list)'],
-    ['⇧O', 'Open in Gmail or Slack'],
-    ['0', 'Calendar: show or hide the day’s agenda (in the list)'],
-    ['← / →   T', 'Calendar: previous / next day, today'],
-    ['⌘K', 'Inbox commands for the selected conversation'],
-    ['#Scheduled page', ''],
-    ['J / K, ↵', 'Move, open its task'],
-    ['R', 'Run now'],
-    ['P', 'Pause or resume'],
-    ['S', 'Edit schedule'],
-    ['⌫, then ⌫', 'Delete the schedule'],
-    ['#Project page', ''],
-    ['C', 'New task in the project'],
-    ['J / K, ↵', 'Move, open the chat'],
-    ['S', 'Project settings: folder, instructions, icon and color'],
-    ['⌘K', 'Open a project, start a task in one, fold or unfold them all'],
-    ['#To-dos page', ''],
-    ['C', 'New to-do: ↵ to the list (Mine: to me), ⇧↵ I do it, ⌘↵ an agent does it'],
-    ['J / K, ↵', 'Move, open the details'],
-    ['S / P', 'Next status / priority'],
-    ['A / M / X', 'Start with an agent / I do it / done'],
-    ['F', 'Mine, all or the agents’ to-dos'],
-    ['D', 'Display options: layout, grouping, ordering, properties'],
-    ['G / O / R / 0  (in Display)', 'Next grouping / ordering, reverse the order, back to the defaults'],
-    ['⌫, then Z', 'Delete, undo'],
-    ['V', 'List or board'],
-    ...(isMultiplayer()
-      ? ([
-          ['#Connectors', ''],
-          ['R', 'Read again'],
-          ['/', 'Search the catalog'],
-          ['F', 'Per folder'],
-          ['L', 'Level of the row under the pointer (else the first): Fills at once, Asks you, Never for agents'],
-          ['1 / 2 / 3  (level open)', 'Fills at once / Asks you / Never for agents'],
-        ] as [string, string][])
-      : []),
-    ...(caps.bots ? ([['#Bots', ''], ['G B', 'All Bots'], ['⇧N', 'Hire a Bot'], ['⇧G  (on a Bot)', 'Bot settings: name, job, budget, level'], ['⇧E  (on a Bot)', 'Add work to its work list']] as [string, string][]) : []),
-    ['#New task', ''],
-    ['↵', 'Start##verb'],
-    ['⇧↵', 'New line'],
-    ['⌘O', 'Folder'],
-    ['⇧⌘M', 'Model'],
-    ['⇧⌘P', 'Place'],
-    ['⇧⌘E', 'Repeat: every day, weekday, week or month (the first run is now)'],
-    ['R   or   ↵  (focus outside the text)', 'Back into the text field'],
-    ...(inElectron && server ? [['⇧⌘I', 'Private: only on this computer'] as [string, string]] : []),
-    ...(has('incognito', caps) ? [['⇧⌘U', 'Incognito: the agent knows nothing of you'] as [string, string]] : []),
-    ['#Reply', ''],
-    ['↵', 'Write a reply'],
-    ['↵  (in reply)', 'Send'],
-    ['Q', 'Ask a question: the agent only answers, the task stays'],
-    ['/ in the reply box', 'Slash commands, like Claude Code: /model, /clear, /compact, your own commands and skills'],
-    ['A', 'Reply to the agent\'s last message (quote it, like WhatsApp)'],
-    ['⌘L', 'Reply quoting only the text selected in a message'],
-    ['⌥↑ / ⌥↓  (in reply)', 'Quote an older / newer message; esc drops the quote'],
-    ['@  (in reply)', 'Reference a folder: pick it, ↵ puts @path/ into the text'],
-    ['⌃⌥R', 'Voice message: ↵ sends, esc deletes'],
-    ['⌃⌥T', 'Transcribe a failed voice message again'],
-    ['⌃⌥X', 'Cancel the transcription of a voice message'],
-    ['#Cards', ''],
-    ['1 – 9', 'Pick an option, next step or command'],
-    ['⇧1 – ⇧9, then ⇧↵', 'Tick several, then send them'],
-    ['⌥1 – ⌥9', 'Ask the agent to explain an option'],
-    ['→  (Next task)', 'After a decision: open the next task that needs you'],
-    ['W  (decision stack)', 'Decision stack: the card in plain words, with its risks'],
-    ['S   or   →  (decision stack)', 'Decision stack: skip the card, it comes again at the end'],
-    ['←  (decision stack)', 'Decision stack: the card before, also a decided one to change it'],
-    ['B  (decision stack)', 'Decision stack: every card with its state'],
-    ['Z  (decision stack)', 'Decision stack: undo your last pick'],
-    ['#This task', ''],
-    ['⌘F', 'Find in this task: ↵ older match, ⇧↵ newer'],
-    ['M', 'Export as Markdown'],
-    ['E', 'Archive / unarchive'],
-    ['Z', 'Undo archive or reminder'],
-    ['H', 'Remind: hide until a time'],
-    ['X', 'Stop the agent, or resume it when it stopped'],
-    ['S', 'Start now on this server (a task waiting for room)'],
-    ['⇧R', 'Rewind: code, conversation or both'],
-    ['⌃T', 'Show or hide the agent\'s steps above the reply box'],
-    ['⌘⇧M', 'Model of this task: the model picker'],
-    ['⌘⇧E', 'Reasoning of this task: how hard the model thinks'],
-    ['⇧K', 'Context window of this task: 400k or 1M'],
-    ['⇧X', 'Priority on or off: pinned at the top, its questions pop up over other tasks'],
-    ['I', 'Pin or unpin the task: pinned tasks stay on top of the list'],
-    ['N', 'New side chat: another chat in this task, as a tab (the sidebar keeps one row)'],
-    ['⇧← / ⇧→', 'Previous / next side chat of this task'],
-    ['⌘J', 'Open the priority task that needs you (the pop-up); ⌘⇧J later, ⌘⌥J quick answer'],
-    ['⇧C', 'Compact the session: the agent summarizes and goes on from the summary'],
-    ['⇧F', 'Workflow: run the next scheduled run now (without its gate)'],
-    ['⇧Z', 'Workflow: pause or resume the scheduled runs'],
-    ['+', 'Side panel: open a tool (preview, browser, changes, files, terminal)'],
-    ['−', 'Side panel: close the tab on screen'],
-    ['← / →  (a tab focused)', 'Side panel: the tab before or after'],
-    ['D', 'Side panel: Changes (the folder\'s uncommitted diff)'],
-    ['F', 'Side panel: Files of the task folder (markdown rendered, edit saves by itself)'],
-    ['T   or   ⌃`', 'Terminal'],
-    ['L, then 1 – 9', tr('Open a link in {where}', { where: tr(linkTarget()) })],
-    ...(isServerMode() ? [['L, then ⌥↵', 'Choose again where the link opens'] as [string, string]] : []),
-    ...(isServerMode() ? [['Click a link', 'Choose where it opens; ⌥-click asks again, ⌘-click opens it on this device'] as [string, string]] : []),
-    ['V', 'Preview'],
-    ['⇧V', 'Preview: full screen (Esc goes back)'],
-    ['Drag a divider', 'Column width; double-click resets; ← → when focused'],
-    ['P', 'Pick an element in the preview (desktop app)'],
-    ['⇧⌘S', 'Screenshot of the preview or the server browser (desktop app for the preview)'],
-    ['⌥⇧R', 'Preview: restart its dev server'],
-    ['⌘[ / ⌘]   or   ⌘← / ⌘→', 'Preview: back / forward'],
-    ['⌘↑', 'Preview: back to the page the agent opened'],
-    ['Click an image', 'Full size: ← / → move, + / − / 0 zoom'],
-    ['⌘K → Model', 'Model of this task'],
-    ['⌘\\', 'Details panel (closes the side panel)'],
-    ['⇧⌘\\', 'Side panel on or off (Details shows again when it closes)'],
-    ['⌘B', 'Hide or show the sidebar'],
-    ['⌘[ ⌘]', 'Back and forward between tasks and pages'],
-    ['↵   ⌥↑ ⌥↓', 'Details panel, on a section heading: fold it, move it up or down'],
-    ['#Taskdesk', ''],
-    ['?', 'Keyboard shortcuts (this list)'],
-    ['⌘,', 'Settings'],
-    ['⇧⌘,', 'Settings beside the chat, or full screen'],
-    ['⌘F', 'Search all settings (in Settings; / too)'],
-    ...(isMultiplayer()
-      ? ([
-          ['O', 'Mine / Everyone'],
-          ['⇧O', 'Only my tasks'],
-          ['⇧A', 'AI providers'],
-          ['⇧M   or   ⇧L', 'Connectors'],
-        ] as [string, string][])
-      : ([
-          ['⇧A', 'AI providers'],
-          ['⇧M', 'Connectors'],
-        ] as [string, string][])),
-    ['⇧P', tr('Places: {here} or another machine', { here: tr(here()) })],
-    ['⇧Y', 'Usage: where the limits go'],
-    ['⇧J  (Memory, on a phone)', 'Memory: what agents remember about you'],
-    ['⇧D', 'Your computer'],
-    ['⇧D, C', "I'm closing my computer: its tasks push their work and go on on this server"],
-    ['⇧D, A', 'Run on my computer without asking (or ask again)'],
-    ['⇧D, U', 'Use my computer for tasks: Off, When the server is busy, Prefer my computer'],
-    ['⇧D, − + 0', 'Tasks on my computer at once: fewer, more, or no limit'],
-    ['⇧D, W', 'Show or hide what ran on my computer'],
-    ...(server ? ([['⇧D, I', 'Import from your computer: connectors, keys, memory and rules']] as [string, string][]) : []),
-    ['⇧I', 'Connect phone'],
-    ...(whatsapp ? ([['⇧H', 'WhatsApp: talk to your agent from WhatsApp']] as [string, string][]) : []),
-    ['⇧B', server ? 'Server browser' : 'Taskdesk Chrome'],
-    ...(server
-      ? ([
-          ['⇧V', 'Server browser: docked / full screen'],
-          ['⌘L', 'Server browser or preview: the address bar (↑ ↓ suggestions, Tab completes, ⇧⌦ removes one)'],
-          ['⌘T   ⌘⇧T', 'Server browser: new tab / the last closed tab again'],
-          ['⌘1 – ⌘9   ⌃Tab', 'Server browser: go to a tab / the next tab'],
-          ['⌘W', 'Server browser: close the tab'],
-        ] as [string, string][])
-      : []),
-    ['⇧Q', 'Report a bug or share an idea with the Taskdesk team'],
-    ['⇧S', 'Setup session'],
-    ['⇧U', 'Update Taskdesk'],
-    ['⇧W', 'Keep awake'],
-    ['⌥⌘P', 'Private sessions'],
-    ['#Settings pages', ''],
-    ['J / K   or   ↑ / ↓  (AI providers)', 'Next or previous provider'],
-    ['D  (Usage)', 'Last 7 / 14 / 30 days'],
-    ['D  (Load)', 'Last 1 / 7 / 30 days'],
-    ...(server ? ([['M  (Load, with a paired computer)', 'This server or your computer']] as [string, string][]) : []),
-    ['M  (Usage)', 'One calendar month'],
-    ['← / →  (Usage, month)', 'Month before / after'],
-    ['T  (Usage, month)', 'Back to this month'],
-    ...(server ? ([['I  (Behavior, on a server)', 'Install local speech to text (admins)']] as [string, string][]) : []),
-    ['A  (AI providers)', 'Add a provider or coding agent: step by step, then sign in'],
-    ['/  (Add a provider)', 'Search providers and agents'],
-    ['M  (Add a provider)', 'Show more: every coding agent (ACP)'],
-    ['1 – 9  (Add a provider)', 'Pick a provider; on Sign in: a sign-in method'],
-    ['↵  (Add a provider)', 'Next step, start the sign-in, save the key'],
-    ['D  (Add a provider, Sign in)', 'Open the provider\'s docs'],
-    ['R  (Add a provider, Sign in)', 'Check the status again'],
-    ['T  (Add a provider, Sign in)', 'Show or hide the sign-in terminal'],
-    ['N  (Passwords)', 'New vault'],
-    ['I  (Passwords)', 'Import passwords from another password manager'],
-    ['R  (Passwords, a vault open)', 'Rename the vault'],
-    ['C  (Passwords)', 'Set up this computer for your vaults (or give the linked phone its vaults)'],
-    ['C  (Taskdesk network)', 'An invite link for the desktop app on another computer'],
-    ['P  (Taskdesk network)', 'An invite link for the phone app'],
-    ['esc', 'Leave a field, close dialogs'],
-  ] as [string, string][]).filter(([k]) => helpRowShown(k, caps));
-  const [q, setQ] = useState('');
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hit = ([k, v]: [string, string]) => words.every((w) => `${k} ${keyText(k)} ${englishOf(v)} ${tr(v)}`.toLowerCase().includes(w)); // "ctrl" finds ⌘ keys outside the computer
-  // A group heading shows only when one of its rows matches.
-  const shown = rows.filter((r, i) => {
-    if (!r[0].startsWith('#')) return hit(r);
-    for (let j = i + 1; j < rows.length && !rows[j][0].startsWith('#'); j++) if (hit(rows[j])) return true;
-    return false;
-  });
-  const groups: { title: string; rows: [string, string][] }[] = [];
-  for (const r of shown) {
-    if (r[0].startsWith('#')) groups.push({ title: r[0].slice(1), rows: [] });
-    else (groups[groups.length - 1] ?? groups[groups.push({ title: '', rows: [] }) - 1]).rows.push(r);
-  }
-  return (
-    <Surface className="help" onClose={onClose}>
-        <div className="help-head">
-          <h2>{tr('Keyboard shortcuts')}</h2>
-          <Input bare className="help-filter" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Filter')} aria-label={tr('Filter the keys')} spellCheck={false} />
-          <CloseButton onClose={onClose} />
-        </div>
-        <div className="help-body" role="region" tabIndex={0} aria-label={tr("All keys")}>
-          {shown.length === 0 && <p className="dialog-lede">{tr('No key matches “{q}”.', { q })}</p>}
-          <div className="help-groups">
-            {groups.map((g) => (
-              <section key={g.title} className="help-sec">
-                <h3>{tr(g.title)}</h3>
-                {g.rows.map(([k, v], i) => (
-                  <div key={`${k}-${i}`} className="help-row">
-                    <span className="help-what">{keyText(tr(v))}</span>
-                    <span className="help-keys">{keycaps(tr(k))}</span>
-                  </div>
-                ))}
-              </section>
-            ))}
-          </div>
-        </div>
-    </Surface>
-  );
-}
-
-// ⇧A, or by itself when a task hits the usage limit: pick the Claude account, see its usage, go on.
 
 export function resetText(ms: number | null): string {
   if (!ms) return '';
@@ -973,7 +700,7 @@ export function AccountSwitch({
                     </>
                   }
                   sub={[p.email, sub].filter(Boolean).join(' · ')}
-                  note={removing === p.id ? tr('Press ⌫ again to remove this provider (its key stays on Settings › Keys).') : !p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? serverText(p.status) : undefined}
+                  note={removing === p.id ? tr('Press ⌫ again to remove this provider (its key stays on Settings › Passwords and keys › Keys).') : !p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? serverText(p.status) : undefined}
                   noteBad={!p.ready && !checkingIds.includes(p.id)}
                   bars={removing !== p.id && <WinBars wins={wins} />}
                   keys={[
@@ -1262,12 +989,12 @@ export function CommandPalette({ commands, extra, onRun, onClose, placeholder }:
             return (
               <div key={c.id}>
                 {head && <div className="pal-group">{head}</div>}
-                <button type="button" className={`pal-row ${i === active ? 'on' : ''}`} onMouseMove={() => setActive(i)} onClick={() => run(c)} aria-keyshortcuts={ariaKeys(c.keys)}>
+                <button type="button" className={`pal-row ${i === active ? 'on' : ''}`} onMouseMove={() => setActive(i)} onClick={() => run(c)} aria-keyshortcuts={ariaKeys(c.keys ? paletteKeys(c.keys) ?? undefined : undefined)}>
                   <span className="pal-label">{c.label}</span>
                   {c.hint && (i === active || c.id.startsWith('setting:')) && <span className="pal-hint">{keyText(c.hint)}</span>}
-                  {c.keys && (
+                  {c.keys && paletteKeys(c.keys) && (
                     <span className="pal-keys" aria-hidden="true">
-                      {c.keys.split(', ').map((group, g) => (
+                      {paletteKeys(c.keys)!.split(', ').map((group, g) => (
                         <span key={g} className="pal-keygroup">
                           {g > 0 && <span className="pal-then">{tr('then')}</span>}
                           {group.split(' ').filter(Boolean).map((k, j) => (

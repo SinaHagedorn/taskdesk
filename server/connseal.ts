@@ -161,7 +161,7 @@ export function sealConnector(p: KitPerson, name: string): Promise<'sealed' | 'n
       if (had && had.vault.level === 'approval' && opensOn(p.id, had.vault.slug).length) putItem(p.id, had.vault.slug, { id: had.item.id, value });
       else {
         if (had) deleteItem(p.id, had.vault.slug, had.item.id, false);
-        putItem(p.id, credVault(p.id).slug, { kind: 'secret', title: `${name} sign-in`, value, secret: { name, service: CRED_SERVICE } });
+        putItem(p.id, credVault(p.id).slug, { kind: 'secret', title: `${name} sign-in`, value, secret: { name, service: CRED_SERVICE } }, undefined, Date.now(), true);
       }
     }
     // Its own keys follow (a key another connector that does not ask uses stays where it is).

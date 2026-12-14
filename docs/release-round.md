@@ -2,7 +2,8 @@
 
 [RELEASING.md](RELEASING.md) says what a release is: the channels, the version names, `promote.yml`. This page is the
 way a minor release (0.4.0, 0.5.0, …) is driven from the cut-off to stable, written down after 0.4.0 (December 2026).
-The release agent (the Taskdesk OSS Manager) owns this process. The owner's OK is needed for the stable promotion.
+The release agent (the Taskdesk OSS Manager) owns this process. Betas and stables are cut only by hand, after the
+maintainer's go for each one: nothing promotes on a schedule.
 
 ## Roles
 
@@ -19,10 +20,10 @@ has room for one VM at a time next to one emulator.
 ## The phases
 
 1. **Cut-off and freeze.** Decide what goes in. Then tell every agent and teammate that `master` is frozen, and name
-   what breaks a release round: merging to `master` (moves the beta commit), running `promote.yml` (also the nightly
-   beta), a manual Play release (restarts the store review), changing the release holds. Set the holds
-   `STABLE_PROMOTE=off` / `PLAY_PROMOTE=off` while nothing should go out on its own.
-2. **Beta.1.** All fix PRs merged, `promote.yml -f to=beta -f commit=<sha>`. A beta needs the commit's own complete
+   what breaks a release round: merging to `master` (moves the beta commit), running `promote.yml`, a manual Play
+   release (restarts the store review), changing the release holds. Set the holds
+   `STABLE_PROMOTE=off` / `PLAY_PROMOTE=off` while nothing should go out.
+2. **Beta.1.** All fix PRs merged and the maintainer's go, then `promote.yml -f to=beta -f commit=<sha>`. A beta needs the commit's own complete
    desktop build; when only server code changed after the last desktop build, `-f older_desktop=true`.
 3. **Test runs in parallel.** Each finding becomes a GitHub issue at once (steps, expected, seen, platform, version,
    screenshot; label `regression`, milestone of the release). Not saved up for the end: the release agent fixes while
@@ -85,7 +86,7 @@ has room for one VM at a time next to one emulator.
 
 ## Select the release platforms
 
-Nightly beta and regular promotions ship server and desktop. After Janik approves a phone release, run a manual
+Promotions ship server and desktop by default. After Janik approves a phone release, run a manual
 beta with `platforms=ios`, `platforms=android`, or `platforms=all`. Before promoting that beta to stable, check
 the selected builds are live on their public test tracks and that a new submission will not interrupt a store
 review. Promote the approved beta by commit when needed. See [Channels and promotion](RELEASING.md#channels-and-promotion).

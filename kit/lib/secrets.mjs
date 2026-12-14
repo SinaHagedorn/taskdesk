@@ -189,9 +189,9 @@ export function dropLocalCopy(service, name, why = 'replaced') {
 }
 const guardMessage = (name, why) =>
   why === 'archived'
-    ? `No key ${name} (deleted in Settings › Keys).`
+    ? `No key ${name} (deleted in Settings › Passwords and keys › Keys).`
     : why === 'conflict'
-      ? `${name} has another value in your vaults than the old copy on this computer, and Taskdesk does not answer: start Taskdesk, then pick the right value in Settings › Keys.`
+      ? `${name} has another value in your vaults than the old copy on this computer, and Taskdesk does not answer: start Taskdesk, then pick the right value in Settings › Passwords and keys › Keys.`
       : `${name} is in your vaults${why === 'never' ? ' at "Never for agents"' : why === 'approval' ? ' at "Asks you"' : ' with a newer value'}, and Taskdesk does not answer: start Taskdesk, then run the command again.`
 
 /** A read in the vaults: { value } | { local } (not there, or Taskdesk does not answer: the old copy) | { error }. */
@@ -202,8 +202,9 @@ function vaultGet(service, name) {
   if (hit && Date.now() - hit.at < TTL) return { value: hit.value }
   const task = process.env.TASKDESK_TASK
   // The task's own key (server/authz.ts mcpTokenFor, in the session's env): an "Asks you" approval holds for the
-  // task whose session has it, not for anyone who knows the task's id.
-  const taskKey = process.env.TASKDESK_TASK_KEY
+  // task whose session has it, not for anyone who knows the task's id. On a shared server it arrives as
+  // TASKDESK_MCP_TOKEN, the name the run-as wrapper takes as a secret (server/runas.ts splitEnv).
+  const taskKey = process.env.TASKDESK_TASK_KEY || process.env.TASKDESK_MCP_TOKEN
   const r = call('/kitapi/secret/get', { body: { name, service, ...(task ? { task } : {}), ...(task && taskKey ? { taskKey } : {}), by: 'kit' }, timeoutMs: 50_000 })
   if (!fromKitApi(r)) return { local: true }
   if (r.status === 200 && typeof r.body?.value === 'string') {
@@ -280,7 +281,7 @@ export function exists(service, name) {
 /** Why a store in the vaults failed, for the person. */
 function setError(r) {
   const url = vaultLink()?.url ?? 'its address'
-  if (r.status === 0) return `Taskdesk does not answer at ${url}, so the key was not stored: keys are kept in your vaults now (Settings › Keys). Start Taskdesk (or wait until it is back), then run the command again.`
+  if (r.status === 0) return `Taskdesk does not answer at ${url}, so the key was not stored: keys are kept in your vaults now (Settings › Passwords and keys › Keys). Start Taskdesk (or wait until it is back), then run the command again.`
   if (!fromKitApi(r) || r.status === 401) return `Taskdesk at ${url} does not know this kit's link (an older version, or another Taskdesk), so the key was not stored. Taskdesk renews the link when it starts; run the command again then.`
   return r.body?.error ?? `Taskdesk answered ${r.status}.`
 }
@@ -297,7 +298,7 @@ function writeValue(service, name, value) {
   resetVaultCache()
   dropLocalCopy(service, name, 'replaced')
 }
-/** Deletes a key's old local copy. In the vaults deleting is the person's click (Settings › Keys): `inVault`
+/** Deletes a key's old local copy. In the vaults deleting is the person's click (Settings › Passwords and keys › Keys): `inVault`
  *  says whether it is still there. */
 export function removeKey(service, name) {
   const linked = !isInternal(service, name) && vaultLink()

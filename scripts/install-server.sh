@@ -882,6 +882,9 @@ fi
 if [ "${WITH_BACKUP:-0}" = 1 ]; then
   step "Backups (WITH_BACKUP=1)"
   "$APP/scripts/server/backup.sh" 2>&1 | sed 's/^/  /' || warn "scripts/server/backup.sh failed (see above)"
+elif [ -f /usr/local/sbin/taskdesk-backup ]; then
+  # Backups set up earlier: the installed taskdesk-backup comes along with every update (fixes to restore, too).
+  install -m 0750 -o root -g root "$ROOT/scripts/server/taskdesk-backup" /usr/local/sbin/taskdesk-backup && ok "taskdesk-backup updated"
 fi
 
 TS_NAME=""

@@ -1,0 +1,2 @@
+/* Settings › Environments (PlacesDialog in web/Places.tsx): the head wraps on a narrow screen, so "Add environment" stays inside. */
+.places-dialog .mpage-head { flex-wrap: wrap; row-gap: 12px; }

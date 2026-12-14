@@ -344,6 +344,11 @@ export function delimitedPage(name: string, text: string, sep: string, shim: str
 
 const DATE_IDS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47]);
 const BUILTIN_FMT: Record<number, string> = { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00', 14: 'yyyy-mm-dd', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'yyyy-mm-dd h:mm', 37: '#,##0 ;(#,##0)', 38: '#,##0 ;[Red](#,##0)', 39: '#,##0.00;(#,##0.00)', 40: '#,##0.00;[Red](#,##0.00)', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss.0', 49: '@' };
+/** Excel keeps a number format to 255 characters; a longer one comes from no spreadsheet app and is read per cell,
+ *  so it is left out (the cell shows as General). */
+const MAX_FMT = 255;
+/** `[Red]`, `[$€-407]`, `[h]` in a format: stops at the next `[`, so an unclosed one costs one pass, not one per `[`. */
+const BRACKETS = /\[[^\][]*\]/g;
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 
@@ -354,7 +359,7 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   if (!code || /^general$/i.test(code) || code === '@') return general();
   const sec = code.split(';');
   const pick = v < 0 && sec[1] ? sec[1] : v === 0 && sec[2] ? sec[2] : sec[0]!;
-  const bare = pick.replace(/"[^"]*"/g, '').replace(/\\./g, '').replace(/\[[^\]]*\]/g, '');
+  const bare = pick.replace(/"[^"]*"/g, '').replace(/\\./g, '').replace(BRACKETS, '');
   if (/[dmyhs]/i.test(bare) && !/^[#0.,%\sE+-]*$/.test(bare)) {
     const ms = Math.round(((date1904 ? v + 1462 : v) - 25569) * 86400000);
     const d = new Date(ms);
@@ -385,7 +390,7 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
       s = i!.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f ? `.${f}` : '');
     }
   }
-  const cur = /\[\$([^\]-]+)/.exec(pick)?.[1] ?? /["]?([€$£¥₹])["]?/.exec(pick.replace(/\[[^\]]*\]/g, ''))?.[1];
+  const cur = /\[\$([^\]-]+)/.exec(pick)?.[1] ?? /["]?([€$£¥₹])["]?/.exec(pick.replace(BRACKETS, ''))?.[1];
   if (cur) s = pick.indexOf(cur) < pick.search(/[#0]/) ? `${cur}${s}` : `${s} ${cur}`;
   if (pct) s += '%';
   const neg = v < 0 && !sec[1];
@@ -440,7 +445,7 @@ export function xlsxPage(name: string, buf: Buffer, shim: string): string {
   if (st) {
     const t = parseXml(st);
     const fmts = new Map<number, string>();
-    for (const f of findAll(find(t, 'numFmts'), 'numFmt')) fmts.set(Number(f.attrs.numFmtId), f.attrs.formatCode ?? '');
+    for (const f of findAll(find(t, 'numFmts'), 'numFmt')) if ((f.attrs.formatCode ?? '').length <= MAX_FMT) fmts.set(Number(f.attrs.numFmtId), f.attrs.formatCode ?? '');
     const fonts = kids(find(t, 'fonts'), 'font');
     const fills = kids(find(t, 'fills'), 'fill');
     for (const xf of kids(find(t, 'cellXfs'), 'xf')) {
@@ -533,7 +538,7 @@ function sheetHtml(t: XmlNode, shared: string[], styles: XfStyle[], date1904: bo
       if (!text && !style?.css) continue;
       const cls = style?.align === 'center' || style?.align === 'centerContinuous' ? 'c' : style?.align === 'right' ? 'r' : style?.align === 'left' ? 'l' : '';
       const fmt = style?.fmt ?? '';
-      const isDate = !!style?.date || (/[dmyhs]/i.test(fmt.replace(/"[^"]*"|\[[^\]]*\]/g, '')) && !/^[#0.,%\sE+-]*$/.test(fmt));
+      const isDate = !!style?.date || (/[dmyhs]/i.test(fmt.replace(/"[^"]*"|\[[^\][]*\]/g, '')) && !/^[#0.,%\sE+-]*$/.test(fmt));
       m.set(colIdx, { v: text, num: num && !cls, loc: num && !isDate, f: formula, style: style?.css || undefined, cls: [cls, style?.wrap ? 'w' : ''].filter(Boolean).join(' ') || undefined });
       if (text) nCols = Math.max(nCols, colIdx + 1);
     }

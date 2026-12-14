@@ -267,7 +267,7 @@ days; after many reinstalls on one IP the install takes `<the IP>.nip.io` by its
 ## With Tailscale instead
 
 If you already use Tailscale, the server can live on your tailnet instead: generate an auth key at
-[Tailscale › Settings › Keys](https://login.tailscale.com/admin/settings/keys) ("Pre-approved" on, "Reusable" and
+[Tailscale › Settings › Passwords and keys › Keys](https://login.tailscale.com/admin/settings/keys) ("Pre-approved" on, "Reusable" and
 "Ephemeral" off, no tags) and put `TASKDESK_NETWORK=tailscale` and `TS_AUTHKEY=tskey-auth-…` into the user data's env
 lines (or `curl -fsSL https://taskdesk.dev/install.sh | sudo TS_AUTHKEY=tskey-auth-… bash`; with
 `TASKDESK_NETWORK=tailscale` and no key, in a terminal, it prints a sign-in link). The web UI is then at

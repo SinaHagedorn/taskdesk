@@ -23,7 +23,8 @@
 # read+write, ideally limited to the server's address) and the password outside the server.
 #
 # Restore (SETUP.md "Backups and restore"): install-server.sh on the new server, the same backup.env and restic.pass,
-# then `sudo taskdesk-backup restore latest /` (or `--include` single folders), then install-server.sh again.
+# then `sudo taskdesk-backup restore latest /` (or `--include` single folders; each person's files get the ids that
+# person has on the new server), then install-server.sh again.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"

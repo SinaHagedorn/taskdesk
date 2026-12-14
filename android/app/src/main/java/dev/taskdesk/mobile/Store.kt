@@ -152,6 +152,24 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** Shared server: the list shows Mine or Everyone (web/team.ts `filterTasks`). Every app start opens on Mine. */
     val who = MutableStateFlow(Who.MINE)
     fun setWho(w: Who) { who.value = w }
+    /** The person's own settings the phone applies (PersonalPrefs.kt): read with /api/me, once a minute and whenever
+     *  Settings reads or saves them, so a switch there changes the list at once. */
+    val personal = MutableStateFlow(PersonalPrefs())
+    /** The answer of GET/POST /api/settings/personal; a change of Show Bots reads the Bots and /api/me (caps.bots) again. */
+    fun applyPersonal(o: kotlinx.serialization.json.JsonObject) {
+        val next = PersonalPrefs.of(o)
+        val botsChanged = next.bots != personal.value.bots
+        personal.value = next
+        if (botsChanged) { loadMe(); loadBots() }
+    }
+    fun applyPersonalText(text: String) {
+        runCatching { dev.taskdesk.mobile.api.json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject }.getOrNull()?.let(::applyPersonal)
+    }
+    private suspend fun readPersonal(api: Api, p: Pairing) {
+        runCatching { api.personal() }.onSuccess { if (pairing.value == p) applyPersonal(it) }
+    }
+    /** The list's filter now: Mine while Only my tasks is on (web App.tsx `who`). */
+    val whoNow: Who get() = personal.value.who(who.value)
     /** Who the phone acts as, for the team rules (single-user until /api/me answers). */
     val viewer: Viewer get() = Viewer.of(me.value)
 
@@ -535,6 +553,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             if (now - projectsAt > 60_000) {
                 projectsAt = now
                 runCatching { val info = api.projects(); if (pairing.value == p) projects.value = info }
+                // The person's own list settings (Sort by urgency, Show Bots, Only my tasks, Developer), changed on another device.
+                readPersonal(api, p)
             }
             if (tab.value == Tab.TASKS && openTask.value == null && now - botsAt > 20_000) {
                 botsAt = now
@@ -898,7 +918,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** The task that waited longest in Needs you, other than this one: the toast's Next. */
     fun nextNeedsYou(after: String?): String? =
-        TeamRule.filter(tasks.value, who.value, viewer).filter { it.id != after && ViewRule.viewOf(it) == View.INPUT && ViewRule.needsYou(it) }.minByOrNull { it.updatedAt }?.id
+        TeamRule.filter(tasks.value, whoNow, viewer).filter { it.id != after && ViewRule.viewOf(it) == View.INPUT && ViewRule.needsYou(it) }.minByOrNull { it.updatedAt }?.id
 
     /** Runs one call for the task and reads the task again. false: it failed (the error shows). */
     private suspend fun call(block: suspend (Api) -> Unit): Boolean {
@@ -1280,7 +1300,7 @@ class Store(app: Application) : AndroidViewModel(app) {
      *  (`me = nil`). The demo's person, error line and chat must not follow the phone to a real server (#1106). */
     private fun resetList() {
         error.value = null; readError = null
-        me.value = null; people.value = emptyMap(); brokenLogins.value = 0
+        me.value = null; people.value = emptyMap(); brokenLogins.value = 0; personal.value = PersonalPrefs()
         events.value = emptyList(); todos.value = TodosPage(); bots.value = emptyList()
         projects.value = null; projectsAt = 0
         chatLoadGen++; chatLoaded.value = false; chatLoadError.value = null; chatLoggedError = null

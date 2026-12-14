@@ -82,6 +82,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
     /// A priority task (server: `priority`, ms epoch): pinned on top of its list, an amber ⚡, its cards push as
     /// time-sensitive. `until`: when it ends by itself, nil = until the person turns it off.
     var priority: Priority?
+    /// "Sort by urgency" (server/rank.ts): 1 = the most important task in Needs you, set quietly by the server while the
+    /// person's `smartOrder` is on; nil otherwise. The Needs-you list sorts by it (ListSettings.rankFirst).
+    var rank: Int?
     /// Pinned tasks, each person's own (web/pins.ts): person id → when they pinned it ("" in single-user mode).
     var pins: [String: Double]?
     /// The older one-for-all pin, read as the owner's (Pins.at). Remove after 2027-03-31.
@@ -1232,9 +1235,13 @@ struct API {
         struct Resp: Codable { var providers: [ProviderUsage] }
         return try JSONDecoder().decode(Resp.self, from: await send("/api/providers", timeout: 35)).providers
     }
-    /// Settings › Usage and costs of the web: list price, actually paid, subscriptions and breakdowns of the last `days` days.
+    /// Settings › AI cost of the web: what was paid in the last `days` days, split by provider, day, person and task.
     func usage(days: Int) async throws -> UsageSummary {
         try JSONDecoder().decode(UsageSummary.self, from: await send("/api/usage?days=\(days)", timeout: 40))
+    }
+    /// The same for one calendar month (`YYYY-MM`, UTC like the ledger's days).
+    func usage(month: String) async throws -> UsageSummary {
+        try JSONDecoder().decode(UsageSummary.self, from: await send("/api/usage?month=\(month)", timeout: 40))
     }
     /// The limit row: put this account first for new tasks (tasks that wait on a limit go on), or let Taskdesk sign a
     /// rejected login in again by itself (a "Claude account re-login" task; shared server only).

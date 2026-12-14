@@ -82,6 +82,9 @@ import dev.taskdesk.mobile.vault.VaultModel
 import dev.taskdesk.mobile.vault.VaultPage
 import dev.taskdesk.mobile.vault.VaultProvider
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -174,18 +177,37 @@ fun ProtectedScreen(vm: VaultModel, isServer: Boolean = false, offline: Boolean 
         PasswordVaultScreen(vm, s) { vault = null }
         return
     }
+    // Keys is a page inside Passwords and keys on every app (web/settings.cases.json `parent`): its row is under the
+    // switch, and Back from it comes back here.
+    var keys by remember { mutableStateOf(false) }
+    var keysNeed by remember { mutableStateOf(0) }
+    LaunchedEffect(keys) {
+        if (!keys) keysNeed = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(vm.raw("/api/secrets/needs")).jsonObject["secrets"]?.jsonPrimitive?.intOrNull }.getOrNull() ?: 0
+    }
+    if (keys) {
+        androidx.activity.compose.BackHandler { keys = false }
+        SecretsPage({ path, method, body -> vm.raw(path, method, body) }, offline) { keys = false }
+        return
+    }
     Page(tr(dev.taskdesk.mobile.SettingsTree.section("passwords").key), onBack) {
         item { NoteRow(note) }
         error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
         val pg = page
-        if (pg == null) { item { CircularProgressIndicator(Modifier.padding(24.dp)) }; return@Page }
-        // The spec's blocks (web/settings.cases.json "passwords"): the Passwords module's switch (a server's), Your vaults
+        // The spec's blocks (web/settings.cases.json "passwords"): the Passwords module's switch (a server's) and the row
+        // to Keys (before the rest has loaded), Your vaults
         // (New vault, Import), Your devices (with Website logins on your computer), Copy a connected vault in, Connected
         // password managers, Connect a password manager; then the phone's own: website login and SMS code requests, Fill in other apps.
-        if (isServer) {
+        if (isServer && pg != null) {
             item { Spacer8() }
             item { FeatureSwitch({ path, method, body -> vm.raw(path, method, body) }, "passwords", offline) { reloadWeb() } }
         }
+        item {
+            SettingsRow(
+                tr(dev.taskdesk.mobile.SettingsTree.rowKey(dev.taskdesk.mobile.SettingsTree.Passwords.KEYS)),
+                value = if (keysNeed > 0) tr("{n} need you", "n" to keysNeed) else tr("Keys for programs and connectors"),
+            ) { keys = true }
+        }
+        if (pg == null) { item { CircularProgressIndicator(Modifier.padding(24.dp)) }; return@Page }
         passwordsSection(passwords) { vault = it }
         val w = web?.takeIf { it.available }
         if (w != null) item { VaultActions(vm, w) { reloadWeb() } }

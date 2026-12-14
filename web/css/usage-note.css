@@ -1,6 +1,0 @@
-/* Usage (web/Usage.tsx): the list price is hypothetical (API prices), said as a warning under the totals so nobody
-   takes it for real cost. The box is the shared Notice (tone warn); this only adds the icon and the spacing. */
-.unote { margin-top: 10px; color: var(--ink); }
-.unote .notice-body { display: flex; gap: var(--space-2); align-items: flex-start; }
-.unote-icon { flex: none; display: inline-flex; margin-top: 3px; color: var(--warn); }
-.unote b { color: var(--warn); font-weight: 600; }

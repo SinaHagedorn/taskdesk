@@ -73,6 +73,29 @@ test('accepts only the matching regular rollout inside the person’s Codex sess
   assert.deepEqual(await codexUsageRows(file, thread, turn), [])
 })
 
+test('a rollout in another Codex home requires that exact account', async t => {
+  const { dir, home, file } = fixture(t)
+  const old = process.env.HOME
+  process.env.HOME = dir
+  t.after(() => { if (old === undefined) delete process.env.HOME; else process.env.HOME = old })
+  const accounts = path.join(dir, '.codex-accounts')
+  fs.writeFileSync(file, line())
+  for (const account of ['codex-2', 'shared-td-sam', 'shared-td-sam-codex-2']) {
+    const other = path.join(accounts, account, path.relative(home, file))
+    fs.mkdirSync(path.dirname(other), { recursive: true })
+    fs.writeFileSync(other, line())
+    assert.deepEqual(await codexUsageRows(other, thread, turn, account), [expected])
+    assert.deepEqual(await codexUsageRows(other, thread, turn), [])
+    assert.deepEqual(await codexUsageRows(other, thread, turn, 'codex-3'), [])
+    assert.deepEqual(await codexUsageRows(file, thread, turn, account), [])
+  }
+  assert.deepEqual(await codexUsageRows(file, thread, turn, '../.codex'), [])
+  fs.renameSync(accounts, accounts + '-moved')
+  fs.symlinkSync(accounts + '-moved', accounts)
+  const linked = path.join(accounts, 'codex-2', path.relative(home, file))
+  assert.deepEqual(await codexUsageRows(linked, thread, turn, 'codex-2'), [])
+})
+
 test('accepts equivalent spellings above the configured home', async t => {
   const { dir, file, home } = fixture(t)
   const alias = path.join(dir, 'alias')

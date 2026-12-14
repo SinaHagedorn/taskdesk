@@ -360,7 +360,7 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'accounts' && parts.length === 2) return method === 'GET';
   // POST: add a provider from the phone (below).
   if (parts[1] === 'providers' && parts.length === 2) return method === 'GET' || method === 'POST';
-  // Settings › Usage and costs: list price, actually paid, subscriptions and the breakdowns (read only; the route scopes it: admins
+  // Settings › AI cost: what you pay, by provider, per day, person and task (read only; the route scopes it: admins
   // see everyone, others their own tasks). Picking an account's plan (POST /api/usage/plan) stays on the web.
   if (parts[1] === 'usage' && parts.length === 2) return method === 'GET';
   // The models of every provider (ids and labels only): the model picker of a new task and of a task.
@@ -456,7 +456,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // Settings › Chat apps › Telegram, Slack, Discord, Email (routes/channels.ts): the state, connecting the bot (its
   // key goes to the server, never back), a link code, who may write, Disconnect. Person only in the route.
   if (parts[1] === 'channels') return (parts.length === 3 && method === 'GET') || (parts.length === 4 && method === 'POST' && ['setup', 'link', 'allow', 'unlink'].includes(parts[3]));
-  // Settings › Keys (routes/secrets.ts): the keys with their state (names, levels, checks; never a value), a new key or
+  // Settings › Passwords and keys › Keys (routes/secrets.ts): the keys with their state (names, levels, checks; never a value), a new key or
   // a new value (set), delete, its level, a check and its title. Reveal stays off this list: a key's value never goes
   // to the phone.
   if (parts[1] === 'secrets') return (method === 'GET' && (parts.length === 2 || (parts.length === 3 && parts[2] === 'needs'))) || (method === 'POST' && parts.length === 3 && ['set', 'delete', 'level', 'check', 'title'].includes(parts[2]));

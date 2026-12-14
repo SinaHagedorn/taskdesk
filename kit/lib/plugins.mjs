@@ -25,6 +25,16 @@ const host = u => {
   }
 }
 
+/**
+ * Whether a plugin ("name@marketplace") is installed, from Claude Code's own list (installed_plugins.json). Reading the
+ * file is instant; `claude plugin install` is a network call of up to a minute, and setup runs on every update.
+ * Installed but turned off counts too: the person's choice stays.
+ */
+export function pluginInstalled(id, { installed = INSTALLED } = {}) {
+  const list = readJson(installed, null)?.plugins?.[id]
+  return Array.isArray(list) && list.some(e => e?.installPath && fs.existsSync(e.installPath))
+}
+
 /** A plugin's MCP servers ({name: config}) from .mcp.json and .claude-plugin/plugin.json "mcpServers". */
 export function serversOf(root) {
   const out = {}

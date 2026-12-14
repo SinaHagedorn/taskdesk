@@ -52,8 +52,6 @@ struct AgentBrowserView: View {
     @State private var routes: BrowserRoutes?
     @State private var sensitive: SensitiveSites?
     @State private var error: String?
-    @State private var newSensitive = ""
-    @State private var busy = ""
     @State private var live = false
     private typealias B = SettingsTree.Browser
 
@@ -64,6 +62,12 @@ struct AgentBrowserView: View {
         for x in routes.sites.values { counts[x, default: 0] += 1 }
         if counts.isEmpty { return tr("Every site uses the default exit") }
         return counts.sorted { $0.key < $1.key }.map { tr("{n} sites through {exit}", ["n": $0.value, "exit": BrowserSites.exitName($0.key, short: true)]) }.joined(separator: " · ")
+    }
+
+    /// One line for the sign-out row: how many sites are signed out after each task.
+    private var sensitiveSummary: String {
+        guard let sensitive else { return tr("Loading…") }
+        return sensitive.sites.isEmpty ? tr("No sites yet") : (sensitive.sites.count == 1 ? tr("{n} site", ["n": 1]) : tr("{n} sites", ["n": sensitive.sites.count]))
     }
 
     var body: some View {
@@ -95,6 +99,46 @@ struct AgentBrowserView: View {
                 }
             }
             Section {
+                NavigationLink {
+                    SignOutSitesView(sensitive: $sensitive)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tr(B.signOut))
+                        Text(sensitiveSummary).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in."))
+            }
+            YourChromeSection()
+        }
+        .navigationTitle(tr(SettingsTree.entry("browser").key))
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .refreshable { await load() }
+        .fullScreenCover(isPresented: $live) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
+    }
+
+    private func load() async {
+        guard let api = store.api else { return }
+        error = nil
+        do { routes = try await api.browserRoutes() } catch { self.error = error.localizedDescription }
+        sensitive = (try? await api.sensitiveSites()) ?? SensitiveSites(sites: [], canEditSites: false)
+    }
+}
+
+/// Settings › Agent browser › Sign out after each task (its own page, like Network exit per site): the sites whose
+/// sign-ins are deleted when a task's turn ends; Remove and Add a site only for who may edit the list.
+struct SignOutSitesView: View {
+    @EnvironmentObject var store: Store
+    @Binding var sensitive: SensitiveSites?
+    @State private var newSensitive = ""
+    @State private var busy = ""
+    private typealias B = SettingsTree.Browser
+
+    var body: some View {
+        Form {
+            Section {
                 if let sensitive {
                     if sensitive.sites.isEmpty { Text(tr("No sites yet")).foregroundStyle(.secondary) }
                     ForEach(sensitive.sites, id: \.self) { site in
@@ -121,23 +165,12 @@ struct AgentBrowserView: View {
                 } else {
                     Text(tr("Loading…")).foregroundStyle(.secondary)
                 }
-            } header: { Text(tr(B.signOut)) } footer: {
+            } footer: {
                 Text(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in.") + (sensitive.map { $0.canEditSites ? "" : " " + tr("Only an admin changes this list.") } ?? ""))
             }
-            YourChromeSection()
         }
-        .navigationTitle(tr(SettingsTree.entry("browser").key))
+        .navigationTitle(tr(B.signOut))
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-        .refreshable { await load() }
-        .fullScreenCover(isPresented: $live) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
-    }
-
-    private func load() async {
-        guard let api = store.api else { return }
-        error = nil
-        do { routes = try await api.browserRoutes() } catch { self.error = error.localizedDescription }
-        sensitive = (try? await api.sensitiveSites()) ?? SensitiveSites(sites: [], canEditSites: false)
     }
 
     @discardableResult private func saveSensitive(_ sites: [String]) async -> Bool {

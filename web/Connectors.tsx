@@ -42,7 +42,7 @@ function Chips({ all, on, onToggle }: { all: ConnectorSettings['servers']; on: s
 
 const toggle = (list: string[], name: string) => (list.includes(name) ? list.filter((n) => n !== name) : [...list, name]);
 
-/** Server mode: connectors that need a browser sign-in. The Connectors page (⇧L) signs in with one click; else
+/** Server mode: connectors that need a browser sign-in. The Connectors page (⇧M) signs in with one click; else
  * `taskdesk login <name>` runs in a terminal on the server, the browser (on the person's computer or phone) ends on a
  * localhost page that does not load there, and its address finishes the sign-in here. */
 function ServerSignIn({ onTerminal }: { onTerminal: (terminalId: string, label: string) => void }) {
@@ -70,7 +70,7 @@ function ServerSignIn({ onTerminal }: { onTerminal: (terminalId: string, label: 
       </div>
       {isMultiplayer() && (
         <p className="acct-note">
-          {tn('Easiest: the Connectors page ({key}), then Sign in or Sign in again on the connector. Or in a terminal:', { key: <Kbd>⇧L</Kbd> })}
+          {tn('Easiest: the Connectors page ({key}), then Sign in or Sign in again on the connector. Or in a terminal:', { key: <Kbd>⇧M</Kbd> })}
         </p>
       )}
       <ol className="mcp-steps">

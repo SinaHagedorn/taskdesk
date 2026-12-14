@@ -127,7 +127,7 @@ function NotReady({ status, onSignIn }: { status: string; onSignIn?: () => void 
   const signedOut = /^not signed in/i.test(status);
   if (signedOut && onSignIn)
     return (
-      <Button size="sm" variant="ghost" className="pcard-warn pcard-signin" icon={<I.warn />} onClick={onSignIn} tip={status}>
+      <Button size="sm" variant="outline" className="pcard-warn pcard-signin" icon={<I.warn />} onClick={onSignIn} tip={status}>
         {t('Sign in again')}
       </Button>
     );

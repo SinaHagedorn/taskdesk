@@ -270,15 +270,28 @@ export function flushAt(s: Stack): number | null {
 
 /** The cards' decisions as the agent reads them, one block per card. */
 export function decisionsText(s: Stack, cards: StackCard[], who: string): string {
+  return `${decidedText(s, cards, who)}\n\n${actText(s, who)}`;
+}
+
+/** Picks by several people in one message: a block under each person's name, one closing line for the stack. */
+export function decisionsTextMany(s: Stack, groups: { cards: StackCard[]; who: string }[]): string {
+  return `${groups.map((g) => decidedText(s, g.cards, g.who)).join('\n')}\n\n${actText(s, 'the person')}`;
+}
+
+function decidedText(s: Stack, cards: StackCard[], who: string): string {
   const lines = cards.map((c) => {
     const d = c.decision!;
     const left = d.skip?.length && c.items ? `\n  Left out: ${d.skip.map((i) => c.items![i]?.label).filter(Boolean).join('; ')}` : '';
     const note = d.note ? `\n  ${who}'s note: ${d.note.replace(/\n/g, '\n  ')}` : '';
     return `- [${c.id}] ${c.question}\n  → ${d.reply}${d.reply !== d.label ? ` (${d.label})` : ''}${left}${note}`;
   });
+  return `[Decision stack "${s.title}"] ${who} decided ${cards.length === 1 ? 'a card' : `${cards.length} cards`}:\n${lines.join('\n')}`;
+}
+
+function actText(s: Stack, who: string): string {
   const left = openCards(s).length;
   const tail = left ? `${left} card${left === 1 ? '' : 's'} still wait${left === 1 ? 's' : ''} for ${who}.` : `Every card of the stack is decided now.`;
-  return `[Decision stack "${s.title}"] ${who} decided ${cards.length === 1 ? 'a card' : `${cards.length} cards`}:\n${lines.join('\n')}\n\nAct on them now (start workers for independent ones), and report each card's progress with the decisions tool (status running, then done or failed; back when it needs ${who} again). ${tail}`;
+  return `Act on them now (start workers for independent ones), and report each card's progress with the decisions tool (status running, then done or failed; back when it needs ${who} again). ${tail}`;
 }
 
 /** One line for the chat (what the person sees of the message to the agent). */

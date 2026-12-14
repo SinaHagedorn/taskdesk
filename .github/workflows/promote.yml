@@ -57,7 +57,6 @@ jobs:
       issues: read
     outputs:
       to: ${{ steps.plan.outputs.to }}
-      skip: ${{ steps.plan.outputs.skip }}
       sha: ${{ steps.plan.outputs.sha }}
       tag: ${{ steps.plan.outputs.tag }}
       version: ${{ steps.plan.outputs.version }}
@@ -80,15 +79,13 @@ jobs:
           lib="const l = await import('./scripts/release-lib.mjs');"
           # A release hold: STABLE_PROMOTE=off (or false, 0; any case) refuses every promotion to stable, so no agent or
           # person can ship one by mistake while the stores review a build. The run ends red and says why.
-          if [ "$TO" = stable ] && [ "$(node --input-type=module -e "$lib console.log(l.nightlyPaused(process.argv[1]))" "$STABLE_PROMOTE")" = true ]; then
+          if [ "$TO" = stable ] && [ "$(node --input-type=module -e "$lib console.log(l.isOff(process.argv[1]))" "$STABLE_PROMOTE")" = true ]; then
             echo "::error::Stable is on hold: the repository variable STABLE_PROMOTE=$STABLE_PROMOTE. Delete it to promote to stable again."
             echo "No stable: on hold (repository variable STABLE_PROMOTE=$STABLE_PROMOTE)." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          echo "go=true" >> "$GITHUB_OUTPUT"
       - name: Plan
         id: plan
-        if: steps.gate.outputs.go == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TO: ${{ inputs.to || 'beta' }}
@@ -96,8 +93,6 @@ jobs:
           COMMIT: ${{ inputs.commit }}
           PLATFORMS: ${{ inputs.platforms || 'server,desktop' }}
           PLAY_PROMOTE: ${{ vars.PLAY_PROMOTE }}
-          # A token that may tag such a commit: the release app or RELEASE_TOKEN (docs/RELEASING.md, "Release token").
-          HAS_RELEASE_TOKEN: ${{ vars.RELEASE_APP_CLIENT_ID != '' || secrets.RELEASE_TOKEN != '' }}
         run: node scripts/promote.mjs plan --to "$TO" ${BRANCH:+--branch "$BRANCH"} --commit "$COMMIT" --platforms "$PLATFORMS" --out "$RUNNER_TEMP/plan.json" ${{ inputs.older_desktop && '--older-desktop' || '' }} ${{ inputs.dry_run && '--dry-run' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.plan.outcome == 'success'
@@ -195,7 +190,7 @@ jobs:
 
   android:
     needs: [plan, release]
-    if: ${{ always() && needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.skip != 'true' && needs.plan.outputs.android_code != '' && needs.release.result == 'success' }}
+    if: ${{ always() && needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.android_code != '' && needs.release.result == 'success' }}
     name: Android
     environment: play
     runs-on: ubuntu-24.04

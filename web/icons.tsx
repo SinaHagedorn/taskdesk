@@ -299,7 +299,6 @@ export const I = {
       <path d="M14 4v16" />
     </Svg>
   ),
-  // Compact the session (Chat.tsx): arrows pointing inward, the way back from an expanded context.
   shrink: () => (
     <Svg size={15}>
       <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" />

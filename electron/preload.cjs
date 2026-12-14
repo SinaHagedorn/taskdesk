@@ -157,6 +157,8 @@ const calls = {
   },
   // The page's language (web/i18n.ts, at start and on every change): the app's menus and dialogs follow it (i18n.cjs).
   setLanguage: (lang) => ipcRenderer.send('app:lang', String(lang)),
+  // The person's own keys (web/keymap.ts, Settings › Keybindings): the menu's accelerators follow them.
+  setKeys: (map) => ipcRenderer.send('app:keys', map && typeof map === 'object' ? { ...map } : {}),
 };
 
 contextBridge.exposeInMainWorld(

@@ -67,6 +67,11 @@ test('search: known threads over whole threads, Gmail\'s own search with known h
   const snoozed = await later();
   assert.deepEqual(snoozed.body.local, [k.id]);
   assert.deepEqual(snoozed.body.remote.map((h: { known?: string }) => h.known), [k.id]);
+  // -in:later: the opposite of in:later (#2273). A known hit still snoozed stays out of remote; a new hit still shows.
+  const excluded = await api('GET', '/api/inbox/search?q=' + encodeURIComponent('contract -in:later'));
+  assert.deepEqual(excluded.body.errors, []);
+  assert.deepEqual(excluded.body.local, []);
+  assert.deepEqual(excluded.body.remote.map((h: { ext: string }) => h.ext), ['far1']);
   updateThread(null, k.id, { snoozeUntil: null }, 'person');
   assert.deepEqual((await later()).body.remote, [], 'a thread that is no longer snoozed drops out');
 

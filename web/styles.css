@@ -99,7 +99,8 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .title-btn:hover { background: var(--surface-hover); }
 .rename { font: inherit; font-weight: 600; border: 0; outline: none; background: var(--surface); box-shadow: 0 0 0 1.5px var(--action); border-radius: var(--radius-xs); padding: 3px 6px; width: 360px; color: var(--ink); }
 .chat-actions { display: flex; gap: 2px; flex: none; }
-.chat-scroll { flex: 1; overflow-y: auto; }
+/* overflow-anchor: the chat keeps the row in view in place itself (ChatScroll.tsx), the same in every browser. */
+.chat-scroll { flex: 1; overflow-y: auto; overflow-anchor: none; }
 .chat-body { max-width: 760px; margin: 0 auto; padding: 24px 28px 32px; display: flex; flex-direction: column; gap: 14px; }
 
 /* Messages */
@@ -349,21 +350,6 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .fields input:focus, .fields select:focus { box-shadow: 0 0 0 1.5px var(--action); }
 .dialog-bar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .dialog-bar .composer-hint { padding: 0; min-width: 0; margin: 0 auto 0 0; }
-.dialog.help { max-height: calc(88vh - 24px); width: min(920px, calc(100vw - 32px)); }
-.help-head { display: flex; align-items: center; gap: 12px; }
-.help-head h2 { flex: none; }
-.help-filter { flex: 1; min-width: 0; height: 32px; padding: 0 10px; font: inherit; font-size: var(--fs-sm); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); }
-.help-filter:focus { outline: none; border-color: var(--action); box-shadow: 0 0 0 1px var(--action); }
-.help-filter::placeholder { color: var(--ink-faint); }
-.help-body { overflow-y: auto; min-height: 0; margin-right: -8px; padding-right: 8px; }
-.help-groups { columns: 2 340px; column-gap: 40px; }
-.help-sec { break-inside: avoid; margin: 0 0 22px; }
-.help-sec h3 { margin: 0 0 6px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-faint); }
-.help-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 5px 0; font-size: var(--fs-sm); line-height: 22px; }
-.help-what { min-width: 0; color: var(--ink); }
-.help-keys { flex: none; max-width: 55%; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 4px; font-size: var(--fs-xs); line-height: 22px; color: var(--ink-faint); }
-.help-keys .keys-part { display: inline-flex; align-items: center; margin-right: 0; white-space: nowrap; }
-.help-keys kbd { color: var(--ink-muted); }
 .pal-keygroup { display: inline-flex; gap: inherit; align-items: center; }
 .pal-then { font-size: var(--fs-2xs); color: var(--ink-muted); }
 .toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 8px); translate: -50% 0; animation: td-enter var(--dur-slow) var(--ease) both; background: color-mix(in srgb, var(--pill-bg) 92%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: color-mix(in srgb, var(--pill-ink) 90%, transparent); padding: 2px 10px; min-height: 22px; border-radius: 12px; font-size: var(--fs-xs); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); z-index: 90; display: flex; align-items: center; gap: 8px; white-space: nowrap; -webkit-app-region: no-drag; }
@@ -1128,7 +1114,7 @@ div.out-row { cursor: default; }
 .team-add .muted.small { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); }
 .team-dialog .composer-hint, .places-dialog .composer-hint { padding: 0; }
 
-/* ⇧L Logins: broken logins and keys stand out; the sidebar warning when one needs the person. */
+/* Logins (Connectors, ⇧M): broken logins and keys stand out; the sidebar warning when one needs the person. */
 .team-state.bad { background: var(--danger); }
 .acct-keyform { margin-top: 10px; }
 .logins-warn:hover { filter: brightness(0.97); }
@@ -1722,7 +1708,6 @@ label.set-row { cursor: pointer; }
   .phone .md, .phone .msg-user { font-size: var(--fs-base); }
   .phone .md { line-height: 24px; }
   .btn kbd { display: none; }
-  .ubar-row .ubar-val { flex: 1 1 auto; text-align: right; }
 }
 
 /* Setup checklist marks and steps (web/SetupChecklist.tsx) */
@@ -1932,7 +1917,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .phone .chat-foot .composer .send svg { width: 20px; height: 20px; }
   /* Nothing to send: the mic takes the place of the send button (as in WhatsApp); with text, the send button. */
   .phone .chat-foot .composer .composer-btns .send:disabled { display: none; }
-  .phone .chat-foot .composer .composer-btns .dev-only { display: none; }
   .phone .chat-foot .composer.can-send:not(.voicing) .voice-mic { display: none; }
   .phone .chat-foot .composer.voicing textarea { display: none; }
   .phone .chat-foot .composer.voicing .composer-btns { flex: 1; min-width: 0; }
@@ -1978,35 +1962,14 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .panel .facts dd { font-family: inherit; font-size: var(--fs-xs); color: var(--ink); text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .panel .facts .pconn { justify-content: flex-end; flex-wrap: wrap; display: flex; margin: 4px 0 0; }
 
-/* Settings › Usage and costs (⇧Y, Usage.tsx): quiet bars per person, kind and category, a day chart and the top tasks. */
-/* Usage's key figures and rows wrap when the pane is narrow (a narrow window, the panel open), not only on a phone. */
+/* Key figures (Load.tsx) wrap when the pane is narrow (a narrow window, the panel open), not only on a phone. */
 .usum { display: flex; flex-wrap: wrap; gap: 10px; }
 .usum > .card { flex: 1 1 130px; min-width: 0; gap: 2px; padding: 10px 14px; }
 .usum b { font-size: var(--fs-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
 .usum .muted { font-size: var(--fs-xs); }
-.ubar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: var(--fs-sm); }
-.ubar-label { flex: 0 0 190px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ubar-line { flex: 1; }
-.ubar-val { flex: none; margin-left: auto; min-width: 110px; text-align: right; font-variant-numeric: tabular-nums; }
-.uplan-warn { margin-left: 8px; font-size: var(--fs-xs); color: var(--warn); }
-.udaily { display: flex; align-items: flex-end; gap: 4px; height: 120px; padding: 12px 14px 8px; }
-.udaily-stack > span { min-height: 0; }
-.udaily-stack > span:first-child { border-radius: 0 0 3px 3px; }
-.udaily-stack > span:last-child { border-radius: 3px 3px 0 0; }
-.udaily-stack > span:only-child { border-radius: 3px; }
-.udaily-stack:hover, .udaily-stack > span:hover { z-index: 5; }
-.udaily-day { font-size: var(--fs-2xs); text-align: center; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
-.udaily.dense { gap: 2px; }
-.udaily.dense .udaily-day { white-space: nowrap; overflow: visible; }
 .umonth { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
 .umonth b { min-width: 9em; text-align: center; font-weight: 600; }
 .umonth button:disabled { opacity: 0.3; pointer-events: none; }
-.udaily-col.change .udaily-day { color: var(--ink); font-weight: 600; }
-.utop.link { cursor: pointer; }
-.utop.link:hover { background: var(--surface-hover); }
-.utop-cost { min-width: 56px; text-align: right; font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
-.utop-why { margin-top: 2px; font-size: var(--fs-xs); }
-.udot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 
 /* WhatsApp (⇧H, WhatsApp.tsx): the sidebar pill when linked, the page's text, QR code and pairing code. */
 .pa-note { margin: 0 0 12px; }
@@ -3002,9 +2965,6 @@ a.ib-at:hover { text-decoration: underline; }
 .dock-opt-wrap > .opt-explain:hover, .dock-opt-wrap > .opt-explain:focus-visible { box-shadow: inset 0 0 0 1px var(--line); background: var(--surface-hover); }
 .opt-explain.asked { color: var(--action); box-shadow: inset 0 0 0 1px var(--action); }
 /* Empty board lanes and lists: a dashed box, so "nothing here" reads as a place to fill. */
-/* Usage per day: slim bars in a softer ink, not one dark block. */
-.udaily-col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; align-items: center; }
-.udaily-stack { display: flex; flex-direction: column-reverse; min-height: 1px; width: 100%; max-width: 32px; border-radius: var(--radius-2xs) 4px 2px 2px; background: color-mix(in srgb, var(--ink) 72%, transparent); }
 .bots-intro .infotip { margin-left: 4px; vertical-align: -2px; }
 /* Select (web/ui.tsx): our dropdown instead of the browser's list. */
 .select { position: relative; display: inline-flex; min-width: 0; vertical-align: middle; }
@@ -3143,7 +3103,7 @@ a.ib-at:hover { text-decoration: underline; }
 .ib-waits b { color: #a16207; font-size: var(--fs-xs); font-weight: 600; }
 @media (prefers-color-scheme: dark) { .ib-waits b { color: #f2c46b; } }
 .ib-waits > span { white-space: pre-wrap; overflow-wrap: anywhere; }
-.ib-waits > .ib-waits-card { color: var(--muted); font-size: var(--fs-xs); margin-top: 4px; }
+.ib-waits > .ib-waits-card { color: var(--ink-muted); font-size: var(--fs-xs); margin-top: 4px; }
 .ib-nosession { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 8px; padding: 32px 28px; }
 .ib-nosession h3 { margin: 0; font-size: var(--fs-lg, 16px); font-weight: 600; }
 .ib-nosession p { margin: 0 0 6px; max-width: 340px; line-height: 20px; font-size: var(--fs-sm); }

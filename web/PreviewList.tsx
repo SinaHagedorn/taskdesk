@@ -8,7 +8,8 @@ import { logTail, type DevServer, type DevServerList } from "./devservers.ts";
 import { I } from "./icons.tsx";
 import { ago } from "./md.tsx";
 import { useT } from "./i18n.ts";
-import { PAGE_STEP, previewDetail, previewKind, previewName } from "./previews.ts";
+import { PAGE_STEP, previewDetail, previewKind, previewName, previewThumb } from "./previews.ts";
+import { frameSrc } from "./framehost.ts";
 import { Button, Dot, IconButton } from "./ui.tsx";
 
 export type PreviewLink = { url: string; label: string };
@@ -63,7 +64,7 @@ export function PreviewList({ task, current, onOpen, onBack }: { task: Task; cur
   };
   const detail = (url: string) => {
     const d = previewDetail(url);
-    return d === "Shared page" ? tr("Shared page") : d === "Files of this task" ? tr("Files of this task") : d;
+    return d === "Shared page" ? tr("Shared page") : d === "Files of this task" ? tr("Files of this task") : d === "Page" ? tr("Page") : d;
   };
   return (
     <div className="pl">
@@ -90,11 +91,17 @@ export function PreviewList({ task, current, onOpen, onBack }: { task: Task; cur
           <div className="pl-group">
             {shown.map((p) => {
               const kind = previewKind(p.url);
+              const thumb = previewThumb(p.url);
               return (
-                <Button variant="ghost" size="sm" key={p.url} className={`pl-row${p.url === current ? " on" : ""}`} onClick={() => onOpen({ url: p.url, label: name(p) })} tip={`${tr("Open in the preview")}: ${p.url}`}>
-                  <span className="pl-ic">{kind === "file" ? <I.artifact /> : <I.globe />}</span>
+                <Button variant="outline" size="sm" key={p.url} className={`pl-row pl-page${p.url === current ? " on" : ""}`} onClick={() => onOpen({ url: p.url, label: previewName(p) })} tip={`${tr("Open in the preview")}: ${p.url}`}>
+                  <span className="pl-ic">{thumb === "image" ? <I.image /> : kind === "file" ? <I.artifact /> : <I.globe />}</span>
                   <span className="pl-name">{name(p)}</span>
-                  <span className="pl-sub">{!p.label.trim() && previewKind(p.url) === "share" ? "" : detail(p.url)}</span>
+                  <span className="pl-sub">{detail(p.url)}</span>
+                  {thumb === "image" ? (
+                    <span className="pl-thumb"><img src={frameSrc(p.url)} alt="" loading="lazy" /></span>
+                  ) : thumb === "page" ? (
+                    <span className="pl-thumb"><iframe src={frameSrc(p.url)} title="" tabIndex={-1} aria-hidden sandbox="allow-scripts" loading="lazy" referrerPolicy="no-referrer" /></span>
+                  ) : null}
                   <span className="pl-when">{ago(p.at)}</span>
                 </Button>
               );

@@ -31,8 +31,9 @@ function readLine(line, threadId, turnId, rows) {
   return false
 }
 
-export async function codexUsageRows(file, threadId, turnId) {
+export async function codexUsageRows(file, threadId, turnId, account) {
   if (typeof file !== 'string' || !path.isAbsolute(file) || !uuid.test(threadId) || !uuid.test(turnId)) return []
+  if (account !== undefined && !/^(?:codex-\d{1,34}|shared-td-[a-z][a-z0-9-]{0,30}(?:-codex-\d{1,34})?)$/.test(account)) return []
   const home = path.resolve(process.env.CODEX_HOME || path.join(homedir(), '.codex'))
   const parts = path.resolve(file).split(path.sep)
   const relative = parts.splice(-5).join('/')
@@ -41,7 +42,7 @@ export async function codexUsageRows(file, threadId, turnId) {
   let handle
   try {
     // Allow system aliases above the Codex home (/var on macOS), never links inside it.
-    const root = await canonicalHome(home)
+    const root = account ? path.join(await realpath(homedir()), '.codex-accounts', account) : await canonicalHome(home)
     if (await canonicalHome(parts.join(path.sep)) !== root) return []
     const expected = path.join(root, relative)
     if (await realpath(file) !== expected) return []

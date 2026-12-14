@@ -431,7 +431,42 @@ test('bodyOf: HTML mail as text without the hidden preheader, entities or layout
   const enc = t => Buffer.from(t).toString('base64url')
   const html = '<html><head><title>96</title></head><body><div style="display:none">pre &zwnj;&zwnj;</div><table><tr><td>  Hallo &#x1F44B;  Tim</td></tr></table>\n\n\n\n<p>Zweite&nbsp;Zeile &amp; mehr</p></body></html>'
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc(html) } }), 'Hallo 👋 Tim\n\nZweite Zeile & mehr')
+  assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<div style="display:none"><div>hidden1</div>hidden2</div><p>visible</p>') } }), 'visible')
   assert.equal(s.bodyOf({ mimeType: 'text/plain', body: { data: enc('Hallo \n  ‌ ‌\n\n\n\nEnde') } }), 'Hallo\n\nEnde')
+})
+
+test('bodyOf: a hidden tag ends at its own close; unclosed blocks and any case as before', () => {
+  const body = html => s.bodyOf({ mimeType: 'text/html', body: { data: Buffer.from(html).toString('base64url') } })
+  // A hidden tracking image has no </img>: it once ran to the next </i>, and the text between was gone.
+  assert.equal(body('<p>Hi Anna,</p><img src="https://t.example.com/o.gif" style="display:none"><p>The invoice is <i>attached</i>.</p>'), 'Hi Anna,\nThe invoice is attached.')
+  assert.equal(body('<p>Hi</p><div style="display:none">pre</p><p>Body</p>'), 'Hi\npre\nBody')
+  assert.equal(body('<div title="a<b" style="display:none">pre</div><p>Body</p>'), 'Body')
+  assert.equal(body('<TITLE>T</title><DIV style="DISPLAY: none">x</Div><p>Body</p>'), 'Body')
+  assert.equal(body('<title>T<p>Body</p>'), 'TBody')
+})
+
+test('bodyOf: a crafted HTML mail takes time in step with its size', () => {
+  // Anyone can mail the person, and on this computer the sync reads the mail inside the service: each of these kept
+  // it busy 5 to 13 s before (an opener that is never closed searched the whole rest of the mail again).
+  const crafted = {
+    'bare <': '<'.repeat(200_000),
+    '<a': '<a'.repeat(100_000),
+    'long tag name': `<${'a'.repeat(200_000)} style="display:none">`,
+    'unclosed <title>': '<title>'.repeat(80_000),
+    'unclosed <!--': '<!--'.repeat(80_000),
+    'unclosed hidden span': '<span style="display:none">x'.repeat(20_000),
+    'nested unclosed hidden divs': '<div style="display:none"><div>'.repeat(20_000) + '</div>',
+  }
+  for (const [name, rest] of Object.entries(crafted)) {
+    const started = performance.now()
+    const text = s.bodyOf({ mimeType: 'text/html', body: { data: Buffer.from(`<p>Hello</p>${rest}`).toString('base64url') } })
+    const ms = performance.now() - started
+    assert.ok(ms < 1500, `${name}: ${Math.round(ms)} ms`)
+    assert.ok(text.startsWith('Hello'), name)
+  }
+  // HTML past the first 2 MB is not read at all.
+  const long = s.bodyOf({ mimeType: 'text/html', body: { data: Buffer.from(`<p>Hello</p>${'x'.repeat(2_000_000)}<p>Tail</p>`).toString('base64url') } })
+  assert.ok(long.startsWith('Hello') && !long.includes('Tail'))
 })
 
 test('mirrorAction: Gmail labels for archive, inbox, read and unread; Slack marks read; other cases skip', async () => {

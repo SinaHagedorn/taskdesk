@@ -8,7 +8,8 @@ import type { SettingsId, SettingsSection } from "./Settings.tsx";
 
 export type Platform = "web" | "ios" | "android";
 export type SpecEntry = { on: Platform[]; why?: string };
-export type SpecSection = SpecEntry & { id: string; label: string; group: string };
+/** `parent`: a page inside that section (its row is on the parent's page), not a row of the list. */
+export type SpecSection = SpecEntry & { id: string; label: string; group: string; parent?: string };
 /** A row without `on` is on every app. */
 export type SpecRow = { label: string; on?: Platform[]; why?: string };
 export type SpecGroup = { title: string; rows: SpecRow[]; on?: Platform[]; why?: string };
@@ -26,9 +27,15 @@ export const SETTINGS_SPEC = spec as SettingsSpec;
 
 const shownOn = (e: { on?: Platform[] }, p: Platform) => !e.on || e.on.includes(p);
 
-/** The sections of the list on one app, in the spec's order (the profile card is not one of them). */
+/** The sections of one app, in the spec's order (the profile card is not one of them), the pages inside another
+ *  section (`parent`) included. */
 export function specSections(p: Platform): SpecSection[] {
   return SETTINGS_SPEC.sections.filter((s) => shownOn(s, p));
+}
+
+/** The rows of the list itself on one app: the sections without a parent. */
+export function specListSections(p: Platform): SpecSection[] {
+  return specSections(p).filter((s) => !s.parent);
 }
 
 /** A page's blocks on one app, each with its title ("" for the block without one) and its row labels in order. */
@@ -50,18 +57,22 @@ export type ChildSection = Omit<SettingsSection, "group" | "parent"> & { group?:
 /**
  * The web's Settings list: the profile card, then every spec section of the web in the spec's order, each right
  * followed by its child pages. `extra[id] === false` hides a section here (a runtime condition), an object adds what
- * the web shows with it. `tr` translates (identity in tests).
+ * the web shows with it. A spec section with a `parent` is a page inside that section (`parent` set, so not in the
+ * list); it goes when its parent is hidden. `tr` translates (identity in tests).
  */
 export function webSettingsSections(tr: (key: string) => string, extra: Partial<Record<string, SectionExtra | false>>, children: Partial<Record<string, ChildSection[]>> = {}): SettingsSection[] {
   const out: SettingsSection[] = [];
   const pr = SETTINGS_SPEC.profile;
   const first = SETTINGS_SPEC.groups[0];
   if (extra[pr.id] !== false) out.push({ id: pr.id as SettingsId, label: tr(labelKey(pr.id, pr.label)), group: first, ...(extra[pr.id] || {}) });
+  const ids: Record<string, SettingsId> = {};
   for (const s of specSections("web")) {
     const x = extra[s.id];
     if (x === false) continue;
+    if (s.parent && !ids[s.parent]) continue;
     const id = (x?.id ?? s.id) as SettingsId;
-    out.push({ ...(x || {}), id, label: tr(labelKey(s.id, s.label)), group: s.group });
+    ids[s.id] = id;
+    out.push({ ...(x || {}), id, label: tr(labelKey(s.id, s.label)), group: s.group, ...(s.parent ? { parent: ids[s.parent] } : {}) });
     for (const c of children[s.id] ?? []) out.push({ ...c, group: s.group, parent: id });
   }
   return out;

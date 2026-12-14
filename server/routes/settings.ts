@@ -5,6 +5,7 @@ import { DONE_WINDOWS, doneWindowOf } from '../../web/issues.ts';
 import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
+import { KEYMAP, actionById, changeable, clashes, keysOf, normKeys, withKeys } from '../../web/keymap.ts';
 import { NAME_RULE, favoritesOf, getSettings, type Settings, languageOf, memoryModeOf, saveSettings, setOwnName, useMacOf, MAC_TASKS } from '../settings.ts';
 import { broadcast } from '../store.ts';
 import { fallbackOf } from '../fallback.ts';
@@ -155,6 +156,30 @@ export function register(router: Router) {
       const body = await readBody(req);
       if (!Array.isArray(body.favorites) || body.favorites.length > 50) return json(res, 400, { error: 'favorites: a list of at most 50 {provider, model}' });
       return json(res, 200, { favorites: saveSettings({ favorites: favoritesOf(body.favorites) }).favorites });
+    }
+    // The person's own keys (Settings › Keybindings, web/keymap.ts): each person's own; their agents may change them
+    // (an agent asked "put the palette on ⌘J" does it here). GET: every action with its default and its keys now.
+    // POST {id, keys}: keys a key text ("⇧⌘J", "G X"), "" for no key, null for the default again; {reset: true}: all defaults.
+    if (parts[1] === 'keybindings' && parts.length === 2 && (method === 'GET' || method === 'POST')) {
+      if (method === 'POST') {
+        const body = await readBody(req);
+        let map = getSettings().keybindings;
+        if (body.reset === true) map = {};
+        else {
+          const a = typeof body.id === 'string' ? actionById(body.id) : undefined;
+          if (!a) return json(res, 400, { error: 'id: one of the ids GET /api/keybindings lists' });
+          if (!changeable(a)) return json(res, 400, { error: `${a.id} cannot get other keys (${a.fixed ?? 'no key'})` });
+          if (body.keys !== null && typeof body.keys !== 'string') return json(res, 400, { error: 'keys: a key text like "⇧⌘J" or "G X", "" for no key, or null for the default' });
+          if (typeof body.keys === 'string' && body.keys !== '' && !normKeys(body.keys)) return json(res, 400, { error: `keys: "${body.keys}" is no key. Write it the Mac's way: ⌃ ⌥ ⇧ ⌘ then one key (A–Z, 0–9, a symbol, ↵ esc Tab ⌫ ↑ ↓ ← → Space); two steps with a space ("G X")` });
+          map = withKeys(a, body.keys as string | null, map);
+        }
+        saveSettings({ keybindings: map });
+      }
+      const map = getSettings().keybindings;
+      return json(res, 200, {
+        keybindings: map,
+        actions: KEYMAP.map((a) => ({ id: a.id, group: a.group, label: a.label, ...(a.note ? { note: a.note } : {}), default: a.keys, keys: keysOf(a, map), changed: Object.prototype.hasOwnProperty.call(map, a.id), ...(changeable(a) ? {} : { fixed: a.fixed ?? 'no key' }), clashes: keysOf(a, map).flatMap((k) => clashes(a, k, map).map((b) => b.id)) })),
+      });
     }
     // The GitHub star prompt (web/StarPrompt.tsx). Only the person's own click: an agent never stars or dismisses.
     if (parts[1] === 'github-star' && parts.length === 2) {

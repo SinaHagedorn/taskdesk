@@ -177,7 +177,7 @@ struct ProviderUsage: Codable, Identifiable {
 /// AI model (POST /api/use, as the web's ⇧A), Automatic choice prefers (while Automatic is the default) and Priority of
 /// usage of subscriptions (web/SubscriptionOrder.tsx; with 2 or more ready subscriptions), the last two saved through
 /// /api/settings/personal; at the end Advanced (Compact long chats at, `fullContext`). What the work cost is Settings ›
-/// Usage and costs (UsageReportView).
+/// AI cost (UsageReportView).
 struct AIModelsView: View {
     @EnvironmentObject var store: Store
     @State private var accounts: [AccountUsage]?
@@ -270,7 +270,8 @@ struct AIModelsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 4).padding(.top, 6)
                     }
-                    if fullContext != nil { advancedBlock }
+                    // A Developer detail, as on the web (`devOn &&` around Compact long chats at).
+                    if fullContext != nil, ListSettings.developer(store.personal) { advancedBlock }
                 }
             }
             .padding(16)
@@ -535,21 +536,6 @@ extension API {
     /// provider "auto" is Automatic. Tasks that wait on a usage limit go on with it.
     func setDefaultModel(provider: String, model: String) async throws {
         _ = try await send("/api/use", method: "POST", body: ["provider": provider, "model": model], timeout: 20)
-    }
-}
-
-/// The 5-hour and weekly bars of one Claude account (Settings › Usage and costs › Limits).
-struct LimitBars: View {
-    let account: AccountUsage
-    var body: some View {
-        VStack(spacing: 10) {
-            if account.usage?.noFiveHour == true {
-                UsageBar(label: tr("Week"), window: account.usage?.sevenDay)
-            } else {
-                UsageBar(label: tr("5 hours"), window: account.usage?.fiveHour)
-                UsageBar(label: tr("Week"), window: account.usage?.sevenDay)
-            }
-        }
     }
 }
 

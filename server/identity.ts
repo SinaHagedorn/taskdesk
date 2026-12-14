@@ -12,7 +12,7 @@ import type http from 'node:http';
 import os from 'node:os';
 import type { Ctx } from './ctx.ts';
 import { LOCAL_AGENT, LOCAL_CTX } from './ctx.ts';
-import { type Caller, type Rules, callerOf } from './localcaller.ts';
+import { type Caller, type Rules, callerOf, agentPeer } from './localcaller.ts';
 import { isServer } from './mode.ts';
 import { isMultiplayer, personByLogin } from './people.ts';
 
@@ -87,10 +87,14 @@ export function forwardedHost(req: http.IncomingMessage): string | undefined {
  * Did a request start on this machine itself? `tailscale serve` names the node's owner as the login for a request
  * that comes from this node, so on a shared server any local user (every person's agents) would count as that person.
  * serve puts the client's address last into X-Forwarded-For; a request without one, or from one of this machine's own
- * addresses, is treated as local. Only for the person-only routes that must never come from an agent.
+ * addresses, is treated as local, and so is one whose connection an agent opened. Only for the person-only routes that
+ * must never come from an agent.
  */
 export function fromThisMachine(req: http.IncomingMessage, addrs = localAddrs()): boolean {
   if (!viaUnixSocket(req)) return false;
+  // An agent connected to the socket itself (on a single-user server agents run as the service's own user): it did not
+  // come through serve or the Taskdesk network, so its X-Forwarded-For is its own words (localcaller.ts unixCallerOf).
+  if (agentPeer(req.socket)) return true;
   const raw = req.headers['x-forwarded-for'];
   // The last entry is the one serve added (a client's own X-Forwarded-For comes before it).
   const list = (Array.isArray(raw) ? raw.join(',') : (raw ?? '')).split(',').map((x) => x.trim()).filter(Boolean);

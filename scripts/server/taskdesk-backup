@@ -10,6 +10,7 @@
 #   taskdesk-backup snapshots   list the snapshots
 #   taskdesk-backup check       restic check (reads a 5% sample of the data)
 #   taskdesk-backup restore <snapshot|latest> <target-dir> [restic restore options, e.g. --include /etc/taskdesk]
+#                               (to /: each person's files get the ids that person has on this server)
 #   taskdesk-backup restic ...  any restic command with the repository set
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run as root: sudo taskdesk-backup $*" >&2; exit 2; }
@@ -29,6 +30,52 @@ LAST_OK="${BACKUP_LAST_OK:-/var/lib/taskdesk-backup.last-ok}"
 repo_exists() { restic cat config >/dev/null 2>&1; }
 # restic's errors (its stderr in $1) are all files that were gone by the time it read them, and there is one.
 gone_only() { awk '/^error: / { if (/: no such file or directory$/) gone = 1; else other = 1 } END { exit !(gone && !other) }' "$1"; }
+
+# restic gives files back with the numeric user and group ids they had on the old server. People made here in another
+# order (or on another image) have other ids, so one person's home would belong to someone else. A restore to / gives
+# each restored tree the ids its owner has here: a home folder goes to the user of its name, the service's folders to
+# the service user. The old ids are the restored folder's own owner; only files that had them change (chown --from),
+# without following links. A home whose user is not here is locked to root. TASKDESK_STATE_ROOT: for tests.
+give_back() {  # give_back USER PATH [-R]
+  local u="$1" path="$2" uid gid old_uid old_gid
+  shift 2
+  [ -d "$path" ] && [ ! -L "$path" ] || return 0
+  uid="$(id -u "$u")"
+  gid="$(id -g "$u")"
+  old_uid="$(stat -c %u "$path")"
+  old_gid="$(stat -c %g "$path")"
+  # A root-owned folder stays as it is, and nothing is ever given to root.
+  if [ "$old_uid" != 0 ] && [ "$old_uid" != "$uid" ]; then
+    chown "$@" -h -P --from="$old_uid" "$uid" "$path"
+    echo "taskdesk-backup: $path: user id $old_uid of the old server is $u ($uid) here"
+  fi
+  if [ "$old_gid" != 0 ] && [ "$old_gid" != "$gid" ]; then
+    chown "$@" -h -P --from=":$old_gid" ":$gid" "$path"
+    echo "taskdesk-backup: $path: group id $old_gid of the old server is $u's group ($gid) here"
+  fi
+}
+owners_here() {
+  local root="${TASKDESK_STATE_ROOT:-}" home u
+  for home in "$root"/home/*; do
+    [ -d "$home" ] && [ ! -L "$home" ] || continue
+    u="${home##*/}"
+    if id -u "$u" >/dev/null 2>&1; then
+      give_back "$u" "$home" -R
+      [ "${u#td-}" = "$u" ] || give_back "$u" "$root/var/lib/taskdesk-accounts/${u#td-}" -R
+    elif [ "$(stat -c %u "$home")" != 0 ]; then
+      chown -h root:root "$home"
+      chmod 0700 "$home"
+      echo "taskdesk-backup: there is no user $u here: $home is locked to root. Add that person (scripts/add-person.sh), then restore again." >&2
+    fi
+  done
+  if id -u taskdesk >/dev/null 2>&1; then
+    give_back taskdesk "$root/srv/taskdesk"
+    give_back taskdesk "$root/srv/taskdesk/data" -R
+    give_back taskdesk "$root$SECRETS_DIR" -R
+  elif [ -d "$root/srv/taskdesk/data" ]; then
+    echo "taskdesk-backup: there is no user taskdesk here: run scripts/install-server.sh, then restore again." >&2
+  fi
+}
 
 cmd="${1:-run}"
 [ $# -gt 0 ] && shift
@@ -80,7 +127,10 @@ case "$cmd" in
     snap="${1:?snapshot id or latest}"
     target="${2:?target folder}"
     shift 2
+    # Anywhere else the files keep the old server's ids: a new target folder is root's only.
+    [ "$target" = / ] || [ -e "$target" ] || install -d -m 0700 "$target"
     restic restore "$snap" --target "$target" "$@"
+    if [ "$target" = / ]; then owners_here; fi
     ;;
   restic) restic "$@" ;;
   *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;

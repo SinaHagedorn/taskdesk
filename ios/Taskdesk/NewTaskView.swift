@@ -103,7 +103,9 @@ struct NewTaskView: View {
                         Text(incognito ? tr("The agent runs in an empty box. It knows nothing of you, your files, memory or connectors, and nothing of the server.") : tr("An agent that knows nothing of you."))
                     }
                 }
-                if !incognito {
+                // Developer off (Optional features): no folder, model or place here, like the web's New task; the task
+                // starts on the Automatic folder, the default model and the default place (`create`).
+                if !incognito && store.developer {
                 Section {
                     Picker(tr("Folder"), selection: $cwd) {
                         Text(tr("Automatic")).tag("auto")
@@ -119,8 +121,8 @@ struct NewTaskView: View {
                     } else if cwd == "auto" { Text(tr("Taskdesk picks the folder from the task, or makes a new one.")) }
                 }
                 }
-                if !incognito { Section { modelField } }
-                if store.places.count > 1 && !incognito {
+                if !incognito && store.developer { Section { modelField } }
+                if store.places.count > 1 && !incognito && store.developer {
                     Section {
                         Picker(tr("Runs on"), selection: $place) {
                             ForEach(store.places) { p in
@@ -328,10 +330,13 @@ struct NewTaskView: View {
         let file = rec?.file
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let id = kept.flatMap { $0.text == text ? $0.id : nil } ?? String(format: "%08x", UInt32.random(in: .min ... .max))
+        // Developer off: what the hidden rows would say by default (the web's NewSession: `developer ? cwdPicked : AUTO_FOLDER`).
+        let dev = store.developer
+        // The place stays the default one (`place` starts there; its row shows only with Developer).
+        let cwd = dev ? self.cwd : "auto", place = self.place, incognito = self.incognito
         let t = pendingTask(id: id, text: text, voice: file != nil, cwd: cwd, place: place, incognito: incognito)
         let files = self.files
-        let cwd = self.cwd, place = self.place, incognito = self.incognito
-        let pick = incognito ? nil : model, picks = incognito ? [:] : traits
+        let pick = incognito || !dev ? nil : model, picks = incognito || !dev ? [:] : traits
         let projectId = project?.id ?? draftProject
         // The new task shows under its project at once (the projects are read again only every 20 s).
         if let projectId, !incognito { store.projects?.taskProjects[id] = projectId }
@@ -440,10 +445,11 @@ struct SettingsView: View {
         // Only with a paired computer: pairing starts on the computer, and without one this row has nothing to do.
         case "mac": return Host.isServer && mac?.paired != nil
         case "connectors": return store.pairing != nil && !isDemo
-        // Only when the server has protected connectors or website logins (older servers: always).
-        case "passwords": return store.showProtected
+        // Keys is a page inside it (the spec's `parent`): listed whenever Keys can be read, or the server has protected
+        // connectors or website logins.
+        case "passwords": return store.showProtected || (store.pairing != nil && !isDemo)
         // The pages below talk to the server; the demo has none of their calls.
-        case "memory", "secrets", "webhooks", "chats": return store.pairing != nil && !isDemo
+        case "memory", "webhooks", "chats": return store.pairing != nil && !isDemo
         // The server browser; a single computer's agents use that computer's own Chrome, set up there.
         case "browser": return Host.isServer && !isDemo
         // Admins of a shared server only (GET/POST /api/people-admin refuse everyone else).
@@ -473,7 +479,14 @@ struct SettingsView: View {
                 }
             }
         case "passwords":
-            NavigationLink { VaultView() } label: { rowLabel(e) }
+            // A key that needs you shows on this row: Keys is a page inside Passwords and keys.
+            NavigationLink { VaultView() } label: {
+                HStack {
+                    Label(tr(e.key), systemImage: e.icon)
+                    Spacer()
+                    if keysNeed > 0 { Text(tr("{n} need you", ["n": keysNeed])).font(.caption.weight(.semibold)).foregroundStyle(.red) }
+                }
+            }
         case "mac":
             NavigationLink { MacView() } label: { rowLabel(e, value: mac?.online == true ? tr("Connected") : tr("Offline")) }
         case "places":
@@ -510,14 +523,6 @@ struct SettingsView: View {
                         // Listed also while the assistant is off: its switch sits on top of the page.
                         Text(tr("Off")).font(.caption).foregroundStyle(.secondary)
                     }
-                }
-            }
-        case "secrets":
-            NavigationLink { SecretsView() } label: {
-                HStack {
-                    Label(tr(e.key), systemImage: e.icon)
-                    Spacer()
-                    if keysNeed > 0 { Text(tr("{n} need you", ["n": keysNeed])).font(.caption.weight(.semibold)).foregroundStyle(.red) }
                 }
             }
         case "webhooks":
@@ -741,7 +746,7 @@ struct AppView: View {
         }
         .navigationTitle(tr(SettingsTree.entry("app").key))
         .navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(isPresented: $showTour) { OnboardingView { showTour = false }.environmentObject(store) }
+        .fullScreenCover(isPresented: $showTour) { OnboardingView(replay: true) { showTour = false }.environmentObject(store) }
     }
 
     /// The app's language, the person's own setting on the server (the same as the web's). Instant: the app switches
@@ -827,7 +832,10 @@ struct BehaviorView: View {
         }
         .navigationTitle(tr(SettingsTree.entry("behavior").key))
         .navigationBarTitleDisplayMode(.inline)
-        .task { personal = try? await store.api?.personalSettings() }
+        .task {
+            personal = try? await store.api?.personalSettings()
+            if let p = personal, p != store.personal { store.personal = p }
+        }
     }
 
     /// A switch of the person's own settings: moves at once, a failed call moves it back and shows the error.
@@ -840,8 +848,11 @@ struct BehaviorView: View {
         if let path, let on = value as? Bool { personal?[keyPath: path] = on }
         personalError = nil
         do {
-            personal = try await api.setPersonal(key, value)
-            // The Bots tab and the list's people come and go with these: read what the server answers for this phone again.
+            let p = try await api.setPersonal(key, value)
+            personal = p
+            // The list applies them at once (urgency order, Only my tasks, Developer: ListSettings).
+            store.personal = p
+            // The Bots section comes and goes with caps.bots: read what the server answers for this phone again.
             if key == "bots" || key == "onlyMine" { await store.loadMe() }
         } catch {
             personal = before

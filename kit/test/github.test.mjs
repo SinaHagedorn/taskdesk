@@ -304,3 +304,19 @@ test('refresh never sends a refresh token to another client ID than the one that
   fs.writeFileSync(own, JSON.stringify({ client_id: OWN.clientId, access_token: 'ghu_own', expires_at: now + 60_000, refresh_token: 'ghr_own', refresh_expires_at: now + 1e9 }))
   assert.equal(await refresh({ file: own, now, fetchImpl: () => assert.fail('no call to GitHub'), gh: () => assert.fail('no gh') }), 'other-app')
 })
+
+test('refresh: a renewal another process made meanwhile is used, never read as "ended"; the request has a timeout', async () => {
+  const file = tmp()
+  const now = Date.now()
+  fs.writeFileSync(file, JSON.stringify({ client_id: APP.clientId, access_token: 'a', expires_at: now + 60_000, refresh_token: 'r1', refresh_expires_at: now + 1e9 }), { mode: 0o600 })
+  let signal
+  const fetchImpl = async (u, init = {}) => {
+    signal = init.signal
+    // The other process renewed first: its new token is on disk, and GitHub refuses our (used) one.
+    fs.writeFileSync(file, JSON.stringify({ client_id: APP.clientId, access_token: 'b', expires_at: now + 8 * 3600_000, refresh_token: 'r2', refresh_expires_at: now + 1e9 }))
+    return json({ error: 'bad_refresh_token' })
+  }
+  assert.equal(await refresh({ file, now, fetchImpl, gh: () => assert.fail('no gh') }), 'fresh')
+  assert.ok(signal instanceof AbortSignal)
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).refresh_token, 'r2')
+})

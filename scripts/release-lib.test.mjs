@@ -5,6 +5,7 @@ import {
   androidBuildOf, betaVersion, buildTags, desktopBuildOf, ciState, compareVersions, iosBuildOf, isGreen, newestBeta, newestStable,
   nextBetaNumber, nextMinor, nextPatch, parseVersion, pickBuild, playBuildFor, releaseChangelog, setPackageVersion, statusText, unreleasedEntries,
   marketingVersionOf, setMarketingVersion, versionLabel, versionGap, buildsLine, thanksLines, trunkTags,
+  betaDownloadNotes, isOff, pickStableBeta, retagAfterStable, reviewOutcome,
 } from './release-lib.mjs'
 import { readFileSync } from 'node:fs'
 
@@ -222,9 +223,10 @@ test('desktop build: only the app of the promoted commit itself, with its macOS 
 })
 
 test('release notes: thanks every contributor once, A-Z, no bots; then the star sentence', () => {
+  const star = 'If this release helped you, [star Taskdesk on GitHub](https://github.com/taskdeskdev/taskdesk) so others can find it.'
   assert.equal(thanksLines(['zoe', 'dependabot[bot]', 'Alice', 'zoe', '', 'renovate-bot']),
-    'Thanks to everyone who contributed to this release: @Alice, @zoe.\n\nIf Taskdesk is useful to you, a star helps other people find it.')
-  assert.equal(thanksLines([]), 'If Taskdesk is useful to you, a star helps other people find it.')
+    `Thanks to everyone who contributed to this release: @Alice, @zoe.\n\n${star}`)
+  assert.equal(thanksLines([]), star)
 })
 
 test('release metadata records each opt-in and keeps the previous phone builds readable', async () => {
@@ -296,7 +298,7 @@ test('Chrome extension: beta submits staged, stable publishes', async () => {
   // Beta: upload and submit staged; an older running review is cancelled first.
   assert.deepEqual(s({ channel: 'beta', version: '1.2.0', status: st('1.1.1', null) }).steps, ['upload', 'publish:STAGED_PUBLISH'])
   assert.deepEqual(s({ channel: 'beta', version: '1.2.0', status: st('1.1.1', { version: '1.1.2', state: 'PENDING_REVIEW' }) }).steps, ['cancel', 'upload', 'publish:STAGED_PUBLISH'])
-  // The same package in review or staged: a nightly beta leaves it alone; a changed package is sent again.
+  // The same package in review or staged: a later beta leaves it alone; a changed package is sent again.
   assert.deepEqual(s({ channel: 'beta', version: '1.2.0', status: st('1.1.1', { version: '1.2.0', state: 'PENDING_REVIEW' }), samePackage: true }).steps, [])
   assert.deepEqual(s({ channel: 'beta', version: '1.2.0', status: st('1.1.1', { version: '1.2.0', state: 'STAGED' }), samePackage: true }).steps, [])
   assert.deepEqual(s({ channel: 'beta', version: '1.2.0', status: st('1.1.1', { version: '1.2.0', state: 'STAGED' }), samePackage: false }).steps, ['cancel', 'upload', 'publish:STAGED_PUBLISH'])
@@ -329,4 +331,72 @@ test('trunkTags: a hotfix tag of an older minor is not the trunk\'s; same or new
   assert.equal(newestBeta(trunkTags(tags, '0.5.0')).tag, 'v1.0.0-beta.1')
   assert.deepEqual(trunkTags(tags, '0.4.0'), tags)
   assert.deepEqual(trunkTags(tags, undefined), tags)
+})
+
+test('a release hold (STABLE_PROMOTE, PLAY_PROMOTE) is on with off, false, 0 or no in any case', () => {
+  for (const v of ['off', 'OFF', ' Off ', 'false', 'False', '0', 'no']) assert.equal(isOff(v), true, v)
+  for (const v of ['', undefined, null, 'on', 'true', '1']) assert.equal(isOff(v), false, String(v))
+})
+
+test('stable: the newest beta at least 72 h old, none while a regression is open', () => {
+  const now = Date.parse('2026-12-14T09:30:00Z')
+  const betas = [ // newest first
+    { tag: 'v0.3.3-beta.4', version: '0.3.3', date: '2026-12-14T03:00:00Z' },
+    { tag: 'v0.3.3-beta.3', version: '0.3.3', date: '2026-12-12T03:00:00Z' },
+    { tag: 'v0.3.3-beta.2', version: '0.3.3', date: '2026-12-11T03:00:00Z' },
+    { tag: 'v0.3.3-beta.1', version: '0.3.3', date: '2026-12-10T03:00:00Z' },
+  ]
+  const stable = { tag: 'v0.3.2', version: '0.3.2' }
+  assert.equal(pickStableBeta({ betas, stable, now }).beta.tag, 'v0.3.3-beta.2')
+  // Any open regression blocks, also one opened before every beta and labelled later.
+  assert.match(pickStableBeta({ betas, stable, now, regressions: [{ number: 5, createdAt: '2026-12-11T20:00:00Z' }] }).reason, /regression.*#5/)
+  assert.match(pickStableBeta({ betas, stable, now, regressions: [{ number: 6, createdAt: '2026-11-01T00:00:00Z' }] }).reason, /#6/)
+  assert.match(pickStableBeta({ betas: betas.slice(0, 2), stable, now }).reason, /72 h old/)
+  assert.match(pickStableBeta({ betas, stable: { tag: 'v0.3.3', version: '0.3.3' }, now }).reason, /no beta newer/i)
+  assert.equal(pickStableBeta({ betas, now }).beta.tag, 'v0.3.3-beta.2')
+})
+
+test("TestFlight: another build in Apple's review is a warning, not a failure", () => {
+  assert.equal(reviewOutcome(409, '{"errors":[{"code":"STATE_ERROR.ANOTHER_BUILD_IN_REVIEW"}]}'), 'waiting')
+  assert.equal(reviewOutcome(422, '{"errors":[{"code":"ENTITY_UNPROCESSABLE.ANOTHER_BUILD_IN_REVIEW"}]}'), 'waiting')
+  assert.equal(reviewOutcome(422, '{"errors":[{"code":"ENTITY_UNPROCESSABLE.INVALID_QC_STATE"}]}'), 'done')
+  assert.equal(reviewOutcome(500, 'ANOTHER_BUILD_IN_REVIEW'), 'error')
+})
+
+test('beta notes name the Beta and Stable downloads and the edge switch', () => {
+  const t = betaDownloadNotes('owner/repo')
+  assert.match(t, /Beta \(this build\).*attached to this release/)
+  assert.match(t, /Stable: https:\/\/taskdesk\.dev\/download\.html/)
+  assert.match(t, /Settings › Maintenance › Channel/)
+})
+
+test('the status text names the stable candidate, or why there is none', () => {
+  const base = { edge: null, beta: null, stable: null, edgeToBeta: [], betaToStable: [] }
+  assert.match(statusText({ ...base, stableCandidate: { tag: 'v0.3.3-beta.2', hours: 78 } }), /stable candidate: v0\.3\.3-beta\.2 \(78 h on beta\)/)
+  assert.match(statusText({ ...base, stableCandidate: { tag: null, reason: 'No beta is 72 h old yet.' } }), /stable candidate: none \(No beta is 72 h old yet\.\)/)
+  // After a stable the version bump pull request still open: the status says so, with the pull request.
+  const reason = 'package.json is 0.3.2, which is already released as the stable v0.3.2: merge the version bump first.'
+  assert.match(statusText({ ...base, versionBump: { version: '0.3.2', stable: 'v0.3.2', reason, pr: { number: 1012, url: 'https://github.com/o/r/pull/1012' } } }), /version bump missing: package\.json is 0\.3\.2.*Open pull request: #1012/)
+  assert.match(statusText({ ...base, versionBump: { version: '0.3.2', stable: 'v0.3.2', reason, pr: null } }), /version bump missing: .*No pull request is open for it yet\./)
+  assert.doesNotMatch(statusText(base), /version bump/)
+})
+
+test('after a stable from an older beta, the newest beta is tagged again as the next minor only when its commit carries that version', () => {
+  const betas = [
+    { tag: 'v0.4.0-beta.7', version: '0.4.0', beta: 7, sha: 'c'.repeat(40) },
+    { tag: 'v0.4.0-beta.4', version: '0.4.0', beta: 4, sha: 'a'.repeat(40) },
+  ]
+  const names = ['v0.3.2', 'v0.4.0-beta.4', 'v0.4.0-beta.7']
+  // The newest beta's commit says 0.4.0 (as every beta of 0.4.0 does): no tag of 0.5.0 on it, the reason instead.
+  const blocked = retagAfterStable({ betas, version: '0.4.0', sha: 'a'.repeat(40), names, versionAt: () => '0.4.0' })
+  assert.equal(blocked.tag, undefined)
+  assert.equal(blocked.from, 'v0.4.0-beta.7')
+  assert.match(blocked.blocked, /carries version 0\.4\.0, not 0\.5\.0.*beta installs get the stable 0\.4\.0/)
+  assert.ok(retagAfterStable({ betas, version: '0.4.0', sha: 'a'.repeat(40), names }).blocked, 'an unknown version never gets a tag')
+  // Its commit says 0.5.0: tagged again as 0.5.0-beta.1.
+  assert.deepEqual(retagAfterStable({ betas, version: '0.4.0', sha: 'a'.repeat(40), names, versionAt: () => '0.5.0' }), { tag: 'v0.5.0-beta.1', sha: 'c'.repeat(40), from: 'v0.4.0-beta.7' })
+  assert.equal(retagAfterStable({ betas, version: '0.4.0', sha: 'a'.repeat(40), names: [...names, 'v0.5.0-beta.1'], versionAt: () => '0.5.0' }).tag, 'v0.5.0-beta.2')
+  assert.equal(retagAfterStable({ betas, version: '0.4.0', sha: 'c'.repeat(40), names }), null)
+  // A newer version's beta sorts after the stable already: nothing to do.
+  assert.equal(retagAfterStable({ betas: [{ tag: 'v0.5.0-beta.1', version: '0.5.0', beta: 1, sha: 'd'.repeat(40) }, ...betas], version: '0.4.0', sha: 'a'.repeat(40), names }), null)
 })

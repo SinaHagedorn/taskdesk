@@ -165,11 +165,11 @@ export const UNDO_TABLE: Record<string, Entry> = {
   passwordImport: { what: () => t("Imported passwords"), why: () => t("Delete them in Passwords.") },
   passwordCopy: { what: () => t("Copied a vault"), why: () => t("Delete the copy in Passwords.") },
   passwordStopSync: { what: () => t("Stopped a vault's sync"), why: () => t("Copy it in again to sync.") },
-  // Settings › Keys (docs/secrets.md): a key went to the server; a level is a security setting.
+  // Settings › Passwords and keys › Keys (docs/secrets.md): a key went to the server; a level is a security setting.
   secretSet: { what: () => t("Saved a key"), why: SECRET },
   secretLevel: { what: () => t("Changed a key's level"), why: SECURITY },
-  secretDelete: { what: () => t("Deleted a key"), why: () => t("It is in its vault's archive; store it again on Settings › Keys.") },
-  secretTitle: { what: () => t("Renamed a key"), why: () => t("Rename it again on Settings › Keys.") },
+  secretDelete: { what: () => t("Deleted a key"), why: () => t("It is in its vault's archive; store it again on Settings › Passwords and keys › Keys.") },
+  secretTitle: { what: () => t("Renamed a key"), why: () => t("Rename it again on Settings › Passwords and keys › Keys.") },
   // Your computer and the phone
   macPairing: { what: () => t("Paired a computer"), why: SECURITY },
   macUnpair: { what: () => t("Unpaired a computer"), why: SECURITY },
@@ -274,6 +274,8 @@ export const AT_CLICK = [
   "inboxOutSend", "inboxOutCancel", "inboxOutRestore", "inboxFollowUpCancel", "inboxUndoWindow",
   // Decision stack (Stack.tsx): a pick records its undo (stackUndo); stackUndo itself is the way back.
   "stackPick", "stackUndo",
+  // Keybindings (Keybindings.tsx): a changed key and "Reset all" record their step, whose undo saves the keys as they were.
+  "setKeybinding", "resetKeybindings",
 ];
 /** Calls that change nothing a person would take back: they read, check, open or preview something, or keep an edit
  *  that has its own undo (the file editor's ⌘Z). */
@@ -282,6 +284,8 @@ export const NO_STEP = [
   "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice", "cancelVoice",
   // The tour's answers: each step has its own Back in the tour.
   "onboardingStep",
+  // A widget page's preview address: only adds the page to the task's Preview list, like opening it.
+  "widgetPreview",
   // The profile picture (Settings › Updates and system): the row itself is the way back (Use initials, Use account picture, Upload…).
   "setProfilePicture",
   // A dev server (web/devservers.ts): starting it again is its own undo; nothing of the person's data changes.
@@ -296,7 +300,7 @@ export const NO_STEP = [
   "importSessions",
   // Add a person (Settings › Team): makes a Linux user on the server; a person is removed by an admin on the server, not by Undo.
   "addPerson",
-  // Settings › Keys: showing a value and checking a key change nothing.
+  // Settings › Passwords and keys › Keys: showing a value and checking a key change nothing.
   "secretReveal", "secretCheck",
 ];
 

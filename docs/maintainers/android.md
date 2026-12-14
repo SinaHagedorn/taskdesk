@@ -22,7 +22,7 @@ everyone: [../android.md](../android.md).
 | `MediaViewer.swift`, `AttachmentDraft.swift`, `FilePaste.swift` | `MediaLoader` (no image library) + a zoomable pager; Photo Picker; share target; images and files pasted into the reply box (keyboard image insert, clipboard; `ui/Paste.kt`, copied into `cache/paste`) and the attach menu's Paste | `/media`, `/api/upload`. |
 | `UsageView.swift`, `SettingsView.swift`, `BehaviorView`, `NotificationsView` | Same screens (`ui/SettingsScreen.kt`, `ui/SettingsPages.kt`, `SettingsRules.kt`) | Links in the app open as a Custom Tab instead of SFSafariViewController. |
 | `BotSheet.swift` | `ui/BotSheet.kt` (`BotRules.kt`) | Edits the Bot, routines with Run now / Pause / Resume, the work list read only. |
-| `AccountSwitchView` (in `UsageView.swift`), the chat's limit row | `ui/AccountSwitchScreen.kt`, rules in `AccountRules` (`ConnectorRules.kt`) | From the chat's "Switch account" / "Sign in again" row and from Settings › Usage and costs; `/api/accounts/switch`, `/api/accounts/:id/relogin`. |
+| `AccountSwitchView` (in `UsageView.swift`), the chat's limit row | `ui/AccountSwitchScreen.kt`, rules in `AccountRules` (`ConnectorRules.kt`) | From the chat's "Switch account" / "Sign in again" row and from Settings › AI cost; `/api/accounts/switch`, `/api/accounts/:id/relogin`. |
 | `LoginsView.swift` (Settings › Access › Connectors), tab badges | `ui/ConnectorsScreen.kt`, rules in `ConnectorRules`; "!" on the Settings tab, a count on To-dos | "Sign in again" opens a Custom Tab (a plain `ACTION_VIEW` with the custom-tabs session extra, no library) that comes back through `taskdesk://logins`; Replace key in a password field. |
 | Owner names (`Store.swift` people) | `PeopleRules` + `OwnerBadge` in the task list, the chat header and quotes | `/api/people`, only on a server with several people. |
 | `LiveBrowserView.swift`, `LiveVideo.swift` | `LiveBrowser.kt` (WebSocket `/browser/<profile>` with a ticket), `LiveVideo.kt`, `ui/LiveBrowserScreen.kt`, `ui/LiveKeys.kt`, pure rules in `Live.kt` | Same listener upgrade (`mobileUpgrade`), no new server rights. |
@@ -114,7 +114,7 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 - Settings › Sessions: "Open the next task after a decision" (this phone), "Working tasks in their own tab" and Voice input
   (the person's settings on the server, `POST /api/settings/working-chip` and `/voice`). With the chip on, the list has
   five segments (Needs you, Working, Later, Archive, Flows).
-- Settings follows the iPhone's SettingsView row for row (`ui/SettingsScreen.kt`; the pages AI providers, Usage and costs, Sessions
+- Settings follows the iPhone's SettingsView row for row (`ui/SettingsScreen.kt`; the pages AI providers, AI cost, Sessions
   and Reported bugs in `ui/SettingsPages.kt`, Notifications in `ui/NotificationsScreen.kt`; each with a summary on its row; the pure rules in
   `SettingsRules.kt`, tested). Sessions is its own page: the switches above, Offer bug reports on errors, Links and the
   Quick link.

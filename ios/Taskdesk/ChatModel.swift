@@ -563,6 +563,8 @@ final class ChatLayout {
     var cardTop: CGFloat = 0
     var bottomY: CGFloat = 0
     var spinnerNear = false
+    /// The chat is scrolled to its very bottom (ChatScroll.atBottom; TaskDetailView.setAtEnd keeps it).
+    var atEnd = true
     /// Earlier pages load only after the chat first scrolled to its newest part (not while it lays out at the top).
     var pagingReady = false
     /// While earlier messages load: the row that was at the top, so the chat stays on it.
@@ -571,11 +573,9 @@ final class ChatLayout {
     /// Where the visible chat ends (the top of the reply box).
     var sightLine: CGFloat { viewHeight - insetHeight - 4 }
 
-    /// The person is at the newest part of the chat (its end, or the open card's top is in sight): new messages
-    /// scroll into view. Scrolled up to read older ones, the chat stays where it is.
-    func atNewest(card: Bool) -> Bool {
-        bottomY < sightLine + 160 || (card && cardTop < sightLine)
-    }
+    /// The person is at the very bottom of the chat: new messages scroll into view. Scrolled up even a little (to
+    /// read an older message, or the open card), the chat stays where it is (web/chatscroll.ts).
+    func atNewest(card: Bool) -> Bool { atEnd }
 }
 
 /// Builds its content again when `object` changes, and only that part of the screen (the composer observes the

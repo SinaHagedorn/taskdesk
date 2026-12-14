@@ -1,0 +1,39 @@
+{
+  "atBottom": [
+    { "name": "exactly at the bottom", "scrollHeight": 2000, "scrollTop": 1400, "clientHeight": 600, "want": true },
+    { "name": "fractional pixels", "scrollHeight": 2000, "scrollTop": 1396.5, "clientHeight": 600, "want": true },
+    { "name": "a tiny scroll up", "scrollHeight": 2000, "scrollTop": 1390, "clientHeight": 600, "want": false },
+    { "name": "far up", "scrollHeight": 2000, "scrollTop": 200, "clientHeight": 600, "want": false },
+    { "name": "content shorter than the chat", "scrollHeight": 400, "scrollTop": 0, "clientHeight": 600, "want": true }
+  ],
+  "newSince": [
+    { "name": "at the bottom", "seen": null, "events": [{ "kind": "assistant" }], "want": 0 },
+    { "name": "nothing new", "seen": 2, "events": [{ "kind": "user" }, { "kind": "assistant" }], "want": 0 },
+    {
+      "name": "messages and a card count, tools and own messages do not",
+      "seen": 1,
+      "events": [
+        { "kind": "assistant" },
+        { "kind": "tool" },
+        { "kind": "assistant" },
+        { "kind": "status" },
+        { "kind": "user" },
+        { "kind": "ask" },
+        { "kind": "done" },
+        { "kind": "error" }
+      ],
+      "want": 4
+    },
+    { "name": "rewound rows do not count", "seen": 0, "events": [{ "kind": "assistant", "hidden": "rewound" }, { "kind": "assistant" }], "want": 1 }
+  ],
+  "pillText": [
+    { "n": 1, "want": "1 new message" },
+    { "n": 2, "want": "2 new messages" },
+    { "n": 3, "want": "3 new messages" }
+  ],
+  "cardTop": [
+    { "name": "fits: keep the bottom", "offsetTop": 1500, "height": 300, "clientHeight": 600, "want": null },
+    { "name": "taller than the chat: its top", "offsetTop": 1500, "height": 900, "clientHeight": 600, "want": 1488 },
+    { "name": "never above the start", "offsetTop": 4, "height": 900, "clientHeight": 600, "want": 0 }
+  ]
+}

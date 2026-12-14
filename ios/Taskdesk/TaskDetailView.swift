@@ -102,6 +102,10 @@ struct TaskChat: View {
     /// Heights, the card's place, the paging (ChatLayout): read only by actions, never drawn, so not state that
     /// builds the chat again on each keyboard or scroll frame.
     @State private var layout = ChatLayout()
+    /// The chat is scrolled to its very bottom (ChatScroll): it follows new rows. Flips only, so scrolling never builds
+    /// the chat again; `seenAtLeave` is how many rows there were when the person left the bottom (the pill counts on).
+    @State private var atEnd = true
+    @State private var seenAtLeave: Int?
     /// Any part of the card is in the visible chat (above the reply box). Kept as a yes/no, not the card's position:
     /// a position changes on every frame while the chat scrolls, and each change built the whole chat again (lag).
     @State private var cardInSight = true
@@ -344,13 +348,31 @@ struct TaskChat: View {
                     }
                     // Where the chat ends: whether the person is at the newest part (auto-scroll only then).
                     Color.clear.frame(height: 1).id("bottom")
-                        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { layout.bottomY = $0 }
+                        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { y in
+                            layout.bottomY = y
+                            // iOS 17 has no scroll geometry: the chat's end close to the top of the reply box.
+                            if #unavailable(iOS 18) { setAtEnd(y < layout.sightLine + 24) }
+                        }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 // A wide screen (iPad, the chat full width): the chat keeps a readable line length in the middle.
                 .frame(maxWidth: Readable.width).frame(maxWidth: .infinity)
             }
-            .defaultScrollAnchor(.bottom) // opens at the newest message, no visible scroll
+            // Opens at the newest message, no visible scroll; holds still while the person reads above the bottom.
+            .modifier(ChatFollow(atEnd: atEnd) { setAtEnd($0) })
+            .overlay(alignment: .bottom) {
+                if !atEnd, let seen = seenAtLeave {
+                    let n = ChatScroll.newSince(events.dropFirst(seen).map(\.kind), seen: 0)
+                    if n > 0 {
+                        NewMessagesPill(text: ChatScroll.pillText(n)) {
+                            setAtEnd(true)
+                            withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
+                        }
+                        .padding(.bottom, 10)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+            }
             .background(Palette.bg)
             .scrollDismissesKeyboard(.interactively)
             // Once, after the first layout: the newest part (the card's top when the card is taller than the screen),
@@ -813,6 +835,14 @@ struct TaskChat: View {
         if cardInSight != v { cardInSight = v }
     }
 
+    /// The person reached or left the very bottom of the chat (ChatScroll.atBottom).
+    private func setAtEnd(_ v: Bool) {
+        layout.atEnd = v
+        guard atEnd != v else { return }
+        atEnd = v
+        seenAtLeave = v ? nil : events.count
+    }
+
     /// The newest part of the chat: the card's top when the card is taller than the visible chat, else the end.
     private func scrollToNewest(_ proxy: ScrollViewProxy) {
         if !dockIds.isEmpty, layout.dockHeight > layout.viewHeight - layout.insetHeight - 24 {
@@ -1236,7 +1266,8 @@ struct TaskChat: View {
                     Button(tr("Resume"), systemImage: "play.circle") { Task { await store.run(taskId, "resume") } }
                 }
                 // A Claude session that got long: summarize it now and go on from the summary (/compact in Claude Code).
-                if (t.provider ?? "claude") == "claude", t.incognito != true, !t.busy, t.status != "working" {
+                // Developer detail, as on the web (its Compact button is `dev-only`).
+                if store.developer, (t.provider ?? "claude") == "claude", t.incognito != true, !t.busy, t.status != "working" {
                     Button(tr("Compact session"), systemImage: "arrow.down.right.and.arrow.up.left") { Task { await store.run(taskId, "compact") } }
                 }
                 if store.me?.caps?.bots == true, own, let b = store.bot(taskId), !b.isAssistant {
@@ -1250,7 +1281,8 @@ struct TaskChat: View {
             }
             Section {
                 if let who = teammate { Text(tr("{name}'s task", ["name": who.name])) }
-                Text(t.cwd)
+                // The folder is Developer detail (the web's Environment section is `dev-only`).
+                if store.developer { Text(t.cwd) }
             }
         }
     }
@@ -1295,8 +1327,9 @@ struct TaskChat: View {
             }
         }
         let places = store.places.filter { !$0.isAuto }
-        // An incognito task stays in its box on the server: no other place to pick.
-        if places.count > 1 && t.incognito != true {
+        // An incognito task stays in its box on the server: no other place to pick. Places are Developer detail
+        // (the web's ⇧P "Run on…": `placesShown = devOn && …`).
+        if places.count > 1 && t.incognito != true && store.developer {
             // Every place right in the menu, the current one ticked (no submenu: one tap moves the task); a move takes
             // effect from the next message (server/routes/tasks.ts).
             Section {

@@ -16,14 +16,21 @@ test("updateView: a step without a percent moves, at a third of its share", () =
   const v = updateView({ where: "mac", phase: "building" });
   assert.equal(v.moving, true);
   assert.equal(v.line, "Building the new version…");
-  assert.deepEqual(v.steps.map((s) => s.state), ["done", "done", "now", "todo"]);
-  assert.ok(v.percent > 50 && v.percent < 75);
+  assert.deepEqual(v.steps.map((s) => s.state), ["done", "done", "now", "todo", "todo"]);
+  assert.ok(v.percent > 40 && v.percent < 60);
+});
+
+test("updateView: after the Mac's restart, the kit and tools show as their own step, not as Restart", () => {
+  const v = updateView({ where: "mac", phase: "finishing" });
+  assert.equal(v.line, "Setting up connectors and tools…");
+  assert.deepEqual(v.steps.map((s) => [s.label, s.state]), [["Download", "done"], ["Install", "done"], ["Build", "done"], ["Restart", "done"], ["Finish", "now"]]);
+  assert.equal(parseMacProgress('{"phase":"finishing","at":1000}', 0)?.phase, "finishing");
 });
 
 test("updateView: the Mac's git download shows its percent", () => {
   const v = updateView({ where: "mac", phase: "downloading", percent: 40 });
   assert.equal(v.detail, "40 %");
-  assert.equal(v.percent, 10);
+  assert.equal(v.percent, 8); // 40 % of the first of five steps
 });
 
 test("updateView: the ends", () => {
@@ -102,7 +109,7 @@ test("autoHideMs: the panel hides 2 s after Updated / Up to date, never while it
     assert.equal(autoHideMs({ where, phase: "ready" }), 2000);
     assert.equal(autoHideMs({ where, phase: "latest" }), 2000);
     assert.equal(autoHideMs({ where, phase: "failed", message: "boom" }), null);
-    for (const phase of ["starting", "waiting", "downloading", "installing", "building", "restarting", "app"] as const) assert.equal(autoHideMs({ where, phase }), null);
+    for (const phase of ["starting", "waiting", "downloading", "installing", "building", "restarting", "app", "finishing"] as const) assert.equal(autoHideMs({ where, phase }), null);
   }
   assert.equal(autoHideMs(null), null);
 });

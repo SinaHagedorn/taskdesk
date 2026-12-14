@@ -17,7 +17,7 @@ after the parity work. Mac-only items are hidden in server mode, with no dead bu
 | Accounts | Codex sign-in with ChatGPT | broken (browser callback on the server's localhost) | `codex login --device-auth` (a code to type on any device) |
 | Connectors | ⇧M connectors per folder, MCP proxy for local connectors | works; tooltips said "this Mac" | works, texts name the server |
 | Connectors | Sign in to a connector (OAuth) | missing (no browser on the server) | ⇧M → "Open Claude Code on this server" → `/mcp` → Authenticate; the localhost address the browser ends on is pasted into ⇧M and Taskdesk opens it on the server |
-| Connectors | Adding connectors | taskdesk (Mac) | the Connectors page (⇧L: the catalog's Connect buttons, or `taskdesk add <name>` in a Taskdesk terminal); never `claude mcp add` |
+| Connectors | Adding connectors | taskdesk (Mac) | the Connectors page (⇧M: the catalog's Connect buttons, or `taskdesk add <name>` in a Taskdesk terminal); never `claude mcp add` |
 | Places | ⇧P places, auto place, remote places over SSH | works; texts said "this Mac", the server's free memory came from `os.freemem()` | texts name the server, free memory from `/proc/meminfo` (MemAvailable), remote places get the active account's token |
 | Places | Agent note on a remote place | said "not on the Mac … Chrome on the Mac" | server variant |
 | Sidebar | CPU / RAM / disk line, other hosts, "Let an agent free up" | works (`/proc`) | works; the fix prompt has server caches (no Library, brew, Xcode) |

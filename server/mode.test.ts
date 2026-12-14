@@ -80,7 +80,7 @@ test('server mode: one token from the environment, no Keychain, no secrets in th
   assert.equal(r.sw.ok, false);
   assert.match(r.sw.message, /not available in server mode/i);
   assert.equal(r.key, 'or-test-key');
-  // A key is stored in the vaults now (Settings › Keys or the kit); the env file's copy is read until the move.
+  // A key is stored in the vaults now (Settings › Passwords and keys › Keys or the kit); the env file's copy is read until the move.
   assert.match(r.keyCmd, /secret set OPENROUTER_API_KEY/);
 });
 

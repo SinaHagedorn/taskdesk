@@ -13,6 +13,8 @@ import { botsShown } from '../settings.ts';
 import { autoOf, readInbox } from '../inbox.ts';
 import { managerStats } from '../inboxmanager.ts';
 import { assistantStats, familyOf, spentOf, statsOf, weekStart, type BotStats } from '../bots.ts';
+import { personZone } from '../cronzone.ts';
+import type { UsageRow } from '../usagelog.ts';
 
 export function register(router: Router) {
   router.add((ctx, req, res, url) => {
@@ -36,13 +38,18 @@ function botsFor(person: string | null, everyone: boolean): BotStats[] {
   const now = Date.now();
   const pa = assistantOf(person);
   const im = managerOf(person);
-  const rows = mine.length || pa || im ? loadRows(weekStart(now), now) : [];
-  const bots = mine.map((t) => statsOf(t, getEvents(t.id), spentOf(familyOf(t.id, all), rows), now));
+  // Each Bot's week starts on Monday 00:00 where its owner is: two days more are read, so every zone's Monday is in.
+  const rows = mine.length || pa || im ? loadRows(weekStart(now) - 2 * 86_400_000, now) : [];
+  const weekOf = (owner: string | null | undefined): UsageRow[] => {
+    const since = weekStart(now, personZone(owner));
+    return rows.filter((r) => r.t >= since);
+  };
+  const bots = mine.map((t) => statsOf(t, getEvents(t.id), spentOf(familyOf(t.id, all), weekOf(t.owner)), now, personZone(t.owner)));
   bots.sort((a, b) => Number(b.needsYou) - Number(a.needsYou) || a.bot.name.localeCompare(b.bot.name));
   // The personal assistant (the WhatsApp chat, hidden in the task lists) comes last, as its own kind of Bot.
-  if (pa) bots.push(pa(spentOf(familyOf(pa.task.id, all), rows), now));
+  if (pa) bots.push(pa(spentOf(familyOf(pa.task.id, all), weekOf(getTask(pa.task.id)?.owner)), now));
   // The Inbox manager (inboxmanager.ts) after it, while it is on.
-  if (im) bots.push(im(spentOf(familyOf(im.task.id, all), rows), now));
+  if (im) bots.push(im(spentOf(familyOf(im.task.id, all), weekOf(getTask(im.task.id)?.owner)), now));
   return bots;
 }
 
@@ -56,7 +63,7 @@ function assistantOf(person: string | null): ((aiCost: number, now: number) => B
   const s = summary(person);
   const chat = readChat(person, Date.now() - 8 * 86_400_000);
   const fn = (aiCost: number, now: number) =>
-    assistantStats(t, chat, { linked: linkedLabels(person).length > 0, via: linkedLabels(person), state: s.state, number: s.number, allowed: s.allowed, guests: Object.keys(cfg.guests ?? {}).length }, aiCost, now);
+    assistantStats(t, chat, { linked: linkedLabels(person).length > 0, via: linkedLabels(person), state: s.state, number: s.number, allowed: s.allowed, guests: Object.keys(cfg.guests ?? {}).length }, aiCost, now, personZone(t.owner));
   return Object.assign(fn, { task: { id: t.id } });
 }
 

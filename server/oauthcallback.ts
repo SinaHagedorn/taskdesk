@@ -2,7 +2,8 @@
 // Mac or iPhone). Claude Code's /mcp logins, Codex and other CLIs wait for the browser on http://localhost:<port>/…;
 // on a server that address does not load in the person's browser. The person pastes the address the browser ended
 // on, and Taskdesk opens it here, where the waiting program gets it. Only http://localhost / 127.0.0.1 / [::1]
-// with a port the program opened, never Taskdesk's own ports; GET only, no redirects followed.
+// with a port the program opened, never Taskdesk's own ports, and only an address with the sign-in's code (or error);
+// GET only, no redirects followed, and only for the person (routes/connectors.ts), never an agent.
 const OWN_PORTS = () => new Set([Number(process.env.TASKDESK_PORT ?? 5270), Number(process.env.TASKDESK_MOBILE_PORT ?? 5272)]);
 
 /** The callback URL to open here, or an error for the person. */
@@ -18,6 +19,8 @@ export function callbackUrl(input: string): { url: URL } | { error: string } {
   const port = Number(u.port);
   if (!port || port < 1024 || OWN_PORTS().has(port)) return { error: 'That port is not a sign-in waiting here.' };
   if (u.username || u.password) return { error: 'The address must not contain a user or password.' };
+  // A sign-in comes back with a code (or an error): any other local address is not one, and is never opened here.
+  if (!u.searchParams.get('code') && !u.searchParams.get('error')) return { error: 'That is not the address a sign-in came back to: it has no code. Copy the whole address from the browser’s address bar.' };
   return { url: u };
 }
 

@@ -2,6 +2,8 @@
 // body of every POST under /api/tasks/:id.
 //   GET    /api/tasks/:id/published        → { available, pages: [{ key, title, url, at, versions: [{ n, at, event, url }] }] }
 //   POST   /api/tasks/:id/publish {event}  → the page of that widget event made public (the person only, never an agent)
+//   POST   /api/tasks/:id/widget-preview {event} → { url }: that widget page's preview address (widgetpreview.ts), for
+//          its Open in preview button (older widgets got none when they were made)
 //   DELETE /api/published/:key             → Unpublish: the link stops working, every version is deleted (the person only)
 import path from 'node:path';
 import type { Router } from './router.ts';
@@ -9,6 +11,7 @@ import { json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
 import { can } from '../authz.ts';
 import { getEvents, getTask, DATA_DIR } from '../store.ts';
+import { widgetPreview } from '../widgetpreview.ts';
 import { getPublished, listPublished, pageUrl, publishBase, publishPage, unpublish, type Published } from '../publish.ts';
 
 const dir = () => path.join(DATA_DIR, 'published');
@@ -23,11 +26,16 @@ export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     const base = publishBase();
-    if (parts[0] === 'api' && parts[1] === 'tasks' && parts.length === 4 && (parts[3] === 'published' || parts[3] === 'publish')) {
+    if (parts[0] === 'api' && parts[1] === 'tasks' && parts.length === 4 && (parts[3] === 'published' || parts[3] === 'publish' || parts[3] === 'widget-preview')) {
       const task = getTask(parts[2]);
       if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'No such task.' });
       if (method === 'GET' && parts[3] === 'published') {
         return json(res, 200, { available: !!base, pages: base ? listPublished(dir(), task.id).map((p) => shown(base, p)) : [] });
+      }
+      if (method === 'POST' && parts[3] === 'widget-preview') {
+        const body = (await readBody(req)) as { event?: unknown };
+        const url = typeof body?.event === 'string' ? widgetPreview(task.id, body.event, can(ctx, task, 'rename')) : null;
+        return url ? json(res, 200, { url }) : json(res, 404, { error: 'No such page in this task.' });
       }
       if (method === 'POST' && parts[3] === 'publish') {
         if (byAgent(ctx)) return json(res, 403, { error: PERSON_ONLY });

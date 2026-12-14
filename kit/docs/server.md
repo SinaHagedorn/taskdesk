@@ -37,7 +37,7 @@ taskdesk gateway login <name> --finish '<the address the browser was sent to>'
 # {"connector":"…","ok":true}    on failure: {"ok":false,"error":"…"} and exit 1
 ```
 
-`--start` registers a client for that redirect when needed (dynamic client registration; reused for the same redirect), keeps the PKCE verifier and the token endpoint it found in `gateway-pending.json` (600, 15 minutes, by `state`) and prints only what the browser needs. `--redirect` must be `https`, or `http` on `localhost`/`127.0.0.1`; without it the redirect is `http://localhost:53682/callback`. The app sends the browser to `url`, receives the redirect, and passes its full address to `--finish`, which checks the state, exchanges the code at that token endpoint and saves the login for the gateway. No token or verifier is ever printed.
+`--start` registers a client for that redirect when needed (dynamic client registration; reused for the same redirect), keeps the PKCE verifier and the token endpoint it found in `gateway-pending.json` (600, 15 minutes, by `state`) and prints only what the browser needs. `--redirect` must be `https`, or `http` on `localhost`/`127.0.0.1`; without it the redirect is `http://localhost:53682/callback`. The app sends the browser to `url`, receives the redirect, and passes its full address to `--finish`, which checks the state, exchanges the code at that token endpoint and saves the login for the gateway. No token or verifier is ever printed. The login keeps that token endpoint: its refreshes go there, never where the server's metadata points later, and a code, refresh token or client secret goes only to an `https` token endpoint (or `http` on this machine). The secret of an OAuth app of the person's own (`--client-id`) stays in the key store and is read there at each refresh, so a rotated one counts; it is not copied into the login.
 
 ### JSON for tools
 
@@ -52,6 +52,8 @@ taskdesk secret check <NAME> [--service s] --json   # {"ok":true|false|null,"det
 ```
 
 `gateway status --json` also gives each login connector a `state` (`ok`, `error`: the last renewal or call failed, `expired`, `needs-login`) and the last `error` (no token). The gateway keeps that error on the login until a renewal, a call or a new login works.
+
+A login belongs to the address it was made at: `taskdesk remove <name>` deletes it with the connector, and `taskdesk add` over a name keeps it only when the address stays the same. Another address under that name starts without a login, and the gateway never sends (or renews) a login made at another address than the connector's: `gateway status` shows it as `needs-login`.
 
 Keys of other services (the Keychain style `service`/`account` of the Mac, e.g. a deploy token) live in the same store: `taskdesk secret set <account> --service <service> --stdin`, read with `"$(taskdesk secret get <account> --service <service>)"` (refuses to print on a terminal without `--show`). `secret-checks.json` next to the store says how to check a key that has no well-known prefix: `{ "<service>/<account>": { "url": "https://…", "auth": "bearer|basic|raw|header:<name>", "method": "GET|POST" } }` (https only; the value only goes into that header). Built in: Stripe, GitHub, Linear, Slack, Resend by prefix.
 
@@ -137,7 +139,7 @@ Taskdesk multiplayer: each person has a Linux user `td-<person>` on the server, 
 
 ## Keys on Linux
 
-With Taskdesk running, every `secret` command reads and stores keys in the person's vaults (Settings › Keys, [docs/secrets.md](../../docs/secrets.md)) over the kit's link to the service, at the key's level. The kit's own store holds the link, the gateway key and the keys from before the move (read only until 2027-06-30): on Linux (or with `TASKDESK_KIT_SECRETS=file`) `secrets.json` (600) in the kit's folder instead of the Keychain; `taskdesk headers`, `run` and `apply` read through the same function.
+With Taskdesk running, every `secret` command reads and stores keys in the person's vaults (Settings › Passwords and keys › Keys, [docs/secrets.md](../../docs/secrets.md)) over the kit's link to the service, at the key's level. The kit's own store holds the link, the gateway key and the keys from before the move (read only until 2027-06-30): on Linux (or with `TASKDESK_KIT_SECRETS=file`) `secrets.json` (600) in the kit's folder instead of the Keychain; `taskdesk headers`, `run` and `apply` read through the same function.
 
 ```bash
 taskdesk secret where                     # where the keys are

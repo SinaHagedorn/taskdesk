@@ -260,5 +260,8 @@
   "Ask about this next step": "Zu diesem nächsten Schritt fragen",
   "Asked about {card}. It comes back with the answer.": "Frage zu {card} gestellt. Die Karte kommt mit der Antwort zurück.",
   "Your question is with the agent. The answer shows here; decide the other cards meanwhile.": "Deine Frage liegt beim Agenten. Die Antwort erscheint hier; entscheide solange die anderen Karten.",
-  "Ask": "Fragen"
+  "Ask": "Fragen",
+  "1 new message": "1 neue Nachricht",
+  "{n} new messages": "{n} neue Nachrichten",
+  "Goes to the newest message": "Springt zur neuesten Nachricht"
 }

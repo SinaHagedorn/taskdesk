@@ -37,4 +37,6 @@
 .pcard-warn { display: inline-flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; color: var(--warn); }
 .pcard-warn > span { overflow: hidden; text-overflow: ellipsis; }
 .pcard-warn svg { flex: none; }
-.settings .pcard .pcard-signin { justify-self: start; margin-left: -8px; color: var(--warn); }
+/* Sign in again: a real button (border, tint), in the warning color, so it reads as something to click. */
+.settings .pcard .pcard-signin { justify-self: start; color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.settings .pcard .pcard-signin:hover { background: color-mix(in srgb, var(--warn) 16%, transparent); }

@@ -433,6 +433,13 @@ test('Bash reports a signal exit as a failed tool call, keeping partial output',
   assert.match(r.text, /partial.*SIGTERM/s);
 });
 
+test('Read does not count a trailing newline as another line', async () => {
+  const f = path.join(dir, 'read.txt');
+  fs.writeFileSync(f, 'a\nb\n');
+  const result = await runBuiltin('Read', { file_path: f, limit: 2 }, { cwd: dir });
+  assert.equal(result.text, '     1\ta\n     2\tb');
+});
+
 test('a cancelled Grep is not an empty successful search', async () => {
   const r = await runBuiltin('Grep', { pattern: 'example', path: dir }, { cwd: dir, signal: AbortSignal.abort() });
   assert.equal(r.isError, true);

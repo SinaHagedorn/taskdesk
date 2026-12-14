@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { addConnector, applyAll, loadConnectors, refreshFromRecipes } from './connectors.mjs'
-import { applyPluginServersQuietly } from './plugins.mjs'
+import { applyPluginServersQuietly, pluginInstalled } from './plugins.mjs'
 import { appInstalled } from './sync.mjs'
 import { applyStrict, strictState } from './strict.mjs'
 import { applyFocus } from './focus.mjs'
@@ -227,9 +227,13 @@ function settings(strict, focus, awake, usage, profiles) {
   if (mode) console.log('  ! Desktop app: it ignores this list. Switch the account\'s connectors off once per account (+ → Connectors), see docs/connectors.md#strict-mode')
 
   // Anthropic's document skills (docx, pdf, pptx, xlsx) from the public marketplace instead of the account.
-  if (!tryRun('claude', ['plugin', 'marketplace', 'list']).out.includes('anthropic-agent-skills')) tryRun('claude', ['plugin', 'marketplace', 'add', 'anthropics/skills'])
-  const r = tryRun('claude', ['plugin', 'install', 'document-skills@anthropic-agent-skills'])
-  console.log(r.ok ? '  + document-skills (docx, pdf, pptx, xlsx)' : '  - document-skills not installed: claude plugin install document-skills@anthropic-agent-skills')
+  // Installed already (also turned off by the person): nothing to do, no network call on every update.
+  if (pluginInstalled('document-skills@anthropic-agent-skills')) console.log('  + document-skills (docx, pdf, pptx, xlsx): installed')
+  else {
+    if (!tryRun('claude', ['plugin', 'marketplace', 'list']).out.includes('anthropic-agent-skills')) tryRun('claude', ['plugin', 'marketplace', 'add', 'anthropics/skills'])
+    const r = tryRun('claude', ['plugin', 'install', 'document-skills@anthropic-agent-skills'])
+    console.log(r.ok ? '  + document-skills (docx, pdf, pptx, xlsx)' : '  - document-skills not installed: claude plugin install document-skills@anthropic-agent-skills')
+  }
   for (const l of applyPluginServersQuietly()) console.log(`  ${l}`)
 }
 

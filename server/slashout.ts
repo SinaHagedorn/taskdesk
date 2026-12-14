@@ -139,7 +139,7 @@ function usageText(d: SlashData, now: number): string {
       ['Output', tok(s.output)],
     ]));
   } else out.push('No model calls yet.');
-  out.push('', 'All of it: Settings › Usage and costs (⇧Y)');
+  out.push('', 'All of it: Settings › AI cost (⇧Y)');
   return out.join('\n');
 }
 

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { SETTINGS_SPEC, labelKey, specIdOf, specPage, specSections, webSettingsSections, type Platform } from "./settingstree.ts";
+import { SETTINGS_SPEC, labelKey, specIdOf, specListSections, specPage, specSections, webSettingsSections, type Platform } from "./settingstree.ts";
 import { SETTINGS_INDEX } from "./settingssearch.ts";
 import { DE } from "./i18n/de.ts";
 import { englishOf } from "./i18n.ts";
@@ -14,12 +14,28 @@ const src = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
 test("the web's Settings list is the spec's: same sections, order, labels and groups", () => {
   const list = webSettingsSections((k) => englishOf(k), {});
   const top = list.filter((s) => !s.parent);
-  const want = [{ id: SETTINGS_SPEC.profile.id, label: SETTINGS_SPEC.profile.label, group: SETTINGS_SPEC.groups[0] }, ...specSections("web").map((s) => ({ id: s.id, label: s.label, group: s.group }))];
+  const want = [{ id: SETTINGS_SPEC.profile.id, label: SETTINGS_SPEC.profile.label, group: SETTINGS_SPEC.groups[0] }, ...specListSections("web").map((s) => ({ id: s.id, label: s.label, group: s.group }))];
   assert.deepEqual(top.map((s) => ({ id: s.id, label: s.label, group: s.group })), want);
   // Groups come in the spec's order, each one block.
   const groups = [...new Set(top.map((s) => s.group))];
   assert.deepEqual(groups, SETTINGS_SPEC.groups.filter((g) => groups.includes(g)));
   assert.deepEqual(top.map((s) => s.group), [...top.map((s) => s.group)].sort((a, b) => SETTINGS_SPEC.groups.indexOf(a) - SETTINGS_SPEC.groups.indexOf(b)));
+});
+
+test("a section with a parent is a page inside it, and goes with it", () => {
+  const list = webSettingsSections((k) => k, {});
+  for (const s of specSections("web").filter((x) => x.parent)) {
+    const at = list.findIndex((x) => x.id === s.id);
+    assert.ok(at > 0, `${s.id} is missing`);
+    assert.equal(list[at].parent, s.parent);
+    // Its parent's page has the row that opens it (the spec's row with the child's label).
+    assert.ok(specPage(s.parent!, "web").some((b) => b.rows.includes(s.label)), `${s.parent} has no row “${s.label}”`);
+  }
+  // Keys is inside Passwords and keys on every app: one entry in the list, never two.
+  const keys = SETTINGS_SPEC.sections.find((s) => s.id === "secrets");
+  assert.equal(keys?.parent, "passwords");
+  const hidden = webSettingsSections((k) => k, { passwords: false });
+  assert.ok(!hidden.some((s) => s.id === "secrets"), "a page inside a hidden section stays hidden too");
 });
 
 test("a runtime condition hides a section, never moves or renames it", () => {
@@ -59,9 +75,9 @@ test("each page's rows and blocks on the web follow the spec's order (SETTINGS_I
     let last = -1;
     for (const b of blocks) {
       for (const label of b.rows) {
-        const i = entries.findIndex((e, j) => j > last && e.label === label && (e.group ?? "") === b.title);
+        const i = entries.findIndex((e, j) => j > last && englishOf(e.label) === label && (e.group ?? "") === b.title);
         if (i < 0) {
-          const any = entries.findIndex((e) => e.label === label);
+          const any = entries.findIndex((e) => englishOf(e.label) === label);
           assert.ok(any >= 0, `${page}: the row “${label}” is not in SETTINGS_INDEX`);
           assert.equal(entries[any].group ?? "", b.title, `${page}: “${label}” sits in the block “${b.title}”`);
           assert.fail(`${page}: “${label}” comes before the row above it in the spec`);
@@ -111,5 +127,11 @@ test("every entry not on all three apps says why", () => {
     }
   assert.deepEqual(missing, []);
   for (const s of SETTINGS_SPEC.sections) assert.ok(SETTINGS_SPEC.groups.includes(s.group), `${s.id}: unknown group ${s.group}`);
+  // A parent is a list row of the same group, and on every app its child is on.
+  for (const s of SETTINGS_SPEC.sections.filter((x) => x.parent)) {
+    const p = SETTINGS_SPEC.sections.find((x) => x.id === s.parent);
+    assert.ok(p && !p.parent && p.group === s.group, `${s.id}: parent ${s.parent}`);
+    for (const app of s.on) assert.ok(p!.on.includes(app), `${s.id}: on ${app} but its parent is not`);
+  }
   assert.equal(new Set(SETTINGS_SPEC.sections.map((s) => s.id)).size, SETTINGS_SPEC.sections.length, "a section id twice");
 });

@@ -332,7 +332,8 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
                     }
                 }
                 // Advanced: Compact long chats at, the person's own setting for all their tasks.
-                if (actions.loadPersonal != null) {
+                // A Developer detail, as on the web (`devOn &&` around Compact long chats at).
+                if (actions.loadPersonal != null && actions.developer) {
                     item(key = "advanced") { SectionHeading(tr(SettingsTree.Accounts.ADVANCED)) }
                     item(key = "compact") { UsageCardBox { CompactRow(personal, offline) } }
                 }

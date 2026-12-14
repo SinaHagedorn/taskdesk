@@ -5,7 +5,10 @@ name: TestFlight
 # master, and by hand (Actions › TestFlight › Run workflow, or `gh workflow run testflight.yml`).
 # Secrets of the environment "testflight" (Settings › Environments; deployments from master only, so forks and pull
 # requests never see them): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_B64 (an App Store Connect API key with the Admin
-# role, base64 of the .p8), APPLE_TEAM_ID and IOS_BUNDLE_ID. Xcode signs with the key (no certificates anywhere).
+# role, base64 of the .p8), APPLE_TEAM_ID and IOS_BUNDLE_ID; IOS_DEV_CERT_P12_B64 and IOS_DEV_CERT_PASSWORD (the one CI
+# "Apple Development" identity the archive signs with, scripts/ios-signing-keychain.sh; without it each runner makes a
+# new development certificate and scripts/asc-dev-certs.mjs revokes the old ones, one "Certificate Has Been Revoked"
+# mail each). The export signs for the App Store with Apple's cloud-managed distribution certificate.
 # Build numbers: 2000 + this workflow's run number (above every earlier build of the app). The version name
 # (CFBundleShortVersionString) is package.json's version, the same on every platform (docs/RELEASING.md, "Version
 # names"); ios/project.yml's MARKETING_VERSION is its copy, so a version change (promote.mjs raises both) starts a build.
@@ -118,11 +121,22 @@ jobs:
         working-directory: ios
         run: |
           TASKDESK_TEAM="$TEAM" TASKDESK_BUNDLE_ID="$BUNDLE_ID" TASKDESK_ENTITLEMENTS=Taskdesk/Taskdesk.entitlements TASKDESK_NOTIFY_ENTITLEMENTS=TaskdeskNotify/TaskdeskNotify.entitlements TASKDESK_AUTOFILL_ENTITLEMENTS=TaskdeskAutoFill/TaskdeskAutoFill.entitlements TASKDESK_SHARE_ENTITLEMENTS=TaskdeskShare/TaskdeskShare.entitlements xcodegen generate --quiet
+      - name: Signing identity
+        # The CI identity in a temporary keychain, so the archive below signs with it and makes no new certificate.
+        env:
+          IOS_DEV_CERT_P12_B64: ${{ secrets.IOS_DEV_CERT_P12_B64 }}
+          IOS_DEV_CERT_PASSWORD: ${{ secrets.IOS_DEV_CERT_PASSWORD }}
+        run: |
+          if [ -z "$IOS_DEV_CERT_P12_B64" ]; then
+            echo "::warning::No IOS_DEV_CERT_P12_B64 in the environment testflight: this run makes a new development certificate."
+            exit 0
+          fi
+          scripts/ios-signing-keychain.sh
       - name: Old signing certificates
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: node scripts/asc-dev-certs.mjs  # each run's runner makes a new one; at Apple's limit every archive fails
+        run: node scripts/asc-dev-certs.mjs  # without the CI identity each runner makes one; at Apple's limit every archive fails
       - name: Archive
         working-directory: ios
         env:
@@ -206,9 +220,11 @@ jobs:
         run: |
           set -o pipefail
           node scripts/testflight-testers.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Remove the key
+      - name: Remove the keys
         if: always()
-        run: rm -rf "$RUNNER_TEMP/asc"
+        run: |
+          rm -rf "$RUNNER_TEMP/asc"
+          security delete-keychain "$RUNNER_TEMP/signing/ci.keychain-db" 2>/dev/null || true
       - name: Release app token failed
         # RELEASE_APP_CLIENT_ID is set, but no app token could be made (a wrong ID or key, the app not installed on
         # this repository, GitHub down). The tag above went on with the fallback; this makes the broken setup visible

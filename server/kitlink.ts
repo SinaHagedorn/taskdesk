@@ -144,7 +144,7 @@ export async function handleKitApi(req: http.IncomingMessage, res: http.ServerRe
       resealFromKit(person, body);
       return json(res, 200, { ok: true });
     }
-    // No secret/rm: deleting a secret is the person's own click (Settings › Keys), never a program's.
+    // No secret/rm: deleting a secret is the person's own click (Settings › Passwords and keys › Keys), never a program's.
     if (what === 'secret/import') return json(res, 200, { results: importSecrets(person, body.items, typeof body.from === 'string' ? body.from : 'kit') });
     if (what === 'secret/checked') {
       const { name, service } = checkName(body.name, body.service);
@@ -165,7 +165,7 @@ export type ImportResult = { service: string; name: string; status: 'added' | 'k
  * The move of older keys into the vaults (secretmigrate.ts, `taskdesk secret migrate`): each one on its own, so one
  * that fails never stops the rest, and a second run changes nothing. A name the vaults have already keeps the vault's
  * value: `kept` when the values are the same (or the vault's cannot be opened here), `conflict` when they differ (the
- * secret gets a note the person settles in Settings › Keys; never silently). A name deleted in the vaults stays
+ * secret gets a note the person settles in Settings › Passwords and keys › Keys; never silently). A name deleted in the vaults stays
  * deleted.
  */
 export function importSecrets(person: string, items: unknown, from: string): ImportResult[] {

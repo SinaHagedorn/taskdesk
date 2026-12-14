@@ -8,3 +8,10 @@
 .side-hide svg { width: 14px; height: 14px; color: inherit; }
 .side-row:hover .side-hide, .todos-head-row:hover .side-hide, .bots-head:hover .side-hide, .side-hide:focus-visible { opacity: 1; }
 .side-row:hover .count, .side-row:has(.side-hide:focus-visible) .count, .todos-head-row:has(.side-hide:focus-visible) .count, .bots-head:has(.side-hide:focus-visible) .count { visibility: hidden; }
+
+.side-hidden { flex: none; padding: 4px 8px; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
+.side-hidden > .side-item { width: 100%; }
+.side-hidden > .side-item[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+.side-hidden-list { margin: 0; padding: 2px 0; list-style: none; max-height: 25dvh; overflow-y: auto; }
+.side-hidden-list .btn { width: 100%; justify-content: space-between; padding-inline-start: 34px; }
+.side-hidden-list .btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

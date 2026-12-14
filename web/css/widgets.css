@@ -50,3 +50,4 @@
 .wdg-pub-row { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .wdg-pub-n { flex: 1; font-size: var(--fs-xs); color: var(--ink-muted); }
 .wdg-pub-err { color: var(--danger) !important; font-size: var(--fs-xs) !important; }
+.wdg-head .wdg-preview { flex: none; margin-right: 4px; }

@@ -61,9 +61,19 @@ export function previewKind(url: string): 'file' | 'share' | 'web' {
   return url.startsWith('taskdesk://netshare/') ? 'share' : 'web';
 }
 
+/** A small picture for a row, only where there is one: a task's image file shows itself, a widget page (the agent's
+ *  `widget` tool, `<id>.widget.html`) a scaled-down view of the page. Null for every other page (the row's icon). */
+export function previewThumb(url: string): 'image' | 'page' | null {
+  if (!url.startsWith('/preview/')) return null;
+  const p = url.split(/[?#]/)[0];
+  if (/\.widget\.html$/.test(p)) return 'page';
+  return /\.(png|jpe?g|gif|webp|svg|avif)$/i.test(p) ? 'image' : null;
+}
+
 /** The quiet second part of a row: the file's name, "Shared page", or host:port and path. */
 export function previewDetail(url: string): string {
   const kind = previewKind(url);
+  if (previewThumb(url) === 'page') return 'Page';
   if (kind === 'share') return 'Shared page';
   if (kind === 'file') {
     const m = /^\/preview\/[\w-]+\/(.*)$/.exec(url);

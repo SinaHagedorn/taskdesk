@@ -101,10 +101,11 @@ export function scanSource(file, src) {
   return out;
 }
 
-// The UI files: every .tsx and .ts of web/ but tests and the dictionaries.
+// The UI files: every .tsx and .ts of web/ but tests and the dictionaries. keymap.data.ts is data: its labels, notes and
+// groups are translated where they show (Keybindings.tsx), and web/keymap.data.test.ts checks each has German.
 export function webFiles() {
   return readdirSync(join(root, 'web'))
-    .filter((f) => /\.tsx?$/.test(f) && !/\.test\.ts$/.test(f) && !/^i18n/.test(f))
+    .filter((f) => /\.tsx?$/.test(f) && !/\.test\.ts$/.test(f) && !/^i18n/.test(f) && f !== 'keymap.data.ts')
     .map((f) => join('web', f));
 }
 

@@ -331,3 +331,20 @@ test('Linux: a caller below a terminal the person opened is the person', { skip:
     s.close();
   }
 });
+
+test('unixCallerOf: another user is no agent, a failed lookup is one, off Linux there is no lookup', async () => {
+  const { unixCallerOf, agentPeer } = await import('./localcaller.ts');
+  const net = await import('node:net');
+  const rules = () => ({ self: process.pid, personTerminals: new Set<number>(), knownTask: () => true, agentDirs: [] });
+  const root = new net.Socket();
+  assert.deepEqual(await unixCallerOf(root, rules, { platform: 'linux', uid: 1000, cred: async () => ({ pid: 1, uid: 0 }) }), { kind: 'other-user', uid: 0 });
+  assert.equal(agentPeer(root), false);
+  const broken = new net.Socket();
+  const c = await unixCallerOf(broken, rules, { platform: 'linux', uid: 1000, cred: async () => Promise.reject(new Error('no perl')) });
+  assert.equal(c?.kind, 'agent');
+  assert.equal(agentPeer(broken), true);
+  // The next request of that connection looks again.
+  assert.deepEqual(await unixCallerOf(broken, rules, { platform: 'linux', uid: 1000, cred: async () => ({ pid: 1, uid: 0 }) }), { kind: 'other-user', uid: 0 });
+  assert.equal(agentPeer(broken), false);
+  assert.equal(unixCallerOf(new net.Socket(), rules, { platform: 'darwin' }), null);
+});

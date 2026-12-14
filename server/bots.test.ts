@@ -105,6 +105,28 @@ test('weekStart is Monday 00:00 local', () => {
   assert.equal(bots.weekStart(mon), mon);
 });
 
+test("a Bot's week and month start at midnight where its owner is, not where the server is", () => {
+  // Monday 14 Dec 2026 00:30 in Lagos (UTC+1) is still Sunday 23:30 in UTC.
+  const lagosMon = Date.parse('2026-12-13T23:30:00Z');
+  assert.equal(new Date(bots.weekStart(lagosMon, 'Africa/Lagos')).toISOString(), '2026-12-13T23:00:00.000Z');
+  assert.equal(bots.weekKey(lagosMon, 'Africa/Lagos'), '2026-12-14');
+  // Sunday 13 Dec 2026 18:00 in Los Angeles is already Monday 02:00 in UTC: still last week there.
+  const laSun = Date.parse('2026-12-14T02:00:00Z');
+  assert.equal(new Date(bots.weekStart(laSun, 'America/Los_Angeles')).toISOString(), '2026-12-07T08:00:00.000Z');
+  assert.equal(bots.weekKey(laSun, 'America/Los_Angeles'), '2026-12-07');
+  // 1 Jan 2027 00:30 in Lagos is 31 Dec in UTC: a new month there, so the budget starts at 0.
+  const lagosJan = Date.parse('2026-12-31T23:30:00Z');
+  assert.equal(new Date(bots.monthStart(lagosJan, 'Africa/Lagos')).toISOString(), '2026-12-31T23:00:00.000Z');
+  const b = bots.botFrom({ name: 'Outbound', job: 'j', budget: 100 }, null, 't1', 1000);
+  if ('error' in b) throw new Error(b.error);
+  const spent = bots.botFrom({ spend: { usd: 40, what: 'domain' } }, b, 't1', Date.parse('2026-12-31T22:00:00Z'));
+  if ('error' in spent) throw new Error(spent.error);
+  assert.equal(bots.spentThisMonth(spent, lagosJan, 'Africa/Lagos'), 0, 'a new month in Lagos');
+  assert.equal(bots.spentThisMonth(spent, lagosJan, 'America/Los_Angeles'), 40, 'still December in Los Angeles');
+  // A spring-forward midnight (Havana skips 00:00 to 01:00 on 8 Mar 2026): the week starts when the day does.
+  assert.equal(new Date(bots.weekStart(Date.parse('2026-03-09T12:00:00Z'), 'America/Havana')).toISOString(), '2026-03-09T04:00:00.000Z');
+});
+
 test('familyOf follows workers of workers; spentOf sums only them', () => {
   const tasks = [{ id: 'bot' }, { id: 'w1', parentTaskId: 'bot' }, { id: 'w2', parentTaskId: 'w1' }, { id: 'other' }];
   const ids = bots.familyOf('bot', tasks);

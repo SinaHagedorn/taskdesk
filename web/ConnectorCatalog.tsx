@@ -1,4 +1,4 @@
-// The common services with one Connect button each (web/connectorCatalog.ts), on the Connectors page (⇧L on a
+// The common services with one Connect button each (web/connectorCatalog.ts), on the Connectors page (⇧M on a
 // shared server) and on Connectors per folder (⇧M on a Mac). The page decides what Connect does (`onConnect`): on a
 // shared server a sign-in runs right there in a small window, and a key, an own OAuth app or an account goes to a
 // Taskdesk task that does it for the person (`byAgent`); on a computer on its own a short task does every one.

@@ -1,4 +1,4 @@
-// Settings › Keys' list (Secrets.tsx), pure: which part a secret is in, the order, the filter. Tests: secretlist.test.ts.
+// Settings › Passwords and keys › Keys' list (Secrets.tsx), pure: which part a secret is in, the order, the filter. Tests: secretlist.test.ts.
 import type { SecretRow, SecretUse } from "./api.ts";
 import { CATALOG } from "./connectorCatalog.ts";
 

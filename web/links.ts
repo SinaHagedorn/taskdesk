@@ -113,11 +113,12 @@ export function openLinkAs(url: string, how: LinkHow) {
   else window.open(url, '_blank', 'noreferrer');
 }
 
-/** ⌘[ / ⌘← back, ⌘] / ⌘→ forward, ⌘↑ the page the agent opened (outside text fields; inside the page Electron's main sends ⌘[ / ⌘]). */
+/** ⌘← back, ⌘→ forward, ⌘↑ the page the agent opened (outside text fields; ⌘[ / ⌘] are Back and Forward between tasks;
+ *  inside the page itself Electron's main still takes ⌘[ / ⌘] like a browser). */
 export function previewNavKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>): 'back' | 'forward' | 'start' | null {
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return null;
-  if (e.key === '[' || e.key === 'ArrowLeft') return 'back';
-  if (e.key === ']' || e.key === 'ArrowRight') return 'forward';
+  if (e.key === 'ArrowLeft') return 'back';
+  if (e.key === 'ArrowRight') return 'forward';
   if (e.key === 'ArrowUp') return 'start';
   return null;
 }

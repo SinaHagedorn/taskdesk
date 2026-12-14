@@ -10,7 +10,7 @@ import { test } from 'node:test'
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckplugins-')))
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
-const { applyPluginServers, covered, pluginServers, serversOf } = await import('../lib/plugins.mjs')
+const { applyPluginServers, covered, pluginInstalled, pluginServers, serversOf } = await import('../lib/plugins.mjs')
 
 const write = (f, v) => (fs.mkdirSync(path.dirname(f), { recursive: true }), fs.writeFileSync(f, typeof v === 'string' ? v : JSON.stringify(v)))
 const read = f => JSON.parse(fs.readFileSync(f, 'utf8'))
@@ -110,4 +110,17 @@ test('apply: keepPluginServers in config.json keeps the plugin server on', () =>
   connectors({ 'vercel-acme': { url: 'https://mcp.vercel.com/', account: 'acme' } })
   assert.deepEqual(applyPluginServers(), [])
   assert.equal(read(settings).deniedMcpServers, undefined)
+})
+
+test('pluginInstalled: from Claude Code\'s list, only when its folder is there', () => {
+  const file = path.join(root, 'pi', 'installed_plugins.json')
+  const dir = path.join(root, 'pi', 'cache', 'docs', '1')
+  assert.equal(pluginInstalled('docs@m', { installed: file }), false) // no list yet
+  write(file, { version: 2, plugins: { 'docs@m': [{ scope: 'user', installPath: dir, version: '1' }] } })
+  assert.equal(pluginInstalled('docs@m', { installed: file }), false) // listed, folder gone
+  fs.mkdirSync(dir, { recursive: true })
+  assert.equal(pluginInstalled('docs@m', { installed: file }), true)
+  assert.equal(pluginInstalled('other@m', { installed: file }), false)
+  write(file, 'not json')
+  assert.equal(pluginInstalled('docs@m', { installed: file }), false)
 })
