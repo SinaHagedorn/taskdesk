@@ -206,7 +206,15 @@ export async function handleIncomingWebhook(
       });
     });
 
-    if (result.status < 400) recordWebhookUse(rec.id);
+    // Only a counter: a write that fails (disk full) must not turn a started task into a 500, or the sender delivers
+    // again and the idempotency entry, dropped on the throw, lets a second task start.
+    if (result.status < 400) {
+      try {
+        recordWebhookUse(rec.id);
+      } catch (e) {
+        console.error(`webhooks: ${rec.id}: use not recorded:`, (e as Error).message);
+      }
+    }
     json(res, result.status, result.body);
   }, Date.now(), ev?.delivery);
 }
