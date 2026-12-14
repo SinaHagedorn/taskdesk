@@ -6086,6 +6086,18 @@ function careFine(t: Task, jobId: string) {
   }
 }
 
+/** setRepair with the write guarded like careFailure: a care file that cannot be written (disk full, no permission) must
+ * not throw out of tick(), which runs in a timer. False when the state was not saved. */
+function markRepair(person: string | null, id: string, state: Parameters<typeof setRepair>[2], why?: string): boolean {
+  try {
+    setRepair(person, id, state, why);
+    return true;
+  } catch (e) {
+    console.error(`care: repair ${id}:`, (e as Error).message);
+    return false;
+  }
+}
+
 /**
  * Immediate repairs (care.ts): a queued repair starts a turn in its task as soon as the task is free (not working, no
  * limit, not put away with a reminder), with the failure, the job and what to do (`careRepairPrompt`). It ends like a
@@ -6102,20 +6114,21 @@ export function startRepairs(now = Date.now()) {
   for (const { person, failure: f } of queued) {
     const t = getTask(f.task);
     if (!t || t.incognito) {
-      setRepair(person, f.id, 'dropped', 'the task is gone');
+      markRepair(person, f.id, 'dropped', 'the task is gone');
       continue;
     }
     if (!getSettings(t.owner ?? null).careRepair || process.env.TASKDESK_CARE_REPAIR === 'off') {
-      setRepair(person, f.id, 'dropped', 'repairs are off');
+      markRepair(person, f.id, 'dropped', 'repairs are off');
       continue;
     }
     if (now - (f.repair?.at ?? now) > REPAIR_WAIT_MS) {
-      setRepair(person, f.id, 'dropped', 'the task was not free in time');
+      markRepair(person, f.id, 'dropped', 'the task was not free in time');
       continue;
     }
     if (running.has(t.id) || t.busy || gating.has(t.id) || scheduledRuns.has(t.id) || t.pending === 'limit' || t.remindAt || isPlacing(t.id) || t.macWait) continue;
     const job = t.workflow?.jobs.find((j) => j.id === f.job);
-    setRepair(person, f.id, 'started');
+    // Not marked started: it stays queued, so starting it now would start it again on every tick.
+    if (!markRepair(person, f.id, 'started')) continue;
     activity(t.id, 'schedule', `Care: repairing ${job?.title ?? f.cron ?? 'the job'} after a failure`);
     // It ends like a scheduled run (settleTurn): a "Quiet:" end leaves the task in Workflows.
     if (job) scheduledRuns.add(t.id);
