@@ -185,7 +185,7 @@ export const DE_MESSENGERS: Record<string, string> = {
   "this computer": "dieser Computer",
   "the server browser": "dem Server-Browser",
   "your browser": "deinem Browser",
-  "Usage: where the limits go": "Nutzung: wohin die Limits gehen",
+  "AI cost: what the AI work costs": "KI-Kosten: was die KI-Arbeit kostet",
   "Memory: what agents remember about you": "Gedächtnis: was Agenten über dich wissen",
   "I'm closing my computer: its tasks push their work and go on on this server": "Ich klappe meinen Computer zu: seine Aufgaben pushen ihre Arbeit und machen auf diesem Server weiter",
   "Run on my computer without asking (or ask again)": "Ohne Nachfrage auf meinem Computer ausführen (oder wieder fragen)",

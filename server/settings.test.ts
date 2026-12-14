@@ -115,3 +115,10 @@ test('the time zone report updates only the caller’s time zone', async () => {
   assert.equal((await callApi(caller, 'POST', '/api/settings', { timeZone: 'Asia/Tokyo' })).status, 200);
   assert.equal(settings.getSettings('ana').timeZone, 'Asia/Tokyo');
 });
+
+test("keybindingsOf keeps only well-formed keys of the person (Settings › Keybindings)", async () => {
+  const { keybindingsOf } = await import("./settings.ts");
+  assert.deepEqual(keybindingsOf({ "task.archive": "⇧E", "tasks.palette": "", bad: "X", "Task.Up": "X", "task.long": "x".repeat(41), "task.num": 3 }), { "task.archive": "⇧E", "tasks.palette": "" });
+  assert.deepEqual(keybindingsOf(null), {});
+  assert.deepEqual(keybindingsOf(["task.archive"]), {});
+});

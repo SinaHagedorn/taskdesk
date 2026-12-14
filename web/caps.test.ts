@@ -1,17 +1,26 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
+import { has, serverCaps, type Caps } from './caps.ts';
+import { KEYMAP } from './keymap.data.ts';
+
+// Settings › Keybindings lists a key only when its feature is there (keymap.data.ts `feature`): every action with
+// this default key (or this fixed text) must be shown.
+const helpRowShown = (key: string, c: Caps): boolean => {
+  const norm = key.replace(/, /g, ' ').replace(/\s+\(.*\)$/, '');
+  const hits = KEYMAP.filter((a) => a.keys.includes(norm) || a.fixed === norm || (key.includes('Memory') && a.id === 'taskdesk.memory'));
+  return hits.every((a) => !a.feature || has(a.feature, c));
+};
 
 const make = (over: Partial<Caps> = {}): Caps => ({ ...serverCaps(null), server: false, electron: false, updater: false, ...over });
 
 test('an older server without caps: everything shows as before', () => {
   const c = make({ server: true });
-  for (const k of ['⇧I', '⇧B', '⌃⌥R', '⇧D', '⇧D, C']) assert.equal(helpRowShown(k, c), true, k);
+  for (const k of ['⇧I', '⇧B', '⌃⌥R', '⇧D']) assert.equal(helpRowShown(k, c), true, k);
 });
 
 test('a plain Mac in a browser: no iPhone, no Taskdesk Chrome, no voice, no update, no Mac app keys', () => {
   const c = make({ ...serverCaps({ serverLinked: false, mobile: false, push: false, dictation: false, awakeReady: false }) });
-  for (const k of ['⇧I', '⇧B', '⌃⌥R', '⇧U', '⌥⌘P', '⇧D', '⇧D, C']) assert.equal(helpRowShown(k, c), false, k);
+  for (const k of ['⇧I', '⇧B', '⌃⌥R', '⇧U', '⌥⌘P', '⇧D']) assert.equal(helpRowShown(k, c), false, k);
   assert.equal(helpRowShown('⇧W', c), true);
   assert.equal(helpRowShown('⌘K', c), true);
 });

@@ -66,7 +66,7 @@ Claude Code keeps memory of its own in `~/.claude/memory`, in `autoMemoryDirecto
 
 ## Modes
 
-Settings › Memory (⇧J, ⌘K "Memory"; agents: `POST /api/settings` with `{memory}`), each person's own:
+Settings › Memory (⌘K "Memory"; agents: `POST /api/settings` with `{memory}`), each person's own:
 
 - **Taskdesk memory** (default): as above.
 - **Each model its own**: Claude Code keeps its own memory; the other models get none from Taskdesk; no memory tools.

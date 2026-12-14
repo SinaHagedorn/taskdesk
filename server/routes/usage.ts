@@ -5,18 +5,20 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { SOURCES, VENDORS, detectPlan, feeRows, googlePlanOf, loadPicks, planPrices, savePick, type FeeRow, type Sub } from '../fees.ts';
-import { accountOf, codexPlan, listProviders } from '../providers.ts';
+import { KINDS, accountOf, codexPlan, getProvider, listProviders, type Kind } from '../providers.ts';
+import { agentSpec } from '../acpagents.ts';
 import { kitJson } from '../kit.ts';
 import { googlePlan } from '../../kit/lib/plans.mjs';
 import { planTokenOf } from '../accounts.ts';
-import { DATA_DIR } from '../store.ts';
+import { DATA_DIR, listTasks } from '../store.ts';
 import { accountName, loadRegistry } from '../serveraccounts.ts';
 import type { Ctx } from '../ctx.ts';
 import { isAdmin } from '../authz.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { readKeyFor } from '../providers.ts';
 import { userName } from '../settings.ts';
-import { categoryFor, classifyMissing, loadLedgerRows, summarize, titleOf, unsortedTasks } from '../usagelog.ts';
+import { personZone } from '../cronzone.ts';
+import { categoryFor, classifyMissing, costSplit, loadLedgerRows, summarize, titleOf, unsortedTasks } from '../usagelog.ts';
 
 const KEY = 'OPENROUTER_API_KEY';
 
@@ -72,6 +74,18 @@ async function engineSubs(ctx: Ctx, all: boolean): Promise<Sub[]> {
   return Promise.race([done, new Promise<Sub[]>((r) => setTimeout(() => r([]), 15_000))]);
 }
 
+/** The ACP agents (Kiro, Cursor, …) tasks ran on in the period: they report no usage, so their cost is not counted. */
+function otherAgents(ctx: Ctx, all: boolean, from: number, to: number): string[] {
+  const names = new Set<string>();
+  for (const t of listTasks()) {
+    if (!t.provider || t.updatedAt < from || t.createdAt > to) continue;
+    if (!all && (!ctx.person || t.owner !== ctx.person)) continue;
+    const p = getProvider(t.provider);
+    if (p.kind === 'acp') names.add(agentSpec(p.agent)?.label ?? p.name);
+  }
+  return [...names].sort();
+}
+
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
@@ -100,19 +114,21 @@ export function register(router: Router) {
     const ledger = loadLedgerRows(from, to).filter((r) => all || (!!ctx.person && r.p === ctx.person));
     const rows = ledger.filter((r) => 'm' in r);
     const antigravity = { turns: 0, tokens: 0 };
-    for (const r of ledger) {
-      if ('antigravityTokens' in r) {
-        antigravity.turns++;
-        antigravity.tokens += r.antigravityTokens;
-      }
+    const agTurns = ledger.filter((r): r is Extract<typeof r, { antigravityTokens: number }> => 'antigravityTokens' in r);
+    for (const r of agTurns) {
+      antigravity.turns++;
+      antigravity.tokens += r.antigravityTokens;
     }
     void classifyMissing(unsortedTasks(rows), classifierKey(ctx.person));
+    const names = (id: string) => getPerson(id)?.name ?? (id === 'unknown' ? (isMultiplayer() ? 'Unknown' : userName()) : id);
     const summary = summarize(rows, {
       from,
       to,
-      names: (id) => getPerson(id)?.name ?? (id === 'unknown' ? (isMultiplayer() ? 'Unknown' : userName()) : id),
+      names,
       title: titleOf,
       category: categoryFor,
+      // The night share in each person's own zone (Settings `timeZone`), else the server's.
+      zoneOf: (p) => personZone(p === 'unknown' ? null : p),
     });
     const accounts = feeAccounts(ctx, all);
     const [detected, engines] = await Promise.all([
@@ -123,8 +139,11 @@ export function register(router: Router) {
     const fees: FeeRow[] = feeRows([...accounts, ...engines], detected, loadPicks(DATA_DIR), Object.fromEntries(VENDORS.map((v) => [v, prices[v].plans])), span);
     const subs = fees.reduce((x, f) => x + f.inPeriod, 0);
     const perDay = subs / span;
+    const split = costSplit(rows, fees, { from, to, antigravity: agTurns, label: (k) => KINDS[k as Kind]?.label ?? k, names, title: titleOf });
     return json(res, 200, {
       ...summary,
+      ...split,
+      otherAgents: otherAgents(ctx, all, from, to),
       antigravity,
       days: span,
       total: { ...summary.total, perUse: summary.total.paid, subscriptions: subs, paid: summary.total.paid + subs },

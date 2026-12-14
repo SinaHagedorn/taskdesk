@@ -2,7 +2,7 @@
 // answers that go to the agent a few seconds after a pick (Undo in that time takes one back without a word). A pick
 // never waits for the agent: the next card shows at once, and the agent gets the answers while the person goes on.
 import { addEvent, getEvents, getTask, listTasks, patchEvent, setStackDue, type ChatEvent } from './store.ts';
-import { applyChange, stackWaits, decisionsLine, decisionsText, flushAt, pick, undo, unsent, type Change, type PickInput, type Stack, type StackCard } from './stack.ts';
+import { applyChange, stackWaits, decisionsLine, decisionsText, decisionsTextMany, flushAt, pick, undo, unsent, type Change, type PickInput, type Stack, type StackCard } from './stack.ts';
 
 export type StackEv = Extract<ChatEvent, { kind: 'stack' }>;
 
@@ -87,11 +87,12 @@ export function scheduleFlush(taskId: string, now = Date.now()) {
   timers.set(taskId, t);
 }
 
-/** Hands the picks that are due to the agent: one message per stack, its first line shown in the chat. */
+/** Hands the picks that are due to the agent in one message, its first line shown in the chat. */
 export async function flushStacks(taskId: string, now = Date.now()) {
   timers.delete(taskId);
   const task = getTask(taskId);
   if (!task) return;
+  const parts: string[] = [];
   for (const ev of stacksOf(taskId)) {
     const s = asStack(ev);
     const at = flushAt(s);
@@ -99,10 +100,22 @@ export async function flushStacks(taskId: string, now = Date.now()) {
     const cards = unsent(s);
     const sent = new Set(cards.map((c) => c.id));
     patchEvent(taskId, ev.id, { cards: ev.cards.map((c) => (sent.has(c.id) && c.decision ? { ...c, decision: { ...c.decision, sent: true } } : c)) });
-    const who = whoOf(task, cards);
-    await sender?.(taskId, `${decisionsLine(cards)}\n${decisionsText(s, cards, who)}`);
+    parts.push(bundleText(task, s, cards));
   }
+  if (parts.length) await sender?.(taskId, parts.join('\n\n'));
   scheduleFlush(taskId, now);
+}
+
+/** A bundle's words: one person's picks keep the format the agent and the chat already read; picks by several people
+ *  get a section each under their own name, and the closing line stays once. */
+function bundleText(task: { owner?: string }, s: Stack, cards: StackCard[]): string {
+  const groups = new Map<string, StackCard[]>();
+  for (const c of cards) {
+    const key = c.decision?.by ?? task.owner ?? '';
+    groups.set(key, [...(groups.get(key) ?? []), c]);
+  }
+  if (groups.size === 1) return `${decisionsLine(cards)}\n${decisionsText(s, cards, whoOf(task, cards))}`;
+  return `${decisionsLine(cards)}\n${decisionsTextMany(s, [...groups.values()].map((group) => ({ cards: group, who: whoOf(task, group) })))}`;
 }
 
 let nameOf: (person?: string) => string = () => 'The person';

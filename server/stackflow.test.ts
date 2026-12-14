@@ -64,6 +64,25 @@ test('picks reach the agent bundled after the grace time; undo before that sends
   assert.equal(flow.currentStack(t.id)!.cards[0].state, 'open');
 });
 
+test('picks by two people in one bundle name each person with their own pick and note', async () => {
+  sent.length = 0;
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm' });
+  flow.changeStack(t.id, { title: 'Round', add: cards });
+  const ev = flow.currentStack(t.id)!;
+  const now = Date.now();
+  assert.ok(flow.pickCard(t.id, ev.id, { card: 'pr-1', option: 0, rev: 1, by: 'tim', note: 'ship it' }, now).ok);
+  assert.ok(flow.pickCard(t.id, ev.id, { card: 'pr-2', option: 1, rev: 1, by: 'janik', note: 'later' }, now).ok);
+  await flow.flushStacks(t.id, now + 20_000);
+  assert.equal(sent.length, 1);
+  const [, ...sections] = sent[0].text.split('\n[Decision stack ');
+  const tim = sections.find((x) => x.includes('Tim decided'))!;
+  const janik = sections.find((x) => x.includes('Janik decided'))!;
+  assert.match(tim, /\[pr-1\][\s\S]*Tim's note: ship it/);
+  assert.doesNotMatch(tim, /pr-2|later/);
+  assert.match(janik, /\[pr-2\][\s\S]*Janik's note: later/);
+  assert.doesNotMatch(janik, /pr-1|ship it/);
+});
+
 test('a second person gets a 409 with who decided first; a stale card a 409 too', () => {
   const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm' });
   flow.changeStack(t.id, { title: 'Round', add: cards });

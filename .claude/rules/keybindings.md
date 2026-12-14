@@ -1,0 +1,21 @@
+---
+paths:
+  - "web/keymap.ts"
+  - "web/keymap.data.ts"
+  - "web/keymap.test.ts"
+  - "web/keymap.data.test.ts"
+  - "web/Keybindings.tsx"
+  - "web/css/keybindings.css"
+  - "server/routes/settings.ts"
+  - "electron/platform.cjs"
+---
+
+Keybindings: every shortcut of the web and desktop app can get another key (Settings › Keybindings; `?` opens it; the old `?` dialog is gone).
+
+- **The list** is `KEYMAP` in `web/keymap.data.ts` (pure data, the server imports it too): one entry per action with a stable `id` (`group.kebab`, never reused), its English `label` (a tr key), its default `keys` (the Mac's notation: `⇧⌘K`, `G T`; alternatives as separate entries), `where` (a CSS selector that must match: `body[data-page="inbox"]`, a dialog's class; App.tsx sets `data-page`, `data-settings`, `data-creating`, `data-task` on <body>), `inText` (works in a text field), `feature`/`when` (hidden when off), `fixed` (ranges and clicks that cannot change). A new shortcut in any handler gets its entry here in the same PR; `keymap.data.test.ts` checks ids, parsing and clashes.
+- **How a changed key works** (`web/keymap.ts`, tested in `keymap.test.ts`): `installKeymap` (main.tsx, before the app) puts one keydown listener in front of every handler (window, capture, first). The person's key for an action is stopped and the action's first default key is sent as a synthetic keydown on the same element, so the page's own handler runs unchanged; the default key of an action that has another key now is stopped where no other active action still uses it. Sequences hold their first key up to 0.9 s. Without ⌘/⌃/⌥ nothing changes inside a text field or an open menu, except `inText` actions. While Settings records a key (`recordingKeys`), every key goes to it alone.
+- **Saved** per person in their settings (`keybindings`: id → key text, "" no key), so they follow them to every device. `GET /api/keybindings` lists every action with default, keys now and clashes; `POST /api/keybindings {id, keys}` (null: default; "": no key) or `{reset: true}`. The agents' prompt (`server/prompts.ts`, Taskdesk's own settings) names these calls; `web/api.ts` has them for `api_list`.
+- **Desktop app menu:** `setCustomKeys` sends the changed global keys to the app (`setKeys`, preload, every platform); `item` in `electron/main.cjs` uses `personalKey` (`electron/platform.cjs`) for its accelerator or label.
+- **Shown keys elsewhere:** `shownKeys(default)` gives the person's key for a default text (the ⌘K palette). Tooltips and keycaps written in the code still show defaults.
+- **Phones:** web-only section (`settings.cases.json`, why: keys on a keyboard).
+- **Only real keys are listed**, each with one meaning: no rows that only point to ⌘K, a click or a drag (those stay in tooltips). Removed in the first version as confusing: ⇧L (⇧M opens Connectors), ⇧J for Memory on a phone (⇧J is the to-dos beside the task), the global ⇧⌘E for a new scheduled task (⇧⌘E is Reasoning in a task and Repeat on New task), O as a second key for Open conversation and the To-dos Display options, ⌘[ ⌘] in the preview (they are Back and Forward between tasks; the preview keeps ⌘← ⌘→). `web/keymap.data.test.ts` lists every key two actions share and why.

@@ -42,7 +42,11 @@ what checks them.
    app's own pages (`electron/connect.cjs`, `install.cjs`, `setuppage.cjs`, `createpage.cjs`, their `:root` copies
    the tokens), the window's colour before its page draws (`windowBackground` in `electron/window.cjs`), the disk
    image's background and the Windows install animation. Claude's orange belongs only to Claude's own logo.
-7. Something that truly cannot follow a rule (a brand color of another product, a canvas drawing): put
+7. Sub texts: a small grey second line under a label only when the person needs it to decide or act; otherwise a
+   badge, the value, or an ⓘ tip. A row says what it is in its label and shows its state as a badge or its value; an
+   explanation that is nice to know goes behind an ⓘ (`InfoTip`). Example: Settings › AI cost (rows with a name, one
+   badge, a cost and a share bar, no second line).
+8. Something that truly cannot follow a rule (a brand color of another product, a canvas drawing): put
    `design-lint: allow <reason>` on that line.
 
 ## The checks

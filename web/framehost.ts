@@ -10,6 +10,12 @@ export function isFilePreview(url: string): boolean {
   return url.startsWith('/preview/') || (typeof location !== 'undefined' && url.startsWith(`${location.origin}/preview/`));
 }
 
+/** A widget page of a task (the agent's `widget` tool, server/widgetpreview.ts): its address means nothing to a person,
+ *  so the preview shows its title instead of an address bar. */
+export function isWidgetPreview(url: string): boolean {
+  return isFilePreview(url) && /^[^?#]*\/preview\/[\w-]{16,40}\/[\w-]{1,64}\.widget\.html(?:[?#]|$)/.test(url);
+}
+
 /** Where the iframe loads it: a task's files always from this page's own origin (each client reaches the service at
  *  its own address); other pages (a tailnet page in a browser) as they are. */
 export function frameSrc(url: string): string {

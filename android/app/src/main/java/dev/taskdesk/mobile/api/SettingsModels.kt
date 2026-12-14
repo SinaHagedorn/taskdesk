@@ -56,7 +56,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class WhatsAppInvite(val code: String = "", val until: Double = 0.0)
 @Serializable data class PersonRef(val id: String = "", val name: String = "")
 
-/** Settings › Keys (GET /api/secrets, server/routes/secrets.ts): names, levels and checks, never a value. */
+/** Settings › Passwords and keys › Keys (GET /api/secrets, server/routes/secrets.ts): names, levels and checks, never a value. */
 @Serializable data class SecretUse(val kind: String = "", val label: String = "", val to: String = "", val id: String? = null)
 @Serializable data class SecretCheck(val ok: Boolean? = null, val at: Double = 0.0, val detail: String? = null)
 @Serializable data class SecretLastUse(val at: Double = 0.0, val by: String = "", val taskTitle: String? = null)

@@ -49,6 +49,13 @@ test("linkify: Outlook mailto mentions become names, URLs and addresses links", 
   assert.deepEqual(linkify("Click here<https://example.com>").map((x) => x.text), ["Click ", "here"]);
 });
 
+test("linkify: brackets that belong to an address stay in it, the ones around it do not", () => {
+  const links = (text: string) => linkify(text).filter((x) => x.href).map((x) => x.href);
+  const wiki = "https://en.wikipedia.org/wiki/Mercury_(planet)";
+  for (const text of [wiki, `See ${wiki}.`, `(see ${wiki})`]) assert.deepEqual(links(text), [wiki], text);
+  assert.deepEqual(links("(https://example.com/x)"), ["https://example.com/x"]);
+});
+
 test("replyRecipients: Reply goes to the sender, Reply all adds the others, never me", () => {
   const r = replyRecipients("Jane <jane@example.com>", "me@example.com, Max <max@example.com>", "team@example.com", ["me@example.com"], true);
   assert.deepEqual(r, { to: "Jane <jane@example.com>", cc: "Max <max@example.com>, team@example.com" });

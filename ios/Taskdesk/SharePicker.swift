@@ -65,7 +65,7 @@ struct SharePicker: View {
                     }
                 }
                 ViewChips(section: $section)
-                if store.multiplayer { WhoFilter() }
+                if store.showsWho { WhoFilter() }
                 if !rows.isEmpty {
                     Section {
                         ForEach(rows) { t in

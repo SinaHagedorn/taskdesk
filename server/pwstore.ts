@@ -38,12 +38,13 @@ import { readLoginToken as readVaultToken } from './tokenstore.ts';
 import { setAside } from './setaside.ts';
 import type { ImportedItem } from './pwimport.ts';
 import { suggestProtected, type SplitSuggestion } from './pwsplit.ts';
+import { OWN as KIT_OWN_SERVICES } from '../kit/lib/secrets.mjs';
 
 export type Level = 'free' | 'approval' | 'never';
 export const LEVELS: Level[] = ['free', 'approval', 'never'];
 const RANK: Record<Level, number> = { free: 0, approval: 1, never: 2 };
 /** `secret`: a key that programs and agents use (an API key, a token, an OAuth client secret), not typed into a
- *  website: Settings › Keys, `taskdesk secret`, server/secrets.ts. Its one sealed field is `value`. */
+ *  website: Settings › Passwords and keys › Keys, `taskdesk secret`, server/secrets.ts. Its one sealed field is `value`. */
 export type Kind = 'login' | 'card' | 'note' | 'passkey' | 'secret';
 export type Field = 'username' | 'password' | 'otp' | 'notes' | 'card' | 'passkey' | 'value';
 const FIELDS: Field[] = ['username', 'password', 'otp', 'notes', 'card', 'passkey', 'value'];
@@ -53,6 +54,26 @@ const SECRET_FIELDS = ['username', 'password', 'otp', 'notes', 'card', 'passkey'
 /** A secret's name for scripts (`taskdesk secret get NAME`, an env name) and its Keychain-style service. */
 export const SECRET_NAME = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,199}$/;
 export const SECRET_SERVICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+/** The service every key of the kit itself has. */
+export const DEFAULT_SERVICE = 'taskdesk';
+/** The kit's own entries: they stay in the kit's local store (the link to this service, the gateway key). */
+export const KIT_OWN: ReadonlySet<string> = new Set(['TASKDESK_KIT_VAULT', 'TASKDESK_KIT_GATEWAY_TOKEN', 'GITHUB_APP_TOKEN']);
+/** Services the kit and the app keep for themselves (kit/lib/secrets.mjs OWN: accounts, backups, Chrome cookies, the
+ *  vaults' own keys, the Claude logins the app adds, server/accounts.ts LOCAL_TOKENS): never a secret in a vault. */
+export const OWN_SERVICES: ReadonlySet<string> = KIT_OWN_SERVICES;
+/** A sealed connector's sign-in (connseal.ts): an item in the person's vault that asks, but no key: only Taskdesk
+ *  writes it, no program or agent reads, lists, sets or deletes it. */
+export const CRED_SERVICE = 'taskdesk-connector';
+
+/** Why a secret may not have this name and service, or null. `own`: Taskdesk itself writes a connector's sign-in.
+ *  Every way a secret gets its name runs it (secrets.ts checkName, and putItem for an item from the API), so an item
+ *  saved as a password can never pose as one of these. */
+export function reservedSecret(name: string, service: string, own = false): string | null {
+  if (service === DEFAULT_SERVICE && KIT_OWN.has(name)) return `${name} is the kit's own and stays on its computer.`;
+  if (OWN_SERVICES.has(service)) return `${service} is Taskdesk's own and stays on its computer.`;
+  if (service === CRED_SERVICE && !own) return `${service} holds connector sign-ins: Taskdesk keeps them (Settings › Connectors).`;
+  return null;
+}
 /** What the server keeps in the clear about a secret (never its value). */
 export type SecretMeta = {
   /** The name scripts and agents use: `taskdesk secret get LINEAR_API_KEY`. */
@@ -68,7 +89,7 @@ export type SecretMeta = {
   /** When a new value replaced the one it had: an old copy on the kit's computer is stale (never read, deleted). */
   replaced?: number;
   /** The move found another value for this name in an older store (`from`) than the vaults keep: the person picks
-   *  (Settings › Keys shows it as needing them); a new value settles it. */
+   *  (Settings › Passwords and keys › Keys shows it as needing them); a new value settles it. */
   conflict?: { at: number; from: string };
 };
 
@@ -366,21 +387,23 @@ export function cleanPasskey(v: unknown): Passkey {
 }
 
 /** A secret's metadata as given (name, service; a check or a use only from Taskdesk itself), merged into what it had. */
-function cleanSecretMeta(v: unknown, had?: SecretMeta): SecretMeta {
+function cleanSecretMeta(v: unknown, had?: SecretMeta, own = false): SecretMeta {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   const name = typeof o.name === 'string' ? o.name.trim() : had?.name;
-  const service = typeof o.service === 'string' && o.service.trim() ? o.service.trim() : (had?.service ?? 'taskdesk');
+  const service = typeof o.service === 'string' && o.service.trim() ? o.service.trim() : (had?.service ?? DEFAULT_SERVICE);
   if (!name || !SECRET_NAME.test(name)) throw new Error('A secret\'s name has letters, digits and . _ @ - only (like LINEAR_API_KEY).');
   if (!SECRET_SERVICE.test(service)) throw new Error('Not a service name.');
+  const reserved = reservedSecret(name, service, own);
+  if (reserved) throw new Error(reserved);
   const out: SecretMeta = { ...had, name, service };
   if (typeof o.from === 'string') out.from = o.from.slice(0, 60);
   return out;
 }
 
 /** Adds an item, or changes the given parts of one (`id`). A secret field set to "" is removed; one left out stays. */
-export function putItem(person: string, slug: unknown, input: ItemInput & { id?: unknown }, source?: string, now = Date.now()): StoredItem {
+export function putItem(person: string, slug: unknown, input: ItemInput & { id?: unknown }, source?: string, now = Date.now(), own = false): StoredItem {
   const v = mustRead(person, slug);
-  const it = applyItem(person, v, input, source, now);
+  const it = applyItem(person, v, input, source, now, undefined, own);
   write(person, v);
   publishIndex(person, v);
   return it;
@@ -394,7 +417,7 @@ export function trimHistory<T extends { agent?: true }>(all: T[], max = 10): T[]
   return out.slice(0, max);
 }
 
-function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unknown }, source: string | undefined, now: number, newIdGiven?: string): StoredItem {
+function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unknown }, source: string | undefined, now: number, newIdGiven?: string, own = false): StoredItem {
   const had = typeof input.id === 'string' ? v.items.find((i) => i.id === input.id) : source ? v.items.find((i) => i.source === source) : undefined;
   if (typeof input.id === 'string' && !had) throw new Error('No such item.');
   if (!had && v.items.length >= MAX_ITEMS) throw new Error(`A vault holds at most ${MAX_ITEMS} items.`);
@@ -446,12 +469,12 @@ function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unk
   if (input.value !== undefined && input.value !== null) {
     if (typeof input.value !== 'string') throw new Error('value must be text.');
     // A connector's sign-in (secrets.ts CRED_SERVICE: a token cache) may be larger than a key.
-    const max = ((input.secret as { service?: unknown } | null | undefined) ?? it.secret)?.service === 'taskdesk-connector' ? 256 : 64;
+    const max = ((input.secret as { service?: unknown } | null | undefined) ?? it.secret)?.service === CRED_SERVICE ? 256 : 64;
     if (input.value.length > max * 1024 || input.value.includes('\0')) throw new Error('That is not a key.');
     if (input.value === '') delete it.fields.value;
     else it.fields.value = sealField(person, v, it.id, 'value', input.value);
   }
-  if (input.secret !== undefined && input.secret !== null) it.secret = cleanSecretMeta(input.secret, it.secret);
+  if (input.secret !== undefined && input.secret !== null) it.secret = cleanSecretMeta(input.secret, it.secret, own);
   if (it.kind === 'secret' && !it.secret) throw new Error('A secret needs a name (like LINEAR_API_KEY).');
   if (input.passkey !== undefined && input.passkey !== null) {
     if (input.passkey === '') delete it.fields.passkey;
@@ -517,7 +540,7 @@ export function phoneVaultsOf(person: string) {
     keep: v.keep ?? null,
     from: v.from ?? null,
     // Secrets (kind `secret`) stay off the phones for now: their apps list and edit website items only, and a phone
-    // that does not know the kind must never turn one into a login. Settings › Keys on the web has them.
+    // that does not know the kind must never turn one into a login. Settings › Passwords and keys › Keys on the web has them.
     items: v.items.filter((i) => i.kind !== 'secret').map((i) => ({ id: i.id, kind: i.kind, title: i.title, urls: i.urls, hosts: i.hosts, folder: i.folder ?? null, last4: i.last4 ?? null, exp: i.exp ?? null, updatedAt: i.updatedAt, archived: !!i.archivedAt, versions: i.history?.length ?? 0, fields: i.fields })),
   }));
 }
@@ -876,7 +899,7 @@ export function itemsOf(person: string, slug: unknown) {
     const t = readVaultToken(person, v.slug);
     priv = t ? keyOfToken(t).priv : null;
   }
-  // Secrets have a page of their own (Settings › Keys, server/secrets.ts).
+  // Secrets have a page of their own (Settings › Passwords and keys › Keys, server/secrets.ts).
   return v.items.filter((i) => i.kind !== 'secret').map((i) => itemView(i, priv ? (openField(person, v, priv, i, 'username') ?? '') : undefined)).sort((a, b) => a.title.localeCompare(b.title));
 }
 
@@ -1136,7 +1159,7 @@ export function agentChange(person: string, a: { op?: string; vault?: string; it
   }
   const it = v.items.find((i) => i.id === a.item_id && !i.archivedAt);
   if (!it) throw new Error('No such item in that vault (item_id from login_list).');
-  if (it.kind === 'secret') throw new Error(`"${it.title}" is a secret: use \`taskdesk secret set|rm ${it.secret?.name ?? ''}\`, or the person changes it in Settings › Keys.`);
+  if (it.kind === 'secret') throw new Error(`"${it.title}" is a secret: use \`taskdesk secret set|rm ${it.secret?.name ?? ''}\`, or the person changes it in Settings › Passwords and keys › Keys.`);
   if (it.kind !== 'login' && a.op !== 'delete') throw new Error(`"${it.title}" is a ${it.kind}, not a login: only the person changes it (Settings › Passwords and keys).`);
   if (a.op === 'edit') {
     // Where a login is filled and what it is called stay the person's: an agent that moves "Bank" to another site

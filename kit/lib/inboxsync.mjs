@@ -139,18 +139,90 @@ export function tidyText(t) {
     .trim()
 }
 
+// Mail text comes from anyone who can write to the person, and on this computer it is read inside the service: every
+// step here takes time in step with the mail's size. A regex like <x[\s\S]*?<\/x> searches the whole rest of the text
+// again for each opener that is never closed: a crafted mail of 200 KB kept the service busy 12 s.
+
+/** Each block an opener starts and the first `</name>` after it ends goes, any case, as `<name…>[\s\S]*?<\/name>`
+ * with the i flag would take it (`opener(s, from)`: the first opener at or after `from`, as { index, end, name }).
+ * A block without its close stays. Where each closing tag is comes from one pass over the text, so an opener never
+ * searches the rest of it again. */
+function dropBlocks(s, opener) {
+  let closes = null
+  const next = new Map()
+  let out = ''
+  let cur = 0
+  for (let from = 0, o; (o = opener(s, from)); ) {
+    const name = o.name.toLowerCase()
+    from = o.index + 1
+    if (!closes) {
+      closes = new Map()
+      for (const c of s.matchAll(/<\/(\w+)>/g)) {
+        const k = c[1].toLowerCase()
+        if (!closes.has(k)) closes.set(k, [])
+        closes.get(k).push(c.index)
+      }
+    }
+    const at = closes.get(name) ?? []
+    // Openers come in order, so the first close after this one is never before the one found for the last.
+    let i = next.get(name) ?? 0
+    while (i < at.length && at[i] < o.end) i++
+    next.set(name, i)
+    if (i === at.length) continue
+    out += s.slice(cur, o.index)
+    cur = from = at[i] + name.length + 3
+  }
+  return out + s.slice(cur)
+}
+
+const BLOCK = /<(head|style|script|title)/gi
+/** The next <head, <style, <script or <title. */
+function blockAt(s, from) {
+  BLOCK.lastIndex = from
+  const m = BLOCK.exec(s)
+  return m && { index: m.index, end: BLOCK.lastIndex, name: m[1] }
+}
+
+/** The next tag whose attributes say display:none, read as `<(\w+)[^>]*display\s*:\s*none[^>]*>` reads it: the tag
+ * ends at the first `>`, and its whole name counts. The tags between two `>` share that `>` and the display:none
+ * found before it, so each stretch of the text is searched once. */
+function hiddenTags() {
+  const tag = /<(?=(\w+))\1/g
+  let gt = -1
+  let last = -1
+  return (s, from) => {
+    tag.lastIndex = from
+    for (let m; (m = tag.exec(s)); ) {
+      const e = tag.lastIndex
+      if (gt < e) {
+        gt = s.indexOf('>', e)
+        if (gt < 0) return null
+        last = -1
+        for (const d of s.slice(e, gt).matchAll(/display\s*:\s*none/gi)) last = e + d.index
+      }
+      if (last >= e) return { index: m.index, end: gt + 1, name: m[1] }
+    }
+    return null
+  }
+}
+
+/** `re` (global) on `s` only up to the last `end`: a match of `re` ends with `end`, so none starts after it. Without the
+ * cut, each opener after the last `end` scans to the end of the text and fails. */
+const upToLast = (s, end, re, to) => {
+  const i = s.lastIndexOf(end)
+  return i < 0 ? s : s.slice(0, i + end.length).replace(re, to) + s.slice(i + end.length)
+}
+
+/** The Inbox keeps MAX_TEXT characters of a mail; HTML past the first 2 MB is never read (a cap on the work, too). */
+const MAX_HTML_READ = 2_000_000
+
 function htmlToText(h) {
-  return decodeEntities(
-    String(h)
-      .replace(/<(head|style|script|title)[\s\S]*?<\/\1>/gi, '')
-      // Hidden preheaders and tracking text (display:none) are not part of what the person sees.
-      .replace(/<(\w+)[^>]*display\s*:\s*none[^>]*>[\s\S]*?<\/\1>/gi, '')
-      .replace(/<!--[\s\S]*?-->/g, '')
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/(p|div|li|tr|table|h\d|blockquote)>/gi, '\n')
-      .replace(/<\/td>/gi, ' ')
-      .replace(/<[^>]+>/g, ''),
-  )
+  // Hidden preheaders and tracking text (display:none) are not part of what the person sees.
+  const t = upToLast(dropBlocks(dropBlocks(String(h).slice(0, MAX_HTML_READ), blockAt), hiddenTags()), '-->', /<!--[\s\S]*?-->/g, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|tr|table|h\d|blockquote)>/gi, '\n')
+    .replace(/<\/td>/gi, ' ')
+  return decodeEntities(upToLast(t, '>', /<[^>]+>/g, ''))
 }
 
 /** The readable body of a Gmail message payload: text/plain first, else text/html as text. */

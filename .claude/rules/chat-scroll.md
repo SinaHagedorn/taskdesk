@@ -1,0 +1,18 @@
+---
+paths:
+  - "web/chatscroll.ts"
+  - "web/ChatScroll.tsx"
+  - "web/chatscroll.cases.json"
+  - "ios/Taskdesk/ChatScroll.swift"
+  - "android/app/src/main/java/dev/taskdesk/mobile/ChatScroll.kt"
+---
+
+The chat holds still while the person reads, on every client. Only a chat scrolled to the very bottom follows what comes in (`atBottom`, a slack of 4 px for rounding, no more); scrolled up even a little, nothing moves: new rows add below and rows above that change size never push the text in view away. A card that opens while the chat follows and is taller than the chat shows from its top (`cardTop`); while the person reads a card nothing moves it. The person's own send or pick follows again (`follow()` in `web/Chat.tsx`, the local echo on Android, `sent` on the iPhone).
+
+The pill: while scrolled up, "N new messages" in the middle above the reply box counts the agent's messages, cards, done reports and errors that came in since the person left the bottom (`newSince`; tools, status rows and the person's own messages do not count). A click goes to the newest; on the web also ⌘↓ (`task.newest`, Ctrl+↓ outside the Mac; in a text field only with the cursor at its end) and ⌘K "Go to the newest message" (`TO_NEWEST`).
+
+- Web (`web/ChatScroll.tsx`, `useChatScroll`): a ResizeObserver on the scroll box and `.chat-body` keeps the bottom at the bottom, else keeps the first row in view (`remember`; a row without a box, like the agent's `display: contents` wrapper, is looked into) at its place. The browser's own scroll anchoring is off (`overflow-anchor: none` on `.chat-scroll`), so the two never add up. The pill is a sticky 0-height row at the end of the scroll box.
+- iPhone (`ChatFollow` in `ios/Taskdesk/ChatScroll.swift`, `setAtEnd` in `TaskDetailView.swift`): iOS 18 reads the exact bottom from `onScrollGeometryChange` and anchors size changes at the bottom only while at the bottom (else the top); iOS 17 keeps the plain bottom anchor (no per-role anchors there) and reads the bottom from the end row's place. `ChatLayout.atNewest` is `atEnd`: the open card being in sight no longer counts as at the newest part (that made a card the person read jump).
+- Android (`ChatScreen.kt`): following stops when the person drags while there is more below and starts again at the end (`canScrollForward`); new rows scroll to the end only while following; the pill is the Scaffold's centered floating button.
+
+All three run `web/chatscroll.cases.json` (`web/chatscroll.test.ts`, `ChatScrollTests`, `ChatScrollTest`): change them together.

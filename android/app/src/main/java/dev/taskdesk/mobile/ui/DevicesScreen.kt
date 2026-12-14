@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -67,13 +66,12 @@ import java.time.format.DateTimeFormatter
  */
 @Composable
 fun DevicesScreen(
-    api: Api, pairing: Pairing, me: Me? = null, route: String = "Internet", windowsOnly: Boolean = false,
+    api: Api, pairing: Pairing, me: Me? = null, windowsOnly: Boolean = false,
     offline: Boolean = false, onDisconnect: () -> Unit = {}, servers: ServerChoice? = null, onRemove: (String) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
-    val ctx = LocalContext.current
     var mesh by remember { mutableStateOf<MeshPage?>(null) }
     var places by remember { mutableStateOf<List<Place>?>(null) }
     var removing by remember { mutableStateOf<MeshDevice?>(null) }
@@ -85,10 +83,6 @@ fun DevicesScreen(
     var removingPlace by remember { mutableStateOf<Place?>(null) }
     var checking by remember { mutableStateOf(false) }
     val admin = me?.multiplayer != true || me.admin == true
-    // Map (the default) or List, kept like the web's `taskdesk-environments-view`.
-    val prefs = remember { ctx.getSharedPreferences("taskdesk-ui", android.content.Context.MODE_PRIVATE) }
-    var viewMode by remember { mutableStateOf(if (prefs.getString("taskdesk-environments-view", "map") == "list") "list" else "map") }
-    fun pickView(m: String) { viewMode = m; prefs.edit().putString("taskdesk-environments-view", m).apply() }
 
     suspend fun loadMesh() { runCatching { api.mesh() }.onSuccess { mesh = it; error = null }.onFailure { error = it.message } }
     // The network blocks at the end; a device that joined with their code shows up in My devices too.
@@ -108,46 +102,32 @@ fun DevicesScreen(
     LaunchedEffect(error) { if (error != null) list.animateScrollToItem(0) }
 
     val P = dev.taskdesk.mobile.SettingsTree.Places
-    // The spec's blocks (web/settings.cases.json "places"): Map or List with Add environment, in the list the server and My
+    // The spec's blocks (web/settings.cases.json "places"): Add environment, the server and My
     // devices, then Where new tasks run, then the Taskdesk network, Connection and Shared links (networkBlocks).
     Page(tr(dev.taskdesk.mobile.SettingsTree.section("places").key), onBack, list) {
         // Transition banner while the pairing is over Tailscale; remove with the Tailscale code (TAS-298).
         if (!pairing.isDemo) ServerInfo.tailscaleNotice(pairing.overTailscale)?.let { t -> item { TailscaleNote(t) } }
         error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
-        // Map or List, with Add environment (an admin), as the web's page head.
-        item {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((mode, label) in listOf("map" to tr("Map"), "list" to tr("List"))) {
-                    if (viewMode == mode) Button(onClick = { pickView(mode) }, modifier = Modifier.weight(1f)) { Text(label) }
-                    else OutlinedButton(onClick = { pickView(mode) }, modifier = Modifier.weight(1f)) { Text(label) }
-                }
-            }
-        }
         if (admin) item {
             OutlinedButton(onClick = { placeName = ""; placeSsh = ""; addingPlace = true }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth()) { Text(tr(P.ADD_ENVIRONMENT)) }
         }
         val m = mesh
-        if (viewMode == "map") {
-            item { EnvMapView(places, admin, route, onDefault = { pl -> placeAction { api.defaultPlace(pl.id) } }, onRemove = { pl -> placeAction { api.removePlace(pl.id) } }) }
-            item { Foot(if (admin) tr("Tap a machine for its details. An admin makes one the default for new tasks or removes one no task runs on.") else tr("An admin of the server adds machines and picks the default.")) }
-        } else {
-            // The server (one per Taskdesk network), then My devices: every machine once, a computer that is both a device of the network and
-            // a place for tasks as one row (DeviceGroups.kt, web/devicegroups.cases.json).
-            val groups = places?.let { DeviceGroups.group(it, m?.devices ?: emptyList()) }
-            item { Head(tr(P.SERVER)) }
-            if (groups == null) item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
-            else groups.server.forEach { pl -> item(key = "s-" + pl.id) { MachinePanel(pl, null, pl.name, admin, onDefault = { placeAction { api.defaultPlace(pl.id) } }, onRemovePlace = { removingPlace = pl }, onRemoveDevice = {}) } }
+        // The server (one per Taskdesk network), then My devices: every machine once, a computer that is both a device of the network and
+        // a place for tasks as one row (DeviceGroups.kt, web/devicegroups.cases.json).
+        val groups = places?.let { DeviceGroups.group(it, m?.devices ?: emptyList()) }
+        item { Head(tr(P.SERVER)) }
+        if (groups == null) item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
+        else groups.server.forEach { pl -> item(key = "s-" + pl.id) { MachinePanel(pl, null, pl.name, admin, onDefault = { placeAction { api.defaultPlace(pl.id) } }, onRemovePlace = { removingPlace = pl }, onRemoveDevice = {}) } }
 
-            item { Head(tr(P.MY_DEVICES)) }
-            if (groups == null || m == null) item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
-            else {
-                if (groups.rows.isEmpty()) item { Foot(if (m.on) tr("No device yet. Add your computer or a phone.") else tr("The Taskdesk network is off on this server. Devices reach it through Tailscale.")) }
-                groups.rows.forEach { r -> item(key = r.key) { MachinePanel(r.place, r.device, r.name, admin, onDefault = { r.place?.let { pl -> placeAction { api.defaultPlace(pl.id) } } }, onRemovePlace = { removingPlace = r.place }, onRemoveDevice = { removing = r.device }) } }
-                item {
-                    OutlinedButton(onClick = { scope.launch { checking = true; loadPlaces(fresh = true); loadMesh(); checking = false } }, enabled = !checking, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Text(if (checking) tr("Checking…") else tr("Check again")) }
-                }
-                item { Foot(if (admin) tr("Make a machine the default for new tasks, or remove one no task runs on. Each device reaches only this server, never another person's devices.") else tr("An admin of the server adds machines and picks the default. Each device reaches only this server, never another person's devices.")) }
+        item { Head(tr(P.MY_DEVICES)) }
+        if (groups == null || m == null) item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
+        else {
+            if (groups.rows.isEmpty()) item { Foot(if (m.on) tr("No device yet. Add your computer or a phone.") else tr("The Taskdesk network is off on this server. Devices reach it through Tailscale.")) }
+            groups.rows.forEach { r -> item(key = r.key) { MachinePanel(r.place, r.device, r.name, admin, onDefault = { r.place?.let { pl -> placeAction { api.defaultPlace(pl.id) } } }, onRemovePlace = { removingPlace = r.place }, onRemoveDevice = { removing = r.device }) } }
+            item {
+                OutlinedButton(onClick = { scope.launch { checking = true; loadPlaces(fresh = true); loadMesh(); checking = false } }, enabled = !checking, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Text(if (checking) tr("Checking…") else tr("Check again")) }
             }
+            item { Foot(if (admin) tr("Make a machine the default for new tasks, or remove one no task runs on. Each device reaches only this server, never another person's devices.") else tr("An admin of the server adds machines and picks the default. Each device reaches only this server, never another person's devices.")) }
         }
 
         // Where new tasks run: the person's placement settings (server/placement.ts), with a computer linked.

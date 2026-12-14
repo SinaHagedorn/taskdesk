@@ -8,9 +8,6 @@
   "android/app/src/main/java/dev/taskdesk/mobile/ui/TodosScreen.kt": {
     "color-raw": 1
   },
-  "android/app/src/main/java/dev/taskdesk/mobile/ui/UsageReportScreen.kt": {
-    "color-raw": 3
-  },
   "ios/Taskdesk/BotFace.swift": {
     "color-raw": 4
   },
@@ -21,9 +18,6 @@
     "color-raw": 2
   },
   "ios/Taskdesk/Todos.swift": {
-    "color-raw": 1
-  },
-  "ios/Taskdesk/UsageReport.swift": {
     "color-raw": 1
   },
   "web/AccountRow.tsx": {
@@ -214,9 +208,9 @@
     "color-raw": 136,
     "css-unset": 6,
     "font-size-raw": 23,
-    "radius-raw": 123,
+    "radius-raw": 119,
     "selector-dup": 10,
-    "styles-rule": 2526,
+    "styles-rule": 2489,
     "z-index-raw": 29
   }
 }

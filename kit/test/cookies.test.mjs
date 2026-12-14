@@ -51,3 +51,12 @@ test('writeCookies: signing out deletes only those rows, lookalikes stay signed 
   const left = spawnSync('sqlite3', [file, 'SELECT host_key FROM cookies ORDER BY host_key;'], { encoding: 'utf8' }).stdout.trim().split('\n')
   assert.deepEqual(left, ['claude.ai.example.com', 'evilclaude.ai', 'myclaude.com', 'notanthropic.com'])
 })
+
+test('a saved login reads back whole after the round trip (sqlite3 3.50+ prints char(31) as ^_)', { skip: !hasSqlite && 'no sqlite3' }, () => {
+  const file = db()
+  const r = spawnSync('sqlite3', [file], { input: "INSERT INTO cookies VALUES('a.claude.ai', 'odd', 'a' || char(10) || 'it''s|b' || char(31) || 'é', x'00');", encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  writeCookies(file, readCookies(file))
+  const odd = readCookies(file).rows.find(row => row[1] === "'odd'")
+  assert.equal(odd[2], "'a\nit''s|b\u001fé'")
+})

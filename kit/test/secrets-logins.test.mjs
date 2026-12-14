@@ -45,6 +45,16 @@ test("the kit's own services and bad names are refused", () => {
   assert.notEqual(kit(['secret', 'set', 'x', '--service', 'example']).status, 0, 'another service needs --stdin')
 })
 
+test("the link to Taskdesk and the gateway's key are not handed out by secret get", () => {
+  sec.setSecrets({ TASKDESK_KIT_VAULT: 'LINK-VALUE-not-json', TASKDESK_KIT_GATEWAY_TOKEN: 'GATEWAY-KEY-VALUE' })
+  for (const name of ['TASKDESK_KIT_VAULT', 'TASKDESK_KIT_GATEWAY_TOKEN']) {
+    const r = kit(['secret', 'get', name])
+    assert.notEqual(r.status, 0, name)
+    assert.equal(r.stdout, '', `${name} was printed`)
+    assert.match(r.stderr, /kit's own key/)
+  }
+})
+
 test('checks: by prefix or by secret-checks.json; result recorded without the value', async () => {
   sec.setItem('example-pay', 'secret', 'sk_test_abc')
   sec.setItem('example-cdn', 'token', 'plain-token')
@@ -112,18 +122,38 @@ test('login state: a failed renewal is kept on the login and shown until it work
   assert.equal(store.logins().svc.error, undefined, 'a working renewal clears it')
 })
 
+test('a sign-in made at another address under the same name is none: never sent, never renewed there, shown as needs-login', async () => {
+  const dir = fs.mkdtempSync(path.join(root, 'p-'))
+  fs.writeFileSync(path.join(dir, 'secrets.json'), JSON.stringify({ 'taskdesk': {} }))
+  const store = gw.storeAt(dir, 'kim')
+  store.saveLogin('svc', { serverUrl: 'https://mcp.example.com/mcp', clientId: 'cid', accessToken: 'AT', refreshToken: 'RT', expiresAt: Date.now() - 1000 })
+  const calls = []
+  const f = async u => (calls.push(String(u)), new Response(JSON.stringify({ access_token: 'AT2', expires_in: 3600 }), { status: 200 }))
+  const other = { url: 'https://other.example.net/mcp' }
+  assert.equal(gw.loginOf(store, 'svc', other), undefined)
+  await assert.rejects(gw.accessToken(store, 'svc', other, { f }), /has no login on the server/)
+  await assert.rejects(gw.accessToken(store, 'svc', other, { force: true, f }), /has no login on the server/)
+  assert.deepEqual(calls, [], 'nothing went to either service')
+  assert.equal(store.logins().svc.accessToken, 'AT', 'the old sign-in is left as it is')
+  // The same address (a trailing slash aside) and a sign-in from before serverUrl was kept still count.
+  assert.equal(gw.loginOf(store, 'svc', { url: 'https://mcp.example.com/mcp/' })?.accessToken, 'AT')
+  store.saveLogin('old', { accessToken: 'OLD' })
+  assert.equal(gw.loginOf(store, 'old', other)?.accessToken, 'OLD')
+  assert.equal(gw.isOpen({ login: 'open', url: other.url }, gw.loginOf(store, 'svc', other)), true, 'an open server under the name stays open')
+})
+
 test('gateway status --json: state and error per login connector, never a token', () => {
   fs.writeFileSync(path.join(KIT, 'connectors.json'), JSON.stringify({ connectors: { svc: { type: 'http', url: 'https://mcp.example.com/mcp' }, gone: { type: 'http', url: 'https://other.example.com/mcp' } } }))
   fs.writeFileSync(path.join(KIT, 'gateway.json'), JSON.stringify({ person: 'kim', port: 7391 }))
-  fs.writeFileSync(path.join(KIT, 'gateway-logins.json'), JSON.stringify({ svc: { accessToken: 'TOKEN-XYZ', refreshToken: 'R', clientId: 'c', error: 'the login could not be renewed (token endpoint 400 invalid_grant)', errorAt: 1 } }))
+  fs.writeFileSync(path.join(KIT, 'gateway-logins.json'), JSON.stringify({ svc: { accessToken: 'TOKEN-XYZ', refreshToken: 'R', clientId: 'c', error: 'the login could not be renewed (token endpoint 400 invalid_grant)', errorAt: 1 }, gone: { serverUrl: 'https://mcp.example.com/mcp', accessToken: 'TOKEN-OLD' } }))
   const r = kit(['gateway', 'status', '--json'])
   assert.equal(r.status, 0, r.stderr)
   const j = JSON.parse(r.stdout)
   const svc = j.connectors.find(c => c.name === 'svc')
   assert.equal(svc.state, 'error')
   assert.match(svc.error, /invalid_grant/)
-  assert.equal(j.connectors.find(c => c.name === 'gone').state, 'needs-login')
-  assert.doesNotMatch(r.stdout, /TOKEN-XYZ/)
+  assert.equal(j.connectors.find(c => c.name === 'gone').state, 'needs-login', 'a sign-in made at another address does not count')
+  assert.doesNotMatch(r.stdout, /TOKEN-XYZ|TOKEN-OLD/)
 })
 
 test('gateway status --json: the keys a connector uses, its account and whether it is protected (names only)', () => {

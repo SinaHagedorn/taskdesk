@@ -2,3 +2,5 @@
 .row-person .avatar { vertical-align: 0; }
 .set-log { margin: 6px 0 0; max-height: 160px; overflow: auto; font: var(--fs-xs) var(--font-mono, monospace); white-space: pre-wrap; word-break: break-word; }
 .join-code.one-line code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Settings › Chat apps: the messenger's mark before its name (App.tsx ChatLogo; the tile is the Inbox's .ib-ch.logo). */
+.ib-ch.chat-logo svg { width: 100%; height: 100%; color: var(--ink-muted); }

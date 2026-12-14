@@ -1,4 +1,4 @@
-// German for Settings › Keys and the links to it (web/Secrets.tsx, web/secretlink.tsx; see web/i18n/de.ts).
+// German for Settings › Passwords and keys › Keys and the links to it (web/Secrets.tsx, web/secretlink.tsx; see web/i18n/de.ts).
 // Keys are the English source strings.
 export const DE_SECRETS: Record<string, string> = {
   'Secrets': 'Secrets',
@@ -6,9 +6,9 @@ export const DE_SECRETS: Record<string, string> = {
   'Saved a key': 'Schlüssel gespeichert',
   "Changed a key's level": 'Stufe eines Schlüssels geändert',
   'Deleted a key': 'Schlüssel gelöscht',
-  "It is in its vault's archive; store it again on Settings › Keys.": 'Er ist im Archiv seines Tresors; speichere ihn unter Einstellungen › Schlüssel neu.',
+  "It is in its vault's archive; store it again on Settings › Passwords and keys › Keys.": 'Er ist im Archiv seines Tresors; speichere ihn unter Einstellungen › Passwörter und Schlüssel › Schlüssel neu.',
   'Renamed a key': 'Schlüssel umbenannt',
-  'Rename it again on Settings › Keys.': 'Benenne ihn unter Einstellungen › Schlüssel wieder um.',
+  'Rename it again on Settings › Passwords and keys › Keys.': 'Benenne ihn unter Einstellungen › Passwörter und Schlüssel › Schlüssel wieder um.',
   '{name} connector': 'Connector {name}',
   '{name} model provider': 'Modellanbieter {name}',
   '{name} agent': 'Agent {name}',
@@ -16,7 +16,7 @@ export const DE_SECRETS: Record<string, string> = {
   "Keys (secrets): API keys and tokens for agents, connectors and models": "Schlüssel (Secrets): API-Schlüssel und Tokens für Agenten, Connectoren und Modelle",
   'Passwords: website logins of your vaults': 'Passwörter: Website-Logins deiner Tresore',
   'New secret': 'Neues Secret',
-  'An API key or token your agents use (Settings › Keys, N there)': 'Ein API-Schlüssel oder Token, den deine Agenten nutzen (Einstellungen › Schlüssel, dort N)',
+  'An API key or token your agents use (Settings › Passwords and keys › Keys, N there)': 'Ein API-Schlüssel oder Token, den deine Agenten nutzen (Einstellungen › Passwörter und Schlüssel › Schlüssel, dort N)',
   'A key needs you': 'Ein Schlüssel braucht dich',
   '{n} keys need you': '{n} Schlüssel brauchen dich',
   'A key and a connector need you': 'Ein Schlüssel und ein Connector brauchen dich',
@@ -25,11 +25,11 @@ export const DE_SECRETS: Record<string, string> = {
   'Every connector that works now, by name; each row says how it gets in': 'Jeder Connector, der gerade funktioniert, nach Name; jede Zeile sagt, wie er hineinkommt',
   'Keys and tokens': 'Schlüssel und Tokens',
   'Every key, with its level and what uses it': 'Jeder Schlüssel, mit Stufe und wer ihn nutzt',
-  'Every key, also the ones agents use in scripts, is on Settings › Keys: its level, what uses it, its check.': 'Jeder Schlüssel, auch die, die Agenten in Skripten nutzen, ist unter Einstellungen › Schlüssel: seine Stufe, was ihn nutzt, seine Prüfung.',
+  'Every key, also the ones agents use in scripts, is on Settings › Passwords and keys › Keys: its level, what uses it, its check.': 'Jeder Schlüssel, auch die, die Agenten in Skripten nutzen, ist unter Einstellungen › Passwörter und Schlüssel › Schlüssel: seine Stufe, was ihn nutzt, seine Prüfung.',
   "Open Keys": "Schlüssel öffnen",
-  'Open in Settings › Keys · G K': 'In Einstellungen › Schlüssel öffnen · G K',
+  'Open in Settings › Passwords and keys › Keys · G K': 'In Einstellungen › Passwörter und Schlüssel › Schlüssel öffnen · G K',
   'Keys for agents and programs': 'Schlüssel für Agenten und Programme',
-  '{n} keys, on Settings › Keys': '{n} Schlüssel, unter Einstellungen › Schlüssel',
+  '{n} keys, on Settings › Passwords and keys › Keys': '{n} Schlüssel, unter Einstellungen › Passwörter und Schlüssel › Schlüssel',
   '1Password, Bitwarden or KeePassXC, a vault that fills at once': '1Password, Bitwarden oder KeePassXC, ein Tresor, der sofort ausfüllt',
   'Agents and scripts': 'Agenten und Skripte',
   'No value yet': 'Noch kein Wert',
@@ -73,7 +73,7 @@ export const DE_SECRETS: Record<string, string> = {
   'Add value': 'Wert hinzufügen',
   'A new value from the service · R': 'Ein neuer Wert vom Dienst · R',
   'Connectors that need it connect once it is stored': 'Connectoren, die ihn brauchen, verbinden sich, sobald er gespeichert ist',
-  'Press ⌫ again to remove this provider (its key stays on Settings › Keys).': 'Drück noch einmal ⌫, um diesen Anbieter zu entfernen (sein Schlüssel bleibt unter Einstellungen › Schlüssel).',
+  'Press ⌫ again to remove this provider (its key stays on Settings › Passwords and keys › Keys).': 'Drück noch einmal ⌫, um diesen Anbieter zu entfernen (sein Schlüssel bleibt unter Einstellungen › Passwörter und Schlüssel › Schlüssel).',
   // Translated at render (Secrets.tsx LEVELS, Logins.tsx ACCESS)
   'Taskdesk and your agents use it without asking you': 'Taskdesk und deine Agenten nutzen ihn, ohne dich zu fragen',
   'A task asks you first, on your phone or computer (face or fingerprint)': 'Eine Aufgabe fragt dich vorher, auf deinem Handy oder Computer (Gesicht oder Fingerabdruck)',

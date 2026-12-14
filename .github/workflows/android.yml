@@ -34,7 +34,6 @@ on:
       - 'web/takeover.cases.json'
       - 'web/netlinks.cases.json'
       - 'web/servers.cases.json'
-      - 'web/envmap.cases.json'
       - 'server/pushsid.cases.json'
       - 'server/vaultops.cjs'
       - 'server/pwstore.cases.json'
@@ -100,7 +99,7 @@ jobs:
 
   shots:
     name: Screenshots
-    # The debug app on an emulator, in its in-app demo (scripts/android-shots.sh): Settings › Environments as a map.
+    # The debug app on an emulator, in its in-app demo (scripts/android-shots.sh): the Settings › Environments list.
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30

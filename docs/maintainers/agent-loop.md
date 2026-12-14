@@ -27,7 +27,7 @@ and its caps, so the UI hides what the engine cannot do.
 | cap | loop | why |
 | --- | --- | --- |
 | rewind, forkSession | no | no file checkpoints; a fork starts a new session with a handover |
-| compact | yes | `/compact` and the ⤡ button summarize the session |
+| compact | yes | `/compact` and ⇧C summarize the session |
 | liveMessages | no | messages that come while it works start the next turn |
 | incognito | no | |
 | elsewhere | no | runs in the service's process, only on this computer or server |

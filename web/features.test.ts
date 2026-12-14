@@ -23,13 +23,13 @@ test('Developer is off by default, on once a task ran in a git folder, and the o
   assert.deepEqual(featuresOf({ developer: true, inbox: 1 }), { developer: true });
 });
 
-test('Settings › Passwords and keys is always listed on a server, so the first vault can be made there', () => {
-  // Off (no vault yet, or turned off): still listed, with "Off"; opening it turns the feature on.
+test('Settings › Passwords and keys is always listed, so Keys and the first vault can always be reached', () => {
+  // Off (no vault yet, or turned off): still listed, with "Off"; its switch sits on top of the page.
   assert.deepEqual(passwordsEntry(true, false), { state: 'Off' });
   assert.deepEqual(passwordsEntry(true, true), {});
-  // A computer's own service has no vaults (they live on a server).
-  assert.equal(passwordsEntry(false, false), null);
-  assert.equal(passwordsEntry(false, true), null);
+  // A computer's own service has no vaults (they live on a server), but Keys is inside the page: listed, no "Off".
+  assert.deepEqual(passwordsEntry(false, false), {});
+  assert.deepEqual(passwordsEntry(false, true), {});
 });
 
 test('a section or page of a module names that module, so opening it turns the module on', () => {

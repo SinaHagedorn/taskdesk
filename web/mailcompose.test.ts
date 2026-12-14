@@ -28,6 +28,10 @@ test("matchContacts and pickInto: start of an address or a name word first, none
   assert.deepEqual(matchContacts(all, "jan", new Set(["jane@example.com"])).map((c) => c.email), ["bob@example.com"]);
   assert.deepEqual(matchContacts(all, "jam").map((c) => c.email), ["info@benjamin.example"], "inside a word last");
   assert.deepEqual(matchContacts(all, " "), []);
+  const accented = [
+    { name: "José Müller", email: "jm@example.com", n: 1, at: 1 },
+  ];
+  assert.deepEqual(matchContacts(accented, "muller").map((c) => c.email), ["jm@example.com"], "typed without accents");
   assert.deepEqual(lastPart("a@example.com, Ja"), { before: "a@example.com, ", part: "Ja" });
   assert.equal(pickInto("a@example.com, Ja", all[0]), "a@example.com, Jane Doe <jane@example.com>, ");
   assert.equal(pickInto("", { name: "Doe, Max", email: "max@example.com" }), '"Doe, Max" <max@example.com>, ');

@@ -7,6 +7,8 @@ const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, 
 const updater = require('./updater.cjs');
 // Squirrel gives the shortcut hook 15 seconds. Handle it before loading the normal desktop startup modules.
 if (process.platform === 'win32' && updater.handleSquirrelEvent(app)) return;
+// If that hook was cancelled before the shortcuts were written, create them on this start (#1474).
+if (process.platform === 'win32') updater.repairMissingShortcuts(app);
 
 const { execFile, execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -707,6 +709,14 @@ ipcMain.on('app:lang', (e, lang) => {
   const next = i18n.langOf(lang);
   if (readPrefs().lang !== next) setPref('lang', next);
   if (i18n.setLang(next)) menu();
+});
+// The person's own keys (web/keymap.ts, at start and on every change): default key text → their key, "" no key.
+ipcMain.on('app:keys', (e, map) => {
+  if (!fromTaskdesk(e) || !map || typeof map !== 'object') return;
+  const next = Object.fromEntries(Object.entries(map).filter(([k, v]) => typeof k === 'string' && k.length <= 40 && typeof v === 'string' && v.length <= 40).slice(0, 400));
+  if (JSON.stringify(next) === JSON.stringify(ownKeys)) return;
+  ownKeys = next;
+  menu();
 });
 // SERVER = DESKTOP = MOBILE (server/track.ts): the page reads this app's channel and, with the server's, sets both together.
 // Read only: the web app asks at every start (the device's version and channel, #1099). Writing a missing channel file
@@ -1602,7 +1612,7 @@ async function startFailed() {
 // updater reports Squirrel's download (updater.cjs).
 let updProgress = null;
 let updManual = false;
-const UPDATE_PHASES = ['starting', 'downloading', 'installing', 'building', 'restarting', 'app', 'ready', 'latest', 'failed'];
+const UPDATE_PHASES = ['starting', 'downloading', 'installing', 'building', 'restarting', 'app', 'finishing', 'ready', 'latest', 'failed'];
 const UPDATE_ENDS = ['ready', 'latest', 'failed'];
 function sendUpdate(p) {
   updProgress = { ...p, at: Date.now() };
@@ -1703,8 +1713,17 @@ function cmd(id) {
 }
 // A single key (H, E, …) is handled by the page, so the menu only names it in the label. A real accelerator
 // would fire on macOS also while the person types in the reply box (registerAccelerator: false works only on Linux and Windows).
+// The person's own keys (Settings › Keybindings, web/keymap.ts) replace the defaults here too: a key they moved
+// elsewhere is no accelerator any more (the page would block it anyway), their new key is (a sequence only in the label).
+let ownKeys = {};
 const item = (en, id, accelerator, local = false) => {
   const label = L(en);
+  const own = platform.personalKey(accelerator, ownKeys);
+  if (own !== accelerator) {
+    const spec = platform.keysToSpec(own);
+    if (local || !spec) return { label: own ? `${label} (${platform.keyLabel(spec ?? own)})` : label, click: () => cmd(id) };
+    return { label, accelerator: platform.accel(spec), click: () => cmd(id) };
+  }
   return local ? { label: `${label} (${platform.keyLabel(accelerator)})`, click: () => cmd(id) } : { label, accelerator: platform.accel(accelerator), click: () => cmd(id) };
 };
 // A role item (Quit, Reload, …): English keeps Electron's own label (and its submenu); other languages name it.

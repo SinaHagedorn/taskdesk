@@ -526,34 +526,34 @@ enum Demo {
         }
     }
 
-    /// Settings › Usage and costs in the demo: a week of sample numbers (one person, one Claude account on Max).
+    /// Settings › AI cost in the demo: a week of sample numbers (three people, a Claude account on Max, a little
+    /// OpenRouter pay per use and a local model).
     private static func usage(_ now: Double) -> Data {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
-        let days = (0 ..< 7).reversed().map { f.string(from: Date(timeIntervalSince1970: now / 1000 - Double($0) * 86_400)) }
-        let costs = [31.0, 44.5, 27.2, 52.8, 38.1, 61.4, 22.9]
-        func share(_ id: String, _ label: String, _ cost: Double, _ calls: Int) -> Obj { ["id": id, "label": label, "cost": cost, "share": cost / 278, "calls": calls] }
+        f.timeZone = TimeZone(identifier: "UTC")
+        let days = (0 ..< 8).reversed().map { f.string(from: Date(timeIntervalSince1970: now / 1000 - Double($0) * 86_400)) }
+        let perUse = [0.2, 0.6, 0.0, 0.9, 0.4, 0.8, 0.3, 0.2]
+        // The work per day at API prices: it moves with what was done (the plan's fee would be flat).
+        let claude = [31.0, 44.5, 27.2, 52.8, 38.1, 61.4, 22.9, 18.1]
+        func share(_ id: String, _ label: String, _ cost: Double) -> Obj { ["id": id, "label": label, "cost": cost, "share": cost / 299.4] }
         return encode([
-            "from": now - 7 * 86_400_000, "to": now, "days": 7, "scope": "mine",
-            "total": ["cost": 278.0, "paid": 46.6, "perUse": 0.0, "subscriptions": 46.6, "calls": 3120, "tokens": 0],
+            "from": now - 7 * 86_400_000, "to": now, "days": 7, "scope": "all",
+            "total": ["cost": 278.0, "paid": 50.0, "perUse": 3.4, "subscriptions": 46.6, "calls": 3120, "tokens": 0],
             "fees": [["id": "a1", "vendor": "claude", "label": "Claude subscription", "plan": "max_20x", "planName": "Max 20x", "source": "api", "monthly": 200.0, "inPeriod": 46.6]],
             "feesEditable": true,
             "plans": ["claude": ["fetched": now, "source": "claude.com/pricing"]],
-            "paid": [Any](), "prices": ["fetched": now - 3 * 3_600_000, "source": "openrouter"],
-            "people": [Any](),
-            "kinds": [share("task", "Task turns", 201, 2200), share("workflow", "Workflow runs", 52, 640), share("subagent", "Subagents", 25, 280)],
-            "categories": [share("coding", "Coding", 190, 2000), share("ops", "Ops, DevOps", 58, 700), share("research", "Research, planning", 30, 420)],
-            "models": [Any](),
-            "daily": days.enumerated().map { ["day": $1, "cost": costs[$0], "paid": 6.66, "byPerson": ["demo": costs[$0]]] },
-            "top": [
-                ["id": "demo:1", "title": "Fix the login redirect", "category": "coding", "cost": 48.2, "calls": 410, "avgContext": 180_000, "cacheHit": 0.93, "why": "Opus, long context"],
-                ["id": "demo:2", "title": "Nightly dependency check", "category": "ops", "cost": 19.7, "calls": 220, "avgContext": 60_000, "cacheHit": 0.88, "why": "Runs every hour"],
+            "providers": [
+                ["kind": "claude", "label": "Claude", "paidAs": "subscription", "cost": 46.6, "perUse": 0.0, "subscriptions": 46.6, "share": 0.932, "calls": 2900, "value": 270.0],
+                ["kind": "openrouter", "label": "OpenRouter", "paidAs": "perUse", "cost": 3.4, "perUse": 3.4, "subscriptions": 0.0, "share": 0.068, "calls": 180, "value": 3.4],
+                ["kind": "ollama", "label": "Ollama", "paidAs": "local", "cost": 0.0, "perUse": 0.0, "subscriptions": 0.0, "share": 0.0, "calls": 40, "value": 0.0],
             ],
-            "stats": ["cacheHit": 0.91, "over400k": 0.12, "over400kCalls": 0.04, "opusShare": 0.72, "avgContext": 140_000,
-                      "contexts": [["label": "<50k", "calls": 900, "cost": 30.0, "perCall": 0.03], ["label": "100–200k", "calls": 1600, "cost": 160.0, "perCall": 0.1],
-                                   ["label": "400–700k", "calls": 120, "cost": 34.0, "perCall": 0.28]],
-                      "parts": ["input": 12.0, "output": 41.0, "cacheRead": 160.0, "cacheWrite": 65.0], "night": 0.14],
-            "unsorted": 0, "classifying": false,
+            "perDay": days.enumerated().map { i, d -> Obj in ["day": d, "cost": claude[i] + perUse[i], "byProvider": ["claude": claude[i], "openrouter": perUse[i]]] },
+            "perPerson": [share("alex", "Alex", 160.0), share("sam", "Sam", 95.4), share("robin", "Robin", 44.0)],
+            "perTask": [share("demo:1", "Fix the login redirect", 120.0), share("demo:2", "Nightly dependency check", 70.0), share("demo:3", "Weekly report for Alex", 50.0),
+                        share("demo:4", "Release notes 0.4", 30.0), share("demo:5", "Translate the onboarding", 20.0), share("demo:6", "Research vector stores", 9.4)],
+            "work": 299.4,
+            "otherAgents": [Any](),
         ])
     }
 

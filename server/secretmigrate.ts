@@ -13,7 +13,7 @@
 // Every key on its own: one that fails never stops the rest, and the next start tries the failed ones again. A key
 // the vaults have already stays as it is there; one deleted there stays deleted. Where a name is in two stores, the
 // server's copy (provider key files, the env file) goes in first; another value for it later is a `conflict` the
-// person settles (Settings › Keys), never silently dropped. The old copies stay, read only (secrets.ts oldSecret,
+// person settles (Settings › Passwords and keys › Keys), never silently dropped. The old copies stay, read only (secrets.ts oldSecret,
 // the kit's readValue) until OLD_STORES_UNTIL, except a copy whose key changed in the vaults (another level, a new
 // value, deleted): that one goes (forgetOldCopy).
 import fs from 'node:fs';
@@ -105,7 +105,7 @@ export async function moveKeys(person: string, opts: { port: number; kit?: { jso
     if (added && opts.who && !opts.kit) void import('./logins.ts').then((m) => m.refreshLogins(opts.who!, { notify: false })).catch(() => null);
     const failedNow = JSON.stringify(st.failed) !== JSON.stringify(prev?.failed ?? []);
     if (added || (st.failed.length && failedNow)) console.log(`[secrets] ${person || 'single'}: moved ${added} key(s) into the vaults${st.failed.length ? `, ${st.failed.length} failed (next start tries again)` : ''}`);
-    if (st.conflicts?.length && JSON.stringify(st.conflicts) !== JSON.stringify(prev?.conflicts ?? [])) console.log(`[secrets] ${person || 'single'}: ${st.conflicts.join(', ')} had another value in an older store; kept the vaults' value, the person picks in Settings › Keys`);
+    if (st.conflicts?.length && JSON.stringify(st.conflicts) !== JSON.stringify(prev?.conflicts ?? [])) console.log(`[secrets] ${person || 'single'}: ${st.conflicts.join(', ')} had another value in an older store; kept the vaults' value, the person picks in Settings › Passwords and keys › Keys`);
     return st;
   } catch (e) {
     const st: MoveState = { at: Date.now(), done: false, added: prev?.added ?? 0, kept: prev?.kept ?? 0, failed: prev?.failed ?? [], error: (e as Error).message.slice(0, 300) };

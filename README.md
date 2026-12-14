@@ -15,6 +15,7 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <a href="https://github.com/taskdeskdev/taskdesk/releases/latest"><img alt="Latest stable release" src="https://img.shields.io/github/v/release/taskdeskdev/taskdesk?label=stable&color=brightgreen"></a>
   <img alt="Runs on Linux, Windows, macOS, iOS and Android" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20iOS%20%7C%20Android-lightgrey">
+  <a href="https://github.com/taskdeskdev/taskdesk/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/taskdeskdev/taskdesk?style=flat&logo=github"></a>
 </p>
 
 <p align="center">
@@ -23,6 +24,10 @@
   <a href="docs/README.md">Docs</a> ·
   <a href="docs/security-model.md">Security model</a> ·
   <a href="https://github.com/taskdeskdev/taskdesk/discussions">Discussions</a>
+</p>
+
+<p align="center">
+  <sub>Using Taskdesk, or just curious? <a href="https://github.com/taskdeskdev/taskdesk">A ⭐ on GitHub</a> helps other people find it.</sub>
 </p>
 
 <picture>
@@ -173,8 +178,6 @@ Found a bug or want a feature? Open an [issue](https://github.com/taskdeskdev/ta
 `pnpm typecheck && pnpm test` before you commit. See [CONTRIBUTING.md](CONTRIBUTING.md). Questions and ideas:
 [Discussions](https://github.com/taskdeskdev/taskdesk/discussions). Security issues: [SECURITY.md](SECURITY.md).
 
-If Taskdesk is useful to you, a star helps other people find it.
-
 ## License
 
 [MIT](LICENSE) © Sauerbier & Gutberlet GmbH and contributors. The name and logo are covered by [TRADEMARK.md](TRADEMARK.md). <!-- private-scan: allow copyright holder -->
@@ -184,3 +187,5 @@ Third-party packages keep their own licenses. One to know: the WhatsApp chat use
 Taskdesk is not affiliated with Anthropic or OpenAI. It uses the Claude Agent SDK and the Codex SDK, which have their own terms; you need your own Claude (or other provider) account to use it.
 
 Also from the Taskdesk team: [Linedesk](https://github.com/linedesk/linedesk), the open-source AI receptionist.
+
+<sub>Psst, you made it to the end. If Taskdesk saved you some time, <a href="https://github.com/taskdeskdev/taskdesk">a star on GitHub</a> helps others find it.</sub>

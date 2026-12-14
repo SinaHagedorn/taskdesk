@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Zip, decodeEntities } from './officezip.ts';
+import { Zip, decodeEntities, parseXml } from './officezip.ts';
 
 function buildZip(entries: { name: string; data: Buffer }[], comment = Buffer.alloc(0)): Buffer {
   const locals: Buffer[] = [];
@@ -55,4 +55,22 @@ test('Zip: ignores embedded EOCD signature inside archive comment by verifying c
 test('decodeEntities: uses Object.hasOwn so Object.prototype properties are not expanded', () => {
   assert.equal(decodeEntities('&lt;&amp;&gt;&quot;&apos;'), '<&>"\'');
   assert.equal(decodeEntities('&toString;&constructor;&valueOf;&__proto__;'), '&toString;&constructor;&valueOf;&__proto__;');
+});
+
+test('parseXml: a crafted part takes time in step with its size', () => {
+  // Each unclosed `<!--`, `<?`, `<` … used to search the rest of the text again: 150 KB of one took the service
+  // seconds to minutes (an .xlsx of 499 bytes froze it for 45 s).
+  for (const unit of ['<!--', '<?', '<![CDATA[x', '<!DOCTYPE', '<', '<a', '</', '</a']) {
+    const t0 = Date.now();
+    parseXml(unit.repeat(Math.ceil(150_000 / unit.length)));
+    const ms = Date.now() - t0;
+    assert.ok(ms < 1500, `${unit} over 150 KB took ${ms} ms`);
+  }
+  // Unclosed, they run to the end of the text, as a real XML reader stops there.
+  assert.equal(parseXml('<a>x<!-- <b/>').children[0]!.children.length, 0);
+  assert.equal(parseXml('<a><![CDATA[<b/>').children[0]!.text, '<b/>');
+  // Well-formed parts read as before: declarations, comments, CDATA, both quotes, spaces around `=` and before `>`.
+  const t = parseXml('<?xml version="1.0"?>\r\n<!DOCTYPE x><x:a p=\'1\' q = "a &amp; b" ><!-- c --><b/><![CDATA[<r>]]>t</x:a >');
+  const a = t.children[0]!;
+  assert.deepEqual([a.name, a.attrs, a.children.map((c) => c.name), a.text], ['a', { p: '1', q: 'a & b' }, ['b'], '<r>t']);
 });

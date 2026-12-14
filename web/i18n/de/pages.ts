@@ -13,6 +13,7 @@ export const DE_PAGES: Record<string, string> = {
   'Add to your reply': 'Zur Antwort hinzufügen',
   'Add {n} comments to reply': '{n} Kommentare zur Antwort hinzufügen',
   'Add': 'Hinzufügen',
+  'All': 'Alle',
   'Address': 'Adresse',
   'An admin set it to “{mode}” for everyone': 'Ein Admin hat es für alle auf „{mode}“ gestellt',
   'Anthropic doesn\'t tell Taskdesk the plan of some Claude accounts. An admin can pick it here.': 'Anthropic nennt Taskdesk den Tarif einiger Claude-Konten nicht. Ein Admin kann ihn hier wählen.',

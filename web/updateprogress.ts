@@ -14,6 +14,7 @@ export type UpdatePhase =
   | 'building'
   | 'restarting'
   | 'app' // the Mac's desktop app is built again
+  | 'finishing' // the Mac: connectors and tools after the restart (kit setup, Cua Driver)
   | 'ready' // done: the new version runs or loads in a moment
   | 'latest' // nothing to do
   | 'failed';
@@ -61,6 +62,7 @@ const STEPS: Record<UpdateFeed['where'], { label: string; phases: UpdatePhase[] 
     { label: 'Install', phases: ['installing'] }, // i18n-ignore
     { label: 'Build', phases: ['building', 'app'] }, // i18n-ignore
     { label: 'Restart', phases: ['restarting'] }, // i18n-ignore
+    { label: 'Finish', phases: ['finishing'] }, // i18n-ignore
   ],
   windows: [
     { label: 'Check', phases: ['starting'] }, // i18n-ignore
@@ -82,6 +84,7 @@ const LINES: Record<UpdatePhase, string> = {
   building: 'Building the new version…',
   restarting: 'Restarting into the new version…',
   app: 'Building the desktop app again…',
+  finishing: 'Setting up connectors and tools…',
   ready: 'The new version is installed',
   latest: 'Taskdesk is up to date',
   failed: 'The update stopped',

@@ -69,6 +69,23 @@ private val Dark = Palette(
 
 val LocalPalette = staticCompositionLocalOf { Light }
 
+/** Settings › AI cost: each provider keeps one colour on its share bar and the day chart (web/css/ai-cost.css `--pv-*`,
+ *  the same set, validated for colour vision deficiencies in light and dark). Never a status colour. */
+@Composable
+fun providerColor(kind: String): Color {
+    val dark = isSystemInDarkTheme()
+    return when (kind) {
+        "claude" -> if (dark) Color(0xFFE76624) else Color(0xFFF47230)
+        "codex" -> if (dark) Color(0xFF338CED) else Color(0xFF257DE0)
+        "antigravity" -> if (dark) Color(0xFF00A888) else Color(0xFF00B894)
+        "openrouter" -> if (dark) Color(0xFF9887EF) else Color(0xFF6A4CE2)
+        "anthropic" -> if (dark) Color(0xFFD28E05) else Color(0xFFF2A600)
+        "ollama" -> if (dark) Color(0xFFE24D8B) else Color(0xFFEE7FAC)
+        "lmstudio" -> if (dark) Color(0xFF0AAC23) else Color(0xFF008A17)
+        else -> LocalPalette.current.inkFaint
+    }
+}
+
 @Composable
 fun TaskdeskTheme(content: @Composable () -> Unit) {
     val p = if (isSystemInDarkTheme()) Dark else Light

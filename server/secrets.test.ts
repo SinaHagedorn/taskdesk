@@ -298,7 +298,7 @@ test('the same name in an older store and the vaults: the server\'s copy goes fi
   assert.deepEqual(st.conflicts, ['OPENAI_API_KEY']);
   assert.equal(s.findSecret('bob', 'OPENAI_API_KEY')?.item.secret?.conflict?.from, 'kit');
   assert.equal(s.findSecret('bob', 'MISTRAL_API_KEY')?.item.secret?.conflict, undefined, 'the same value is no conflict');
-  // It needs the person (Settings › Keys), and a new value settles it.
+  // It needs the person (Settings › Passwords and keys › Keys), and a new value settles it.
   const routes = await import('./routes/secrets.ts');
   const rows = await routes.rowsOf('bob');
   assert.equal(rows.find((r) => r.name === 'OPENAI_API_KEY')?.conflict?.from, 'kit');
@@ -312,9 +312,13 @@ test('the same name in an older store and the vaults: the server\'s copy goes fi
 test('Taskdesk\'s own services never become secrets; ones an earlier move put there are removed at the start', async () => {
   assert.throws(() => s.putSecret('ann', { name: 'ann@example.com', service: 'taskdesk-claude-tokens', value: 'tok' }), /Taskdesk's own/);
   assert.equal(kl.importSecrets('ann', [{ service: 'taskdesk-claude-tokens', name: 'ann@example.com', value: 'tok' }], 'kit')[0].status, 'error');
-  // An item an earlier version moved in.
+  // Nor an item from the Passwords API (pwstore.ts reservedSecret).
   const v = s.secretsVault('ann');
-  pw.putItem('ann', v.slug, { kind: 'secret', title: 'x', value: 'oauth-token', secret: { name: 'ann@example.com', service: 'taskdesk-claude-tokens' } });
+  assert.throws(() => pw.putItem('ann', v.slug, { kind: 'secret', title: 'x', value: 'oauth-token', secret: { name: 'ann@example.com', service: 'taskdesk-claude-tokens' } }), /Taskdesk's own/);
+  // An item an earlier version moved in (written into the vault file the way it did).
+  pw.putItem('ann', v.slug, { kind: 'secret', title: 'x', value: 'oauth-token', secret: { name: 'ann@example.com', service: 'earlier-move-placeholder' } });
+  const file = path.join(data, 'passwords', 'ann', `${v.slug}.json`);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('earlier-move-placeholder', 'taskdesk-claude-tokens'));
   assert.ok(s.allSecrets('ann').some((f) => f.item.secret?.service === 'taskdesk-claude-tokens'));
   const mig = await import('./secretmigrate.ts');
   mig.startSecretMoves(5299);

@@ -1,6 +1,6 @@
 # Secrets
 
-Settings › Keys holds what programs and agents use: API keys, tokens, OAuth client ids and secrets, model-provider keys, messenger bot tokens and mail app passwords. Settings › Passwords and keys holds what a person types into websites. Both live in the same vaults of Taskdesk's own password manager ([passwords.md](passwords.md)), on the person's own server or computer. Nothing goes through a central Taskdesk service.
+Settings › Passwords and keys › Keys holds what programs and agents use: API keys, tokens, OAuth client ids and secrets, model-provider keys, messenger bot tokens and mail app passwords. Settings › Passwords and keys holds what a person types into websites. Both live in the same vaults of Taskdesk's own password manager ([passwords.md](passwords.md)), on the person's own server or computer. Nothing goes through a central Taskdesk service.
 
 ## What a secret is
 
@@ -16,13 +16,13 @@ Secrets go into the person's vaults named after their level:
 
 The levels are the same as for passwords. A secret moves to "Asks you" or "Never" only once the person has a device (the phone app or this computer, Settings › Passwords and keys › Your devices): only those can open such a vault. It comes back to "Fills at once" from there. Taskdesk itself (model providers, voice, messengers) uses only "Fills at once" keys; the Secrets page says so on a key it uses at another level.
 
-A connector at "Asks you" takes its own keys along (a key a connector at "Fills at once" uses too stays where it is), and its sign-in is kept in the same vault as an item of the service `taskdesk-connector` (`server/connseal.ts`): no program or agent reads, lists, sets or deletes those, and Settings › Keys does not list them. Taking the connector back to "Fills at once" brings its keys back too, after the approval on a device (kit/docs/connectors.md "Levels").
+A connector at "Asks you" takes its own keys along (a key a connector at "Fills at once" uses too stays where it is), and its sign-in is kept in the same vault as an item of the service `taskdesk-connector` (`server/connseal.ts`): no program or agent reads, lists, sets or deletes those, and Settings › Passwords and keys › Keys does not list them. Only Taskdesk itself makes one: an item saved through the Passwords API (`POST /api/passwords/item`) is refused with that service, with one of Taskdesk's own services or with one of the kit's own key names, like `taskdesk secret set` (`reservedSecret` in `server/pwstore.ts`). Taking the connector back to "Fills at once" brings its keys back too, after the approval on a device (kit/docs/connectors.md "Levels").
 
 Secrets never go to the phones' website vault payloads (`phoneVaultsOf`) and never into AutoFill.
 
 ## The page
 
-Settings › Keys (G K, `web/Secrets.tsx`, list logic in `web/secretlist.ts`) is a list sorted by what needs the
+Settings › Passwords and keys › Keys (G K, `web/Secrets.tsx`, list logic in `web/secretlist.ts`) is a list sorted by what needs the
 person: "Needs you" (no value yet, a failed check, a level Taskdesk itself cannot read), "In use" (something uses it),
 "Agents and scripts" (only scripts and agents). Filter with / or f, move with j/k, N for a new secret. The open
 secret's detail sits beside the list on a wide screen and under its row on a narrow one: the value masked (Show and
@@ -41,14 +41,14 @@ there.
 One count for the sidebar notice and the settings badges (`GET /api/secrets/needs`): `secrets` is the Secrets page's
 own "Needs you", `connectors` the broken connectors, `total` both with a connector's missing key counted once. A key
 change and the move read the connectors' state again first (`refreshLogins`), so the count follows at once. The
-phones show a pointer to Settings › Keys on their Passwords page (read only).
+phones show a pointer to Settings › Passwords and keys › Keys on their Passwords page (read only).
 
 ## One way to read a key
 
 Every reader goes through one function, which knows the levels:
 
 - In the service: `serverSecret(person, name)` (`server/secrets.ts`): model providers (`providers.ts` `readKey`/`readKeyFor`), voice, messenger bot tokens (`channels.ts`), the Secrets page's check. Only "Fills at once".
-- In the kit (`kit/lib/secrets.mjs`): `taskdesk secret get/set/rm/list/check`, `taskdesk headers`, `taskdesk run`, the connector gateway and the providers' `apiKeyHelper` (`taskdesk secret get NAME`). The kit asks the service over loopback (`/kitapi/secret/*`, `server/kitlink.ts`), with the person's own kit key. "Asks you" goes along with the session's `TASKDESK_TASK` and `TASKDESK_TASK_KEY` (the task's own key, the same one its MCP calls carry, `server/authz.ts` `mcpTokenFor`; a task's id alone is not enough) and waits for the approval (about 40 s); without them it is refused with the reason, and so is "Never for agents".
+- In the kit (`kit/lib/secrets.mjs`): `taskdesk secret get/set/rm/list/check`, `taskdesk headers`, `taskdesk run`, the connector gateway and the providers' `apiKeyHelper` (`taskdesk secret get NAME`). The kit asks the service over loopback (`/kitapi/secret/*`, `server/kitlink.ts`), with the person's own kit key. "Asks you" goes along with the session's `TASKDESK_TASK` and `TASKDESK_TASK_KEY` (the task's own key, the same one its MCP calls carry, `server/authz.ts` `mcpTokenFor`; a task's id alone is not enough; on a shared server it reaches the session as the unit's secret `TASKDESK_MCP_TOKEN`, never argv) and waits for the approval (about 40 s); without them it is refused with the reason, and so is "Never for agents".
 
 The kit's link (`TASKDESK_KIT_VAULT` in its own store: the Keychain on a Mac, `secrets.json` elsewhere) holds the service's loopback address and the person's key; the service keeps only the key's hash (`<data>/kit-links.json`). The service checks it at once at every start (key and address; `taskdesk secret link --hash` prints both) and writes a new one when either differs: on a computer into its own user's store, on a shared server through each person's kit (`taskdesk secret link --stdin`), never as root into their files. Only the service on the default port (5270) hands out links, so a second instance cannot take the kit over; `TASKDESK_KIT_LINK=on|off` overrides (a real install on another port sets `on`).
 
@@ -66,7 +66,7 @@ One time, by itself, at the service's start (`server/secretmigrate.ts`), for eac
 2. On a shared server, the provider keys kept per person (`providers/<person>/`). On a one-person server, the keys of its env file (`TASKDESK_SECRET_<NAME>`).
 3. Messenger bot tokens move when they are first read (`MESSENGER_TELEGRAM_TOKEN`, `MESSENGER_DISCORD_TOKEN`, `MESSENGER_SLACK_BOT_TOKEN`, `MESSENGER_SLACK_APP_TOKEN`, `MESSENGER_EMAIL_PASSWORD`).
 
-Every key keeps its name and goes to "Fills at once" (agents used all of them at once before). The server's own copies go in first (provider key files, the env file), so for a provider key in two places the one Taskdesk used wins. The move is safe to run again: a key the vaults have keeps its value there; when an older store holds another value for it, the secret gets a note (`conflict`, it shows as needing the person in Settings › Keys) and a new value settles it. A key deleted there stays deleted. One key that fails never stops the others, and the next start tries again (`<data>/secrets-migration.json`). There are no lists of exceptions.
+Every key keeps its name and goes to "Fills at once" (agents used all of them at once before). The server's own copies go in first (provider key files, the env file), so for a provider key in two places the one Taskdesk used wins. The move is safe to run again: a key the vaults have keeps its value there; when an older store holds another value for it, the secret gets a note (`conflict`, it shows as needing the person in Settings › Passwords and keys › Keys) and a new value settles it. A key deleted there stays deleted. One key that fails never stops the others, and the next start tries again (`<data>/secrets-migration.json`). There are no lists of exceptions.
 
 Otherwise the old copies stay, read only (see "Old copies"), and a key not in the vaults is still read from them until `OLD_STORES_UNTIL` (2027-06-30, `server/secrets.ts`). A later release removes them.
 

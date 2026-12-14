@@ -102,7 +102,7 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
  * ⇧P: where this task runs (with a task), or the places and the default for new tasks (without one).
  * Also adds and removes places.
  */
-export function PlacesDialog({ task, onClose, onDone, title, startAdding = false }: { task?: Task | null; onClose: () => void; onDone: (message: string) => void; /** the heading on Settings › Environments (its Map/List switch) */ title?: ReactNode; /** open with the form to add one (Add environment on the map) */ startAdding?: boolean }) {
+export function PlacesDialog({ task, onClose, onDone, title, startAdding = false }: { task?: Task | null; onClose: () => void; onDone: (message: string) => void; /** the heading on Settings › Environments */ title?: ReactNode; /** open with the form to add one */ startAdding?: boolean }) {
   const tr = useT();
   const { places: all, reload, setPlaces } = usePlaces();
   // A task runs on one place; Auto is for new tasks only.
@@ -246,7 +246,7 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
           </Button>
           {admin && !adding && (
             <Button variant="primary" size="sm" onClick={() => setAdding(true)} tip={tr("A machine you reach with SSH (key login), with an AI CLI installed and signed in · A")}>
-              <I.plus /> {tr("Add")}
+              <I.plus /> {task ? tr("Add") : tr("Add environment")}
             </Button>
           )}
         </div>

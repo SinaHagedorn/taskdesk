@@ -124,6 +124,20 @@ final class Store: ObservableObject {
     enum Who: String, CaseIterable { case mine = "Mine", all = "Everyone" }
     @Published var who: Who = .mine { didSet { lists = nil } }
     var onlyMine: Bool { who != .all }
+    /// The person's own settings (GET /api/settings/personal), read with /api/me; nil until known (or on an older
+    /// server). The phone applies them as the web does (ListSettings): "Only my tasks" keeps the list on Mine and hides
+    /// the Mine / Everyone switch, Developer shows folders, places and Compact.
+    @Published var personal: PersonalSettings? {
+        didSet {
+            lists = nil
+            let w = ListSettings.who(pick: who, onlyMine: personal?.onlyMine == true)
+            if w != who { who = w }
+        }
+    }
+    /// The Mine / Everyone switch shows (a shared server, "Only my tasks" off).
+    var showsWho: Bool { ListSettings.showsWho(multiplayer: multiplayer, onlyMine: personal?.onlyMine == true) }
+    /// Optional features › Developer is on for the person.
+    var developer: Bool { ListSettings.developer(personal) }
     /// The refusal of an action (e.g. "Only Alice can archive this task."), shown once as an alert.
     @Published var notice: String?
     /// The to-do list's own to-dos and groups (server/todos.ts), loaded with the task list.
@@ -306,7 +320,7 @@ final class Store: ObservableObject {
     /// Forgets what the app knew of the server it was on.
     private func wipe() {
         server = []; local = [:]; tasks = []; resetList(); listAt = nil; fullAt = nil; ListCache.clear(); ChatCache.clear()
-        me = nil; people = [:]
+        me = nil; people = [:]; personal = nil
         if !bots.isEmpty { bots = [] }
         if !ownTodos.isEmpty { ownTodos = [] }
         if !todoGroups.isEmpty { todoGroups = [] }
@@ -420,6 +434,7 @@ final class Store: ObservableObject {
             Host.isServer = m.multiplayer
             if m.multiplayer, let list = try? await api.people() { people = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
             if m.multiplayer { await loadLogins() }
+            if let p = try? await api.personalSettings(), pairing == api.pairing, p != personal { personal = p }
             if let b = try? await api.serverBrowser() { serverBrowser = b.enabled && !b.profiles.isEmpty }
             withAnimation(.snappy) { publish() }
         } catch {
@@ -788,7 +803,9 @@ final class Store: ObservableObject {
         return v
     }
 
-    var needsInput: [TaskItem] { memo(\.needsInput) { Store.pinned(inView(.input).sorted { $0.listTime > $1.listTime }) } }
+    /// Newest first, then the server's urgency order ("Sort by urgency", ListSettings.rankFirst), priority tasks on top:
+    /// the web's order (App.tsx byTab: sort, rankFirst, priorityFirst).
+    var needsInput: [TaskItem] { memo(\.needsInput) { Store.pinned(ListSettings.rankFirst(inView(.input).sorted { $0.listTime > $1.listTime })) } }
     var working: [TaskItem] { memo(\.working) { Store.pinned(inView(.working).sorted { $0.listTime > $1.listTime }) } }
     /// Without the Bots between their runs: they are in the Bots section (web/view.ts botAway; the iPhone has no search).
     var workflows: [TaskItem] {

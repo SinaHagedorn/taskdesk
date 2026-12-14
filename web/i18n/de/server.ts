@@ -372,8 +372,8 @@ export const DE_SERVER: Record<string, string> = {
   'Sign in again: no linked device opens its sign-in': 'Erneut anmelden: Kein verknüpftes Gerät öffnet seine Anmeldung',
   'The last check failed': 'Die letzte Prüfung ist fehlgeschlagen',
   // The app's note of a login that broke (web/App.tsx, the `logins` message): the same reasons, translated again
-  'Login needs you: {name}: {reason} · ⇧L': 'Login braucht dich: {name}: {reason} · ⇧L',
-  'Login needs you: {name}: {reason} (and {n} more) · ⇧L': 'Login braucht dich: {name}: {reason} (und {n} weitere) · ⇧L',
+  'Login needs you: {name}: {reason} · ⇧M': 'Login braucht dich: {name}: {reason} · ⇧M',
+  'Login needs you: {name}: {reason} (and {n} more) · ⇧M': 'Login braucht dich: {name}: {reason} (und {n} weitere) · ⇧M',
   '{name} to Fills at once?': '{name} zurück auf „Füllt sofort aus“?',
   'Its sign-in goes back to the server, readable by it. Approve with Face ID or Touch ID.': 'Seine Anmeldung geht zurück an den Server, für ihn lesbar. Gib sie mit Face ID oder Touch ID frei.',
 

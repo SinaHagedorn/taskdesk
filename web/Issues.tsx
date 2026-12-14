@@ -610,7 +610,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       if (k === "/") return take(), searchRef.current?.focus();
       if (k === "v") return take(), setView((v) => (v === "board" ? "list" : "board"));
       if (k === "f") return take(), setWho(nextWho);
-      if (k === "d" || k === "o") return take(), setOrderOpen((o) => !o);
+      if (k === "d") return take(), setOrderOpen((o) => !o);
       if (!i) return;
       if (k === "Enter") return take(), setOpen(i.id);
       if (k === "s") return take(), void edit(i, { status: STATUS_ORDER[(STATUS_ORDER.indexOf(i.status) + 1) % 5] });

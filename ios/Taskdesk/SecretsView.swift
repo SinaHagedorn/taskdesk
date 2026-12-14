@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings › Keys, as the web's (web/Secrets.tsx, web/secretlist.ts): the keys and tokens agents, connectors and models
+/// Settings › Passwords and keys › Keys, as the web's (web/Secrets.tsx, web/secretlist.ts): the keys and tokens agents, connectors and models
 /// use, in three parts (needs you, in use, agents and scripts), each with its level, what uses it, its check, its last
 /// use, and Replace and Delete. The same calls as the web (server/routes/secrets.ts). A key's value never comes to the
 /// phone: the phone listener has no reveal (server/mobile.ts), so there is no Show here; a new value goes in, nothing

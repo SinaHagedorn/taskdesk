@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,6 +68,14 @@ object Onboarding {
     /** The tour is not finished yet: the phone shows it once per launch after the pairing. */
     suspend fun unfinished(api: Api): Boolean = !parse(api.call("/api/onboarding")).bool("finished")
 
+    /** The developer view as it is now: the person's own switch, else on once a task ran in a git folder (the web's
+     *  features.ts, FeatureSwitch on Settings › App). */
+    suspend fun developerOn(api: Api): Boolean {
+        val s = parse(api.call("/api/settings/personal"))
+        val own = ((s["features"] as? JsonObject)?.get("developer") as? JsonPrimitive)?.content
+        return if (own == "true" || own == "false") own == "true" else (s["gitSeen"] as? JsonPrimitive)?.content == "true"
+    }
+
     /** The wizard's screen for a tour step (`use` is part of P1, `hello`). */
     fun screenOf(step: String?): String? = when {
         step == "use" -> "hello"
@@ -91,9 +100,11 @@ private val CHOICES = listOf(
  * ([SetupFlow.PHONE] with `onServer`), Back through its history. The server's tour (`/api/onboarding`) keeps each step;
  * a step done elsewhere moves the start on, and a tour finished elsewhere closes this screen.
  * `onFinish(task)`: the setup task's id (Start setup with my agent), or null (Look around first).
+ * `replay`: opened again by the person (Settings › App › Welcome tour): a finished tour starts over at P1 with today's
+ * name and developer view instead of closing at once.
  */
 @Composable
-fun OnboardingScreen(api: Api, shared: Boolean, adds: Boolean, onFinish: (String?) -> Unit) {
+fun OnboardingScreen(api: Api, shared: Boolean, adds: Boolean, replay: Boolean = false, onFinish: (String?) -> Unit) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val ctx = SetupFlow.PHONE.copy(onServer = true)
@@ -106,6 +117,9 @@ fun OnboardingScreen(api: Api, shared: Boolean, adds: Boolean, onFinish: (String
     var adding by remember { mutableStateOf(false) }
     var started by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf<String?>(null) }
+    // A replay's ticks start as they are now, so going through it changes nothing by itself (an untouched box would
+    // turn the developer view off).
+    var devNow by rememberSaveable { mutableStateOf(false) }
 
     suspend fun send(body: Map<String, Any?>): JsonObject = Onboarding.parse(api.call("/api/onboarding", "POST", body)).also { view = it }
     fun mark(step: String, action: String, value: Any? = null) {
@@ -128,6 +142,14 @@ fun OnboardingScreen(api: Api, shared: Boolean, adds: Boolean, onFinish: (String
         scope.launch {
             runCatching { send(mapOf("action" to "steps", "steps" to Onboarding.STEPS)) }
                 .onSuccess { v ->
+                    if (v.bool("finished") && replay) {
+                        if (!started) {
+                            started = true
+                            devNow = runCatching { Onboarding.developerOn(api) }.getOrDefault(false)
+                            set(SetupFlow.jump(SetupFlow.begin(ctx), "hello", commit = true))
+                        }
+                        return@onSuccess
+                    }
                     if (v.bool("finished")) { onFinish(v.str("task").takeIf { v.str("then") == "agent" && it.isNotEmpty() }); return@onSuccess }
                     if (!started) {
                         started = true
@@ -142,9 +164,9 @@ fun OnboardingScreen(api: Api, shared: Boolean, adds: Boolean, onFinish: (String
         }
     }
     LaunchedEffect(Unit) { register() }
-    // Every 3 s: a tour an agent or another device finished closes here too.
+    // Every 3 s: a tour an agent or another device finished closes here too (not a replay: that tour is finished).
     LaunchedEffect(Unit) {
-        while (true) {
+        while (!replay) {
             delay(3_000)
             val v = runCatching { Onboarding.parse(api.call("/api/onboarding")) }.getOrNull() ?: continue
             if (v.bool("finished")) { onFinish(v.str("task").takeIf { v.str("then") == "agent" && it.isNotEmpty() }); return@LaunchedEffect }
@@ -158,6 +180,8 @@ fun OnboardingScreen(api: Api, shared: Boolean, adds: Boolean, onFinish: (String
     }
     val canBack = SetupFlow.canBack(flow)
     BackHandler(enabled = canBack) { set(SetupFlow.back(flow)) }
+    // A replay closes with Back on its first screen, as any page opened from Settings.
+    BackHandler(enabled = replay && !canBack) { onFinish(null) }
     val first = name?.trim()?.takeIf { it.isNotEmpty() }
         ?: view?.objs("steps")?.firstOrNull { it.str("id") == "hello" }?.let { (it["value"] as? JsonPrimitive)?.content }?.trim()?.takeIf { it.isNotEmpty() }
 
@@ -166,6 +190,7 @@ fun OnboardingScreen(api: Api, shared: Boolean, adds: Boolean, onFinish: (String
             if (canBack) IconButton(onClick = { set(SetupFlow.back(flow)) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) }
             else Box(Modifier.size(48.dp))
             PhaseBar(SetupFlow.phaseStates(flow, ctx), Modifier.weight(1f))
+            if (replay) IconButton(onClick = { onFinish(null) }) { Icon(Icons.Filled.Close, tr("Close")) }
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
@@ -183,7 +208,7 @@ fun OnboardingScreen(api: Api, shared: Boolean, adds: Boolean, onFinish: (String
                 return@Column
             }
             when (flow.at) {
-                "hello" -> HelloScreen(first.orEmpty()) { typed, everyday, dev ->
+                "hello" -> HelloScreen(first.orEmpty(), everydayAt = replay, devAt = devNow) { typed, everyday, dev ->
                     name = typed.trim()
                     if (typed.isNotBlank()) mark("hello", "done", typed.trim()) else mark("hello", "skip")
                     if (everyday || dev) mark("use", "done", mapOf("everyday" to everyday, "dev" to dev)) else mark("use", "skip")
@@ -206,11 +231,11 @@ fun OnboardingScreen(api: Api, shared: Boolean, adds: Boolean, onFinish: (String
 
 /** P1: the first name and what Taskdesk is for (neither ticked at first, as on the desktop). */
 @Composable
-private fun HelloScreen(known: String, onNext: (String, Boolean, Boolean) -> Unit) {
+private fun HelloScreen(known: String, everydayAt: Boolean = false, devAt: Boolean = false, onNext: (String, Boolean, Boolean) -> Unit) {
     val p = LocalPalette.current
     var typed by rememberSaveable { mutableStateOf(known) }
-    var everyday by rememberSaveable { mutableStateOf(false) }
-    var dev by rememberSaveable { mutableStateOf(false) }
+    var everyday by rememberSaveable { mutableStateOf(everydayAt) }
+    var dev by rememberSaveable(devAt) { mutableStateOf(devAt) }
     WizardTitle(tr(SetupFlow.screen("hello").title))
     OutlinedTextField(value = typed, onValueChange = { typed = it.take(40) }, singleLine = true, label = { Text(tr("First name")) }, modifier = Modifier.fillMaxWidth())
     Text(tr("What will you use Taskdesk for? Pick one or both."), color = p.inkMuted)

@@ -7,7 +7,6 @@ import { spawnSync } from 'node:child_process'
 // The domain itself or a subdomain of it ('claude.ai', '.claude.ai', 'www.claude.ai'), never a
 // lookalike that merely ends the same way ('evilclaude.ai' is somebody else's site).
 const HOSTS = `(${['claude.ai', 'claude.com', 'anthropic.com'].map(d => `host_key LIKE '${d}' OR host_key LIKE '%.${d}'`).join(' OR ')})`
-const SEP = '\u001f'
 
 /** Runs SQL through stdin (never in argv, where `ps` and error messages would show cookie values). */
 function sql(db, query, { readonly = false } = {}) {
@@ -23,11 +22,13 @@ const columns = db => sql(db, 'PRAGMA table_info(cookies)', { readonly: true }).
 /** The claude.ai cookie rows: { columns, rows }. */
 export function readCookies(db) {
   const cols = columns(db)
-  const select = cols.map(c => `quote("${c}")`).join(' || char(31) || ')
+  // Each literal as hex, so the output is only [0-9A-F|]: sqlite3 from 3.50 on prints control characters as "^_"
+  // (its -escape option, which older versions refuse), and a value with a line break would split its row.
+  const select = cols.map(c => `hex(quote("${c}"))`).join(" || '|' || ")
   const rows = sql(db, `SELECT ${select} FROM cookies WHERE ${HOSTS}`, { readonly: true })
     .split('\n')
     .filter(Boolean)
-    .map(l => l.split(SEP))
+    .map(l => l.trim().split('|').map(h => Buffer.from(h, 'hex').toString('utf8')))
   return { columns: cols, rows }
 }
 

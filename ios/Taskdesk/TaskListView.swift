@@ -532,7 +532,7 @@ struct TaskListView: View {
                 .listRowSeparator(.hidden)
         }
         picker
-        if store.multiplayer { whoseFilter }
+        if store.showsWho { whoseFilter }
         if store.shadowing {
             // The list on screen is old and a new one is on its way (Store.shadowing): shadow rows in its place.
             ForEach(0 ..< 8, id: \.self) { i in
@@ -1251,86 +1251,99 @@ struct RunTime: View {
     }
 }
 
-/// The status icon at the start of a task row (web/rowstatus.ts `rowMark`, drawn like the desktop's Lucide icons with
-/// SF Symbols): a circle ? when it is the person's turn, a key for a passkey, a check when done, an alert
-/// circle for an error, a gauge for a limit, and three waving dots while it works. No filled disc.
-/// The working wave's shared clock: 0...1 for dot `dot` at time `t`, a smooth up and down every 1.6 s.
-enum RowWave {
-    static func level(at t: Double, dot: Int) -> Double {
-        let period = 1.6
-        var p = (t - Double(dot) * 0.2).truncatingRemainder(dividingBy: period) / period
-        if p < 0 { p += 1 }
-        let tri = p < 0.5 ? p * 2 : (1 - p) * 2
-        return tri * tri * (3 - 2 * tri)
-    }
-}
-
-/// Three waving dots: the app's one sign that an agent works (a task row's mark, the chat's Working line). The wave runs
-/// on the wall clock, not on each view's own start, so every working sign waves in step (web `RowMark`: 1.6 s, a dot
-/// every 0.2 s).
-/// Core Animation draws it (a repeating animation per dot), so no view body runs while it waves: each dot waits until
-/// its next start on the wall clock (`RowWave.wait`), then goes up and down for ever. Reduce Motion: still dots.
+/// Three green dots on one clock for the list and the chat.
 struct WorkWave: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 3) {
-            ForEach(0..<3, id: \.self) { i in WaveDot(dot: i, still: reduceMotion) }
+        WorkWaveDots(reduceMotion: reduceMotion)
+            .frame(width: 21, height: 8)
+            .offset(y: -1.5)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct WorkWaveDots: UIViewRepresentable {
+    let reduceMotion: Bool
+
+    func makeUIView(context: Context) -> WaveView { WaveView(frame: .zero) }
+
+    func updateUIView(_ view: WaveView, context: Context) {
+        let style: UIUserInterfaceStyle = context.environment.colorScheme == .dark ? .dark : .light
+        let color = UIColor(Palette.live).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+        view.update(color: color.cgColor, reduceMotion: reduceMotion)
+    }
+
+    final class WaveView: UIView {
+        private static let period: CFTimeInterval = 1.6
+        private static let animationKey = "workingWave"
+        private let dot = CALayer()
+        private var reduceMotion = false
+
+        override class var layerClass: AnyClass { CAReplicatorLayer.self }
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            guard let replicator = layer as? CAReplicatorLayer else { return }
+            replicator.instanceCount = 3
+            replicator.instanceTransform = CATransform3DMakeTranslation(8, 0, 0)
+            replicator.instanceDelay = 0.2
+            dot.frame = CGRect(x: 0, y: 3, width: 5, height: 5)
+            dot.cornerRadius = 2.5
+            dot.opacity = 0.65
+            replicator.addSublayer(dot)
         }
-        .accessibilityHidden(true)
-    }
-}
 
-extension RowWave {
-    /// Seconds from `t` until dot `dot` starts its next rise (its level is 0 then), on the same clock as `level`.
-    static func wait(at t: Double, dot: Int) -> Double {
-        let period = 1.6
-        var w = (Double(dot) * 0.2 - t).truncatingRemainder(dividingBy: period)
-        if w < 0 { w += period }
-        return w
-    }
-}
+        required init?(coder: NSCoder) { return nil }
 
-/// One dot of the wave: up 3 pt and fully opaque at the top, 0.3 at the bottom.
-private struct WaveDot: View {
-    let dot: Int
-    let still: Bool
-    @State private var up = false
-    @State private var wait = 0.0
+        func update(color: CGColor, reduceMotion: Bool) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            dot.backgroundColor = color
+            CATransaction.commit()
+            self.reduceMotion = reduceMotion
+            updateAnimation()
+        }
 
-    var body: some View {
-        // Reduce Motion: the wave stands still at one moment (the levels of the clock's start).
-        let w = still ? RowWave.level(at: 0, dot: dot) : (up ? 1 : 0)
-        Circle().fill(Palette.live).frame(width: 5, height: 5)
-            .offset(y: -3 * w).opacity(0.3 + 0.7 * w)
-            // Only the dot's own offset and opacity animate, never the row around it.
-            .animation(still ? nil : .easeInOut(duration: 0.8).repeatForever(autoreverses: true).delay(wait), value: up)
-            .onAppear { start() }
-            .onDisappear { stop() }
-            .onChange(of: still) { _, s in if s { stop() } else { start() } }
-    }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            updateAnimation()
+        }
 
-    private func start() {
-        guard !still else { return }
-        wait = RowWave.wait(at: Date().timeIntervalSinceReferenceDate, dot: dot)
-        guard up else { up = true; return }
-        // Still up from before (no onDisappear came): down first, then up again in the next turn, so a new animation starts.
-        stop()
-        DispatchQueue.main.async {
-            guard !still else { return }
-            wait = RowWave.wait(at: Date().timeIntervalSinceReferenceDate, dot: dot)
-            up = true
+        private func updateAnimation() {
+            guard window != nil, !reduceMotion else {
+                dot.removeAnimation(forKey: Self.animationKey)
+                return
+            }
+            guard dot.animation(forKey: Self.animationKey) == nil else { return }
+
+            let lift = CABasicAnimation(keyPath: "transform.translation.y")
+            lift.fromValue = 0
+            lift.toValue = -3
+            let opacity = CABasicAnimation(keyPath: "opacity")
+            opacity.fromValue = 0.3
+            opacity.toValue = 1
+            for animation in [lift, opacity] {
+                animation.duration = Self.period / 2
+                animation.autoreverses = true
+                animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            }
+
+            let wave = CAAnimationGroup()
+            wave.animations = [lift, opacity]
+            wave.duration = Self.period
+            wave.repeatCount = .infinity
+            // Start within the same cycle as every other row, including replicas with a phase delay.
+            let now = CACurrentMediaTime()
+            let cycleStart = now - now.truncatingRemainder(dividingBy: Self.period) - Self.period
+            wave.beginTime = dot.convertTime(cycleStart, from: nil)
+            dot.add(wave, forKey: Self.animationKey)
         }
     }
-
-    /// Back to the bottom without an animation (a row scrolled out of sight starts again in step when it comes back).
-    private func stop() {
-        var t = Transaction()
-        t.disablesAnimations = true
-        withTransaction(t) { up = false }
-    }
 }
 
+/// The status icon at the start of a task row (web/rowstatus.ts `rowMark`, drawn with SF Symbols).
 struct RowMark: View {
     let mark: RowStatus.Mark
 

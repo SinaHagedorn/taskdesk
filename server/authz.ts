@@ -14,6 +14,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Ctx } from './ctx.ts';
+import { isServer } from './mode.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
 
 export type Action =
@@ -208,10 +209,13 @@ export function turnMcpTokenOk(taskId: string, given: unknown): boolean {
   return ok;
 }
 
-/** Multiplayer needs the token on /mcp; single-user keeps the loopback trust of before (a token, when sent, must fit). */
+/** The service and its engine clients agree when a task token is required. */
+export const requiresMcpToken = () => isServer() || isMultiplayer();
+
+/** When a client sends a token, it must belong to this task. */
 export function mcpAllowed(taskId: string, given: unknown): boolean {
   if (given !== undefined) return mcpTokenOk(taskId, given);
-  return !isMultiplayer();
+  return !requiresMcpToken();
 }
 
 // --- terminals ----------------------------------------------------------------------------------------------------

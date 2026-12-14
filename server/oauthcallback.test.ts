@@ -36,13 +36,13 @@ test('finishCallback opens the address here and says how it went, without the pa
     assert.equal(ok.ok, true);
     assert.equal(got, '/callback?code=abc');
     assert.doesNotMatch(ok.message, /secret/);
-    const bad = await finishCallback(`http://127.0.0.1:${port}/bad`);
+    const bad = await finishCallback(`http://127.0.0.1:${port}/bad?code=x`);
     assert.equal(bad.ok, false);
     assert.match(bad.message, /400/);
   } finally {
     srv.close();
   }
-  const gone = await finishCallback(`http://127.0.0.1:${port}/callback`);
+  const gone = await finishCallback(`http://127.0.0.1:${port}/callback?code=x`);
   assert.equal(gone.ok, false);
 });
 

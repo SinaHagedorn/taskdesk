@@ -245,6 +245,7 @@ export async function addConnector(input, { name: wanted, account, email, client
   const connectors = loadConnectors()
   connectors[name] = c
   save(connectors)
+  dropGatewayLogin(name, c.url)
   if (!noPrompt && !ensureSecrets(c, help)) {
     log(`Saved ${name}; missing key(s): ${missingSecrets(c).join(', ')}. Set them with taskdesk secret set NAME, then taskdesk apply.`)
     return name
@@ -346,11 +347,25 @@ export function setLevel(name, level, { load = loadConnectors, store = save, reg
   return level
 }
 
+/**
+ * The gateway keeps a connector's sign-in by name (lib/gateway.mjs, gateway-logins.json), but it was made at one
+ * address: it goes with the connector, and when the name gets another address (`url`: the one it may stay for).
+ * Else the gateway would send that token to whatever is added under the name next.
+ */
+function dropGatewayLogin(name, url) {
+  const file = path.join(CONFIG_DIR, 'gateway-logins.json')
+  const all = readJson(file, {})
+  if (!all[name] || (url && (all[name].serverUrl ?? '').replace(/\/+$/, '') === url.replace(/\/+$/, ''))) return
+  delete all[name]
+  writeJson(file, all)
+}
+
 export function removeConnector(name) {
   const connectors = loadConnectors()
   const existed = name in connectors
   delete connectors[name]
   save(connectors)
+  dropGatewayLogin(name)
   const gone = unregister(name) || existed
   for (const l of applyPluginServersQuietly()) console.log(l)
   return gone

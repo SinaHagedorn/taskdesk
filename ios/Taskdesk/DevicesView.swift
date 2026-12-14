@@ -1,8 +1,8 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// Settings › Environments, as the web's Settings › Environments and the spec's blocks (SettingsTree.Places): Map or List with Add
-/// environment, in the list the server (one per Taskdesk network) and My devices, then Where new tasks run (Use my
+/// Settings › Environments, as the web's Settings › Environments and the spec's blocks (SettingsTree.Places): Add
+/// environment, the server (one per Taskdesk network) and My devices, then Where new tasks run (Use my
 /// computer for tasks and how many at once, with a paired computer; web/Mac.tsx `ComputerPlacement`), then the network
 /// blocks (`NetworkSections`, NetworkView.swift): Taskdesk network with Add a phone / Add a computer, Connection (the
 /// server, Your servers, Disconnect) and Shared links; in the demo Leave the demo. The Tailscale banner is on top. My devices shows each machine once: the person's devices on the server's own Taskdesk network (server/mesh.ts, docs/mesh.md; a one-time code to add one,
@@ -20,8 +20,6 @@ struct DevicesView: View {
     @State private var placeSSH = ""
     @State private var removingPlace: PlaceItem?
     @State private var checking = false
-    /// Map (the default) or List, kept like the web's `taskdesk-environments-view`.
-    @AppStorage("taskdesk-environments-view") private var viewMode = "map"
     /// Where new tasks run: the paired computer (GET /api/mac) and the person's placement switches (useMac, macTasks).
     @State private var mac: MacPage?
     @State private var personal: PersonalSettings?
@@ -42,21 +40,13 @@ struct DevicesView: View {
                         .listRowBackground(Color.clear)
                 }
                 if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id("top-error") }
-                Section {
-                    Picker(tr("Environments"), selection: $viewMode) {
-                        Text(tr("Map")).tag("map")
-                        Text(tr("List")).tag("list")
-                    }.pickerStyle(.segmented)
-                    if admin {
+                if admin {
+                    Section {
                         Button { placeName = ""; placeSSH = ""; addingPlace = true } label: { Label(tr(P.addEnvironment), systemImage: "plus") }
                     }
                 }
-                if viewMode == "list" {
-                    serverSection
-                    devicesSection
-                } else {
-                    mapSection
-                }
+                serverSection
+                devicesSection
                 if let m = mac, m.paired != nil { placementSection(m) }
                 NetworkSections(reload: reloadNetwork, onMesh: { mesh = $0 })
             }
@@ -83,22 +73,6 @@ struct DevicesView: View {
     /// place for tasks as one row (DeviceGroups.swift, web/devicegroups.cases.json).
     private var groups: (server: [PlaceItem], rows: [DeviceGroups.Row])? {
         places.map { DeviceGroups.group(places: $0, devices: mesh?.devices ?? []) }
-    }
-
-    /// The route the phone takes to the server, as the line between the two says: Taskdesk network, Tailscale or Internet.
-    private var route: String {
-        guard let p = store.pairing else { return "Internet" }
-        if p.mesh != nil { return "Taskdesk network" }
-        return EnvMap.routeOf(p.host) == "tailscale" ? "Tailscale" : "Internet"
-    }
-
-    @ViewBuilder private var mapSection: some View {
-        Section {
-            EnvMapView(places: places, admin: admin, route: route, onDefault: { p in Task { await makeDefault(p) } }, onRemove: { p in Task { await removePlace(p) } })
-                .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
-        } footer: {
-            Text(admin ? tr("Tap a machine for its details. An admin makes one the default for new tasks or removes one no task runs on.") : tr("An admin of the server adds machines and picks the default."))
-        }
     }
 
     @ViewBuilder private var serverSection: some View {

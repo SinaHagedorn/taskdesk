@@ -1,4 +1,4 @@
-// Subscription fees for Settings › Usage and costs: what each subscription costs a month, so "actually paid" counts them too,
+// Subscription fees for Settings › AI cost: what each subscription costs a month, so "actually paid" counts them too,
 // spread evenly over the days shown (a month = 365/12 days). Three vendors: Claude (the Claude accounts), OpenAI (a
 // ChatGPT plan behind Codex) and Google (a Google AI plan behind Antigravity).
 //

@@ -97,13 +97,22 @@ import dev.taskdesk.mobile.api.BotStats
 import dev.taskdesk.mobile.api.TaskItem
 
 /** What a segment lists, newest on top; Active has Needs you first, then Working (the iPhone's order). Priority tasks
- *  are pinned above the rest, in the same order among themselves (Priority.first). */
-fun listFor(tasks: List<TaskItem>, segment: Segment, now: Double = System.currentTimeMillis().toDouble(), workingChip: Boolean = false): List<Pair<View, TaskItem>> =
+ *  are pinned above the rest, in the same order among themselves (Priority.first). `smartOrder` (Sort by urgency):
+ *  Needs you in the server's rank order first (web App.tsx `rankFirst`). `botsOn` (Show Bots and the server's flag): an
+ *  idle Bot lives in the Bots section; off, it lists in Flows like any task (web view.ts botAway). */
+fun listFor(
+    tasks: List<TaskItem>, segment: Segment, now: Double = System.currentTimeMillis().toDouble(), workingChip: Boolean = false,
+    smartOrder: Boolean = false, botsOn: Boolean = true,
+): List<Pair<View, TaskItem>> =
     tasks.map { ViewRule.viewOf(it, now) to it }
         // A Bot idle between wake-ups shows only in the Bots section (docs/bots.md), not in Flows.
-        .filter { (v, t) -> Segment.of(v, workingChip) == segment && !(v == View.WORKFLOWS && t.isBot) }
+        .filter { (v, t) -> Segment.of(v, workingChip) == segment && !ViewRule.botAway(t, now, botsOn) }
         .sortedWith(compareBy<Pair<View, TaskItem>> { if (it.first == View.INPUT) 0 else 1 }
             .thenByDescending { if (segment == Segment.ARCHIVE) it.second.archivedTime else it.second.listTime })
+        .let { rows ->
+            if (!smartOrder) rows
+            else rows.partition { it.first == View.INPUT }.let { (input, rest) -> dev.taskdesk.mobile.PersonalPrefs.rankFirst(input) { it.second.rank } + rest }
+        }
         .let { Priority.first(it, { p -> p.second }, now) }
 
 /** One part of Active under its head: "Needs you · n" or "Working · n" (the iPhone's nowRows). */
@@ -165,6 +174,12 @@ fun TaskListScreen(
     viewer: Viewer = Viewer.SINGLE,
     who: Who = Who.MINE,
     onWho: (Who) -> Unit = {},
+    /** The Mine / Everyone switch shows (a shared server, Only my tasks off; PersonalPrefs.whoShown). */
+    whoShown: Boolean = viewer.shared,
+    /** Sort by urgency (the person's `smartOrder`): Needs you by the server's rank. */
+    smartOrder: Boolean = false,
+    /** Bots for the person (Show Bots and the server's flag): off, no Bots section and idle Bots list in Flows. */
+    botsOn: Boolean = true,
     /** Rows a swipe just took out (Store.hidden). */
     hidden: Set<String> = emptySet(),
     /** The first read since the app came to the front is not through yet: "Updating…". */
@@ -267,7 +282,7 @@ fun TaskListScreen(
                     }
                 }
             }
-            if (viewer.shared) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp)) {
+            if (whoShown) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp)) {
                 Who.entries.forEachIndexed { i, w ->
                     SegmentedButton(selected = who == w, onClick = { onWho(w) }, shape = SegmentedButtonDefaults.itemShape(i, Who.entries.size), icon = {}) {
                         Text(w.label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
@@ -283,7 +298,7 @@ fun TaskListScreen(
             } else if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             else if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             val found = { t: TaskItem -> dev.taskdesk.mobile.ShareTargets.matches(t.title, t.cwd, want) }
-            val rows = listFor(shown, segment, workingChip = workingChip).filter { it.second.id !in hidden && found(it.second) }
+            val rows = listFor(shown, segment, workingChip = workingChip, smartOrder = smartOrder, botsOn = botsOn).filter { it.second.id !in hidden && found(it.second) }
             val pinWho = viewer.person ?: ""
             val sections = sectionsWithPins(rows, shown.filter { it.id !in hidden && found(it) }, segment, pinWho)
             // Sorted by projects (web/projects.ts): Pinned stays on top, the other rows go under their project's heading.
@@ -294,7 +309,7 @@ fun TaskListScreen(
                 showEmpty = segment == Segment.ACTIVE && want.isEmpty()) else emptyList()
             val projectRowOf = projectRows.associateBy { it.second.id }
             // The Bots section, under Active (the iPhone's): each Bot with its state; a tap opens its chat.
-            val botRows = if (segment == Segment.ACTIVE) bots.filter { dev.taskdesk.mobile.ShareTargets.matches(it.bot.name.ifBlank { it.title }, null, want) } else emptyList()
+            val botRows = if (segment == Segment.ACTIVE && botsOn) bots.filter { dev.taskdesk.mobile.ShareTargets.matches(it.bot.name.ifBlank { it.title }, null, want) } else emptyList()
             val botFolds = rememberBotFolds()
             PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize()) {

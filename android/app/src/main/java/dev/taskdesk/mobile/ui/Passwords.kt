@@ -93,7 +93,7 @@ internal fun LazyListScope.passwordsSection(list: PwList?, onOpen: (String) -> U
         }
     }
     // Secrets (docs/secrets.md): keys for programs live on the web page; their approvals come here.
-    item { Foot(tr("Keys and tokens for agents, connectors and models are on Settings › Keys in Taskdesk on your computer or the web. Keys that ask you are approved here.")) }
+    item { Foot(tr("Keys and tokens for agents, connectors and models are on Settings › Passwords and keys › Keys in Taskdesk on your computer or the web. Keys that ask you are approved here.")) }
 }
 
 private fun autofillOn(ctx: Context): Boolean = runCatching { ctx.getSystemService(AutofillManager::class.java)?.hasEnabledAutofillServices() == true }.getOrDefault(false)

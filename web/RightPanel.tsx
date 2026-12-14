@@ -66,7 +66,7 @@ export function RightPanel({ off = false, tabs, active, narrow, items, launcher,
           {it.keys && <Kbd hint>{it.keys}</Kbd>}
         </DropdownMenuItem>
       ) : (
-        <Button key={it.id} variant="ghost" className="rp-launch" icon={it.icon} kbd={it.keys} onClick={() => { setLauncher(false); it.run(); }}>
+        <Button key={it.id} variant="outline" className="rp-launch" icon={it.icon} kbd={it.keys} onClick={() => { setLauncher(false); it.run(); }}>
           <span className="rp-launch-label">{it.label}</span>
           {it.extra && <span className="rp-extra">{it.extra}</span>}
         </Button>

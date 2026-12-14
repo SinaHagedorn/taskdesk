@@ -4,7 +4,9 @@
 // Full screen has Comment (C): click an element, write a note, and "Add to reply" puts all notes into the reply box.
 // A button in the HTML that calls taskdesk.prompt() puts its text into the reply box too. Never sent by itself.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "./api.ts";
 import { I } from "./icons.tsx";
+import { previewLink } from "./links.ts";
 import { PublishButton } from "./Publish.tsx";
 import { ago } from "./md.tsx";
 import { commentsText, embedAspect, fileName, readWidgetMsg, widgetDoc, type Picked, type WidgetComment, type WidgetTheme, type WidgetVersion } from "./widget.ts";
@@ -216,7 +218,14 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
   );
 }
 
-export function WidgetCard({ id, taskId, title, html, folded, aspect, at, versions }: { id: string; taskId: string; title: string; html: string; folded?: boolean; aspect?: string; at?: number; versions?: WidgetVersion[] }) {
+/** Opens a widget page in the preview beside the chat (its own address, server/widgetpreview.ts). */
+async function openInPreview(taskId: string, id: string, title: string, url: string | undefined) {
+  // Asked each time: the server's address stays the same, but a stored one may be gone (an old token).
+  const u = (await api.widgetPreview(taskId, id).then((r) => r.url, () => null)) ?? url;
+  if (u) previewLink({ label: title, url: u });
+}
+
+export function WidgetCard({ id, taskId, title, html, folded, aspect, at, versions, url }: { id: string; taskId: string; title: string; html: string; folded?: boolean; aspect?: string; at?: number; versions?: WidgetVersion[]; url?: string }) {
   const all = versions?.some((v) => v.id === id) ? versions : [...(versions ?? []), { id, at: at ?? Date.now(), html }];
   const n = all.findIndex((v) => v.id === id);
   const tr = useT();
@@ -231,6 +240,9 @@ export function WidgetCard({ id, taskId, title, html, folded, aspect, at, versio
             <I.artifact />
             <span className="wdg-title">{title}</span>
             {all.length > 1 && <span className="wdg-vtag">{n === all.length - 1 ? tr("Latest") : `v${n + 1}`}</span>}
+          </Button>
+          <Button size="sm" variant="primary" className="wdg-preview" onClick={() => void openInPreview(taskId, id, title, url)} tip={tr("Open in preview")}>
+            {tr("Open in preview")}
           </Button>
           <IconButton size="sm" onClick={() => download(title, html)} tip={tr("Download")} label={tr("Download")}>
             <I.download />

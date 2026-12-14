@@ -28,10 +28,12 @@ class SettingsTreeTest {
         assertEquals(s(profile, "label"), SettingsTree.profile.label)
         assertEquals(s(profile, "sub"), SettingsTree.PROFILE_SUB)
         val want = spec["sections"]!!.jsonArray.map { it.jsonObject }.filter(::onAndroid)
-            .map { SettingsTree.Section(s(it, "id"), s(it, "label"), s(it, "group")) }
+            .map { SettingsTree.Section(s(it, "id"), s(it, "label"), s(it, "group"), it["parent"]?.jsonPrimitive?.content) }
         assertEquals(want, SettingsTree.sections)
-        // The root lists the sections group by group: each group's sections must follow each other in the spec's order.
-        assertEquals(want, SettingsTree.groups.flatMap { SettingsTree.sectionsIn(it) })
+        // The root lists the sections group by group: each group's sections must follow each other in the spec's order;
+        // a page inside another section (`parent`, Keys in Passwords and keys) is not a row of the list.
+        assertEquals(want.filter { it.parent == null }, SettingsTree.groups.flatMap { SettingsTree.sectionsIn(it) })
+        assertTrue(SettingsTree.groups.flatMap { SettingsTree.sectionsIn(it) }.none { it.id == "secrets" })
     }
 
     @Test

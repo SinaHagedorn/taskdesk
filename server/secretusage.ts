@@ -1,4 +1,4 @@
-// "Used by" of a secret (Settings › Keys, docs/secrets.md): computed, never stored, from what names a key:
+// "Used by" of a secret (Settings › Passwords and keys › Keys, docs/secrets.md): computed, never stored, from what names a key:
 // connectors (their keys, the kit), AI model providers (providers.json `key`), voice (the cloud service picked in
 // Settings › Voice), messengers (channels.ts MESSENGER_KEYS) and agents' keys (AGENT_<AGENT>_<VAR>). A secret nothing
 // names is "Agents and scripts" (used with `taskdesk secret get`). `to` is the Settings section that uses it.

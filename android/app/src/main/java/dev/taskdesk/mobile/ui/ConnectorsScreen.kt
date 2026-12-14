@@ -138,7 +138,7 @@ fun ConnectorsScreen(
         EarlierAccessScreen(vaultPage) { earlier = false }
         return
     }
-    // Connectors › Keys and tokens: every key with its state, Replace key on each (the web's row opens Settings › Keys).
+    // Connectors › Keys and tokens: every key with its state, Replace key on each (the web's row opens Settings › Passwords and keys › Keys).
     if (keysOpen) {
         androidx.activity.compose.BackHandler { keysOpen = false }
         Page(tr(SettingsTree.Connectors.KEYS), { keysOpen = false }) {

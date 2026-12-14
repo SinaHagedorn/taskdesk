@@ -243,6 +243,30 @@ test('a crafted file cannot break out of the markup or hang the service', () => 
   assert.ok(!deck.includes('<img') && !deck.includes('onerror=alert(1)>'), 'no markup from the file');
 });
 
+test('an xlsx of a few hundred bytes cannot keep the service busy', () => {
+  // The workbook part an unclosed "<?" over and over (499 bytes zipped): 45 s of the service before.
+  let t0 = Date.now();
+  xlsxPage('x.xlsx', zip({ 'xl/workbook.xml': '<?'.repeat(75_000) }), '');
+  assert.ok(Date.now() - t0 < 3000, `workbook took ${Date.now() - t0} ms`);
+  // A number format no spreadsheet app writes, on every cell: it is read per cell (20,000 "[" on 50 cells: 31 s before).
+  const book = (fmt: string, cells: number) =>
+    zip({
+      'xl/workbook.xml': `<workbook xmlns:r="${R}"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`,
+      'xl/styles.xml': `<styleSheet><numFmts><numFmt numFmtId="200" formatCode="${fmt.replace(/"/g, '&quot;')}"/><numFmt numFmtId="201" formatCode="#,##0.00"/></numFmts><cellXfs><xf/><xf numFmtId="200"/><xf numFmtId="201"/></cellXfs></styleSheet>`,
+      'xl/worksheets/sheet1.xml': `<worksheet><sheetData><row r="1"><c r="A1" s="2"><v>1234.5</v></c></row>${Array.from({ length: cells }, (_, i) => `<row r="${i + 2}"><c r="A${i + 2}" s="1"><v>1234.5</v></c></row>`).join('')}</sheetData></worksheet>`,
+    });
+  t0 = Date.now();
+  xlsxPage('x.xlsx', book('['.repeat(20_000), 50), '');
+  assert.ok(Date.now() - t0 < 3000, `cells took ${Date.now() - t0} ms`);
+  // Excel keeps a format to 255 characters: up to that it applies, a longer one leaves the cell General.
+  const fits = xlsxPage('x.xlsx', book('0.00' + '"x"'.repeat(80), 1), '');
+  const long = xlsxPage('x.xlsx', book('0.00' + '"x"'.repeat(100), 1), '');
+  assert.equal(fits.match(/>1234\.50<\/td>/g)?.length, 1);
+  assert.equal(long.match(/>1234\.5<\/td>/g)?.length, 1);
+  assert.equal((fits + long).match(/>1,234\.50<\/td>/g)?.length, 2, 'a real format on the same sheet still applies');
+});
+
 test('a picture on every slide goes into the page once', () => {
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   const slide = '<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree/></p:cSld></p:sld>';

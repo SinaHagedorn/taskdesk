@@ -296,3 +296,6 @@ else
   say "4/4 On your tailnet"
   WITH_HARDEN="$LATER_HARDEN" "$DIR/scripts/server/tailnet.sh"
 fi
+
+echo
+echo "Taskdesk is open source. If it saves you time, a star helps others find it: https://github.com/taskdeskdev/taskdesk"

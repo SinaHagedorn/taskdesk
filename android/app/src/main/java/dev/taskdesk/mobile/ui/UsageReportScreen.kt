@@ -16,11 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -42,48 +43,42 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.taskdesk.mobile.UsageRules
 import dev.taskdesk.mobile.api.UsageSummary
-import kotlinx.coroutines.delay
 
-/** Settings › Usage and costs of the web (web/Usage.tsx) on the phone: list price, actually paid, the subscriptions per vendor and
- *  the breakdowns (GET /api/usage, read only; picking an account's plan stays on the web). */
+/** Settings › AI cost of the web (web/Usage.tsx) on the phone: what you pay (plans + pay per use), by provider, per day
+ *  (stacked by provider), per person (admins on a shared server) and per task, from GET /api/usage (read only; the split
+ *  comes from the server's `costSplit`). Picking a Claude account's plan stays on the web. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UsageReportScreen(
-    load: suspend (Int) -> UsageSummary,
+    /** days 7 or 30, or a month `YYYY-MM` (then days is 0). */
+    load: suspend (days: Int, month: String?) -> UsageSummary,
     onBack: () -> Unit,
     onOpenTask: (String) -> Unit,
-    /** Limits: the Claude accounts with their 5-hour and weekly windows (GET /api/accounts, the web's Limits). */
-    loadAccounts: (suspend () -> List<dev.taskdesk.mobile.api.AccountUsage>)? = null,
+    /** "Limits are on AI providers ›": Settings › AI providers. */
+    onLimits: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
-    var days by rememberSaveable { mutableIntStateOf(7) }
+    var days by rememberSaveable { mutableIntStateOf(30) }
+    var month by rememberSaveable { mutableStateOf(UsageRules.monthOf()) }
     var s by remember { mutableStateOf<UsageSummary?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var accounts by remember { mutableStateOf<List<dev.taskdesk.mobile.api.AccountUsage>>(emptyList()) }
-    var details by rememberSaveable { mutableStateOf(false) }
-    // Limits: read again every minute while the page is open, as on the web.
-    LaunchedEffect(loadAccounts) {
-        val l = loadAccounts ?: return@LaunchedEffect
-        while (true) {
-            runCatching { l() }.onSuccess { a -> accounts = a.filter { it.usage != null && it.expired != true } }
-            delay(60_000)
-        }
+    var valueOpen by rememberSaveable { mutableStateOf(false) }
+    var allTasks by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(days, month) {
+        runCatching { load(days, if (days == 0) month else null) }
+            .onSuccess { s = it; error = null }
+            .onFailure { error = it.message ?: tr("Could not load the usage.") }
     }
-    LaunchedEffect(days) {
-        while (true) {
-            val r = runCatching { load(days) }
-            r.onSuccess { s = it; error = null }.onFailure { error = it.message ?: tr("Could not load the usage.") }
-            // The classifier sorts new tasks in the background: look again shortly (like the web page).
-            if (r.getOrNull()?.classifying != true) break
-            delay(5000)
-        }
-    }
+    val U = dev.taskdesk.mobile.SettingsTree.Usage
     Scaffold(
         containerColor = p.bg,
         topBar = {
@@ -97,185 +92,150 @@ fun UsageReportScreen(
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item {
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(7, 14, 30).forEach { d -> FilterChip(selected = d == days, onClick = { days = d }, label = { Text(tr("{n} days", "n" to d)) }) }
+                    FilterChip(selected = days == 7, onClick = { days = 7 }, label = { Text(tr("{n} days", "n" to 7)) })
+                    FilterChip(selected = days == 30, onClick = { days = 30 }, label = { Text(tr("{n} days", "n" to 30)) })
+                    FilterChip(selected = days == 0, onClick = { days = 0 }, label = { Text(tr("Month")) })
                 }
             }
+            if (days == 0) item { MonthStepper(month) { month = it } }
             error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
             val sum = s
             if (sum == null) {
                 if (error == null) item { Text(tr("Loading…"), color = p.inkFaint, modifier = Modifier.padding(16.dp)) }
                 return@LazyColumn
             }
-            item { Figures(sum) }
-            // The spec's blocks (web/settings.cases.json "usage"): Limits, Per day, Per person, Subscriptions, Pay-per-use
-            // costs, Most expensive tasks, then Details folded.
-            val U = dev.taskdesk.mobile.SettingsTree.Usage
-            if (accounts.isNotEmpty()) item {
-                Section(tr(U.LIMITS), tr("Claude has no daily limit: a 5-hour window that starts with your first message, and a weekly one. Until the time shown you can use all of it; then it starts again.")) {
-                    accounts.forEach { a ->
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(a.email, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (a.usage?.noFiveHour != true) UsageBar(tr("5 hours"), a.usage?.fiveHour?.pct, a.usage?.fiveHour?.resetsAt)
-                            UsageBar(tr("Week"), a.usage?.sevenDay?.pct, a.usage?.sevenDay?.resetsAt)
+            // The spec's blocks (web/settings.cases.json "usage"): What you pay, By provider, Per day, Per person, Per task.
+            item {
+                val notes = UsageRules.planNotes(sum)
+                Section(tr(U.WHAT_YOU_PAY), note = notes.takeIf { it.isNotEmpty() }?.joinToString(" "), warn = true) {
+                    Text(UsageRules.money(sum.total.paid), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = p.ink)
+                    Text(tr("Plans {plans} + pay per use {perUse}", "plans" to UsageRules.money(sum.total.subscriptions), "perUse" to UsageRules.money(sum.total.perUse)), color = p.ink)
+                    Row(Modifier.clickable { valueOpen = !valueOpen }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("Value at API prices"), color = p.inkMuted, style = MaterialTheme.typography.bodyMedium)
+                        Text(if (valueOpen) " ▾" else " ▸", color = p.inkMuted) // i18n-ignore: a fold arrow
+                    }
+                    if (valueOpen) Text(tr("At pay-per-token API prices this work would cost {cost}.", "cost" to UsageRules.money(sum.total.cost)), color = p.ink, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (sum.providers.isNotEmpty()) item {
+                Section(tr(U.BY_PROVIDER)) { sum.providers.forEach { ProviderLine(it, UsageRules.planUnknown(sum, it.kind)) } }
+            }
+            // Per day, Per person and Per task show the work in one measure (plan calls at API prices, pay per use as
+            // paid): a plan's fee is the same every day and would say nothing about the day.
+            if (sum.perDay.sumOf { it.cost } > 0) item {
+                Section(tr(U.PER_DAY), note = tr("Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.")) { DayChart(sum) }
+            }
+            val people = UsageRules.people(sum)
+            if (people.isNotEmpty()) item { Section(tr(U.PER_PERSON)) { people.forEach { ShareLine(it) } } }
+            val tasks = UsageRules.tasks(sum, allTasks)
+            if (tasks.isNotEmpty()) item {
+                Section(tr(U.PER_TASK)) {
+                    tasks.forEach { t -> ShareLine(t, if (t.id.contains(":")) null else ({ onOpenTask(t.id) })) }
+                    if (UsageRules.tasks(sum, true).size > UsageRules.TASKS_FIRST) TextButton(onClick = { allTasks = !allTasks }) {
+                        Text(if (allTasks) tr("Show less") else tr("Show more"), color = p.inkMuted)
+                    }
+                }
+            }
+            item {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (onLimits != null) Text(tr("Limits are on AI providers ›"), color = p.inkMuted, modifier = Modifier.clickable(onClick = onLimits).padding(vertical = 6.dp))
+                    if (sum.otherAgents.isNotEmpty()) Text(tr("Not counted: {agents}. They report no usage.", "agents" to sum.otherAgents.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthStepper(month: String, set: (String) -> Unit) {
+    val p = LocalPalette.current
+    val now = UsageRules.monthOf()
+    Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { set(UsageRules.shiftMonth(month, -1)) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, tr("Previous month")) }
+        Text(UsageRules.monthName(month), color = p.ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(150.dp))
+        IconButton(onClick = { set(UsageRules.shiftMonth(month, 1)) }, enabled = month < now) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, tr("Next month")) }
+        Spacer(Modifier.weight(1f))
+        if (month != now) TextButton(onClick = { set(now) }) { Text(tr("This month"), color = p.inkMuted) }
+    }
+}
+
+@Composable
+private fun Section(title: String, note: String? = null, warn: Boolean = false, content: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    Text(title, style = MaterialTheme.typography.labelLarge, color = p.inkFaint, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 6.dp))
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        content()
+        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (warn) p.warn else p.inkFaint) }
+    }
+}
+
+/** A thin share bar in a colour. */
+@Composable
+private fun ShareBar(share: Double, color: Color, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    Box(modifier.height(4.dp).background(p.surfaceStrong, RoundedCornerShape(2.dp))) {
+        Box(Modifier.fillMaxWidth(share.toFloat().coerceIn(0f, 1f)).height(4.dp).background(color, RoundedCornerShape(2.dp)))
+    }
+}
+
+/** One provider: its logo, name, how it is paid and its cost; a thin bar of its share under them. No second line of text. */
+@Composable
+private fun ProviderLine(pv: UsageSummary.Provider, unknown: Boolean) {
+    val p = LocalPalette.current
+    val label = tr("{share} of what you pay", "share" to UsageRules.pct(pv.share))
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "${pv.label}, ${UsageRules.paidAs(pv)}, ${UsageRules.cost(pv)}, $label" }, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(28.dp).background(p.surfaceStrong, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) { ProviderLogo(pv.kind, 16) }
+        Column(Modifier.padding(start = 10.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(pv.label, color = p.ink, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(UsageRules.paidAs(pv), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = p.inkMuted, maxLines = 1,
+                    modifier = Modifier.padding(start = 6.dp).background(p.surfaceStrong, RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp))
+                Spacer(Modifier.weight(1f))
+                if (unknown) Text(tr("Plan unknown"), style = MaterialTheme.typography.labelSmall, color = p.warn, modifier = Modifier.padding(end = 8.dp))
+                Text(UsageRules.cost(pv), color = p.ink, fontWeight = FontWeight.SemiBold)
+            }
+            if (pv.paidAs != "local") ShareBar(pv.share, providerColor(pv.kind), Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun ShareLine(r: UsageSummary.Share, onClick: (() -> Unit)? = null) {
+    val p = LocalPalette.current
+    Column {
+        Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(r.label, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            ShareBar(r.share, p.inkMuted, Modifier.padding(horizontal = 10.dp).width(64.dp))
+            Text(UsageRules.money(r.cost), color = p.ink, fontWeight = FontWeight.SemiBold)
+        }
+        HorizontalDivider(color = p.line)
+    }
+}
+
+/** One bar per day, stacked by provider (biggest at the bottom); no axis, a few day numbers under it. */
+@Composable
+private fun DayChart(s: UsageSummary) {
+    val p = LocalPalette.current
+    // 10 % headroom: the tallest day never touches the top.
+    val max = (s.perDay.maxOfOrNull { it.cost }?.takeIf { it > 0 } ?: 1.0) * 1.1
+    val order = s.providers.map { it.kind }
+    val dense = s.perDay.size > 14
+    Row(Modifier.fillMaxWidth().height(120.dp), horizontalArrangement = Arrangement.spacedBy(if (dense) 2.dp else 5.dp), verticalAlignment = Alignment.Bottom) {
+        s.perDay.forEachIndexed { i, d ->
+            Column(Modifier.weight(1f).fillMaxHeight().clearAndSetSemantics { contentDescription = UsageRules.dayText(d, s) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Bottom) {
+                    val f = (d.cost / max).toFloat().coerceIn(0f, 1f)
+                    if (f > 0f) Column(Modifier.fillMaxWidth().fillMaxHeight(f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        // Top to bottom: the smallest provider first, so the biggest sits on the baseline.
+                        order.reversed().forEach { k ->
+                            val v = d.byProvider[k] ?: 0.0
+                            if (v > 0) Box(Modifier.fillMaxWidth().weight(v.toFloat()).background(providerColor(k)))
                         }
                     }
                 }
-            }
-            item { Section(tr(U.PER_DAY)) { Daily(sum) } }
-            if (sum.scope == "all" && sum.people.size > 1) item { Section(tr(U.PER_PERSON)) { Bars(sum.people) { Color(0xff000000 or UsageRules.personColor(it)) } } }
-            if (sum.fees.isNotEmpty()) item { Section(tr(U.SUBSCRIPTIONS), UsageRules.subscriptionNotes(sum)) { sum.fees.forEach { FeeLine(it) } } }
-            if (sum.paid.isNotEmpty()) item { Section(tr(U.PAID_PER_USE)) { Bars(sum.paid) } }
-            item { Head2(tr(U.TOP_TASKS)) }
-            items(sum.top, key = { "t-" + it.id }) { t ->
-                // An id with ":" is a session outside Taskdesk: nothing to open.
-                val open = !t.id.contains(":")
-                Column(Modifier.fillMaxWidth().then(if (open) Modifier.clickable { onOpenTask(t.id) } else Modifier).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (sum.scope == "all" && t.person != null) Box(Modifier.padding(end = 6.dp).size(7.dp).background(Color(0xff000000 or UsageRules.personColor(t.person)), CircleShape))
-                        Text(t.title, color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text(UsageRules.money(t.cost), color = p.ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
-                    }
-                    val cat = tr(sum.categories.firstOrNull { it.id == t.category }?.label ?: t.category)
-                    Text("$cat · ${t.why} · " + tr("{n} calls · {ctx} avg · {hits} cache hits", "n" to t.calls.toLong(), "ctx" to UsageRules.kTok(t.avgContext), "hits" to UsageRules.pct(t.cacheHit)), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-                }
-                HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
-            }
-            // Details: folded, as the web's Advanced fold.
-            item {
-                Row(Modifier.fillMaxWidth().clickable { details = !details }.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr(U.DETAILS), style = MaterialTheme.typography.labelLarge, color = p.inkFaint, modifier = Modifier.weight(1f))
-                    Text(if (details) "▾" else "▸", color = p.inkFaint) // i18n-ignore: a fold arrow
-                }
-            }
-            if (details) {
-                item { Section(tr(U.PER_KIND), tr("Task turns: your tasks' own sessions. Workflow runs: scheduled runs.")) { Bars(sum.kinds) } }
-                item { Section(tr(U.PER_CATEGORY), if (sum.classifying) tr("Sorting new tasks…") else tr("A small model on OpenRouter sorts each task once.")) { Bars(sum.categories) } }
-                item {
-                    Section(tr(U.WHY_FAST)) {
-                        Line(tr("Opus and Fable"), tr("{share} of cost", "share" to UsageRules.pct(sum.stats.opusShare)))
-                        Line(tr("Calls above 400k context"), tr("{calls} of calls · {cost} of cost", "calls" to UsageRules.pct(sum.stats.over400kCalls), "cost" to UsageRules.pct(sum.stats.over400k)))
-                        Line(tr("Average context per call"), UsageRules.kTok(sum.stats.avgContext))
-                        Line(tr("Cache hits"), UsageRules.pct(sum.stats.cacheHit))
-                        Bars(UsageRules.contextRows(sum))
-                    }
-                }
-                if (sum.stats.parts != null) item {
-                    Section(tr(U.COST_PARTS), tr("A long session pays mostly for reading and writing its prompt cache, not for the answers.")) {
-                        Bars(UsageRules.costParts(sum))
-                        sum.stats.night?.let { Line(tr("Night work (00:00–07:00)"), UsageRules.pct(it)) }
-                    }
-                }
-            }
-            item { Spacer(Modifier.height(24.dp)) }
-        }
-    }
-}
-
-@Composable
-private fun Figures(s: UsageSummary) {
-    val p = LocalPalette.current
-    val priceNote = s.prices?.fetched?.takeIf { it > 0 }?.let { tr("Prices from OpenRouter's model list, updated {ago}.", "ago" to UsageRules.ago(it)) } ?: tr("Built-in Claude prices: the price list was not fetched yet.")
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Figure(UsageRules.money(s.total.cost), if (s.scope == "all") tr("list price · everyone") else tr("list price · your tasks"), Modifier.weight(1f))
-            Figure(UsageRules.money(s.total.paid), UsageRules.paidNote(s), Modifier.weight(1f))
-        }
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Figure("%,d".format(s.total.calls.toLong()), tr("model calls"), Modifier.weight(1f))
-            val c = s.change
-            if (c != null && c.afterHours >= 6) Figure("${UsageRules.money(c.beforePerDay)} → ${UsageRules.money(c.afterPerDay)}", tr("a day, before → since 3 Dec"), Modifier.weight(1f))
-            else Spacer(Modifier.weight(1f))
-        }
-        Text(
-            tr("List price: what the tokens cost at list price; for Claude accounts it shows how fast the limits fill, not money. Actually paid: the subscriptions ({subs}, spread over the days) + calls paid per use ({perUse}).", "subs" to UsageRules.money(s.total.subscriptions), "perUse" to UsageRules.money(s.total.perUse)) + " " + priceNote,
-            style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(top = 10.dp),
-        )
-    }
-}
-
-@Composable
-private fun Figure(value: String, label: String, modifier: Modifier) {
-    val p = LocalPalette.current
-    Column(modifier) {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-    }
-}
-
-@Composable
-private fun Head2(text: String) {
-    Text(text, style = MaterialTheme.typography.labelLarge, color = LocalPalette.current.inkFaint, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 6.dp))
-}
-
-@Composable
-private fun Section(title: String, note: String? = null, content: @Composable () -> Unit) {
-    val p = LocalPalette.current
-    Head2(title)
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        content()
-        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
-    }
-}
-
-@Composable
-private fun Line(label: String, value: String) {
-    val p = LocalPalette.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = p.ink, modifier = Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.padding(start = 8.dp))
-    }
-}
-
-@Composable
-private fun Bars(rows: List<UsageSummary.Share>, color: ((String) -> Color)? = null) {
-    val p = LocalPalette.current
-    val max = rows.maxOfOrNull { it.cost }?.takeIf { it > 0 } ?: 1.0
-    rows.forEach { r ->
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(tr(r.label), color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text("${UsageRules.pct(r.share)} · ${UsageRules.money(r.cost)}", style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.padding(start = 8.dp))
-            }
-            Box(Modifier.padding(top = 3.dp).fillMaxWidth().height(5.dp).background(p.surfaceStrong, RoundedCornerShape(3.dp))) {
-                Box(Modifier.fillMaxWidth((r.cost / max).toFloat().coerceIn(0f, 1f)).height(5.dp).background(color?.invoke(r.id) ?: p.ink, RoundedCornerShape(3.dp)))
+                val n = d.day.takeLast(2).toIntOrNull() ?: 0
+                Text(if (!dense || n == 1 || n % 7 == 1 || i == s.perDay.size - 1) "$n" else " ", fontSize = 9.sp, color = p.inkFaint, maxLines = 1)
             }
         }
     }
 }
-
-@Composable
-private fun Daily(s: UsageSummary) {
-    val p = LocalPalette.current
-    val max = s.daily.maxOfOrNull { it.cost }?.takeIf { it > 0 } ?: 1.0
-    val people = s.daily.flatMap { it.byPerson.keys }.distinct().sorted()
-    Row(Modifier.fillMaxWidth().height(110.dp), horizontalArrangement = Arrangement.spacedBy(if (s.daily.size > 14) 2.dp else 5.dp), verticalAlignment = Alignment.Bottom) {
-        s.daily.forEach { d ->
-            Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Bottom) {
-                    val f = (d.cost / max).toFloat().coerceIn(0f, 1f)
-                    if (f > 0f) Column(Modifier.fillMaxWidth().fillMaxHeight(f)) {
-                        if (people.size > 1) people.forEach { pid ->
-                            val v = d.byPerson[pid] ?: 0.0
-                            if (v > 0) Box(Modifier.fillMaxWidth().weight(v.toFloat()).background(Color(0xff000000 or UsageRules.personColor(pid))))
-                        } else Box(Modifier.fillMaxSize().background(p.ink, RoundedCornerShape(2.dp)))
-                    }
-                }
-                Text(d.day.takeLast(2), fontSize = 9.sp, color = p.inkFaint)
-            }
-        }
-    }
-}
-
-@Composable
-private fun FeeLine(f: UsageSummary.Fee) {
-    val p = LocalPalette.current
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(f.label, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(if (f.monthly == null) "–" else UsageRules.money(f.inPeriod), color = p.ink, modifier = Modifier.padding(start = 8.dp))
-        }
-        val parts = listOfNotNull(f.planName ?: f.plan ?: tr("Plan unknown"), f.monthly?.let { tr("{cost} a month", "cost" to UsageRules.money(it)) }, if (f.source == "manual") tr("set by hand, may have changed") else null)
-        Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-    }
-}
-

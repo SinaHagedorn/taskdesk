@@ -26,7 +26,8 @@ import { pickInPage } from '../web/picker.ts';
 import { DOC_KINDS, LIB_SEGMENT, MAX_DOC, docxPage, documentPage, libFile, pdfPage } from './docview.ts';
 import { personHome } from './authz.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { DATA_DIR } from './store.ts';
+import { DATA_DIR, getEvents } from './store.ts';
+import { WIDGET_CSP, widgetDoc, type WidgetTheme } from '../web/widget.ts';
 
 export const PREVIEW_PREFIX = '/preview/';
 const FILE = () => path.join(DATA_DIR, 'previews.json');
@@ -41,7 +42,8 @@ export function fileTarget(url?: string, p?: string): string | undefined {
   return undefined;
 }
 
-export type PreviewRoot = { token: string; task: string; owner?: string; root: string; at: number };
+/** `widget`: the root is not a folder but the task's `widget` pages (chat events); its files are `<event id>.widget.html`. */
+export type PreviewRoot = { token: string; task: string; owner?: string; root: string; at: number; widget?: true };
 
 const MIME: Record<string, string> = {
   '.html': 'text/html', '.htm': 'text/html', '.svg': 'image/svg+xml', '.xml': 'application/xml', '.xhtml': 'application/xhtml+xml',
@@ -140,6 +142,33 @@ export function previewUrlFor(task: { id: string; owner?: string; cwd: string; h
   return `${PREVIEW_PREFIX}${hit.token}/${tail}`;
 }
 
+/** The preview address of one `widget` page of a task (a chat event of act `widget`): `/preview/<token>/<id>.widget.html`,
+ *  one token per task, so the page shows in the side panel and the Preview list like a file the agent opened. */
+export function widgetPreviewUrl(task: { id: string; owner?: string }, eventId: string): string {
+  const list = load();
+  const root = `widget:${task.id}`;
+  let hit = list.find((r) => r.task === task.id && r.widget && r.root === root);
+  if (!hit) {
+    hit = { token: crypto.randomBytes(16).toString('base64url'), task: task.id, ...(task.owner ? { owner: task.owner } : {}), root, at: Date.now(), widget: true };
+    list.push(hit);
+  } else hit.at = Date.now();
+  save(list.sort((a, b) => b.at - a.at).slice(0, MAX_ROOTS));
+  return `${PREVIEW_PREFIX}${hit.token}/${encodeURIComponent(eventId)}.widget.html`;
+}
+
+/** A widget page has no app around it to read colors from: the light theme's values (web/Widget.tsx `theme`). */
+const WIDGET_THEME: WidgetTheme = { ink: '#1c1917', muted: '#5c554f', line: '#e7e4de', surface: '#fff', soft: '#f4f3ef', accent: '#4a5f7a', add: '#15803d', del: '#b42318', font: '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif', dark: false };
+
+/** The page of a widget root's `<event id>.html`: the widget's own document (its CSP blocks every request) with the
+ *  preview's shim (title, picker). Null when the event is not a widget of that task (or is rewound). */
+export function widgetPage(root: PreviewRoot, rel: string): string | null {
+  const m = /^([\w-]{1,64})\.widget\.html$/.exec(rel);
+  if (!root.widget || !m) return null;
+  const ev = getEvents(root.task).find((e) => e.id === m[1]) as { kind: string; act?: string; html?: string } | undefined;
+  if (!ev || ev.kind !== 'activity' || ev.act !== 'widget' || typeof ev.html !== 'string') return null;
+  return withShim(widgetDoc(ev.html, m[1], WIDGET_THEME), shimOf());
+}
+
 /** Drops the tokens of tasks that are gone (deleted). */
 export function forgetPreviews(taskId: string) {
   const list = load();
@@ -158,7 +187,8 @@ export function resolvePreview(pathname: string): Resolved {
   const m = /^\/preview\/([\w-]{16,40})(?:\/(.*))?$/.exec(pathname);
   if (!m) return { kind: 'missing' };
   const root = load().find((r) => r.token === m[1]);
-  if (!root) return { kind: 'missing' };
+  // A widget root has no folder behind it (servePreview answers its pages itself).
+  if (!root || root.widget) return { kind: 'missing' };
   let rel: string;
   try {
     rel = decodeURIComponent(m[2] ?? '');
@@ -334,6 +364,23 @@ export function servePreview(req: http.IncomingMessage, res: http.ServerResponse
     const body = fs.readFileSync(file);
     res.writeHead(200, { ...headers(type, false), 'cache-control': 'max-age=86400', 'content-length': String(body.length) });
     res.end(req.method === 'HEAD' ? undefined : body);
+    return;
+  }
+  // A widget page (no file behind it): only scripts in the sandbox, and the widget's CSP, so it sends nothing out.
+  const w = /^\/preview\/([\w-]{16,40})\/(.*)$/.exec(url.pathname);
+  const wroot = w ? load().find((x) => x.token === w[1] && x.widget) : undefined;
+  if (wroot) {
+    let rel = '';
+    try {
+      rel = decodeURIComponent(w![2] ?? '');
+    } catch {
+      // a bad address: not found
+    }
+    const html = allow(wroot) ? widgetPage(wroot, rel) : null;
+    if (html === null) return void notFound();
+    const buf = Buffer.from(html);
+    res.writeHead(200, { ...headers('text/html', false), 'content-security-policy': `sandbox allow-scripts allow-modals allow-downloads; ${WIDGET_CSP}`, 'content-length': String(buf.length) });
+    res.end(req.method === 'HEAD' ? undefined : buf);
     return;
   }
   let r = resolvePreview(url.pathname);

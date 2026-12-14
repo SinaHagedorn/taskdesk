@@ -14,7 +14,8 @@ import { Textarea } from "./components/ui/textarea.tsx";
 import { linkTarget } from "./mode.ts";
 import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
 import { previewUrlHere } from "./netlinks.ts";
-import { canCapture, FrameHost, framePlace, frameShot, frameSrc, frameViewShot, isFilePreview, shownAddress } from "./framehost.ts";
+import { readWidgetMsg } from "./widget.ts";
+import { canCapture, FrameHost, framePlace, frameShot, frameSrc, frameViewShot, isFilePreview, isWidgetPreview, shownAddress } from "./framehost.ts";
 import { attachShot, flashNote, shotName } from "./shot.ts";
 import { AreaSelect, type Rect } from "./AreaSelect.tsx";
 import { pickScript, type Picked } from "./picker.ts";
@@ -401,6 +402,19 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       host.current = null;
     };
   }, [framed, preview.url]);
+  // A widget page's buttons (taskdesk.prompt, web/widget.ts) put their text into the reply box, as in the chat card;
+  // only from this pane's own frame, and never sent by itself.
+  useEffect(() => {
+    if (!framed) return;
+    const on = (e: MessageEvent) => {
+      if (!frameRef.current || e.source !== frameRef.current.contentWindow) return;
+      const id = (e.data as { taskdeskWidget?: unknown } | null)?.taskdeskWidget;
+      const m = typeof id === "string" ? readWidgetMsg(e.data, id) : null;
+      if (m && "prompt" in m) window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: m.prompt } }));
+    };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, [framed, taskId]);
   useEffect(() => {
     if (!framed) return;
     const hs = hist.current;
@@ -726,6 +740,8 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     }
   };
 
+  // A widget page (the agent's `widget` tool): its title instead of the address bar and no back/forward (one page).
+  const widgetPage = isWidgetPreview(preview.url);
   return (
     <aside className={`preview${full ? " full" : ""}`} hidden={hidden}>
       <div className="preview-head">
@@ -738,7 +754,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
             <I.artifact />
           </span>
         )}
-        {shown ? (
+        {shown && !widgetPage ? (
           <Omnibox
             className="preview-address"
             value={framed ? frameUrl || new URL(frameSrc(preview.url), location.href).href : here || preview.url}
@@ -754,11 +770,12 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
             onForget={forgetPreview}
           />
         ) : (
-          <span className="preview-title" title={preview.url}>
-            {title}
+          <span className="preview-title" title={widgetPage ? preview.label || title : preview.url}>
+            {widgetPage ? preview.label || title : title}
           </span>
         )}
         {loading && <span className="art-loading td-shimmer" role="status" aria-label={tr("Loading")} />}
+        {!widgetPage && (<>
         <IconButton disabled={!nav.back} onClick={() => go("back")} tip={tr("Back · ⌘[ or ⌘←")} label={tr("Back")}>
           <I.back />
         </IconButton>
@@ -773,6 +790,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
         >
           <I.home />
         </IconButton>
+        </>)}
         {desktop && !framed && isArtifact(preview.url) && (
           <IconButton on={account} className={account ? "on" : undefined} onClick={() => setAccount((a) => !a)} label={tr("Change claude.ai account")}>
             <I.user />

@@ -223,9 +223,10 @@ test('desktop build: only the app of the promoted commit itself, with its macOS 
 })
 
 test('release notes: thanks every contributor once, A-Z, no bots; then the star sentence', () => {
+  const star = 'If this release helped you, [star Taskdesk on GitHub](https://github.com/taskdeskdev/taskdesk) so others can find it.'
   assert.equal(thanksLines(['zoe', 'dependabot[bot]', 'Alice', 'zoe', '', 'renovate-bot']),
-    'Thanks to everyone who contributed to this release: @Alice, @zoe.\n\nIf Taskdesk is useful to you, a star helps other people find it.')
-  assert.equal(thanksLines([]), 'If Taskdesk is useful to you, a star helps other people find it.')
+    `Thanks to everyone who contributed to this release: @Alice, @zoe.\n\n${star}`)
+  assert.equal(thanksLines([]), star)
 })
 
 test('release metadata records each opt-in and keeps the previous phone builds readable', async () => {

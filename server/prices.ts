@@ -1,4 +1,4 @@
-// Model prices for Settings › Usage and costs: what a call's tokens cost at the provider's list price, for every model (Claude,
+// Model prices for Settings › AI cost: what a call's tokens cost at the provider's list price, for every model (Claude,
 // and the models of OpenRouter, Codex with a key, custom endpoints). The list comes from OpenRouter's public model API
 // (no key; it lists Anthropic's own prices for Claude too, with the cache prices and the long-prompt surcharges),
 // fetched at start and every 12 hours, kept in `<data>/usage/prices.json` so a restart without network still has it.

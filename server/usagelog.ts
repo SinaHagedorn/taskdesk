@@ -12,6 +12,7 @@ import type { CodexUsageRow } from '../kit/lib/codexusage.mjs';
 import path from 'node:path';
 import { DATA_DIR, getEvents, getTask, listTasks } from './store.ts';
 import { isClaude, priceFor, priceIn, priceList, type Price } from './prices.ts';
+import { wallOf } from '../web/wallclock.ts';
 
 export type UsageKind = 'task' | 'workflow' | 'subagent' | 'orchestrator' | 'taskdesk' | 'outside';
 export const KINDS: UsageKind[] = ['task', 'workflow', 'subagent', 'orchestrator', 'taskdesk', 'outside'];
@@ -113,8 +114,9 @@ export function paidPerUse(r: Pick<UsageRow, 'm' | 'v' | 'metered'>): boolean {
 /** The $ a row really cost: its list price when paid per use, else 0 (the subscription or plan covers it). */
 export const paidOf = (r: UsageRow) => (paidPerUse(r) ? costOf(r) : 0);
 
-/** 00:00–07:00 local: scheduled runs and long agents fill the limits while nobody watches. */
-export const isNight = (t: number) => new Date(t).getHours() < 7;
+/** 00:00–07:00 where the person is (`tz`, else the server's zone): scheduled runs and long agents fill the limits
+ *  while nobody watches. */
+export const isNight = (t: number, tz?: string | null) => new Date(wallOf(t, tz ?? undefined)).getUTCHours() < 7;
 
 export function family(m: string): string {
   if (!isClaude(m)) return 'Other';
@@ -513,7 +515,7 @@ export function whyExpensive(a: Agg & { opus: number; kinds?: Partial<Record<Usa
  * The summary of `rows` (already the rows the person may see). `names`: person id → name; `title`: the title of a
  * task or outside session id.
  */
-export function summarize(rows: UsageRow[], o: { from: number; to: number; names?: (id: string) => string; title?: (id: string) => string | undefined; category?: (id: string) => Category | undefined; now?: number }): UsageSummary {
+export function summarize(rows: UsageRow[], o: { from: number; to: number; names?: (id: string) => string; title?: (id: string) => string | undefined; category?: (id: string) => Category | undefined; now?: number; zoneOf?: (person: string) => string | null | undefined }): UsageSummary {
   const total = blank();
   const people = new Map<string, Agg>();
   const kinds = new Map<string, Agg>();
@@ -540,7 +542,7 @@ export function summarize(rows: UsageRow[], o: { from: number; to: number; names
     parts.output += cp.output;
     parts.cacheRead += cp.cacheRead;
     parts.cacheWrite += cp.cacheWrite;
-    if (isNight(r.t)) night += c;
+    if (isNight(r.t, o.zoneOf?.(r.p ?? 'unknown'))) night += c;
     add(total, r, c);
     const get = (m: Map<string, Agg>, k: string) => m.get(k) ?? (m.set(k, blank()), m.get(k)!);
     add(get(people, r.p ?? 'unknown'), r, c);
@@ -650,3 +652,117 @@ export function unsortedTasks(rows: UsageRow[]): string[] {
 }
 
 export const allTaskIds = () => listTasks().map((t) => t.id);
+
+// ---- what you pay, split (Settings › AI cost) ----
+
+/** The provider kind (providers.ts `Kind`) a row ran on. Rows from before the provider was recorded (`v`): an
+ *  OpenRouter id (`vendor/model`) ran on OpenRouter, anything else on a Claude account. */
+export const providerOfRow = (r: Pick<UsageRow, 'm' | 'v'>): string => r.v || (r.m.includes('/') ? 'openrouter' : 'claude');
+
+/** The subscription vendors (fees.ts) and the provider kind whose plan they pay for. */
+export const VENDOR_KIND: Record<string, string> = { claude: 'claude', openai: 'codex', google: 'antigravity' };
+/** Models on this computer or server: free. */
+export const LOCAL_KINDS: ReadonlySet<string> = new Set(['ollama', 'lmstudio']);
+
+/** How a provider was paid in the period: a plan (`subscription`), per call (`perUse`), both (`mixed`) or not at all
+ *  (`local`). */
+export type PaidAs = 'subscription' | 'perUse' | 'mixed' | 'local';
+/** `cost` = `subscriptions` + `perUse` (what you pay); `value`: the list price of its calls (what they would cost at
+ *  API prices); `share`: of what you pay in total. */
+export type ProviderCost = { kind: string; label: string; paidAs: PaidAs; cost: number; perUse: number; subscriptions: number; share: number; calls: number; value: number };
+export type PaidShare = { id: string; label: string; cost: number; share: number };
+export type CostSplit = {
+  /** One row per provider used or paid for in the period, most expensive first (local ones last). */
+  providers: ProviderCost[];
+  /** Every day of the period: the work done that day per provider kind, in one measure: calls on a plan at their API
+   *  price (what they would cost per token), calls paid per use as charged; local models count nothing. A plan's fee
+   *  is the same every day, so it would say nothing about the day: the API price shows how much was done. */
+  perDay: { day: string; cost: number; byProvider: Record<string, number> }[];
+  /** The same measure per person and per task (the 30 biggest), so the parts agree with Per day; `share` of `work`. */
+  perPerson: PaidShare[];
+  perTask: (PaidShare & { person?: string })[];
+  /** The total of that measure in the period (plans at API prices + pay per use). */
+  work: number;
+};
+
+type FeeLike = { vendor?: string; inPeriod: number };
+type AgTurn = { t: number; p?: string; antigravityTokens: number };
+
+/**
+ * What you pay, split by provider, and the work per day, person and task: one rule for the web and the phone apps.
+ * `fees`: the subscriptions of the period (fees.ts `feeRows`, `inPeriod` already spread over the days); `antigravity`:
+ * the Antigravity turns (tokens only, no price: they count as calls of its row, never in the work).
+ */
+export function costSplit(rows: UsageRow[], fees: FeeLike[], o: { from: number; to: number; antigravity?: AgTurn[]; label?: (kind: string) => string; names?: (id: string) => string; title?: (id: string) => string | undefined }): CostSplit {
+  const label = o.label ?? ((k: string) => k);
+  const subs = new Map<string, number>();
+  for (const f of fees) {
+    const k = VENDOR_KIND[f.vendor ?? 'claude'] ?? f.vendor ?? 'claude';
+    subs.set(k, (subs.get(k) ?? 0) + f.inPeriod);
+  }
+  type P = { perUse: number; calls: number; value: number; paidRows: number; planRows: number };
+  const prov = new Map<string, P>();
+  const getP = (k: string) => prov.get(k) ?? (prov.set(k, { perUse: 0, calls: 0, value: 0, paidRows: 0, planRows: 0 }), prov.get(k)!);
+  const days: string[] = [];
+  for (let d = Date.parse(dayOf(o.from)); d <= o.to; d += 86_400_000) days.push(dayOf(d));
+  if (!days.length) days.push(dayOf(o.to));
+  const perDay = new Map(days.map((d) => [d, {} as Record<string, number>]));
+  const costs = rows.map((r) => {
+    const k = providerOfRow(r);
+    const c = costOf(r);
+    const paid = paidPerUse(r);
+    const p = getP(k);
+    p.calls++;
+    p.value += c;
+    if (paid) {
+      p.perUse += c;
+      p.paidRows++;
+    } else if (!LOCAL_KINDS.has(k)) p.planRows++;
+    // The work of the day: plan calls at their API price, pay per use as charged, local models nothing.
+    const work = LOCAL_KINDS.has(k) ? 0 : c;
+    const day = perDay.get(dayOf(r.t));
+    if (day && work) day[k] = (day[k] ?? 0) + work;
+    return { r, work };
+  });
+  const ag = o.antigravity ?? [];
+  if (ag.length) getP('antigravity').planRows += ag.length;
+  for (const k of subs.keys()) getP(k);
+  const subTotal = [...subs.values()].reduce((a, b) => a + b, 0);
+  const perUseTotal = [...prov.values()].reduce((a, p) => a + p.perUse, 0);
+  const total = subTotal + perUseTotal;
+  const providers: ProviderCost[] = [...prov.entries()]
+    .map(([kind, p]) => {
+      const sub = subs.get(kind) ?? 0;
+      const plan = subs.has(kind) || p.planRows > 0;
+      const paidAs: PaidAs = LOCAL_KINDS.has(kind) ? 'local' : plan && p.paidRows ? 'mixed' : p.paidRows ? 'perUse' : 'subscription';
+      const cost = sub + p.perUse;
+      return { kind, label: label(kind), paidAs, cost, perUse: p.perUse, subscriptions: sub, share: total ? cost / total : 0, calls: p.calls, value: p.value };
+    })
+    .sort((a, b) => Number(a.paidAs === 'local') - Number(b.paidAs === 'local') || b.cost - a.cost || b.calls - a.calls);
+  const people = new Map<string, number>();
+  const tasks = new Map<string, { cost: number; person?: string }>();
+  let work = 0;
+  for (const { r, work: v } of costs) {
+    if (!v) continue;
+    work += v;
+    const who = r.p ?? 'unknown';
+    people.set(who, (people.get(who) ?? 0) + v);
+    const id = r.task ?? (r.s ? `s:${r.s}` : `k:${r.k}`);
+    const t = tasks.get(id) ?? (tasks.set(id, { cost: 0, person: r.p }), tasks.get(id)!);
+    t.cost += v;
+  }
+  const names = o.names ?? ((id: string) => id);
+  return {
+    providers,
+    perDay: days.map((day) => {
+      const byProvider = perDay.get(day)!;
+      return { day, cost: Object.values(byProvider).reduce((a, b) => a + b, 0), byProvider };
+    }),
+    perPerson: [...people.entries()].map(([id, cost]) => ({ id, label: names(id), cost, share: work ? cost / work : 0 })).sort((a, b) => b.cost - a.cost),
+    perTask: [...tasks.entries()]
+      .sort(([, a], [, b]) => b.cost - a.cost)
+      .slice(0, 30)
+      .map(([id, t]) => ({ id, label: o.title?.(id) ?? (id.startsWith('k:') ? `Without a task (${KIND_LABEL[id.slice(2) as UsageKind] ?? id.slice(2)})` : id), ...(t.person ? { person: t.person } : {}), cost: t.cost, share: work ? t.cost / work : 0 })),
+    work,
+  };
+}

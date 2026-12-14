@@ -123,3 +123,79 @@ test('taskdesk-backup: files deleted while restic ran do not fail the backup, ot
   assert.equal(fatal.status, 1);
   assert.ok(!fatal.lastOk && !fatal.forgot);
 });
+
+// restic restores files with the old server's numeric ids. A restore to / gives each restored tree the ids its owner
+// has on this server (scripts/server/taskdesk-backup, owners_here). Stubs: `id` knows this server's users, `stat`
+// tells the restored folders' owners (the old server's ids), `chown` only records.
+function runRestore(target, { here, old }) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-restore-test-'));
+  try {
+    const bin = path.join(tmp, 'bin');
+    const root = path.join(tmp, 'root');
+    const log = path.join(tmp, 'chown.log');
+    fs.mkdirSync(bin);
+    for (const dir of Object.keys(old)) fs.mkdirSync(path.join(root, dir), { recursive: true });
+    const stub = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
+    const users = Object.entries(here).map(([u, [uid, gid]]) => `${u}) [ "$1" = -g ] && echo ${gid} || echo ${uid} ;;`).join('\n');
+    stub('id', `[ $# -le 1 ] && { echo 0; exit 0; }\ncase "$2" in\n${users}\n*) exit 1 ;;\nesac`);
+    const owners = Object.entries(old).map(([dir, [uid, gid]]) => `${JSON.stringify(path.join(root, dir))}) [ "$2" = %g ] && echo ${gid} || echo ${uid} ;;`).join('\n');
+    stub('stat', `case "\${!#}" in\n${owners}\n*) echo 0 ;;\nesac`);
+    stub('chown', `printf '%s\\n' "$*" >> ${JSON.stringify(log)}`);
+    stub('restic', 'exit 0');
+    const envFile = path.join(tmp, 'backup.env');
+    fs.writeFileSync(envFile, 'RESTIC_REPOSITORY=/tmp/fake-repo\n');
+    const where = target === '/' ? '/' : path.join(tmp, target);
+    const res = spawnSync('bash', [SCRIPT, 'restore', 'latest', where], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TASKDESK_BACKUP_ENV: envFile, TASKDESK_STATE_ROOT: root, TASKDESK_SECRETS_DIR: '/srv/taskdesk/secrets' },
+      encoding: 'utf8',
+    });
+    assert.equal(res.status, 0, res.stderr);
+    const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => l.replaceAll(root, '')) : [];
+    const modes = Object.fromEntries(Object.keys(old).map((dir) => [dir, fs.statSync(path.join(root, dir)).mode & 0o777]));
+    const targetMode = target === '/' ? null : fs.statSync(where).mode & 0o777;
+    return { calls, modes, targetMode, stderr: res.stderr };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+test('taskdesk-backup: a restore to / gives each home and the service folders the ids of this server', () => {
+  // Old server: alice 1002, bob 1003, taskdesk 1001, carol 1004. Here: alice and bob swapped, taskdesk 1005, no carol.
+  const here = { 'td-alice': [1003, 1003], 'td-bob': [1002, 1002], taskdesk: [1005, 1005], ubuntu: [1000, 1000] };
+  const old = {
+    'home/td-alice': [1002, 1002],
+    'home/td-bob': [1003, 1003],
+    'home/td-carol': [1004, 1004],
+    'home/ubuntu': [1000, 1000],
+    'home/lost+found': [0, 0],
+    'var/lib/taskdesk-accounts/alice': [1002, 1002],
+    'srv/taskdesk': [1001, 1001],
+    'srv/taskdesk/data': [1001, 1001],
+    'srv/taskdesk/secrets': [1001, 1001],
+  };
+  const { calls, modes, stderr } = runRestore('/', { here, old });
+  assert.deepEqual(calls, [
+    '-R -h -P --from=1002 1003 /home/td-alice',
+    '-R -h -P --from=:1002 :1003 /home/td-alice',
+    '-R -h -P --from=1002 1003 /var/lib/taskdesk-accounts/alice',
+    '-R -h -P --from=:1002 :1003 /var/lib/taskdesk-accounts/alice',
+    '-R -h -P --from=1003 1002 /home/td-bob',
+    '-R -h -P --from=:1003 :1002 /home/td-bob',
+    '-h root:root /home/td-carol',
+    '-h -P --from=1001 1005 /srv/taskdesk',
+    '-h -P --from=:1001 :1005 /srv/taskdesk',
+    '-R -h -P --from=1001 1005 /srv/taskdesk/data',
+    '-R -h -P --from=:1001 :1005 /srv/taskdesk/data',
+    '-R -h -P --from=1001 1005 /srv/taskdesk/secrets',
+    '-R -h -P --from=:1001 :1005 /srv/taskdesk/secrets',
+  ]);
+  // carol is not on this server: her home is root's only until she is added and the restore runs again.
+  assert.equal(modes['home/td-carol'], 0o700);
+  assert.match(stderr, /no user td-carol here/);
+});
+
+test('taskdesk-backup: a restore elsewhere changes no owners and the new target folder is root only', () => {
+  const { calls, targetMode } = runRestore('elsewhere', { here: { 'td-alice': [1003, 1003] }, old: { 'home/td-alice': [1002, 1002] } });
+  assert.deepEqual(calls, []);
+  assert.equal(targetMode, 0o700);
+});

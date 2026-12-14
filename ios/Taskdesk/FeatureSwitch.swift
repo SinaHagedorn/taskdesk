@@ -63,6 +63,8 @@ struct FeatureSwitch: View {
         do {
             let p = try await api.setPersonal("features", [id: on])
             facts?.set = p.features ?? [:]
+            // The rest of the app follows at once (Developer: New task's folder, model and place; ListSettings).
+            store.personal = p
             if let f = facts { changed?(f) }
         } catch {
             facts = before

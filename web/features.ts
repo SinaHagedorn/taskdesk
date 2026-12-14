@@ -45,10 +45,12 @@ export function featuresOf(v: unknown): FeatureSettings {
   return out;
 }
 
-/** Settings › Passwords and keys on a server: always listed, also while the feature is off (before the first vault), so there
- *  is always a way to make the first vault; opening it turns the feature on (App.tsx). "Off" shows next to it until
- *  then. Never on a computer's own service: Taskdesk's vaults live on a server (routes/passwords.ts). */
-export function passwordsEntry(server: boolean, on: boolean): { state?: string } | null {
-  if (!server) return null;
+/** Settings › Passwords and keys is always listed: Keys is a page inside it on every app (web/settings.cases.json), and
+ *  on a server the page is where the first vault is made, with the Passwords switch on top. "Off" shows next to it on
+ *  a server while the feature is off (before the first vault); opening the page does not turn it on, its switch does.
+ *  A computer's own service has no vaults (they live on a server, routes/passwords.ts), so no "Off" there: the page
+ *  holds Keys and says where website logins work. */
+export function passwordsEntry(server: boolean, on: boolean): { state?: string } {
+  if (!server) return {};
   return on ? {} : { state: 'Off' };
 }

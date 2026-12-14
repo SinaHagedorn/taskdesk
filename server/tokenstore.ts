@@ -17,7 +17,7 @@ import { isLoginToken } from './pwmanagers.ts';
 import { resolveClaude } from './claudebin.ts';
 
 // On a computer (not server mode) the same files live under the data folder: Taskdesk's own vaults (pwstore.ts) run
-// there too, for Settings › Keys. A Mac keeps a vault's key in the Keychain instead (vaultKeychain below).
+// there too, for Settings › Passwords and keys › Keys. A Mac keeps a vault's key in the Keychain instead (vaultKeychain below).
 export const secretsDir = () =>
   process.env.TASKDESK_SECRETS_DIR || (process.env.TASKDESK_MODE === 'server' ? '/srv/taskdesk/secrets' : path.join(process.env.TASKDESK_DATA || path.join(os.homedir(), '.taskdesk'), 'secrets'));
 

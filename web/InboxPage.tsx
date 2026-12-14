@@ -817,7 +817,7 @@ export function InboxList(props: {
         if (k === "Escape") return take(), closeSearch();
         if (k === "j" || k === "ArrowDown") return take(), stepSearch(1);
         if (k === "k" || k === "ArrowUp") return take(), stepSearch(-1);
-        if (k === "Enter" || k === "o") return take(), openKey(scurKey);
+        if (k === "Enter") return take(), openKey(scurKey);
         const t = found.local.find((x) => x.id === scurKey);
         if (!t) return;
         if (k === "e") return take(), done(t);
@@ -835,7 +835,7 @@ export function InboxList(props: {
       if (k === "j" || k === "ArrowDown") return take(), setCursor(live[Math.min(live.length - 1, i + 1)]?.id ?? null);
       if (k === "k" || k === "ArrowUp") return take(), setCursor(live[Math.max(0, i - 1)]?.id ?? null);
       if (!cur) return;
-      if (k === "Enter" || k === "o") return take(), props.onOpen(cur.id);
+      if (k === "Enter") return take(), props.onOpen(cur.id);
       if (k === "e") return take(), done(cur);
       if (k === "h") return take(), setSnoozing(cur.id);
       if (k === "a") return take(), askRow(cur);

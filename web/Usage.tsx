@@ -1,17 +1,19 @@
-// Settings › Usage and costs (⇧U): where the Claude capacity went, from the service's usage ledger (GET /api/usage).
-// Shares per person (admins only), per kind (task turns, workflow runs, subagents, orchestrator, …), per category
-// (coding, ops, …: a small model on OpenRouter sorts each task) and per model, the reasons the limits fill fast, and
-// the tasks that cost most. Cost is the list price of the tokens (a price list the service fetches every 12 hours,
-// server/prices.ts): for Claude accounts it measures how fast the limits fill, not money. "Actually paid" is the money:
-// the calls paid per use (OpenRouter, an API key, a custom endpoint) plus the Claude accounts' monthly fees, spread over
-// the days shown (server/fees.ts: prices from claude.com/pricing, plans from Anthropic or picked in Subscriptions).
+// Settings › AI cost (⇧Y, section id `usage`): what the AI work costs in money, from the service's usage ledger
+// (GET /api/usage). Top to bottom: what you pay (plans + pay per use), by provider (one row per provider used or paid
+// for, with its plan picker where the plan is unknown), per day (stacked by provider), per person (admins on a shared
+// server) and per task. The split itself comes from the server (server/usagelog.ts `costSplit`), so the web and the
+// phone apps show the same numbers. What you pay: each plan's list price spread over the days shown (server/fees.ts)
+// plus pay per use (OpenRouter, an API key, a custom endpoint); local models are free. Per day, person and task show
+// the work in one measure instead: plan calls at their API price, pay per use as paid (a plan's fee is the same every
+// day and would say nothing about the day).
 import { keyAway } from "./surface.tsx";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, type Account, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
-import { SetAdvanced, SetGroup, SetTitle } from "./Settings.tsx";
-import { Progress, Select, Segmented, Badge, Button, Card, IconButton, SkeletonRows, Notice } from "./ui.tsx";
-import { UsageBars } from "./dialogs.tsx";
-import { personColor, personName } from "./team.ts";
+import { api, type UsagePlanList, type UsageProvider, type UsageSummary, type UsageVendor } from "./api.ts";
+import { SetGroup, SetTitle } from "./Settings.tsx";
+import { Progress, Select, Segmented, Badge, Button, IconButton, InfoTip, SkeletonRows } from "./ui.tsx";
+import { Logo } from "./Logo.tsx";
+import { Avatar } from "./Team.tsx";
+import { personName } from "./team.ts";
 import { isTyping } from "./typing.ts";
 import { I } from "./icons.tsx";
 import { getLang, langLocale, t, uiLocale, useT } from "./i18n.ts";
@@ -19,239 +21,205 @@ import { getLang, langLocale, t, uiLocale, useT } from "./i18n.ts";
 // English keeps its "en" number format; German uses de-DE.
 const loc = () => (getLang() === "en" ? "en" : langLocale());
 
-const money = (x: number) => (x >= 100 ? `$${Math.round(x).toLocaleString(loc())}` : `$${x.toFixed(x >= 10 ? 0 : 2)}`);
+const money = (x: number) => (x >= 1000 ? `$${Math.round(x).toLocaleString(loc())}` : Number.isInteger(x) ? `$${x}` : `$${x.toFixed(2)}`);
 const pct = (x: number) => `${Math.round(x * 100)} %`;
-const kTok = (x: number) => `${Math.round(x / 1000)}k`;
 const ago = (at: number) => {
   const h = (Date.now() - at) / 3_600_000;
   return h < 1 ? t("less than an hour ago") : h < 48 ? t("{n} h ago", { n: Math.round(h) }) : t("{n} days ago", { n: Math.round(h / 24) });
 };
-const staleDate = (s: UsageSummary) => {
-  const at = s.fees.map((f) => s.plans[f.vendor ?? "claude"]).filter((p) => p?.stale && p.fetched).map((p) => p.fetched!);
-  return at.length ? Math.min(...at) : null;
-};
-const priceNote = (s: UsageSummary) => (s.prices.fetched ? t("Prices from OpenRouter's model list, updated {ago} (every 12 h).", { ago: ago(s.prices.fetched) }) : t("Built-in Claude prices: the price list was not fetched yet."));
-
-function Bars({ rows, color, tip }: { rows: UsageShare[]; color?: (id: string) => string | undefined; tip?: (r: UsageShare) => string }) {
-  const tr = useT();
-  const max = Math.max(...rows.map((r) => r.cost), 0) || 1;
-  return (
-    <>
-      {rows.map((r) => (
-        <div key={r.id} className="mrow ubar-row" data-tip={tip ? tip(r) : tr("{n} calls · {cost}", { n: r.calls.toLocaleString(loc()), cost: money(r.cost) })}>
-          <span className="ubar-label">{r.label}</span>
-          <Progress className="ubar-line" value={(r.cost / max) * 100} color={color?.(r.id)} />
-          <span className="ubar-val">
-            {pct(r.share)} <span className="muted">· {money(r.cost)}</span>
-          </span>
-        </div>
-      ))}
-    </>
-  );
-}
-
-/** The cost split the page shows (the parts add up to the total cost); the order is the one a reader expects. */
-const COST_PARTS: { id: keyof UsageSummary["stats"]["parts"]; label: string }[] = [
-  { id: "cacheRead", label: "Reading the prompt cache" }, // i18n-ignore: translated where shown
-  { id: "cacheWrite", label: "Writing the prompt cache" }, // i18n-ignore: translated where shown
-  { id: "output", label: "The answers" }, // i18n-ignore: translated where shown
-  { id: "input", label: "New input" }, // i18n-ignore: translated where shown
-];
 
 /** `YYYY-MM` of a date (UTC, like the ledger's days) and the month `by` steps away from it. */
 const monthOf = (d: Date) => d.toISOString().slice(0, 7);
 const shiftMonth = (m: string, by: number) => monthOf(new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)) - 1 + by, 1)));
 const monthName = (m: string) => new Date(`${m}-01T12:00:00Z`).toLocaleDateString(loc(), { month: "long", year: "numeric", timeZone: "UTC" });
+const dayName = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(loc(), { day: "numeric", month: "short", timeZone: "UTC" });
 
-/** Every day of the month, the ones without use as empty columns, so months line up and compare by eye. */
-function fillMonth(s: UsageSummary, month: string): UsageSummary["daily"] {
-  const n = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
-  const last = month === monthOf(new Date()) ? new Date().getUTCDate() : n;
-  return Array.from({ length: last }, (_, i) => {
-    const day = `${month}-${String(i + 1).padStart(2, "0")}`;
-    return s.daily.find((d) => d.day === day) ?? { day, cost: 0, paid: 0, byPerson: {} };
-  });
-}
-
-function Daily({ s, rows = s.daily, dense }: { s: UsageSummary; rows?: UsageSummary["daily"]; dense?: boolean }) {
-  const tr = useT();
-  const max = Math.max(...rows.map((d) => d.cost), 0) || 1;
-  const total = rows.reduce((n, d) => n + d.cost, 0);
-  const people = [...new Set(s.daily.flatMap((d) => Object.keys(d.byPerson)))];
-  const changeDay = s.change ? new Date(s.change.at).toISOString().slice(0, 10) : null;
-  return (
-    <div className={`udaily ${dense ? "dense" : ""}`}>
-      {rows.map((d) => (
-        <div key={d.day} className={`udaily-col ${d.day === changeDay ? "change" : ""}`}>
-          <span className="udaily-stack" style={{ height: `${(d.cost / max) * 100}%` }} data-tip={people.length > 1 ? undefined : d.paid ? tr("{day}: {cost} list price, {paid} paid · {share} of the days shown", { day: d.day, cost: money(d.cost), paid: money(d.paid), share: pct(total ? d.cost / total : 0) }) : tr("{day}: {cost} list price · {share} of the days shown", { day: d.day, cost: money(d.cost), share: pct(total ? d.cost / total : 0) })}>
-            {people.map((p) => {
-              const c = d.byPerson[p] ?? 0;
-              return (
-                <span
-                  key={p}
-                  style={{ flex: c, background: people.length > 1 ? personColor(p) : undefined }}
-                  data-tip={people.length > 1 ? (d.paid ? tr("{day} · {person}: {cost} · {share} of the day ({total} list price, {paid} paid)", { day: d.day, person: s.people.find((x) => x.id === p)?.label ?? p, cost: money(c), share: pct(d.cost ? c / d.cost : 0), total: money(d.cost), paid: money(d.paid) }) : tr("{day} · {person}: {cost} · {share} of the day ({total} list price)", { day: d.day, person: s.people.find((x) => x.id === p)?.label ?? p, cost: money(c), share: pct(d.cost ? c / d.cost : 0), total: money(d.cost) })) : undefined}
-                />
-              );
-            })}
-          </span>
-          <span className="udaily-day">{dense && Number(d.day.slice(8)) % 5 !== 1 ? "" : d.day.slice(8)}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** The Claude accounts with their plan and its list price: what the subscriptions add to "actually paid" in the days
- *  shown. A plan comes from Anthropic where it says (`api`), else someone picks it here (`manual`, flagged as maybe out
- *  of date). The prices come from claude.com/pricing (server/fees.ts). */
 const VENDOR_NAME: Record<UsageVendor, string> = { claude: "Anthropic", openai: "OpenAI", google: "Google" };
+const VENDOR_OF: Record<string, UsageVendor> = { claude: "claude", codex: "openai", antigravity: "google" };
 
-/** When each Claude account's limits reset, always, not only at the limit. Claude has no daily limit: a 5-hour window
- *  (starts with the first message) and a weekly one. A window nobody started has no reset time yet. */
-function Limits() {
-  const tr = useT();
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  useEffect(() => {
-    let live = true;
-    const load = () => api.accounts().then((a) => live && setAccounts(a.filter((x) => x.usage && !x.expired))).catch(() => {});
-    void load();
-    const timer = setInterval(load, 60_000);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, []);
-  if (!accounts.length) return null;
-  return (
-    <SetGroup
-      title={tr("Limits")}
-      tip={tr("Claude has no daily limit: a 5-hour window that starts with your first message, and a weekly one. Until the time shown you can use all of it; then it starts again.")}
-    >
-      {accounts.map((a) => (
-        <div key={a.email} className="mrow ulimit-row">
-          <span className="ulimit-label">{a.email}</span>
-          {a.usage && <UsageBars usage={a.usage} />}
-        </div>
-      ))}
-    </SetGroup>
-  );
-}
+/** Each provider kind keeps its own colour everywhere on the page (the share bars and the day chart): the colour
+ *  follows the provider, never its rank. The colours are in web/css/ai-cost.css. */
+const COLORED = new Set(["claude", "codex", "antigravity", "openrouter", "anthropic", "ollama", "lmstudio"]);
+const pvColor = (kind: string) => (COLORED.has(kind) ? `var(--pv-${kind})` : "var(--ink-faint)"); // design-lint: allow the provider colours of web/css/ai-cost.css, one per kind
 
-function Subscriptions({ s, onChange }: { s: UsageSummary; onChange: () => void }) {
-  const tr = useT();
-  const total = s.fees.reduce((x, f) => x + (f.monthly ?? 0), 0);
+/** One badge style for all (neutral); only Local is green (free, on this computer or server). */
+const PAID_AS: Record<UsageProvider["paidAs"], { label: string; tone: "neutral" | "ok" }> = {
+  subscription: { label: "Subscription", tone: "neutral" }, // i18n-ignore: translated where shown
+  perUse: { label: "Pay per use", tone: "neutral" }, // i18n-ignore: translated where shown
+  mixed: { label: "Plan + per use", tone: "neutral" }, // i18n-ignore: translated where shown
+  local: { label: "Local", tone: "ok" }, // i18n-ignore: translated where shown
+};
+
+/** What may be wrong with the plan prices: a vendor's page that can't be read, an old price list, Claude accounts
+ *  without a known plan. Shown behind a warning sign on the "Plans" line, not as text on the page. */
+function planNotes(s: UsageSummary): string[] {
   const used = [...new Set(s.fees.map((f) => f.vendor ?? "claude"))];
   const broken = used.filter((v) => s.plans[v]?.error);
   const stale = used.filter((v) => s.plans[v]?.stale && s.plans[v].fetched);
   const unknown = s.fees.some((f) => (f.vendor ?? "claude") === "claude" && !f.plan && !s.plans.claude?.error);
-  const notes = [
-    ...broken.map((v) => tr("Plan prices can't be read from {source} right now ({error}). {vendor} subscriptions don't count until an update fixes it.", { source: s.plans[v].source, error: s.plans[v].error ?? "", vendor: VENDOR_NAME[v] })),
-    ...stale.map((v) => tr("Prices from {date}, the pricing page could not be read ({source}). {vendor} subscriptions count at the last known prices.", { date: new Date(s.plans[v].fetched!).toLocaleDateString(uiLocale()), source: s.plans[v].source, vendor: VENDOR_NAME[v] })),
-    unknown
-      ? s.feesEditable
-        ? tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it for each, so the page knows what you pay.")
-        : tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it here.")
-      : "",
-    !broken.length && !unknown ? tr("{cost} a month in total.", { cost: money(total) }) : "",
-  ].filter(Boolean);
-  const read = used.map((v) => (s.plans[v]?.fetched ? tr("{source} (read {ago})", { source: s.plans[v]?.source ?? "", ago: ago(s.plans[v].fetched!) }) : `${s.plans[v]?.source}`)).join(", ");
-  return (
-    <SetGroup
-      title={tr("Subscriptions")}
-      tip={tr("Each subscription's plan at its list price (US prices from {read}), spread over the {n} days shown. Codex and Antigravity rows come from each person's own sign-in. Discounts, vouchers and credits are not included.", { read, n: s.days })}
-      note={`${notes.join(" ")} ${tr("List prices: discounts and vouchers are not included.")}`}
-    >
-      {s.fees.map((f) => {
-        const vendor = f.vendor ?? "claude";
-        const plans = s.plans[vendor];
-        return (
-          <div key={f.id} className="mrow ubar-row">
-            <span className="ubar-label">{f.label}</span>
-            {f.source === "manual" && (
-              <span className="uplan-warn" data-tip={f.setBy ? tr("Set by hand by {person} on {date}. Anthropic doesn't say which plan this account has, so it may have changed since (an upgrade or downgrade).", { person: personName(f.setBy), date: new Date(f.setAt ?? 0).toLocaleDateString(uiLocale()) }) : tr("Set by hand on {date}. Anthropic doesn't say which plan this account has, so it may have changed since (an upgrade or downgrade).", { date: new Date(f.setAt ?? 0).toLocaleDateString(uiLocale()) })}>
-                {tr("set by hand · may have changed")}
-              </span>
-            )}
-            <span className="mrow-fill" />
-            {f.source === "api" ? (
-              <span className="ubar-val" data-tip={f.monthly === null && !plans?.error ? tr("{vendor} says it is on this plan. Its price is not on {source}.", { vendor: VENDOR_NAME[vendor], source: plans?.source ?? "" }) : tr("{vendor} says it is on this plan.", { vendor: VENDOR_NAME[vendor] })}>
-                {f.planName ?? f.plan}
-              </span>
-            ) : vendor === "claude" && s.feesEditable && !plans?.error ? (
-              <PlanPick id={f.id} plan={f.plan} plans={plans?.list ?? []} onSaved={onChange} />
-            ) : (
-              <span className="ubar-val">{f.planName ?? (f.plan || tr("unknown"))}</span>
-            )}
-            <span className="ubar-val" data-tip={f.monthly === null ? "" : tr("{cost} a month; its part of the {n} days", { cost: money(f.monthly), n: s.days })}>
-              {f.monthly === null ? "–" : money(f.inPeriod)}
-            </span>
-          </div>
-        );
-      })}
-    </SetGroup>
-  );
+  return [
+    ...broken.map((v) => t("Plan prices can't be read from {source} right now ({error}). {vendor} subscriptions don't count until an update fixes it.", { source: s.plans[v].source, error: s.plans[v].error ?? "", vendor: VENDOR_NAME[v] })),
+    ...stale.map((v) => t("Prices from {date}, the pricing page could not be read ({source}). {vendor} subscriptions count at the last known prices.", { date: new Date(s.plans[v].fetched!).toLocaleDateString(uiLocale()), source: s.plans[v].source, vendor: VENDOR_NAME[v] })),
+    ...(unknown ? [s.feesEditable ? t("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it for each, so the page knows what you pay.") : t("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it here.")] : []),
+  ];
 }
 
-function PlanPick({ id, plan, plans, onSaved }: { id: string; plan: string | null; plans: UsagePlanList["list"]; onSaved: () => void }) {
+function PlanPick({ id, label, plan, plans, setAt, onSaved }: { id: string; label: string; plan: string | null; plans: UsagePlanList["list"]; setAt?: number; onSaved: () => void }) {
   const tr = useT();
   const [err, setErr] = useState("");
   return (
     <Select
-      className="uplan-select"
+      className="aic-plan"
       value={plan ?? ""}
-      ariaLabel={tr("Plan")}
+      ariaLabel={tr("Plan of {account}", { account: label })}
+      placeholder={tr("Pick plan")}
       invalid={!!err}
-      tip={err || tr("The plan this account is on")}
+      tip={err || (plan ? tr("Set by hand on {date}. Anthropic doesn't say which plan this account has, so it may have changed since (an upgrade or downgrade).", { date: new Date(setAt ?? 0).toLocaleDateString(uiLocale()) }) : tr("The plan this account is on"))}
       onChange={(v) =>
         api
           .usagePlan(id, v || null)
           .then(() => (setErr(""), onSaved()))
           .catch((x: Error) => setErr(x.message))
       }
-      options={[{ value: "", label: tr("Unknown") }, ...plans.map((p) => ({ value: p.id, label: tr("{name} · {cost} a month", { name: p.name, cost: money(p.monthly) }), short: p.name }))]}
+      options={[...(plan ? [{ value: "", label: tr("Unknown") }] : []), ...plans.map((p) => ({ value: p.id, label: tr("{name} · {cost} a month", { name: p.name, cost: money(p.monthly) }), short: p.name }))]}
     />
   );
 }
 
-const DAYS = [7, 14, 30];
-
-export function UsagePage({ onOpenTask, top }: { onOpenTask?: (id: string) => void; /** right under the title: the row that opens Load */ top?: ReactNode }) {
+/** One provider: its mark, name, how it is paid and what it cost; a thin bar of its share under the name. Claude
+ *  accounts whose plan Anthropic doesn't say get the plan picker in the row (one account), or behind "Pick plan". */
+function ProviderRow({ p, s, onChange }: { p: UsageProvider; s: UsageSummary; onChange: () => void }) {
   const tr = useT();
-  const [days, setDays] = useState(7);
+  const [open, setOpen] = useState(false);
+  const vendor = VENDOR_OF[p.kind];
+  const fees = vendor ? s.fees.filter((f) => (f.vendor ?? "claude") === vendor) : [];
+  const editable = p.kind === "claude" && s.feesEditable && !s.plans.claude?.error ? fees.filter((f) => f.source !== "api") : [];
+  const unknown = editable.some((f) => !f.plan);
+  const as = PAID_AS[p.paidAs];
+  const plansTip = fees.map((f) => `${f.label}: ${f.planName ?? f.plan ?? tr("unknown")}${f.monthly === null ? "" : ` (${tr("{cost} a month", { cost: money(f.monthly) })})`}`).join(" · ");
+  const tip = [tr("{share} of what you pay", { share: pct(p.share) }), p.calls ? tr("{n} calls · {cost} at API prices", { n: p.calls.toLocaleString(loc()), cost: money(p.value) }) : "", plansTip].filter(Boolean).join(" · ");
+  return (
+    <div className="mrow aic-prov">
+      <span className="aic-mark" aria-hidden>
+        <Logo kind={p.kind} size={16} />
+      </span>
+      <span className="aic-prov-main">
+        <span className="aic-prov-top">
+          <span className="aic-prov-name" data-tip={tip}>
+            {p.label}
+          </span>
+          <Badge size="sm" tone={as.tone}>
+            {tr(as.label)}
+          </Badge>
+          <span className="mrow-fill" />
+          {editable.length === 1 ? (
+            <PlanPick id={editable[0].id} label={editable[0].label} plan={editable[0].plan} plans={s.plans.claude?.list ?? []} setAt={editable[0].setAt} onSaved={onChange} />
+          ) : editable.length > 1 ? (
+            <Button variant={unknown ? "outline" : "ghost"} size="sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+              {unknown ? tr("Pick plan") : tr("Plans")}
+            </Button>
+          ) : null}
+          <b className="aic-cost">{p.paidAs === "local" ? tr("Free") : money(p.cost)}</b>
+        </span>
+        {p.paidAs !== "local" && <Progress className="aic-bar" size="xs" value={p.share * 100} color={pvColor(p.kind)} label={tr("{share} of what you pay", { share: pct(p.share) })} tip={tip} />}
+        {open && editable.length > 1 && (
+          <span className="aic-plans">
+            {editable.map((f) => (
+              <span key={f.id} className="aic-plan-row">
+                <span className="aic-plan-name">{f.label}</span>
+                <PlanPick id={f.id} label={f.label} plan={f.plan} plans={s.plans.claude?.list ?? []} setAt={f.setAt} onSaved={onChange} />
+              </span>
+            ))}
+          </span>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/** One bar per day: the work of the day, stacked by provider in the providers' order (biggest at the bottom); the
+ *  day's split on hover. The bars stand in a plot area of their own above the day numbers, with 10 % headroom, so the
+ *  tallest day never touches the top and no bar reaches below the baseline. */
+function PerDay({ s }: { s: UsageSummary }) {
+  const tr = useT();
+  const rows = s.perDay;
+  const order = s.providers.map((p) => p.kind);
+  const label = (k: string) => s.providers.find((p) => p.kind === k)?.label ?? k;
+  const max = (Math.max(...rows.map((d) => d.cost), 0) || 1) * 1.1;
+  const dense = rows.length > 14;
+  return (
+    <div className={`aic-days ${dense ? "dense" : ""}`} role="img" aria-label={tr("The work per day, by provider")}>
+      {rows.map((d, i) => {
+        const parts = order.filter((k) => (d.byProvider[k] ?? 0) > 0);
+        const tip = [`${dayName(d.day)}: ${money(d.cost)}`, ...parts.map((k) => `${label(k)} ${money(d.byProvider[k])}`)].join(" · ");
+        const n = Number(d.day.slice(8));
+        return (
+          <div key={d.day} className="aic-day" data-tip={tip}>
+            <span className="aic-plot">
+              {d.cost > 0 && (
+                <span className="aic-stack" style={{ height: `${(d.cost / max) * 100}%` }}>
+                  {parts.map((k) => (
+                    <span key={k} style={{ flexGrow: d.byProvider[k], background: pvColor(k) }} />
+                  ))}
+                </span>
+              )}
+            </span>
+            <span className="aic-day-n">{!dense || n === 1 || n % 7 === 1 || i === rows.length - 1 ? n : ""}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ShareRow({ name, lead, share, cost, color, onOpen }: { name: string; lead?: ReactNode; share: number; cost: number; color?: string; onOpen?: () => void }) {
+  const tr = useT();
+  const body = (
+    <>
+      {lead}
+      <span className="aic-row-name">{name}</span>
+      <Progress className="aic-row-bar" size="xs" value={share * 100} color={color} label={tr("{share} of the work", { share: pct(share) })} tip={tr("{share} of the work", { share: pct(share) })} />
+      <b className="aic-cost">{money(cost)}</b>
+    </>
+  );
+  return onOpen ? (
+    <Button variant="ghost" className="mrow aic-row link" onClick={onOpen}>
+      {body}
+    </Button>
+  ) : (
+    <div className="mrow aic-row">{body}</div>
+  );
+}
+
+const DAYS = [7, 30];
+const TASKS_FIRST = 5;
+
+export function UsagePage({ onOpenTask, onLimits }: { onOpenTask?: (id: string) => void; /** opens AI providers, where the limits are */ onLimits?: () => void }) {
+  const tr = useT();
+  const [days, setDays] = useState(30);
   // A calendar month (YYYY-MM) instead of the last N days; null = the last N days.
   const [month, setMonth] = useState<string | null>(null);
   const thisMonth = monthOf(new Date());
   const [s, setS] = useState<UsageSummary | null>(null);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
-  const costParts: UsageShare[] = s
-    ? COST_PARTS.map((p) => {
-        const cost = s.stats.parts[p.id];
-        return { id: p.id, label: tr(p.label), cost, share: s.total.cost ? cost / s.total.cost : 0, calls: 0 };
-      })
-    : [];
+  const [valueOpen, setValueOpen] = useState(false);
+  const [allTasks, setAllTasks] = useState(false);
   useEffect(() => {
     let live = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const load = () =>
-      api
-        .usage(month ?? days)
-        .then((r) => {
-          if (!live) return;
-          setS(r);
-          setError("");
-          // The classifier sorts new tasks in the background: look again shortly.
-          if (r.classifying) timer = setTimeout(load, 5000);
-        })
-        .catch((e: Error) => live && setError(e.message));
-    void load();
+    api
+      .usage(month ?? days)
+      .then((r) => {
+        if (!live) return;
+        setS(r);
+        setError("");
+      })
+      .catch((e: Error) => live && setError(e.message));
     return () => {
       live = false;
-      clearTimeout(timer);
     };
   }, [days, month, reload]);
-  // Keys on this page: D steps through 7 / 14 / 30 days, M the month view, ← / → the month before / after, T this month.
+  // Keys on this page: D steps through 7 / 30 days, M the month view, ← / → the month before / after, T this month.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (keyAway()) return;
@@ -261,8 +229,7 @@ export function UsagePage({ onOpenTask, top }: { onOpenTask?: (id: string) => vo
         // From the month view D goes back to the last N days; there it steps to the next span.
         if (!month) setDays((d) => DAYS[(DAYS.indexOf(d) + 1) % DAYS.length]);
         setMonth(null);
-      }
-      else if (k === "m") setMonth((m) => m ?? thisMonth);
+      } else if (k === "m") setMonth((m) => m ?? thisMonth);
       else if (k === "t" && month) setMonth(thisMonth);
       else if (e.key === "ArrowLeft" && month) setMonth(shiftMonth(month, -1));
       else if (e.key === "ArrowRight" && month && month < thisMonth) setMonth(shiftMonth(month, 1));
@@ -272,18 +239,24 @@ export function UsagePage({ onOpenTask, top }: { onOpenTask?: (id: string) => vo
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, [month, thisMonth]);
+  const notes = s ? planNotes(s) : [];
+  const tasks = s?.perTask.filter((x) => x.cost > 0) ?? [];
+  const people = s && s.scope === "all" && s.perPerson.length > 1 ? s.perPerson : [];
+  const work = s?.perDay.reduce((a, d) => a + d.cost, 0) ?? 0;
+  // One measure for Per day, Per person and Per task; this tip says which.
+  const workTip = tr("Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.");
+  const read = s ? [...new Set(s.fees.map((f) => f.vendor ?? "claude"))].map((v) => (s.plans[v]?.fetched ? tr("{source} (read {ago})", { source: s.plans[v].source, ago: ago(s.plans[v].fetched!) }) : s.plans[v]?.source ?? "")).filter(Boolean).join(", ") : "";
   return (
-    <>
-      <SetTitle title={tr("Usage and costs")}>
+    <div className="aic">
+      <SetTitle title={tr("AI cost")}>
         <Segmented
           as="span"
           label={tr("Period")}
           value={month ? "month" : String(days)}
-          onChange={(v) => (v === "month" ? setMonth(month ?? thisMonth) : (setMonth(null), setDays(Number(v) as typeof days)))}
+          onChange={(v) => (v === "month" ? setMonth(month ?? thisMonth) : (setMonth(null), setDays(Number(v))))}
           options={[...DAYS.map((d) => ({ value: String(d), label: tr("{n} days", { n: d }), tip: tr("The last {n} days · D", { n: d }) })), { value: "month", label: tr("Month"), tip: tr("One calendar month · M") }]}
         />
       </SetTitle>
-      {top}
       {month && (
         <div className="umonth">
           <IconButton label={tr("Previous month")} tip={tr("Previous month · ←")} onClick={() => setMonth(shiftMonth(month, -1))}>
@@ -304,115 +277,68 @@ export function UsagePage({ onOpenTask, top }: { onOpenTask?: (id: string) => vo
       {!s && !error && <SkeletonRows rows={4} label={tr("Loading…")} />}
       {s && (
         <>
-          <div className="usum">
-            <Card size="sm" data-tip={`${tr("What all these tokens cost at list price. For Claude accounts it shows how fast the limits fill, not money.")} ${priceNote(s)}`}>
-              <b>{money(s.total.cost)}</b>
-              <span className="muted">{s.scope === "all" ? tr("list price · everyone") : tr("list price · your tasks")}</span>
-            </Card>
-            <Card size="sm" data-tip={`${tr("Money really spent in these {n} days: the subscriptions (Claude accounts, and the ChatGPT and Google AI plans behind Codex and Antigravity: each plan's list price, spread over the days; discounts not included) {subs} + calls paid per use (OpenRouter, an API key, a custom endpoint) {perUse}. Local models are free.", { n: s.days, subs: money(s.total.subscriptions), perUse: money(s.total.perUse) })} ${priceNote(s)}`}>
+          <SetGroup
+            title={tr("What you pay")}
+            tip={tr("Plans at their list price (from {read}), spread over the {n} days shown, plus the calls paid per use. Discounts, vouchers and credits are not included.", { read, n: s.days })}
+          >
+            <div className="aic-total">
               <b>{money(s.total.paid)}</b>
-              <span className="muted">{tr("actually paid")}{s.fees.some((f) => s.plans[f.vendor ?? "claude"]?.error) ? ` · ${tr("plan prices unavailable")}` : staleDate(s) ? ` · ${tr("plan prices from {date}", { date: new Date(staleDate(s)!).toLocaleDateString(uiLocale()) })}` : s.fees.some((f) => !f.plan) ? ` · ${tr("some plans not set")}` : ""}</span>
-            </Card>
-            {month && (
-              <Card size="sm">
-                <b>{money(s.total.cost / Math.max(1, fillMonth(s, month).length))}</b>
-                <span className="muted">{tr("a day on average")}</span>
-              </Card>
-            )}
-            <Card size="sm">
-              <b>{s.total.calls.toLocaleString(loc())}</b>
-              <span className="muted">{tr("model calls")}</span>
-            </Card>
-            {!!s.antigravity?.turns && (
-              <Card size="sm" data-tip={tr("Antigravity reports token totals per turn. Its model-call count and cost are unavailable.")}>
-                <b>{s.antigravity.tokens.toLocaleString(loc())}</b>
-                <span className="muted">{tr("Antigravity tokens")}</span>
-              </Card>
-            )}
-            {s.change && s.change.afterHours >= 6 && (
-              <Card size="sm" data-tip={tr("Compaction at 400k, cache-stable workflow runs and the Opus/Sonnet router went live on 3 Dec.")}>
-                <b>
-                  {money(s.change.beforePerDay)} → {money(s.change.afterPerDay)}
-                </b>
-                <span className="muted">{tr("a day: before → since 3 Dec")}</span>
-              </Card>
-            )}
-          </div>
-          <Notice tone="warn" className="unote">
-            <span className="unote-icon" aria-hidden>{I.warn()}</span>
-            <span>
-              <b>{tr("List price is not what you pay.")}</b> {tr("It is a hypothetical number: what these tokens would cost at pay-per-token API prices. A subscription costs its flat plan price, not this. What you really pay is under “actually paid”.")}
-            </span>
-          </Notice>
-          <Limits />
-          <SetGroup title={month ? monthName(month) : tr("Per day")}>
-            {month ? <Daily s={s} rows={fillMonth(s, month)} dense /> : <Daily s={s} />}
-          </SetGroup>
-          {s.scope === "all" && s.people.length > 1 && (
-            <SetGroup title={tr("Per person")}>
-              <Bars rows={s.people} color={(id) => personColor(id)} />
-            </SetGroup>
-          )}
-          {s.fees.length > 0 && <Subscriptions s={s} onChange={() => setReload((n) => n + 1)} />}
-          {s.paid.length > 0 && (
-            <SetGroup title={tr("Pay-per-use costs")} tip={`${tr("What the calls paid per use cost, per model.")} ${priceNote(s)}`}>
-              <Bars rows={s.paid} />
-            </SetGroup>
-          )}
-          <SetGroup title={tr("Most expensive tasks")}>
-            {s.top.map((t) => (
-              <div key={t.id} className={`mrow utop ${onOpenTask && !t.id.includes(":") ? "link" : ""}`} onClick={() => onOpenTask && !t.id.includes(":") && onOpenTask(t.id)}>
-                <div className="mrow-main">
-                  {s.scope === "all" && t.person && <span className="udot" style={{ background: personColor(t.person) }} data-tip={s.people.find((p) => p.id === t.person)?.label} />}
-                  <span className="mrow-name">{t.title}</span>
-                  <span className="mrow-fill" />
-                  <Badge>{s.categories.find((c) => c.id === t.category)?.label ?? t.category}</Badge>
-                  <b className="utop-cost">{money(t.cost)}</b>
-                </div>
-                <div className="utop-why muted">
-                  {t.why} · {tr("{n} calls · {ctx} avg · {hits} cache hits", { n: t.calls.toLocaleString(loc()), ctx: kTok(t.avgContext), hits: pct(t.cacheHit) })}
-                </div>
-              </div>
-            ))}
-          </SetGroup>
-          <SetAdvanced title={tr("Details")} groups>
-          <SetGroup title={tr("Per kind")} tip={tr("Task turns: your tasks' own sessions. Workflow runs: scheduled runs. Orchestrator and router calls are recorded from 3 Dec on.")}>
-            <Bars rows={s.kinds} />
-          </SetGroup>
-          <SetGroup title={tr("Per category")} foot={s.classifying ? tr("Sorting new tasks…") : undefined} tip={tr("A small model on OpenRouter sorts each task once.")}>
-            <Bars rows={s.categories} />
-          </SetGroup>
-          <SetGroup title={tr("Why the limits fill fast")}>
-            <div className="mrow ubar-row">
-              <span className="ubar-label">{tr("Opus and Fable")}</span>
-              <span className="ubar-val">{tr("{share} of cost", { share: pct(s.stats.opusShare) })}</span>
-            </div>
-            <div className="mrow ubar-row" data-tip={tr("Every call sends the whole context again; above 400k a call costs 2–3× a 100k call.")}>
-              <span className="ubar-label">{tr("Calls above 400k context")}</span>
-              <span className="ubar-val">
-                {tr("{calls} of calls · {cost} of cost", { calls: pct(s.stats.over400kCalls), cost: pct(s.stats.over400k) })}
+              <span className="aic-split">
+                {tr("Plans {plans} + pay per use {perUse}", { plans: money(s.total.subscriptions), perUse: money(s.total.perUse) })}
+                {notes.length > 0 && (
+                  <InfoTip warn label={tr("Plan prices")}>
+                    {notes.join(" ")}
+                  </InfoTip>
+                )}
               </span>
-            </div>
-            <div className="mrow ubar-row">
-              <span className="ubar-label">{tr("Average context per call")}</span>
-              <span className="ubar-val">{kTok(s.stats.avgContext)}</span>
-            </div>
-            <div className="mrow ubar-row" data-tip={tr("Share of input tokens read from the prompt cache (cheap). The rest is written to the cache or sent new.")}>
-              <span className="ubar-label">{tr("Cache hits")}</span>
-              <span className="ubar-val">{pct(s.stats.cacheHit)}</span>
-            </div>
-            <Bars rows={s.stats.contexts.filter((c) => c.calls).map((c) => ({ id: c.label, label: tr("{label} · {cost}/call", { label: c.label, cost: money(c.perCall) }), cost: c.cost, share: s.total.cost ? c.cost / s.total.cost : 0, calls: c.calls }))} />
-          </SetGroup>
-          <SetGroup title={tr("What the cost pays for")} tip={tr("The list price split by what a call paid for. A long session pays mostly for reading and writing its prompt cache, not for the answers.")}>
-            <Bars rows={costParts} tip={(r) => tr("{part} of {total}", { part: money(r.cost), total: money(s.total.cost) })} />
-            <div className="mrow ubar-row" data-tip={tr("Scheduled runs and long agents between 00:00 and 07:00: they fill the limits while nobody watches.")}>
-              <span className="ubar-label">{tr("Night work (00:00–07:00)")}</span>
-              <span className="ubar-val">{pct(s.stats.night)}</span>
+              <Button variant="ghost" size="sm" className="aic-value-btn" aria-expanded={valueOpen} onClick={() => setValueOpen((o) => !o)}>
+                {tr("Value at API prices")}
+                <I.chevronDown />
+              </Button>
+              {valueOpen && <p className="aic-value">{tr("At pay-per-token API prices this work would cost {cost}.", { cost: money(s.total.cost) })}</p>}
             </div>
           </SetGroup>
-          </SetAdvanced>
+          {s.providers.length > 0 && (
+            <SetGroup title={tr("By provider")}>
+              {s.providers.map((p) => (
+                <ProviderRow key={p.kind} p={p} s={s} onChange={() => setReload((n) => n + 1)} />
+              ))}
+            </SetGroup>
+          )}
+          {work > 0 && (
+            <SetGroup title={tr("Per day")} tip={workTip}>
+              <PerDay s={s} />
+            </SetGroup>
+          )}
+          {people.length > 0 && (
+            <SetGroup title={tr("Per person")} tip={workTip}>
+              {people.map((p) => (
+                <ShareRow key={p.id} name={p.label} lead={<Avatar person={p.id === "unknown" ? null : p.id} size={20} />} share={p.share} cost={p.cost} color="var(--ink-muted)" />
+              ))}
+            </SetGroup>
+          )}
+          {tasks.length > 0 && (
+            <SetGroup title={tr("Per task")} tip={workTip}>
+              {(allTasks ? tasks : tasks.slice(0, TASKS_FIRST)).map((x) => (
+                <ShareRow key={x.id} name={x.label} share={x.share} cost={x.cost} color="var(--ink-muted)" lead={s.scope === "all" && people.length > 0 && x.person ? <Avatar person={x.person} size={16} title={personName(x.person)} /> : undefined} onOpen={onOpenTask && !x.id.includes(":") ? () => onOpenTask(x.id) : undefined} />
+              ))}
+              {tasks.length > TASKS_FIRST && (
+                <Button variant="ghost" size="sm" className="aic-more" onClick={() => setAllTasks((a) => !a)}>
+                  {allTasks ? tr("Show less") : tr("Show more")}
+                </Button>
+              )}
+            </SetGroup>
+          )}
+          <div className="aic-foot">
+            {onLimits && (
+              <Button variant="ghost" size="sm" onClick={onLimits}>
+                {tr("Limits are on AI providers ›")}
+              </Button>
+            )}
+            {s.otherAgents.length > 0 && <span className="aic-uncounted">{tr("Not counted: {agents}. They report no usage.", { agents: s.otherAgents.join(", ") })}</span>}
+          </div>
         </>
       )}
-    </>
+    </div>
   );
 }

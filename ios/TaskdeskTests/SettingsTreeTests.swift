@@ -8,7 +8,7 @@ import XCTest
 final class SettingsTreeTests: XCTestCase {
     struct Spec: Decodable {
         struct Profile: Decodable { var id: String; var label: String; var sub: String; var on: [String] }
-        struct Section: Decodable { var id: String; var label: String; var group: String; var on: [String] }
+        struct Section: Decodable { var id: String; var label: String; var group: String; var parent: String?; var on: [String] }
         struct Row: Decodable { var label: String; var on: [String]? }
         struct Group: Decodable { var title: String; var rows: [Row]; var on: [String]? }
         var groups: [String]
@@ -35,11 +35,13 @@ final class SettingsTreeTests: XCTestCase {
     }
 
     func testSections() throws {
-        let want = try spec().sections.filter { $0.on.contains("ios") }.map { "\($0.id)|\($0.label)|\($0.group)" }
-        XCTAssertEqual(SettingsTree.sections.map { "\($0.id)|\($0.label)|\($0.group)" }, want)
-        // Every section's group is one of the groups, and the list walks them in the groups' order.
+        let want = try spec().sections.filter { $0.on.contains("ios") }.map { "\($0.id)|\($0.label)|\($0.group)|\($0.parent ?? "")" }
+        XCTAssertEqual(SettingsTree.sections.map { "\($0.id)|\($0.label)|\($0.group)|\($0.parent ?? "")" }, want)
+        // Every section's group is one of the groups, and the list walks them in the groups' order; a page inside
+        // another section (`parent`, Keys in Passwords and keys) is not a row of the list.
         let order = SettingsTree.groups.flatMap { SettingsTree.sections(in: $0) }.map(\.id)
-        XCTAssertEqual(order, SettingsTree.sections.map(\.id))
+        XCTAssertEqual(order, SettingsTree.sections.filter { $0.parent == nil }.map(\.id))
+        XCTAssertFalse(order.contains("secrets"))
     }
 
     func testPages() throws {

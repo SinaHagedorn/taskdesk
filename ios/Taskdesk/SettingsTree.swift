@@ -14,6 +14,8 @@ enum SettingsTree {
         let group: String
         /// The row's SF Symbol in the Settings list.
         let icon: String
+        /// A page inside that section (the spec's `parent`): not a row of the list; the parent's page has its row.
+        var parent: String? = nil
         /// The tr() key of the label: the label itself, or with a context where its plain English key means something
         /// else elsewhere ("Voice" the section, as the web's `labelKey` in web/settingstree.ts).
         var key: String { id == "voice" ? "Voice##settings section" : id == "secrets" ? "Keys##api keys" : label } // i18n-ignore
@@ -38,21 +40,21 @@ enum SettingsTree {
         Entry(id: "app", label: "App", group: "Preferences", icon: "square.grid.2x2"), // i18n-ignore
         Entry(id: "accounts", label: "AI providers", group: "AI agents", icon: "sparkles"), // i18n-ignore
         Entry(id: "memory", label: "Memory", group: "AI agents", icon: "brain"), // i18n-ignore
-        Entry(id: "usage", label: "Usage and costs", group: "AI agents", icon: "gauge.with.dots.needle.50percent"), // i18n-ignore
+        Entry(id: "usage", label: "AI cost", group: "AI agents", icon: "gauge.with.dots.needle.50percent"), // i18n-ignore
         Entry(id: "connectors", label: "Connectors", group: "Connections", icon: "point.3.connected.trianglepath.dotted"), // i18n-ignore
         Entry(id: "passwords", label: "Passwords and keys", group: "Connections", icon: "lock.shield"), // i18n-ignore
-        Entry(id: "secrets", label: "Keys", group: "Connections", icon: "key"), // i18n-ignore
+        Entry(id: "secrets", label: "Keys", group: "Connections", icon: "key", parent: "passwords"), // i18n-ignore
         Entry(id: "browser", label: "Agent browser", group: "Connections", icon: "globe"), // i18n-ignore
         Entry(id: "chats", label: "Chat apps", group: "Connections", icon: "bubble.left.and.bubble.right"), // i18n-ignore
         Entry(id: "webhooks", label: "Webhooks", group: "Connections", icon: "link"), // i18n-ignore
         Entry(id: "mac", label: "Your computer", group: "Taskdesk", icon: "laptopcomputer"), // i18n-ignore
-        Entry(id: "places", label: "Environments", group: "Taskdesk", icon: "desktopcomputer.and.iphone"), // i18n-ignore
+        Entry(id: "places", label: "Environments", group: "Taskdesk", icon: "macbook.and.iphone"), // i18n-ignore
         Entry(id: "care", label: "Maintenance", group: "Taskdesk", icon: "stethoscope"), // i18n-ignore
         Entry(id: "people", label: "Team", group: "Taskdesk", icon: "person.2"), // i18n-ignore
     ]
 
-    /// The sections of one group, in their order.
-    static func sections(in group: String) -> [Entry] { sections.filter { $0.group == group } }
+    /// The rows of one group in the list, in their order (a page inside another section, `parent`, is not one of them).
+    static func sections(in group: String) -> [Entry] { sections.filter { $0.group == group && $0.parent == nil } }
 
     /// A section by its id (the label a page uses as its title); an old id gives the section that has its rows now.
     static func entry(_ id: String) -> Entry { sections.first { $0.id == (moved[id] ?? id) }! }
@@ -209,6 +211,8 @@ enum SettingsTree {
     enum Passwords {
         /// The Passwords module's own switch (Taskdesk's own vaults), on top of the page.
         static let passwords = "Passwords" // i18n-ignore
+        /// The row that opens Keys (SecretsView): a page inside Passwords and keys on every app, right under the switch.
+        static let keys = "Keys" // i18n-ignore
         static let vaults = "Your vaults" // i18n-ignore
         static let newVault = "New vault" // i18n-ignore
         static let importItems = "Import" // i18n-ignore
@@ -225,7 +229,7 @@ enum SettingsTree {
         static let asksForSMS = "Asks for an SMS code" // i18n-ignore
         static let smsCodes = "SMS codes" // i18n-ignore
         static let groups = [
-            Group(title: "", rows: [passwords]),
+            Group(title: "", rows: [passwords, keys]),
             Group(title: vaults, rows: [newVault, importItems]),
             Group(title: devices, rows: [phone, computers, websiteLogins]),
             Group(title: copyIn, rows: []),
@@ -291,27 +295,19 @@ enum SettingsTree {
         ]
     }
 
-    /// Settings › Usage and costs (`UsageReportView`).
+    /// Settings › AI cost (`UsageReportView`).
     enum Usage {
-        static let limits = "Limits" // i18n-ignore
+        static let whatYouPay = "What you pay" // i18n-ignore
+        static let byProvider = "By provider" // i18n-ignore
         static let perDay = "Per day" // i18n-ignore
         static let perPerson = "Per person" // i18n-ignore
-        static let subscriptions = "Subscriptions" // i18n-ignore
-        static let paidPerUse = "Pay-per-use costs" // i18n-ignore
-        static let topTasks = "Most expensive tasks" // i18n-ignore
-        static let details = "Details" // i18n-ignore
-        static let perKind = "Per kind" // i18n-ignore
-        static let perCategory = "Per category" // i18n-ignore
-        static let whyFast = "Why the limits fill fast" // i18n-ignore
-        static let costParts = "What the cost pays for" // i18n-ignore
+        static let perTask = "Per task" // i18n-ignore
         static let groups = [
-            Group(title: limits, rows: []),
+            Group(title: whatYouPay, rows: []),
+            Group(title: byProvider, rows: []),
             Group(title: perDay, rows: []),
             Group(title: perPerson, rows: []),
-            Group(title: subscriptions, rows: []),
-            Group(title: paidPerUse, rows: []),
-            Group(title: topTasks, rows: []),
-            Group(title: details, rows: [perKind, perCategory, whyFast, costParts]),
+            Group(title: perTask, rows: []),
         ]
     }
 
@@ -340,7 +336,7 @@ enum SettingsTree {
         static let groups = [Group(title: "", rows: [assistant] + rows)]
     }
 
-    /// Settings › Keys (`SecretsView`).
+    /// Settings › Passwords and keys › Keys (`SecretsView`).
     enum Secrets {
         static let newKey = "New key" // i18n-ignore
         static let needsYou = "Needs you" // i18n-ignore

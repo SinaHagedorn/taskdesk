@@ -1,5 +1,5 @@
 {
-  "about": "One Settings for every Taskdesk app. The desktop/web Settings is the basis: the same groups, sections, order and labels on web, iPhone and Android. Each app keeps its own list in code (web/settingstree.ts, ios/Taskdesk/SettingsTree.swift, android/.../SettingsTree.kt) and a test in each app checks it against this file, so a change here fails every app until all of them follow. `on` lists the apps that show a section or row; one that is left out says why in `why` (`later`: not built there yet, see `.claude/rules/settings-parity.md`). Runtime conditions (shared server, admin, a feature switch, the demo) are not part of this file: an app may hide an entry at runtime, never move or rename it. Labels are the English source texts (tr keys).",
+  "about": "One Settings for every Taskdesk app. The desktop/web Settings is the basis: the same groups, sections, order and labels on web, iPhone and Android. Each app keeps its own list in code (web/settingstree.ts, ios/Taskdesk/SettingsTree.swift, android/.../SettingsTree.kt) and a test in each app checks it against this file, so a change here fails every app until all of them follow. `parent` makes a section a page inside another one: it keeps its id, label and page here, but is not a row of the list; its parent's page has a row that opens it (Keys inside Passwords and keys). `on` lists the apps that show a section or row; one that is left out says why in `why` (`later`: not built there yet, see `.claude/rules/settings-parity.md`). Runtime conditions (shared server, admin, a feature switch, the demo) are not part of this file: an app may hide an entry at runtime, never move or rename it. Labels are the English source texts (tr keys).",
   "groups": ["Preferences", "AI agents", "Connections", "Taskdesk"],
   "profile": { "id": "profile", "label": "Profile settings", "sub": "", "on": ["web", "ios", "android"] },
   "sections": [
@@ -7,13 +7,14 @@
     { "id": "notifications", "label": "Notifications", "group": "Preferences", "on": ["web", "ios", "android"] },
     { "id": "voice", "label": "Voice", "group": "Preferences", "on": ["web", "ios", "android"] },
     { "id": "app", "label": "App", "group": "Preferences", "on": ["web", "ios", "android"] },
+    { "id": "keybindings", "label": "Keybindings", "group": "Preferences", "on": ["web"], "why": "keys on a keyboard" },
     { "id": "accounts", "label": "AI providers", "group": "AI agents", "on": ["web", "ios", "android"] },
     { "id": "memory", "label": "Memory", "group": "AI agents", "on": ["web", "ios", "android"] },
-    { "id": "usage", "label": "Usage and costs", "group": "AI agents", "on": ["web", "ios", "android"] },
+    { "id": "usage", "label": "AI cost", "group": "AI agents", "on": ["web", "ios", "android"] },
     { "id": "connectors", "label": "Connectors", "group": "Connections", "on": ["web", "ios", "android"] },
     { "id": "connector-github", "label": "GitHub", "group": "Connections", "on": ["web"], "why": "GitHub's sign-in, the GitHub App and its repositories are set up on a computer; the phone apps show GitHub as a row of Connectors" },
     { "id": "passwords", "label": "Passwords and keys", "group": "Connections", "on": ["web", "ios", "android"] },
-    { "id": "secrets", "label": "Keys", "group": "Connections", "on": ["web", "ios", "android"] },
+    { "id": "secrets", "label": "Keys", "group": "Connections", "parent": "passwords", "on": ["web", "ios", "android"] },
     { "id": "browser", "label": "Agent browser", "group": "Connections", "on": ["web", "ios", "android"] },
     { "id": "chats", "label": "Chat apps", "group": "Connections", "on": ["web", "ios", "android"] },
     { "id": "webhooks", "label": "Webhooks", "group": "Connections", "on": ["web", "ios", "android"] },
@@ -79,6 +80,13 @@
         { "label": "Language", "on": ["web", "ios", "android"] },
         { "label": "Developer tools" }
       ] },
+      { "title": "Sidebar", "on": ["web"], "why": "the desktop sidebar and its device-local visibility settings only exist in the web and desktop apps", "rows": [
+        { "label": "Later", "on": ["web"] },
+        { "label": "Scheduled", "on": ["web"] },
+        { "label": "Inbox", "on": ["web"] },
+        { "label": "To-dos", "on": ["web"] },
+        { "label": "Bots", "on": ["web"] }
+      ] },
       { "title": "Links", "rows": [
         { "label": "Open links in", "on": ["web", "ios", "android"] }
       ] },
@@ -88,10 +96,13 @@
         { "label": "Quick link", "on": ["ios", "android"] }
       ] },
       { "title": "Help", "rows": [
-        { "label": "Keyboard shortcuts", "on": ["web"], "why": "keys on a keyboard" },
-        { "label": "Shortcut hints", "on": ["web"], "why": "keys on a keyboard" },
         { "label": "Welcome tour" },
         { "label": "Privacy policy", "on": ["web", "ios", "android"] }
+      ] }
+    ],
+    "keybindings": [
+      { "title": "", "on": ["web"], "why": "keys on a keyboard", "rows": [
+        { "label": "Shortcut hints", "on": ["web"], "why": "keys on a keyboard" }
       ] }
     ],
     "accounts": [
@@ -133,7 +144,8 @@
     ],
     "passwords": [
       { "title": "", "rows": [
-        { "label": "Passwords" }
+        { "label": "Passwords" },
+        { "label": "Keys" }
       ] },
       { "title": "Your vaults", "on": ["web", "ios", "android"], "rows": [
         { "label": "New vault" },
@@ -259,18 +271,11 @@
       ] }
     ],
     "usage": [
-      { "title": "Limits", "rows": [] },
+      { "title": "What you pay", "on": ["web", "ios", "android"], "rows": [] },
+      { "title": "By provider", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Per day", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Per person", "on": ["web", "ios", "android"], "rows": [] },
-      { "title": "Subscriptions", "on": ["web", "ios", "android"], "rows": [] },
-      { "title": "Pay-per-use costs", "on": ["web", "ios", "android"], "rows": [] },
-      { "title": "Most expensive tasks", "on": ["web", "ios", "android"], "rows": [] },
-      { "title": "Details", "on": ["web", "ios", "android"], "rows": [
-        { "label": "Per kind", "on": ["web", "ios", "android"] },
-        { "label": "Per category", "on": ["web", "ios", "android"] },
-        { "label": "Why the limits fill fast", "on": ["web", "ios", "android"] },
-        { "label": "What the cost pays for", "on": ["web", "ios", "android"] }
-      ] }
+      { "title": "Per task", "on": ["web", "ios", "android"], "rows": [] }
     ],
     "people": [
       { "title": "People on this server", "rows": [] },

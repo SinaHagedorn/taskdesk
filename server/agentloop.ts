@@ -403,7 +403,8 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
     case 'Read': {
       const file = abs(a.file_path);
       const text = fs.readFileSync(file, 'utf8');
-      const lines = text.split('\n');
+      // The newline that ends the last line starts no line of its own (cat -n, Claude Code's Read).
+      const lines = text.replace(/\n$/, '').split('\n');
       const from = Math.max(1, Number(a.offset) || 1);
       const n = Math.max(1, Number(a.limit) || 2000);
       const shown = lines.slice(from - 1, from - 1 + n).map((l, i) => `${String(from + i).padStart(6)}\t${l.length > 2000 ? `${l.slice(0, 2000)}…` : l}`);

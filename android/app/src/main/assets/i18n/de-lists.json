@@ -193,6 +193,9 @@
   "Paused": "Pausiert",
   "Per category": "Pro Kategorie",
   "Per day": "Pro Tag",
+  "Per task": "Pro Aufgabe",
+  "What you pay": "Was du zahlst",
+  "By provider": "Nach Anbieter",
   "Per kind": "Pro Art",
   "Per person": "Pro Person",
   "Personal": "Persönlich",
@@ -417,6 +420,6 @@
   "Ask everyone": "Alle fragen",
   "Tasks and replies": "Aufgaben und Antworten",
   "Maintenance": "Wartung",
-  "Usage and costs": "Nutzung und Kosten",
+  "AI cost": "KI-Kosten",
   "Environments": "Umgebungen"
 }
