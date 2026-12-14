@@ -351,6 +351,12 @@ const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'ex
 /** Keys › Show and Copy: a key's value (routes/secrets.ts reveal). */
 export const REVEAL_PATH = '/api/secrets/reveal';
 
+/** Whether a request goes to the reveal. Compared in parts, as the routes read the path, so a trailing or doubled slash
+ * ("/api/secrets/reveal/") is the reveal too and cannot slip into the kept answers. */
+export function isRevealPath(parts: string[]): boolean {
+  return parts.join('/') === REVEAL_PATH.slice(1);
+}
+
 export function allowed(method: string, parts: string[]): boolean {
   if (parts[0] !== 'api') return false;
   if (parts[1] === 'folders' && parts.length === 2) return method === 'GET';
@@ -843,7 +849,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         // running twice (idempotency.ts; docs/mesh.md "Requests and the connection").
         // A key's value (Keys › Show/Copy) is a read with nothing to repeat: it skips the kept answers, so the value is
         // never held in memory for a repeat.
-        if (url.pathname === REVEAL_PATH) return allowed(method, parts) ? api(ctx, req, res, url) : json(res, 404, { error: 'Not found' });
+        if (isRevealPath(parts)) return allowed(method, parts) ? api(ctx, req, res, url) : json(res, 404, { error: 'Not found' });
         return idempotent(ctx.person ?? '', req, res, () => {
           if (parts[0] === 'api' && parts[1] === 'push' && parts.length <= 3 && method === 'POST') return pushRoute(ctx, req, res, parts[2]);
           if (parts[0] === 'api' && parts[1] === 'vault' && parts.length <= 5) return vaultRoute(ctx, req, res, method, parts);
