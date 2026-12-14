@@ -5,8 +5,8 @@ import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
 // left, with the subscriptions as logo chips in that order, dragged to change it, SubChips.tsx). Below, every vendor in
 // one list (Claude accounts, Google, OpenAI, open source; vendors.ts): the ranked vendors first, in the order Automatic
 // tries them, then the rest (`vendorOrder`), each a big title and one box of low rows. Each provider and account is a
-// ProviderCard, the same card as on a computer (AccountSwitch): its status badge, plan, status line, one usage bar (the
-// window that limits now, all windows in its tooltip) and ⋯ menu (order, cap, sharing, key, edit, remove). Add
+// ProviderCard, the same card as on a computer (AccountSwitch): its status badge, plan, status line, two usage bars (the
+// 5-hour and the weekly limit, all windows in their tooltip; LimitBars) and ⋯ menu (order, cap, sharing, key, edit, remove). Add
 // provider opens the wizard (ProviderWizard.tsx), Claude among the others.
 import { I } from './icons.tsx';
 import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -16,7 +16,7 @@ import { Skeleton } from './components/ui/skeleton.tsx';
 import { OrderChoice, TopLabel, useSubscriptionOrder } from './SubscriptionOrder.tsx';
 import { SubChips } from './SubChips.tsx';
 import { roomOf } from './suborder.ts';
-import { OneBar, claudeWins, resetText } from './dialogs.tsx';
+import { LimitBars, claudeWins, resetText } from './dialogs.tsx';
 import { openSecret } from './secretlink.tsx';
 import { ProviderCard } from './ProviderCard.tsx';
 import { ProviderWizard } from './ProviderWizard.tsx';
@@ -530,7 +530,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         sub={[a.email !== a.name ? a.email : null, a.org, a.plan, a.connectors ? tr('claude.ai connectors') : '', a.cap ? tr('Usage cap ({cap})', { cap: capText(a.cap) }) : ''].filter(Boolean).join(' · ')}
         note={a.problem ?? (a.mayUse && !a.usage && a.hasToken ? tr('not checked yet') : undefined)}
         noteBad={!!a.problem}
-        bars={a.mayUse && !a.problem && a.usage ? <OneBar wins={claudeWins(a.usage)} /> : undefined}
+        bars={a.mayUse && !a.problem && a.usage ? <LimitBars wins={claudeWins(a.usage)} /> : undefined}
         items={items}
       >
         {capFor === a.id && <CapForm a={a} onCancel={() => setCapFor(null)} onSave={(cap) => saveCap(a, cap)} />}
@@ -598,7 +598,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         }
         note={checking ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? <NotReady status={p.status} onSignIn={canSignIn ? () => signIn(p) : undefined} /> : undefined}
         noteBad={!p.ready && !checking}
-        bars={p.ready ? <OneBar wins={providerWins(p.usage)} /> : undefined}
+        bars={p.ready ? <LimitBars wins={providerWins(p.usage)} /> : undefined}
         items={items}
       >
         {admin && sharing === p.id && p.accountGrants?.map((g) => (

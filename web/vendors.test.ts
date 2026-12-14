@@ -23,6 +23,7 @@ test('provider usage: group names only with several groups, the fullest window l
     { group: 'Gemini', window: 'week', pct: 30, resetsAt: 2 },
   ]);
   assert.deepEqual(one.map((w) => w.name), ['5 h', 'week']);
+  assert.deepEqual(one.map((w) => w.long), [false, true]);
   assert.equal(fullest(one)?.name, 'week');
   const two = providerWins([
     { group: 'Gemini', window: '5h', pct: 1, resetsAt: 1 },

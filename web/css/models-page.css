@@ -37,8 +37,8 @@
 @media (prefers-reduced-motion: reduce) { .msub, .msub.lifted, .pcards-chev { transition: none; } }
 
 /* Every vendor in one list: a big title, then one box around its accounts and providers, flat low rows with a
-   divider line between them (no border per account). Each row has one usage bar (the window that limits now) with
-   one label line; every window and its reset time are the bar's tooltip. A long label ends in …. */
+   divider line between them (no border per account). Each row has two usage bars side by side (5 h and week, LimitBars)
+   with one label line each; every window and its reset time are the bar's tooltip. A long label ends in …. */
 .mlist { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 .mlist .pcards-vendor { display: flex; align-items: center; justify-content: flex-start; gap: 8px; text-transform: none; width: 100%; margin: 0; padding: 2px 2px 4px; border: 0; background: none; font: inherit; font-size: var(--fs-lg); font-weight: 600; letter-spacing: -0.01em; color: var(--ink); text-align: left; cursor: pointer; }
 .mlist .pcards-vendor:focus-visible { outline: none; border-radius: var(--radius-sm); box-shadow: var(--focus-ring); }
