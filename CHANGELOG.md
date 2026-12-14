@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Changed files show for a repository whose git config sets diff.noprefix or diff.mnemonicPrefix.
 - Security: every Taskdesk server requires a task's own token when an engine opens its MCP tools, including on a server with one person. Reported by Iyinoluwa Akinpelumi.
 - Security: on a server with several people, only the person adds or removes connectors, changes their keys, starts their sign-ins and edits their folder rules in Settings › Connectors; a task's agent can no longer do it through the API. Finishing a sign-in by pasting its address is the person's only too, and opens only an address a sign-in came back to (with its code). Reported by Iyinoluwa Akinpelumi.
 - Security: on a server, a connection an agent opens to the service's own unix sockets counts as the agent's, also on a single-user server where agents run as the service's user: it no longer acts as the person on the admin socket, and its own X-Forwarded-For no longer makes it a request from another device. Reported by Iyinoluwa Akinpelumi.
@@ -14,6 +15,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 - A task whose session was lost just before a restart picks up where it was, instead of sending its first message again.
 - A scheduled run or Run now no longer starts while the task's own turn waits for room on a computer.
 - Night use, a Bot's weekly budget and month totals count in each person's own time zone, not the server's.
+- A connector name with capitals, dots or underscores is refused when it is added, instead of being saved and then refused by the gateway.
 - The phone app sets Taskdesk up on its own, like the desktop app: a fresh app asks whether you have a server, creates one at Hetzner, DigitalOcean, Vultr or Akamai with your API token, shows the install live and joins it. Any Taskdesk code pairs the phone now, also the setup code of a new server. Then the welcome tour (name, model, GitHub by device code) and the setup session with its checklist run on the phone; what only a computer can do says so and shows a join code for the desktop app.
 - Tailscale goes: this is the last release that supports it. From the next release on the Taskdesk network is the only way your computers and phones reach a server. A device that still connects over Tailscale shows a banner now; join the Taskdesk network on it with a code from Settings › Places › Taskdesk network on a device that is in already (on the server: `sudo taskdesk-join`). `doctor-server.sh` warns on a server Taskdesk still reaches over Tailscale. Tailscale itself may stay on your machine for anything else (SSH, other services).
 - A task no longer stays stuck in Working when the orchestrator returns a malformed decision or fails after a turn; it settles into Needs you so you can see the reply and continue.

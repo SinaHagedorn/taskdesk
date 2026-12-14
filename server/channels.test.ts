@@ -89,6 +89,17 @@ test('a short line right after an open question does not go out; a real text doe
   assert.equal(sent.at(-1)!.parts[0], 'Pasta it is.');
 });
 
+test('the question once more in the agent’s own words after the card does not go out either', async () => {
+  sent.length = 0;
+  const ask = store.addEvent(task.id, { kind: 'ask', question: 'Which humidifier?', options: [{ label: 'Send details' }, { label: 'Later' }] } as never);
+  store.addEvent(task.id, { kind: 'orchestrator', action: 'escalate', text: '' } as never);
+  store.addEvent(task.id, { kind: 'assistant', text: 'I asked you how to go on with the humidifier. Answer with the number or in your own words:\n\n1. You send me the room size and budget, then I pick one.\n2. Later.' } as never);
+  await settle();
+  assert.equal(sent.length, 1, 'only the question itself');
+  assert.match(sent[0].parts.join(''), /Which humidifier\?/);
+  store.patchEvent(task.id, ask.id, { answered: 'Later' });
+});
+
 test('cardAsk: callouts read as signs, fields as lines to fill in', () => {
   const text = ch.cardAsk({ id: 'a', at: 1, kind: 'ask', question: 'Delete them?', context: '> [!WARNING]\n> This cannot be undone.', options: [], links: [], commands: [], fields: [{ label: 'VAT ID', placeholder: 'DE123456789' }, { label: 'Code', kind: 'code' }] } as never);
   assert.match(text, /> ⚠️\n> This cannot be undone\./);

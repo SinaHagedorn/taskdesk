@@ -328,8 +328,11 @@ export async function changesOf(person: RunAsPerson | undefined, cwd: string): P
   if (st.code !== 0) return { repo: false, files: [], diff: '', cut: false };
   const files = parseStatus(st.out.toString('utf8'));
   // Against HEAD (staged and unstaged together); a repository without a commit yet has no HEAD: the staged diff then.
-  let d = await git(['diff', 'HEAD', '--no-color', '--no-ext-diff', '--no-textconv', '-M']);
-  if (d.code !== 0) d = await git(['diff', '--cached', '--no-color', '--no-ext-diff', '--no-textconv']);
+  // The a/ and b/ prefixes are set here, because the pane's diff reader needs them and a person's diff.noprefix or
+  // diff.mnemonicPrefix would otherwise change them.
+  const plain = ['--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/'];
+  let d = await git(['diff', 'HEAD', ...plain, '-M']);
+  if (d.code !== 0) d = await git(['diff', '--cached', ...plain]);
   const cut = d.out.length > MAX_DIFF;
   return { repo: true, files, diff: d.out.subarray(0, MAX_DIFF).toString('utf8'), cut };
 }

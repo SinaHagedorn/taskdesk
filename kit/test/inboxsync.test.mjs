@@ -431,6 +431,7 @@ test('bodyOf: HTML mail as text without the hidden preheader, entities or layout
   const enc = t => Buffer.from(t).toString('base64url')
   const html = '<html><head><title>96</title></head><body><div style="display:none">pre &zwnj;&zwnj;</div><table><tr><td>  Hallo &#x1F44B;  Tim</td></tr></table>\n\n\n\n<p>Zweite&nbsp;Zeile &amp; mehr</p></body></html>'
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc(html) } }), 'Hallo 👋 Tim\n\nZweite Zeile & mehr')
+  assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<div style="display:none"><div>hidden1</div>hidden2</div><p>visible</p>') } }), 'visible')
   assert.equal(s.bodyOf({ mimeType: 'text/plain', body: { data: enc('Hallo \n  ‌ ‌\n\n\n\nEnde') } }), 'Hallo\n\nEnde')
 })
 
@@ -454,6 +455,7 @@ test('bodyOf: a crafted HTML mail takes time in step with its size', () => {
     'unclosed <title>': '<title>'.repeat(80_000),
     'unclosed <!--': '<!--'.repeat(80_000),
     'unclosed hidden span': '<span style="display:none">x'.repeat(20_000),
+    'nested unclosed hidden divs': '<div style="display:none"><div>'.repeat(20_000) + '</div>',
   }
   for (const [name, rest] of Object.entries(crafted)) {
     const started = performance.now()

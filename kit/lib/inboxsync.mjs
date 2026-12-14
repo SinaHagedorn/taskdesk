@@ -145,10 +145,13 @@ export function tidyText(t) {
 
 /** Each block an opener starts and the first `</name>` after it ends goes, any case, as `<name…>[\s\S]*?<\/name>`
  * with the i flag would take it (`opener(s, from)`: the first opener at or after `from`, as { index, end, name }).
- * A block without its close stays. Where each closing tag is comes from one pass over the text, so an opener never
- * searches the rest of it again. */
-function dropBlocks(s, opener) {
+ * With `nested`, a block ends at its matching close instead: tags of the same name inside it count depth, so
+ * `<div hidden><div>a</div>b</div>` goes whole; an opener without a matching close falls back to the first close.
+ * A block without any close stays. Where each closing tag is (and which opener it matches) comes from one pass over
+ * the text, so an opener never searches the rest of it again. */
+function dropBlocks(s, opener, nested = false) {
   let closes = null
+  let match = null
   const next = new Map()
   let out = ''
   let cur = 0
@@ -163,14 +166,32 @@ function dropBlocks(s, opener) {
         closes.get(k).push(c.index)
       }
     }
-    const at = closes.get(name) ?? []
-    // Openers come in order, so the first close after this one is never before the one found for the last.
-    let i = next.get(name) ?? 0
-    while (i < at.length && at[i] < o.end) i++
-    next.set(name, i)
-    if (i === at.length) continue
+    if (nested && !match) {
+      // Each close matches the last open tag of its name still open: one stack per name, one pass.
+      match = new Map()
+      const open = new Map()
+      for (const t of s.matchAll(/<(\/?)(\w+)(>?)/g)) {
+        const k = t[2].toLowerCase()
+        if (!t[1]) {
+          if (!open.has(k)) open.set(k, [])
+          open.get(k).push(t.index)
+        } else if (t[3] && open.get(k)?.length) match.set(open.get(k).pop(), t.index)
+      }
+    }
+    const paired = match?.get(o.index)
+    let close
+    if (paired !== undefined && paired >= o.end) close = paired
+    else {
+      const at = closes.get(name) ?? []
+      // Openers come in order, so the first close after this one is never before the one found for the last.
+      let i = next.get(name) ?? 0
+      while (i < at.length && at[i] < o.end) i++
+      next.set(name, i)
+      if (i === at.length) continue
+      close = at[i]
+    }
     out += s.slice(cur, o.index)
-    cur = from = at[i] + name.length + 3
+    cur = from = close + name.length + 3
   }
   return out + s.slice(cur)
 }
@@ -218,7 +239,7 @@ const MAX_HTML_READ = 2_000_000
 
 function htmlToText(h) {
   // Hidden preheaders and tracking text (display:none) are not part of what the person sees.
-  const t = upToLast(dropBlocks(dropBlocks(String(h).slice(0, MAX_HTML_READ), blockAt), hiddenTags()), '-->', /<!--[\s\S]*?-->/g, '')
+  const t = upToLast(dropBlocks(dropBlocks(String(h).slice(0, MAX_HTML_READ), blockAt), hiddenTags(), true), '-->', /<!--[\s\S]*?-->/g, '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|table|h\d|blockquote)>/gi, '\n')
     .replace(/<\/td>/gi, ' ')
