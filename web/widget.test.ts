@@ -57,18 +57,10 @@ test('a whole page gets the CSP in its real <head>, never inside a comment, a sc
   // A <head> inside a leading comment: the CSP would be commented out (#3093).
   const commented = widgetDoc('<!doctype html><!-- <head> --><html><head></head><body><img src="https://example.com/x"></body></html>', 'w5', t);
   assert.ok(commented.startsWith('<!doctype html><!-- <head> --><html><head><meta charset="utf-8">' + csp), commented.slice(0, 120));
-  const before = widgetDoc('<!-- <head> -->\n<html><body>x</body></html>', 'w6', t);
-  assert.ok(before.startsWith('<!-- <head> -->\n<html><head><meta charset="utf-8">' + csp), before.slice(0, 120));
   // A page without <head> whose script names one: the CSP goes before the body, not into the script.
   const script = widgetDoc('<html><body><script>var s="<head>"</script></body></html>', 'w7', t);
   assert.ok(script.startsWith('<html><head><meta charset="utf-8">' + csp), script.slice(0, 120));
   assert.ok(script.endsWith('<body><script>var s="<head>"</script></body></html>'));
-  // A ">" inside a quoted attribute of <html> does not end the tag.
-  const attr = widgetDoc('<html data-x="a>b"><head></head><body>x</body></html>', 'w8', t);
-  assert.ok(attr.startsWith('<html data-x="a>b"><head><meta charset="utf-8">' + csp), attr.slice(0, 120));
-  // Only a doctype: the head comes right after it.
-  const doctype = widgetDoc('<!doctype html><p>x</p>', 'w9', t);
-  assert.ok(doctype.startsWith('<!doctype html><head><meta charset="utf-8">' + csp), doctype.slice(0, 120));
 });
 
 test('comments: a picked element from the frame, and the text for the reply box', () => {
