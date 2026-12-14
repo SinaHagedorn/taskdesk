@@ -98,7 +98,7 @@ export const DE_PAGES: Record<string, string> = {
   'Each subscription\'s plan at its list price (US prices from {read}), spread over the {n} days shown. Codex and Antigravity rows come from each person\'s own sign-in. Discounts, vouchers and credits are not included.': 'Der Tarif jedes Abos zum Listenpreis (US-Preise von {read}), verteilt auf die {n} gezeigten Tage. Codex- und Antigravity-Zeilen kommen aus der eigenen Anmeldung jeder Person. Rabatte, Gutscheine und Guthaben sind nicht enthalten.',
   'Edit {name}': '{name} bearbeiten',
   'Edit': 'Bearbeiten',
-  'Empty: no cap, up to the limit': 'Leer: keine Grenze, bis zum Limit',
+  'Empty, 0 or 100: no cap, up to the limit': 'Leer, 0 oder 100: keine Grenze, bis zum Limit',
   'Enter key': 'Schlüssel eingeben',
   'Environment': 'Umgebung',
   'Every call sends the whole context again; above 400k a call costs 2–3× a 100k call.': 'Jeder Aufruf sendet den ganzen Kontext erneut; über 400k kostet ein Aufruf 2–3× so viel wie einer mit 100k.',
