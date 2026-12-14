@@ -143,3 +143,9 @@ test('systemFixPrompt: the cleanup tips and the ps options fit the system, a ser
   }
   assert.equal(systemFixPrompt('Ada', ['disk 97% full']), !server && process.platform === 'darwin' ? mac : linux);
 });
+
+test('agentAppend: a pull request that waits for someone else\'s review ends in report_done, no check-back card', () => {
+  const t = agentAppend('Ann');
+  assert.match(t, /report_done and stop: no card asking whether to check back on it later/);
+  assert.doesNotMatch(t, /Use a "remind" option when waiting on someone else's review\./);
+});
