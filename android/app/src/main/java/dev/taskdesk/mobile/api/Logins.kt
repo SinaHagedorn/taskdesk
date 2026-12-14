@@ -43,14 +43,19 @@ import dev.taskdesk.mobile.tr
     val email: String? = null,
     /** "Sign in again on the server" goes with a code the server gets (a Microsoft account; POST /api/logins/device). */
     val codeLogin: Boolean = false,
+    /** Its level (free, approval, never) and the levels it can have today (server/logins.ts `levelOf`). */
+    val level: String? = null,
+    val levels: List<String>? = null,
 ) {
     val ok: Boolean get() = state == "ok"
+    val levelNow: String get() = level ?: if (group == "protected") "approval" else "free"
+    val levelChoices: List<String> get() = levels ?: listOf("free", "never")
 }
 
 /** `GET /api/logins/device/<id>` (server/msdevice.ts): a Microsoft sign-in's code and Microsoft's page, then done. */
 @Serializable data class CodeSignIn(val code: String? = null, val url: String = "", val done: Boolean = false, val ok: Boolean = false, val error: String? = null)
 
-@Serializable data class LoginSecret(val service: String = "", val name: String = "", val updatedAt: String? = null, val check: Check? = null) {
+@Serializable data class LoginSecret(val service: String = "", val name: String = "", val updatedAt: String? = null, val check: Check? = null, val checkable: Boolean? = null) {
     @Serializable data class Check(val ok: Boolean? = null, val at: String = "", val detail: String? = null)
     val id: String get() = "$service/$name"
     val label: String get() = if (service == "taskdesk") name else "$service / $name"
@@ -88,6 +93,20 @@ suspend fun Api.loginDevice(name: String): String =
 /** That sign-in's code and Microsoft's page while it waits, then done. */
 suspend fun Api.loginDeviceState(id: String): CodeSignIn =
     json.decodeFromString(CodeSignIn.serializer(), call("/api/logins/device/" + java.net.URLEncoder.encode(id, "UTF-8")))
+
+/** Check a connector (`connector`) or a key (`service`, `name`): the result and the page again. */
+suspend fun Api.checkLogin(target: Map<String, String>): Pair<LoginCheck?, LoginsPage> {
+    val text = call("/api/logins/check", "POST", target, long = true)
+    val result = json.parseToJsonElement(text).jsonObject["result"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }
+    return result?.let { json.decodeFromJsonElement(LoginCheck.serializer(), it) } to json.decodeFromString(LoginsPage.serializer(), text)
+}
+
+/** A connector's level (the person only; the route refuses agents). first: it waits for an approval on a device. */
+suspend fun Api.setConnectorLevel(name: String, level: String): Pair<Boolean, LoginsPage> {
+    val text = call("/api/logins/level", "POST", mapOf("name" to name, "level" to level), long = true)
+    val pending = (json.parseToJsonElement(text).jsonObject["pending"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+    return pending to json.decodeFromString(LoginsPage.serializer(), text)
+}
 
 /** A new value for a key: stored on the server and checked; the answer is the page again with the check's result. */
 suspend fun Api.replaceSecret(service: String, name: String, value: String): Pair<LoginCheck?, LoginsPage> {

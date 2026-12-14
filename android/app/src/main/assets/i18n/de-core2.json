@@ -510,5 +510,19 @@
  "Enter this code at Microsoft:": "Gib diesen Code bei Microsoft ein:",
  "Open Microsoft": "Microsoft öffnen",
  "Waiting for Microsoft…": "Warte auf Microsoft…",
- "Getting a code from Microsoft…": "Code von Microsoft wird geholt…"
+ "Getting a code from Microsoft…": "Code von Microsoft wird geholt…",
+ "the check failed": "die Prüfung ist fehlgeschlagen",
+ "{name} works": "{name} funktioniert",
+ "{name} not checked": "{name} nicht geprüft",
+ "the service accepted the sign-in": "der Dienst hat die Anmeldung akzeptiert",
+ "it starts; the account itself is only reached when an agent uses it": "er startet; das Konto selbst wird erst erreicht, wenn ein Agent es nutzt",
+ "it starts; there is no check for its key": "er startet; für seinen Schlüssel gibt es keine Prüfung",
+ "it starts": "er startet",
+ "{name}: {level}. Tasks get it from their next turn.": "{name}: {level}. Aufgaben bekommen ihn ab ihrem nächsten Schritt.",
+ "{name} is turned off for agents. Tasks get it again once you set another level.": "{name} ist für Agenten aus. Aufgaben bekommen ihn wieder, sobald du eine andere Stufe wählst.",
+ "Approve on your phone or computer: {name} goes back to “Fills at once” then.": "Gib es am Handy oder Computer frei: Dann geht {name} zurück auf „Füllt sofort aus“.",
+ "Level: {level}": "Stufe: {level}",
+ "Let agents use {name} with less asking: {level}": "Agenten {name} mit weniger Nachfragen nutzen lassen: {level}",
+ "Change the level": "Stufe ändern",
+ "More for {name}": "Mehr für {name}"
 }

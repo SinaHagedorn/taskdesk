@@ -624,9 +624,31 @@ struct LoginConnector: Codable, Equatable, Identifiable {
     var email: String?
     /// "Sign in again on the server" goes with a code the server gets (a Microsoft account; POST /api/logins/device).
     var codeLogin: Bool?
+    /// Its level (free, approval, never) and the levels it can have today (server/logins.ts `levelOf`).
+    var level: String?
+    var levels: [String]?
     var id: String { name }
+    var levelNow: String { level ?? (group == "protected" ? "approval" : "free") }
+    var levelChoices: [String] { levels ?? ["free", "never"] }
     var ok: Bool { state == "ok" }
     var how: String { group }
+}
+
+/// A connector's levels, as on the web (web/Logins.tsx `LEVELS`) and Android's ConnectorRules.
+enum ConnectorLevels {
+    static let order = ["free", "approval", "never"]
+    static func text(_ l: String) -> String {
+        switch l {
+        case "free": return "Fills at once"
+        case "approval": return "Asks you"
+        default: return "Never for agents"
+        }
+    }
+    /// Toward "Fills at once": agents get it with less asking (the phone asks for Face ID first).
+    static func loosens(from: String, to: String) -> Bool {
+        let rank = ["never": 0, "approval": 1, "free": 2]
+        return (rank[to] ?? 0) > (rank[from] ?? 0)
+    }
 }
 
 /// `GET /api/logins/device/<id>` (server/msdevice.ts): a Microsoft sign-in's code and Microsoft's page, then done.
@@ -642,6 +664,8 @@ struct LoginSecret: Codable, Equatable, Identifiable {
     var name: String
     var updatedAt: String?
     var check: Check?
+    /// false: no check is known for this kind of key (an OAuth client id, a webhook secret).
+    var checkable: Bool?
     struct Check: Codable, Equatable { var ok: Bool?; var at: String; var detail: String? }
     var id: String { "\(service)/\(name)" }
     var label: String { service == "taskdesk" ? name : "\(service) / \(name)" }
@@ -1354,6 +1378,18 @@ struct API {
         return try JSONDecoder().decode(S.self, from: await send("/api/logins/summary", timeout: 30)).broken
     }
     func loginAgain(_ name: String) async throws -> LoginStart { try JSONDecoder().decode(LoginStart.self, from: await send("/api/logins/login", method: "POST", body: ["name": name, "app": true], timeout: 60)) }
+    /// Check a connector (`["connector": name]`) or a key (`["service": …, "name": …]`): the result and the page again.
+    func checkLogin(_ target: [String: Any]) async throws -> (LoginCheck?, LoginsPage) {
+        struct R: Codable { var result: LoginCheck? }
+        let data = try await send("/api/logins/check", method: "POST", body: target, timeout: 130)
+        return (try JSONDecoder().decode(R.self, from: data).result, try JSONDecoder().decode(LoginsPage.self, from: data))
+    }
+    /// A connector's level (the person only; the route refuses agents). pending: it waits for an approval on a device.
+    func setConnectorLevel(_ name: String, _ level: String) async throws -> (Bool, LoginsPage) {
+        struct R: Codable { var pending: Bool? }
+        let data = try await send("/api/logins/level", method: "POST", body: ["name": name, "level": level], timeout: 60)
+        return (try JSONDecoder().decode(R.self, from: data).pending == true, try JSONDecoder().decode(LoginsPage.self, from: data))
+    }
     /// A Microsoft account's sign-in with a code: the server starts it (and moves a phone-held one first); its id.
     func loginDevice(_ name: String) async throws -> String {
         let o = try JSONSerialization.jsonObject(with: await send("/api/logins/device", method: "POST", body: ["name": name], timeout: 90)) as? [String: Any]

@@ -741,7 +741,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const home = os.homedir();
         const lines = rows.map((t) => {
           const owner = multi && typeof t.owner === 'string' ? ` · ${getPerson(t.owner)?.name ?? t.owner}` : '';
-          const extra = [t.workflow ? 'workflow' : '', t.remindAt ? `reminder ${new Date(Number(t.remindAt)).toISOString().slice(0, 16)}` : ''].filter(Boolean).join(', ');
+          // The reminder on the owner's clock, as agents write it (AT_HELP), not a UTC time that reads as theirs.
+          const remind = t.remindAt ? `reminder ${timeLabel(Number(t.remindAt), personZone(typeof t.owner === 'string' ? t.owner : null))}` : '';
+          const extra = [t.workflow ? 'workflow' : '', remind].filter(Boolean).join(', ');
           const cwd = tildePath(typeof t.cwd === 'string' ? t.cwd : undefined, home);
           return `${t.id} · ${t.status}${t.pending ? `/${t.pending}` : ''} · ${String(t.title ?? '').slice(0, 90)} · ${cwd}${owner}${extra ? ` · ${extra}` : ''}`;
         });

@@ -1207,6 +1207,8 @@ export function App() {
   }, [previews]);
   // Tasks whose open preview did not load: closing it forgets it (a chip to a dead page helps nobody).
   const deadPreviews = useRef(new Set<string>());
+  // Previews shown at least once since the app started (App's render below mounts only these).
+  const shownPreviews = useRef(new Set<string>());
   const previewsRef = useRef(previews);
   previewsRef.current = previews;
   const panelRef = useRef(panel);
@@ -8724,15 +8726,20 @@ export function App() {
         full={panelFullHere}
         onFull={() => setPanelFull((f) => !f)}
       >
-        {/* One page per Preview tab (`instKey`: a task can have several), each kept mounted while another shows. */}
+        {/* One page per Preview tab (`instKey`: a task can have several), each kept mounted while another shows.
+            A page loads only once it was shown since the app started: kept previews of other tasks do not all load
+            (and play their sound) hidden at start. */}
         {Object.entries(previews).filter(([, link]) => !link.closed).map(([key, link]) => {
           const { taskId: id, n } = splitKey(key);
           const tab = instId("preview", n);
+          const hidden = !(panelHere && panelActive === tab && task?.id === id && !previewLists[key]);
+          if (!hidden) shownPreviews.current.add(key);
+          if (!shownPreviews.current.has(key)) return null;
           return (
             <ArtifactPane
               key={key}
               taskId={id}
-              hidden={!(panelHere && panelActive === tab && task?.id === id && !previewLists[key])}
+              hidden={hidden}
               preview={link}
               onList={() => setPreviewList(key, true)}
               onClose={() => setPreviewFor(id, null, tab)}

@@ -459,9 +459,19 @@ async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: 
   })();
   if (method === 'GET' && !body && !timeoutMs) {
     inFlightGets.set(url, run);
-    run.finally(() => {
+    const forget = () => {
       if (inFlightGets.get(url) === run) inFlightGets.delete(url);
-    });
+    };
+    // Both ways: a failed GET is its callers' to handle, never an unhandled rejection of this cleanup (web/errors.ts
+    // would report every 404 or offline read as a bug, and fill its few reports per page load with them).
+    run.then(forget, forget);
+  } else if (method !== 'GET') {
+    // A write makes the reads started before it stale: a GET after it (a reload once it is saved) asks again.
+    inFlightGets.clear();
+    run.then(
+      () => inFlightGets.clear(),
+      () => inFlightGets.clear(),
+    );
   }
   return run;
 }

@@ -56,6 +56,31 @@ class ConnectorRulesTest {
         assertFalse(s.done)
     }
 
+    @Test fun checkAndLevelInEveryMenu() {
+        val c = github.copy(level = "approval", levels = listOf("free", "approval", "never"))
+        val more = ConnectorRules.moreActions(c)
+        assertTrue(more[0] is ConnectorRules.Action.Check)
+        assertEquals("Level: Asks you", more[1].label)
+        // A phone-held account has no check; one level only: no level choice.
+        val phone = LoginConnector(name = "google-home", state = "needs-login", group = "protected", level = "approval", levels = listOf("approval"))
+        assertTrue(ConnectorRules.moreActions(phone).isEmpty())
+        assertEquals("free", LoginConnector(name = "x", group = "key").levelNow)
+        assertEquals("approval", LoginConnector(name = "x", group = "protected").levelNow)
+    }
+
+    @Test fun looseningAsksForTheFingerprintFirst() {
+        assertTrue(ConnectorRules.loosens("never", "approval"))
+        assertTrue(ConnectorRules.loosens("never", "free"))
+        assertTrue(ConnectorRules.loosens("approval", "free"))
+        assertFalse(ConnectorRules.loosens("free", "approval"))
+        assertFalse(ConnectorRules.loosens("approval", "never"))
+        assertFalse(ConnectorRules.loosens("free", "free"))
+        assertEquals("github: Asks you. Tasks get it from their next turn.", ConnectorRules.levelNote("github", "approval", false))
+        assertEquals("github is turned off for agents. Tasks get it again once you set another level.", ConnectorRules.levelNote("github", "never", false))
+        assertEquals("github: the service accepted the sign-in.", ConnectorRules.checkNote(github, emptyList()))
+        assertEquals("stripe: STRIPE_API_KEY works.", ConnectorRules.checkNote(stripe, listOf("STRIPE_API_KEY works")))
+    }
+
     @Test fun missingKeyIsAdded() {
         val c = stripe.copy(keys = listOf("taskdesk/NEW_KEY"))
         val p = page.copy(connectors = listOf(c), broken = listOf(LoginBroken("connector", "connector:stripe", "stripe", "key missing")))

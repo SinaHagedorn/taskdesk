@@ -3274,7 +3274,8 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
     const account = accountOf(provider);
     // Shared Antigravity sign-in from another member: the wrapper copies only the OAuth token into the owner's unit.
     const sharedFrom = !secrets ? sharedSourceUser(provider, owner.id) : undefined;
-    const extra = { ...(secrets ? { secrets } : {}), ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) };
+    // The person's zone as TZ (#2864); runas.ts drops it for an older wrapper.
+    const extra = { env: sessionZoneEnv(task), ...(secrets ? { secrets } : {}), ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) };
     if (run && engineRelayOn()) {
       const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit, ...extra });
       run.relay = rc;
@@ -3318,7 +3319,7 @@ function acpFlavor(spec: AcpAgentSpec): AcpFlavor {
       if (isMultiplayer() && run) run.unit = unit;
       const env = agentKeyEnv(getProvider(task.provider), task.owner ?? null);
       const relay = !!run && engineRelayOn() && wrapperHasAcpRelay();
-      const child = acpSpawn(spec, task.owner ?? null, { cwd: task.cwd, ...(isMultiplayer() ? { unit } : {}), ...(env ? { env } : {}), ...(relay ? { relay } : {}) });
+      const child = acpSpawn(spec, task.owner ?? null, { cwd: task.cwd, zone: sessionZoneEnv(task), ...(isMultiplayer() ? { unit } : {}), ...(env ? { env } : {}), ...(relay ? { relay } : {}) });
       if (relay && run) run.relay = child as unknown as RelayChild;
       return child;
     },

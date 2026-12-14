@@ -29,6 +29,10 @@ object ConnectorRules {
         class SignIn(val name: String) : Action(tr("Sign in again"))
         /** A Microsoft account: the server gets a code, the page shows it with Microsoft's page (POST /api/logins/device). */
         class CodeSignIn(val name: String) : Action(tr("Sign in again on the server"))
+        /** Check (the web's): the connector's handshake, then each key it uses where a check is known. */
+        class Check(val name: String) : Action(tr("Check"))
+        /** Level: opens the choice of the levels it can have. */
+        class Level(val name: String, now: String) : Action(tr("Level: {level}", "level" to tr(levelText(now))))
         class Key(val secret: LoginSecret, label: String, val add: Boolean = false) : Action(label)
     }
 
@@ -62,6 +66,40 @@ object ConnectorRules {
         if (c.canLogin) return Action.SignIn(c.name)
         keysOf(c).firstOrNull { stored(it, page) == null }?.let { return Action.Key(missingSecret(it), tr("Add key"), add = true) }
         return keysOf(c).firstNotNullOfOrNull { stored(it, page) }?.let { Action.Key(it, tr("Replace")) }
+    }
+
+    /** A connector's levels, in the web's order (web/Logins.tsx `LEVELS`) and words. */
+    val LEVELS = listOf("free", "approval", "never")
+    fun levelText(l: String): String = when (l) { "free" -> "Fills at once"; "approval" -> "Asks you"; else -> "Never for agents" }
+
+    /** Toward "Fills at once": agents get it with less asking, so the phone asks for fingerprint or face first. */
+    fun loosens(from: String, to: String): Boolean {
+        val rank = mapOf("never" to 0, "approval" to 1, "free" to 2)
+        return (rank[to] ?: 0) > (rank[from] ?: 0)
+    }
+
+    /** Check and Level, in every connector's menu (a phone-held account has no check: it runs on the phone). */
+    fun moreActions(c: LoginConnector): List<Action> =
+        (if (c.group != "protected") listOf<Action>(Action.Check(c.name)) else emptyList()) +
+            (if (c.levelChoices.size > 1) listOf<Action>(Action.Level(c.name, c.levelNow)) else emptyList())
+
+    /** The note after a check, in the web's words: the key checks' results, else what the connector's start says. */
+    fun checkNote(c: LoginConnector, keyResults: List<String>): String {
+        val what = when {
+            keyResults.isNotEmpty() -> keyResults.joinToString("; ")
+            c.group == "login" -> tr("the service accepted the sign-in")
+            c.group == "account" -> tr("it starts; the account itself is only reached when an agent uses it")
+            keysOf(c).isNotEmpty() -> tr("it starts; there is no check for its key")
+            else -> tr("it starts")
+        }
+        return "${c.name}: $what."
+    }
+
+    /** The note after a level change. */
+    fun levelNote(name: String, level: String, pending: Boolean): String = when {
+        pending -> tr("Approve on your phone or computer: {name} goes back to “Fills at once” then.", "name" to name)
+        level == "never" -> tr("{name} is turned off for agents. Tasks get it again once you set another level.", "name" to name)
+        else -> tr("{name}: {level}. Tasks get it from their next turn.", "name" to name, "level" to tr(levelText(level)))
     }
 
     /** A connector row's actions: the button itself when there is one clear action, else a menu (⋯). */

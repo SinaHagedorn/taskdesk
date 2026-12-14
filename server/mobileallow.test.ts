@@ -418,6 +418,17 @@ test('the phone may sign a Microsoft account in again with a code: start it, rea
     ['DELETE', '/api/logins/device/ab12cd34'],
     ['GET', '/api/logins/login/ab12cd34'],
     ['GET', '/api/logins/device/ab12cd34/x'],
-    ['POST', '/api/logins/level'],
+  ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
+});
+
+test('the phone may check a connector and set its level (the route refuses agents); nothing else of logins', () => {
+  assert.equal(ok('POST', '/api/logins/check'), true);
+  assert.equal(ok('POST', '/api/logins/level'), true);
+  for (const [m, p] of [
+    ['GET', '/api/logins/level'],
+    ['GET', '/api/logins/check'],
+    ['POST', '/api/logins/level/x'],
+    ['POST', '/api/logins/finish'],
+    ['GET', '/api/logins/redirect'],
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });

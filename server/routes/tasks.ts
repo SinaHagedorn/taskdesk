@@ -647,6 +647,13 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
       void send(task.id, `${userName()} keeps your budget at $${now?.bot?.budget ?? p.from}/month (not $${p.usd}). Go on within it.`, 'continue', 'system');
       return { status: 200, body: { ok: true } };
     }
+    // A card can have waited while the person raised the budget by hand: approving it never lowers the budget.
+    const current = now.bot.budget;
+    if (p.usd <= current) {
+      activity(task.id, 'schedule', `Budget stays $${current}/month (the card asked for $${p.usd}/month)`, { by: byOf(ctx, task.id) });
+      void send(task.id, `${userName()} approved the old budget card, but your budget is already $${current}/month (it asked for $${p.usd}/month), so it stays $${current}/month. Go on within it.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
     updateTask(task.id, { bot: { ...now.bot, budget: p.usd } });
     activity(task.id, 'schedule', `Bot changed: budget $${p.usd}/month (approved)`, { by: byOf(ctx, task.id) });
     void send(task.id, `${userName()} approved your budget: now $${p.usd}/month.`, 'continue', 'system');

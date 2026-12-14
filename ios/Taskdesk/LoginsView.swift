@@ -1,4 +1,5 @@
 import AuthenticationServices
+import LocalAuthentication
 import SwiftUI
 
 /// Connectors (multiplayer; server/logins.ts): everything your agents use on the server, grouped by how it signs in,
@@ -246,35 +247,44 @@ struct LoginsView: View {
                 Text(sub(c, page)).font(.caption).foregroundStyle(bad ? Color.red : Color.secondary).lineLimit(2)
             }
             Spacer()
-            if busy == c.name {
+            if busy == c.name || busy == "check:\(c.name)" || busy == "level:\(c.name)" {
                 ProgressView()
-            } else if c.codeLogin == true {
-                Button(tr("Sign in again on the server")) { Task { await codeLogin(c.name) } }
-                    .font(.caption.weight(.semibold)).buttonStyle(.borderless).tint(bad ? .accentColor : .secondary).disabled(codeSignIn != nil)
-            } else if c.canLogin || (c.how == "key" && !keysOf(c, page).isEmpty) {
+            } else {
                 let keys = c.how == "key" ? keysOf(c, page) : []
-                // One action: the button itself, no menu with one row. "Sign in again" on a broken connector signs in
-                // on the first tap; its other actions (keys) are a long press away.
-                if keys.isEmpty {
+                // The one clear action as the button itself ("Sign in again" on a broken connector signs in on the
+                // first tap); everything else, Check and Level included, in the menu (⋯).
+                if c.codeLogin == true {
+                    Button(tr("Sign in again on the server")) { Task { await codeLogin(c.name) } }
+                        .font(.caption.weight(.semibold)).buttonStyle(.borderless).tint(bad ? .accentColor : .secondary).disabled(codeSignIn != nil)
+                } else if c.canLogin && (keys.isEmpty || bad) {
                     Button(tr("Sign in again")) { Task { await loginAgain(c.name) } }
                         .font(.caption.weight(.semibold)).buttonStyle(.borderless).tint(bad ? .accentColor : .secondary)
                 } else if !c.canLogin && keys.count == 1 {
                     Button(tr("Replace key")) { value = ""; replacing = stored(keys[0], page) ?? missingSecret(keys[0]) }
                         .font(.caption.weight(.semibold)).buttonStyle(.borderless).tint(bad ? .accentColor : .secondary)
-                } else if bad && c.canLogin {
-                    Menu { keyButtons(keys, page) } label: { Text(tr("Sign in again")).font(.caption.weight(.semibold)) } primaryAction: {
-                        Task { await loginAgain(c.name) }
-                    }
-                    .buttonStyle(.borderless).tint(.accentColor)
-                } else {
-                    Menu {
-                        if c.canLogin { Button(tr("Sign in again"), systemImage: "person.badge.key") { Task { await loginAgain(c.name) } } }
-                        keyButtons(keys, page)
-                    } label: { Image(systemName: "ellipsis.circle").font(.title3) }
-                    .buttonStyle(.borderless).tint(.secondary)
                 }
+                Menu {
+                    if c.canLogin && !(keys.isEmpty || bad) { Button(tr("Sign in again"), systemImage: "person.badge.key") { Task { await loginAgain(c.name) } } }
+                    if keys.count > 1 || (c.canLogin && !keys.isEmpty) { keyButtons(keys, page) }
+                    if c.group != "protected" { Button(tr("Check"), systemImage: "checkmark.seal") { Task { await check(c) } } }
+                    levelMenu(c)
+                } label: { Image(systemName: "ellipsis.circle").font(.title3) }
+                .buttonStyle(.borderless).tint(.secondary)
+                .accessibilityLabel(tr("More for {name}", ["name": c.name]))
             }
         }
+    }
+
+    /// Level (the web's level form): Fills at once, Asks you, Never for agents, the levels the server offers for it.
+    @ViewBuilder private func levelMenu(_ c: LoginConnector) -> some View {
+        let now = c.levelNow
+        Menu {
+            ForEach(ConnectorLevels.order.filter { c.levelChoices.contains($0) }, id: \.self) { l in
+                Button { Task { await setLevel(c, l) } } label: {
+                    if l == now { Label(tr(ConnectorLevels.text(l)), systemImage: "checkmark") } else { Text(tr(ConnectorLevels.text(l))) }
+                }
+            }
+        } label: { Label(tr("Level: {level}", ["level": tr(ConnectorLevels.text(now))]), systemImage: "slider.horizontal.3") }
     }
 
     @ViewBuilder private func keyButtons(_ keys: [String], _ page: LoginsPage) -> some View {
@@ -465,6 +475,65 @@ struct LoginsView: View {
                 return
             }
             try? await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+    }
+
+    /// Check (the web's): the gateway's handshake with the connector, then one request with each key it uses where a
+    /// check is known. The result as a note, in the web's words.
+    private func check(_ c: LoginConnector) async {
+        guard let api = store.api else { return }
+        busy = "check:\(c.name)"
+        defer { busy = nil }
+        do {
+            let (r, p) = try await api.checkLogin(["connector": c.name])
+            page = p
+            guard r?.ok != false else {
+                note = (false, "\(c.name): \(r?.error ?? tr("the check failed"))")
+                return
+            }
+            var results: [String] = []
+            var ok = true
+            for k in keysOf(c, p) {
+                guard let s = p.secrets.first(where: { $0.id == k }), s.checkable != false else { continue }
+                let (kr, kp) = try await api.checkLogin(["service": s.service, "name": s.name])
+                page = kp
+                if kr?.ok == false { ok = false }
+                results.append(kr?.detail ?? (kr?.ok == true ? tr("{name} works", ["name": s.name]) : tr("{name} not checked", ["name": s.name])))
+            }
+            store.brokenLogins = page?.broken.count ?? store.brokenLogins
+            let what = !results.isEmpty ? results.joined(separator: "; ")
+                : c.group == "login" ? tr("the service accepted the sign-in")
+                : c.group == "account" ? tr("it starts; the account itself is only reached when an agent uses it")
+                : !keysOf(c, p).isEmpty ? tr("it starts; there is no check for its key")
+                : tr("it starts")
+            note = (ok, "\(c.name): \(what).")
+        } catch {
+            note = (false, "\(c.name): \(error.localizedDescription)")
+        }
+    }
+
+    /// A connector's level. Loosening it (toward "Fills at once") asks for Face ID first: an agent gets more with it.
+    private func setLevel(_ c: LoginConnector, _ level: String) async {
+        guard let api = store.api, level != c.levelNow else { return }
+        if ConnectorLevels.loosens(from: c.levelNow, to: level) {
+            let reason = tr("Let agents use {name} with less asking: {level}", ["name": c.name, "level": tr(ConnectorLevels.text(level))])
+            do { try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) } catch { return }
+        }
+        busy = "level:\(c.name)"
+        defer { busy = nil }
+        do {
+            let (pending, p) = try await api.setConnectorLevel(c.name, level)
+            page = p
+            store.brokenLogins = p.broken.count
+            if pending {
+                note = (true, tr("Approve on your phone or computer: {name} goes back to “Fills at once” then.", ["name": c.name]))
+            } else if level == "never" {
+                note = (true, tr("{name} is turned off for agents. Tasks get it again once you set another level.", ["name": c.name]))
+            } else {
+                note = (true, tr("{name}: {level}. Tasks get it from their next turn.", ["name": c.name, "level": tr(ConnectorLevels.text(level))]))
+            }
+        } catch {
+            note = (false, "\(c.name): \(error.localizedDescription)")
         }
     }
 

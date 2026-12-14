@@ -1032,6 +1032,16 @@ test('agent tools: the owner\'s Ctx, names in descriptions, in-process API calls
   assert.equal(bad.isError, true);
 });
 
+test('list_tasks: a reminder on the owner\'s clock, as agents write it, not a UTC time that reads as theirs', async () => {
+  const task = ownTask('kim');
+  settings.asPerson('kim', () => settings.saveSettings({ timeZone: 'America/Los_Angeles' }));
+  store.updateTask(task.id, { remindAt: Date.parse('2026-12-15T01:00:00Z') }); // 17:00 on 14 Dec in Los Angeles
+  const tools = taskdeskTools(task.id, () => ({ ask: null, done: null }));
+  const list = await tools.find((t) => t.name === 'list_tasks')!.handler({ query: task.id });
+  assert.match(list.content[0].text as string, /· reminder Mon 14 Dec, 17:00$/m);
+  settings.asPerson('kim', () => settings.saveSettings({ timeZone: null }));
+});
+
 test('an agent starts no task itself: propose_split puts a card in the owner\'s task', async () => {
   const parent = ownTask('kim');
   const tools = taskdeskTools(parent.id, () => ({ ask: null, done: null }));

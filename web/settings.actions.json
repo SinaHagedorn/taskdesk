@@ -27,8 +27,6 @@
     { "id": "accounts.fold", "page": "accounts", "what": "Fold a vendor's section", "unchecked": "a view detail without an API", "on": ["web"], "why": "later" },
     { "id": "accounts.priority-android", "page": "accounts", "what": "Priority of the subscriptions: reorder without Your order first (Android: up and down only with Your order)", "unchecked": "the same call on every app", "on": ["web", "ios"], "why": "later" },
     { "id": "passwords.bind-key", "page": "passwords", "what": "Your devices: Bind key (to the signed helper on that computer)", "find": "\"Bind key\"", "on": ["web"], "why": "the key is bound to the signed helper on that computer and confirmed with Touch ID there; a phone could only start it", "approved": true },
-    { "id": "connectors.check", "page": "connectors", "what": "A connector: Check", "find": "logins/check", "on": ["web"], "why": "later" },
-    { "id": "connectors.level", "page": "connectors", "what": "A connector: Level (Fills at once, Asks you, Never for agents)", "find": "logins/level", "on": ["web"], "why": "later" },
     { "id": "connectors.remove", "page": "connectors", "what": "A connector on the server: Remove", "find": "connectors/remove", "on": ["web"], "why": "later" },
     { "id": "connectors.search-add", "page": "connectors", "what": "Search all connectors, add one by its URL, Add from the results", "find": "connectors/search", "on": ["web"], "why": "later" },
     { "id": "connectors.direct-connect", "page": "connectors", "what": "Connect a service: adds it at once with its key or sign-in (the phones start an agent task for it)", "unchecked": "the phones reach the same result through a task", "on": ["web"], "why": "later" },
