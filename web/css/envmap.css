@@ -66,7 +66,7 @@
   text-align: start;
   box-shadow: var(--shadow-card);
 }
-.env-stage .env-node.offline { border-style: dashed; border-color: var(--ink-disabled); box-shadow: none; color: var(--ink-muted); background: color-mix(in srgb, var(--bg) 72%, transparent); }
+.env-stage .env-node.offline { border-style: dashed; border-color: var(--ink-disabled); box-shadow: none; color: var(--ink-muted); background: color-mix(in srgb, var(--bg) 72%, var(--info-soft)); }
 .env-stage .env-node:hover { border-color: var(--ink-faint); }
 .env-stage .env-node[aria-pressed="true"] { border-style: solid; border-color: var(--ink); outline: 1px solid var(--ink); }
 .env-node-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
@@ -98,7 +98,6 @@
 .env-acts, .env-link-acts { gap: var(--space-2); }
 .env-more { flex: none; }
 .env-off { color: var(--ink-faint); }
-.env-armed, .env-remove.armed { color: var(--danger); background: var(--danger-soft); }
 
 .env-full {
   display: flex;

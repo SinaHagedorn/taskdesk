@@ -11,6 +11,7 @@
 // Tokens stay in this process (a cached Google access token in ~/.cache/taskdesk/inbox-sync, mode 600); nothing logs them.
 import fs from 'node:fs'
 import path from 'node:path'
+import { quoteHeadAt } from './quotehead.mjs'
 import { getSecret } from './secrets.mjs'
 import { emailOf, googleAccount, tokenFile } from './signin.mjs'
 import { CACHE_DIR, CONFIG_DIR, fill, readJson, writeJson } from './util.mjs'
@@ -100,7 +101,8 @@ export function decodeWords(v) {
     .replace(/\0(\d+)\0/g, (_m, i) => words[Number(i)])
 }
 
-const header = (p, name) => decodeWords(p?.headers?.find(h => h.name.toLowerCase() === name.toLowerCase())?.value ?? '')
+const rawHeader = (p, name) => p?.headers?.find(h => h.name.toLowerCase() === name.toLowerCase())?.value ?? ''
+const header = (p, name) => decodeWords(rawHeader(p, name))
 
 /** "Jane Weber <jane@example.com>" → { name: "Jane Weber", email: "jane@example.com" }. */
 export function parseAddress(v) {
@@ -281,7 +283,8 @@ export function bodyOf(payload) {
 
 const QUOTE_HEAD = /^\s*(On .{4,200} wrote:|Am .{4,200} schrieb .{1,200}:)\s*$/
 
-/** Cuts the quoted earlier mail off a reply ("On … wrote:", "Am … schrieb …:", "> " lines, Outlook's "From:" block). */
+/** Cuts the quoted earlier mail off a reply ("On … wrote:", "Am … schrieb …:", the same header in other languages by its
+ * shape, "> " lines, Outlook's "From:" block). */
 export function stripQuoted(text) {
   const lines = String(text).split('\n')
   const out = []
@@ -297,6 +300,12 @@ export function stripQuoted(text) {
     if (/^\s*-{2,}\s*(Original Message|Ursprüngliche Nachricht)\s*-{2,}/i.test(l)) break
     if (/^\s*(From|Von):\s/.test(l) && /^\s*(Sent|Gesendet|Date|Datum):\s/.test(lines[i + 1] ?? '')) break
     if (/^\s*>/.test(l)) continue
+    // Only the header goes here: the "> " lines below it go by themselves, and an answer between them stays.
+    const head = quoteHeadAt(lines, i)
+    if (head) {
+      i += head - 1
+      continue
+    }
     out.push(l)
   }
   return out.join('\n').trim()
@@ -931,14 +940,16 @@ export function gmailReply(th, me, text, to, opts = {}) {
   const mode = opts.mode === 'reply' || opts.mode === 'forward' ? opts.mode : 'all'
   const last = pickMessage(th, me, opts.msg)
   const h = n => noBreaks(header(last.payload, n))
-  const key = a => parseAddress(a).email
+  // Address headers split while still encoded: a name like =?UTF-8?Q?M=C3=BCller=2C_Anna?= holds a comma once decoded.
+  const addrs = n => splitAddresses(noBreaks(rawHeader(last.payload, n)))
+  const key = a => parseAddress(decodeWords(a)).email
   const typedCc = opts.cc ? splitAddresses(noBreaks(opts.cc)).filter(a => key(a) && key(a).includes('@')) : null
   // Reply to all, never to the person themselves (their own newest message: its recipients again, as Gmail does).
-  let primary = (to ? splitAddresses(noBreaks(to)) : mode === 'forward' ? [] : splitAddresses(h('Reply-To') || h('From'))).filter(a => key(a) && key(a) !== me)
-  if (!primary.length && !to && mode !== 'forward') primary = splitAddresses(h('To')).filter(a => key(a) && key(a) !== me)
+  let primary = (to ? splitAddresses(noBreaks(to)) : mode === 'forward' ? [] : (addrs('Reply-To').length ? addrs('Reply-To') : addrs('From'))).filter(a => key(a) && key(a) !== me)
+  if (!primary.length && !to && mode !== 'forward') primary = addrs('To').filter(a => key(a) && key(a) !== me)
   const seen = new Set([me, ...primary.map(key)])
   const cc = []
-  for (const a of typedCc ?? (to || mode !== 'all' ? [] : [...splitAddresses(h('To')), ...splitAddresses(h('Cc'))])) {
+  for (const a of typedCc ?? (to || mode !== 'all' ? [] : [...addrs('To'), ...addrs('Cc')])) {
     const k = key(a)
     if (!k || seen.has(k)) continue
     seen.add(k)
@@ -968,7 +979,7 @@ export function gmailReply(th, me, text, to, opts = {}) {
     ...content,
   ]
   const mime = lines.join('\r\n')
-  return { raw: Buffer.from(mime, 'utf8').toString('base64url'), mime, to: primary, cc }
+  return { raw: Buffer.from(mime, 'utf8').toString('base64url'), mime, to: primary.map(decodeWords), cc: cc.map(decodeWords) }
 }
 
 export const UNSURE = 'Not sure it went out'

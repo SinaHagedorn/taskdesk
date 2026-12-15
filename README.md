@@ -16,6 +16,7 @@
   <a href="https://github.com/taskdeskdev/taskdesk/releases/latest"><img alt="Latest stable release" src="https://img.shields.io/github/v/release/taskdeskdev/taskdesk?label=stable&color=brightgreen"></a>
   <img alt="Runs on Linux, Windows, macOS, iOS and Android" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20iOS%20%7C%20Android-lightgrey">
   <a href="https://github.com/taskdeskdev/taskdesk/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/taskdeskdev/taskdesk?style=flat&logo=github"></a>
+  <a href="https://discord.gg/2MFMbFEd"><img alt="Join the Discord server" src="https://img.shields.io/badge/chat-Discord-5865F2?logo=discord&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -137,6 +138,8 @@ opens any task in the terminal. No telemetry, no service in between.
 **For teams.** One server for several people, each with their own Linux user, accounts and keys. Shared Bots, a
 manager who gets their questions, and a usage page that shows where the limits go.
 
+**Docs, FAQ & comparisons.** Full setup and security docs on [taskdesk.dev/docs/](https://taskdesk.dev/docs/) (plus [llms.txt](https://taskdesk.dev/llms.txt) and [llms-full.txt](https://taskdesk.dev/llms-full.txt) for AI agents), answers to common questions in the [FAQ](https://taskdesk.dev/faq.html), ready-to-copy [Bot templates](https://taskdesk.dev/bots/templates/), and sourced [comparisons](https://taskdesk.dev/compare/) against Devin, OpenAI Codex cloud, Claude Code on the web, Cursor background agents, Manus, and Conductor.
+
 ## FAQ
 
 **Is it safe?** Agents run with bypass permissions: they can change files and run commands as their user without
@@ -176,7 +179,7 @@ Found a bug or want a feature? Open an [issue](https://github.com/taskdeskdev/ta
 
 `TASKDESK_INSTALL_HERE=1 ./scripts/install.sh` runs your checkout, `pnpm watch` rebuilds the UI on save,
 `pnpm typecheck && pnpm test` before you commit. See [CONTRIBUTING.md](CONTRIBUTING.md). Questions and ideas:
-[Discussions](https://github.com/taskdeskdev/taskdesk/discussions). Security issues: [SECURITY.md](SECURITY.md).
+[Discussions](https://github.com/taskdeskdev/taskdesk/discussions) or the [Discord server](https://discord.gg/2MFMbFEd). Security issues: [SECURITY.md](SECURITY.md).
 
 ## License
 

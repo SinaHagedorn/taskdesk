@@ -361,3 +361,27 @@ test('a remind step clicked again makes no second reminder; on a workflow task n
   const done = store.getEvents(t.id).find((e) => e.kind === 'done') as { reminded?: number[] };
   assert.deepEqual(done.reminded, [0]);
 });
+
+test("report_done keeps the agent's own follow-up reminder; one without a reply still ends (#101)", () => {
+  const until = Date.now() + H;
+  const own = newTask();
+  store.updateTask(own.id, { status: 'working', busy: true, pending: null, remindAt: until, remindThen: { reply: 'Try again' } });
+  store.updateTask(own.id, { status: 'input', busy: false, pending: 'done' });
+  assert.equal(store.getTask(own.id)!.remindAt, until);
+  assert.deepEqual(store.getTask(own.id)!.remindThen, { reply: 'Try again' });
+
+  const plain = newTask();
+  store.updateTask(plain.id, { status: 'working', busy: true, pending: null, remindAt: until, remindThen: null });
+  store.updateTask(plain.id, { status: 'input', busy: false, pending: 'done' });
+  assert.equal(store.getTask(plain.id)!.remindAt, null);
+});
+
+test("an error after the same turn's done report still ends the agent's own reminder", () => {
+  const until = Date.now() + H;
+  const t = newTask();
+  store.updateTask(t.id, { status: 'working', busy: true, pending: null, remindAt: until, remindThen: { reply: 'Try again' } });
+  store.updateTask(t.id, { pending: 'done' });
+  assert.equal(store.getTask(t.id)!.remindAt, until);
+  store.updateTask(t.id, { status: 'input', busy: false, pending: 'error' });
+  assert.equal(store.getTask(t.id)!.remindAt, null);
+});

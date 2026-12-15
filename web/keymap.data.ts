@@ -65,7 +65,8 @@ const LOGINS = 'body[data-settings="logins"]'; // Connectors with several people
 const CREATING = 'body[data-creating]';
 const COMPOSER = '.composer'; // a task's reply box
 const STACK = '.stack-card'; // the decision stack
-const TOAST_NEXT = '.toast-btn.go'; // the toast's Next task
+const TOAST_NEXT = '.toast-btn[data-hint="next"]'; // the toast's Next task when its key is available
+export const STACK_INSTRUCTIONS_KEY = '⌘I';
 const PEEK = '.peek'; // the priority task's pop-up
 const PANEL_TABS = '.rp-tabs';
 const DETAILS = 'aside.panel';
@@ -110,8 +111,6 @@ export const KEYMAP: KeyAction[] = [
   // ---------- Inbox ----------
   { id: 'inbox.next', group: 'Inbox', label: 'Next conversation', keys: ['J', '↓'], where: INBOX },
   { id: 'inbox.previous', group: 'Inbox', label: 'Previous conversation', keys: ['K', '↑'], where: INBOX },
-  { id: 'inbox.next-split', group: 'Inbox', label: 'Next split', keys: ['Tab'], note: 'the tabs: Important, Other, …', where: INBOX },
-  { id: 'inbox.previous-split', group: 'Inbox', label: 'Previous split', keys: ['⇧Tab'], where: INBOX },
   { id: 'inbox.search', group: 'Inbox', label: 'Search every conversation and your mailbox (Esc closes)', keys: ['/'], where: INBOX },
   { id: 'inbox.open', group: 'Inbox', label: 'Open the conversation', keys: ['↵'], where: INBOX },
   { id: 'inbox.send', group: 'Inbox', label: 'Send the draft', keys: ['⌘↵'], where: THREAD, inText: true },
@@ -123,8 +122,8 @@ export const KEYMAP: KeyAction[] = [
   { id: 'inbox.labels', group: 'Inbox', label: 'Labels (in a mail)', keys: ['L'], where: THREAD },
   { id: 'inbox.trash', group: 'Inbox', label: 'Move to trash (in a mail)', keys: ['#'], where: THREAD },
   { id: 'inbox.ask', group: 'Inbox', label: 'Ask this conversation’s agent about it', keys: ['A'], where: INBOX },
-  { id: 'inbox.archive', group: 'Inbox', label: 'Archive (with its session)', keys: ['E'], where: INBOX },
-  { id: 'inbox.later', group: 'Inbox', label: 'Later (with its session)', keys: ['H'], where: INBOX },
+  { id: 'inbox.archive', group: 'Inbox', label: 'Archive (with its chat)', keys: ['E'], where: INBOX },
+  { id: 'inbox.later', group: 'Inbox', label: 'Later (with its chat)', keys: ['H'], where: INBOX },
   { id: 'inbox.compose', group: 'Inbox', label: 'New mail: ⌘↵ sends, Esc closes and keeps the draft', keys: ['C'], where: INBOX },
   { id: 'inbox.snippet', group: 'Inbox', label: 'Insert a snippet in a reply or new mail; Tab moves to its next field', keys: ['⌘;'], note: 'or type ;name', where: COMPOSE, inText: true },
   { id: 'inbox.snippet-new', group: 'Inbox', label: 'New snippet', keys: ['N', 'C'], note: 'Snippets', where: SNIPPETS },
@@ -220,11 +219,11 @@ export const KEYMAP: KeyAction[] = [
   { id: 'cards.explain', group: 'Cards', label: 'Ask the agent to explain an option', keys: [], fixed: '⌥1 – ⌥9' },
   { id: 'cards.next-task', group: 'Cards', label: 'After a decision: open the next task that needs you', keys: ['→'], note: 'Next task', where: TOAST_NEXT },
   { id: 'cards.stack-plain', group: 'Cards', label: 'Decision stack: the card in plain words, with its risks', keys: ['W'], where: STACK },
-  { id: 'cards.stack-skip', group: 'Cards', label: 'Decision stack: skip the card, it comes again at the end', keys: ['S', '→'], where: STACK },
-  { id: 'cards.stack-back', group: 'Cards', label: 'Decision stack: the card before, also a decided one to change it', keys: ['←'], where: STACK },
+  { id: 'cards.stack-skip', group: 'Cards', label: 'Decision stack: next card, wrapping to the first', keys: ['→'], where: STACK },
+  { id: 'cards.stack-back', group: 'Cards', label: 'Decision stack: previous card, wrapping to the last', keys: ['←'], where: STACK },
   { id: 'cards.stack-overview', group: 'Cards', label: 'Decision stack: every card with its state', keys: ['B'], where: STACK },
-  { id: 'cards.stack-undo', group: 'Cards', label: 'Decision stack: undo your last pick', keys: ['Z'], where: STACK },
-  { id: 'cards.stack-ask', group: 'Cards', label: 'Decision stack: ask about the card', keys: ['Q'], where: STACK },
+  { id: 'cards.stack-undo', group: 'Cards', label: 'Decision stack: undo the last action', keys: ['Z'], where: STACK },
+  { id: 'cards.stack-ask', group: 'Cards', label: 'Decision stack: add custom instructions', keys: [STACK_INSTRUCTIONS_KEY], where: STACK },
 
   // ---------- This task ----------
   { id: 'task.find', group: 'This task', label: 'Find in this task: ↵ older match, ⇧↵ newer', keys: ['⌘F'] },
@@ -248,7 +247,7 @@ export const KEYMAP: KeyAction[] = [
   { id: 'task.priority-open', group: 'This task', label: 'Open the priority task that needs you (the pop-up)', keys: ['⌘J'], where: PEEK },
   { id: 'task.priority-later', group: 'This task', label: 'The priority task: later', keys: ['⇧⌘J'], where: PEEK },
   { id: 'task.priority-answer', group: 'This task', label: 'The priority task: quick answer', keys: ['⌥⌘J'], where: PEEK },
-  { id: 'task.compact', group: 'This task', label: 'Compact the session: the agent summarizes and goes on from the summary', keys: ['⇧C'] },
+  { id: 'task.compact', group: 'This task', label: 'Compact the chat: the agent summarizes and goes on from the summary', keys: ['⇧C'] },
   { id: 'task.run-next', group: 'This task', label: 'Workflow: run the next scheduled run now (without its gate)', keys: ['⇧F'] },
   { id: 'task.pause-runs', group: 'This task', label: 'Workflow: pause or resume the scheduled runs', keys: ['⇧Z'] },
   { id: 'task.launcher', group: 'This task', label: 'Side panel: open a tool (preview, browser, changes, files, terminal)', keys: ['+'] },
@@ -289,7 +288,7 @@ export const KEYMAP: KeyAction[] = [
   { id: 'taskdesk.clipboard-copy', group: 'Taskdesk', label: 'Copy the text an agent sent to your clipboard', keys: [], fixed: '⌥⇧C', note: 'the Copy offer at the top, in a browser' },
   { id: 'taskdesk.settings-search', group: 'Taskdesk', label: 'Search all settings (in Settings; / too)', keys: ['⌘F', '/'], where: SETTINGS },
   { id: 'taskdesk.mine', group: 'Taskdesk', label: 'Mine / Everyone', keys: ['O'], when: 'multiplayer' },
-  { id: 'taskdesk.only-mine', group: 'Taskdesk', label: 'Only my sessions', keys: ['⇧O'], when: 'multiplayer' },
+  { id: 'taskdesk.only-mine', group: 'Taskdesk', label: 'Only my chats', keys: ['⇧O'], when: 'multiplayer' },
   { id: 'taskdesk.providers', group: 'Taskdesk', label: 'AI providers', keys: ['⇧A'] },
   { id: 'taskdesk.connectors', group: 'Taskdesk', label: 'Connectors', keys: ['⇧M'] },
   { id: 'taskdesk.places', group: 'Taskdesk', label: 'Places: {here} or another machine', keys: ['⇧P'], params: { here: 'here' } },
@@ -320,10 +319,10 @@ export const KEYMAP: KeyAction[] = [
   { id: 'taskdesk.browser-downloads', group: 'Taskdesk', label: 'Server browser: downloaded files', keys: ['⇧⌘J'], where: BROWSER, when: 'server' },
   { id: 'taskdesk.browser-pick', group: 'Taskdesk', label: 'Server browser: pick an element', keys: ['⇧⌘C'], where: BROWSER, when: 'server' },
   { id: 'taskdesk.report', group: 'Taskdesk', label: 'Report a bug or share an idea with the Taskdesk team', keys: ['⇧Q'] },
-  { id: 'taskdesk.setup', group: 'Taskdesk', label: 'Setup session', keys: ['⇧S'] },
+  { id: 'taskdesk.setup', group: 'Taskdesk', label: 'Setup chat', keys: ['⇧S'] },
   { id: 'taskdesk.update', group: 'Taskdesk', label: 'Update Taskdesk', keys: ['⇧U'], feature: 'update' },
   { id: 'taskdesk.awake', group: 'Taskdesk', label: 'Keep awake', keys: ['⇧W'], feature: 'awake' },
-  { id: 'taskdesk.private', group: 'Taskdesk', label: 'Private sessions', keys: ['⌥⌘P'], feature: 'private' },
+  { id: 'taskdesk.private', group: 'Taskdesk', label: 'Private chats', keys: ['⌥⌘P'], feature: 'private' },
   { id: 'taskdesk.escape', group: 'Taskdesk', label: 'Leave a field, close dialogs', keys: ['esc'], inText: true },
 
   // ---------- Settings pages ----------

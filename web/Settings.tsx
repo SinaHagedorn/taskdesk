@@ -8,7 +8,7 @@ import { t as tt, useT } from "./i18n.ts";
 import { api, type ProfilePicture } from "./api.ts";
 import { Avatar } from "./Team.tsx";
 import { isMultiplayer, myId } from "./team.ts";
-import { appLinksHere, forgetLinkChoice, linkChoice, rememberLinkChoice, usableHow, type LinkHow } from "./links.ts";
+import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { I } from "./icons.tsx";
@@ -50,6 +50,7 @@ export type SettingsId =
   | "chats"
   | "browser"
   | "browser-sites"
+  | "browser-signout"
   | "reports"
   | "care"
   | "profile"
@@ -95,8 +96,8 @@ const ICON: Record<SettingsId, keyof typeof I> = {
   slack: "message",
   discord: "message",
   email: "mailUnread",
-  logins: "unplugged",
-  connectors: "unplugged",
+  logins: "plug",
+  connectors: "plug",
   folders: "folder",
   "connector-github": "github",
   passwords: "lock",
@@ -104,6 +105,7 @@ const ICON: Record<SettingsId, keyof typeof I> = {
   webhooks: "external",
   browser: "globe",
   "browser-sites": "globe",
+  "browser-signout": "lock",
   mac: "laptop",
   import: "download",
   phone: "phone",
@@ -703,9 +705,7 @@ export function SetTitle({ title, sub, info, icon, children }: { title: string; 
 /** Server mode: where a link of a card or a message opens. The same choice the link popup remembers (links.ts), kept for good here. */
 export function LinkWhere() {
   const tr = useT();
-  // In the app: only in the desktop app (links.ts `appLinksHere`); a stored 'app' shows as This device elsewhere.
-  const inApp = appLinksHere();
-  const [how, setHow] = useState<LinkHow | null>(() => usableHow(linkChoice(), inApp));
+  const [how, setHow] = useState<LinkHow | null>(() => linkChoice());
   const pick = (h: LinkHow | null) => {
     if (h) rememberLinkChoice(h, "forever");
     else forgetLinkChoice();
@@ -713,9 +713,9 @@ export function LinkWhere() {
   };
   const opts: [LinkHow | null, string][] = [
     [null, "Ask each time"],
+    ["app", "Preview"],
     ["server", "Server browser"],
-    ["here", "This device"],
-    ...(inApp ? [["app", "In the app"] as [LinkHow, string]] : []),
+    ["here", "Standard Browser on Device"],
   ];
   return (
     <Segmented label={tr("Open links")} value={how ?? "ask"} options={opts.map(([h, label]) => ({ value: h ?? "ask", label: tr(label) }))} onChange={(v) => pick(v === "ask" ? null : (v as LinkHow))} />

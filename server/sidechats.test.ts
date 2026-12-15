@@ -37,6 +37,20 @@ test('the person opens an empty side chat: same folder, it waits for the first m
   assert.match(s.notes?.[0] ?? '', new RegExp(`side chat of the task .*${main.id}`));
 });
 
+test("a side chat's agent gets the main chat's conversation as context; the side chat starts empty", async () => {
+  const main = newTask();
+  store.addEvent(main.id, { kind: 'user', text: 'Build the login page with passkeys' } as never);
+  store.addEvent(main.id, { kind: 'assistant', text: 'The login page is in web/Login.tsx now.' } as never);
+  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, {});
+  const id = (r.body as { newTaskId: string }).newTaskId;
+  const note = store.getTask(id)!.notes?.[0] ?? '';
+  assert.match(note, /The main chat so far/);
+  assert.match(note, /Build the login page with passkeys/);
+  assert.match(note, /web\/Login\.tsx/);
+  assert.match(note, /Do only this side chat's part/);
+  assert.equal(store.getEvents(id).filter((e) => e.kind === 'user' || e.kind === 'assistant').length, 0);
+});
+
 test('a side chat of a side chat belongs to the main task', async () => {
   const main = newTask();
   const a = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'A' });
@@ -71,4 +85,14 @@ test('undo of an archive (restore) brings the side chats back too', async () => 
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
   await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/restore`, { status: 'input', pending: 'done' });
   assert.equal(sides(main.id)[0].status, 'input');
+});
+
+test("an empty side chat takes its first message's start as its title, like a new task", async () => {
+  const main = newTask();
+  const opened = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, {});
+  const id = (opened.body as { newTaskId: string }).newTaskId;
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/reply`, { text: 'Fix login redirect\nDetails' });
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/reply`, { text: 'Second message' });
+  const t = store.getTask(id)!;
+  assert.deepEqual([t.prompt, t.title], ['Fix login redirect\nDetails', 'Fix login redirect']);
 });

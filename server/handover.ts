@@ -15,6 +15,7 @@ import { isPlacing, isRunning } from './runner.ts';
 import { botTitle } from './bots.ts';
 import { notifyPersonTask } from './push.ts';
 import { endTaskApprovals } from './taskapprovals.ts';
+import { moveCardTodos } from './issues.ts';
 import { TAKEOVER_NO, TAKEOVER_YES } from '../web/takeover.ts';
 
 type Fail = { error: string; status: number };
@@ -167,9 +168,12 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
     resumeAt: null,
     freshRun: null,
     freshCards: null,
+    runOn: null,
     accountPin: null,
     ...(jobs?.length ? { workflow: { jobs: jobs.map((j) => (j.paused ? j : { ...j, paused: at })) } } : {}),
   });
+  // The open to-dos of its done cards go with it to the new owner (a to-do someone else took stays theirs).
+  moveCardTodos(task.id, from, to);
   // Open cards of a scheduled run point at its session: an answer goes to the task's new session instead.
   for (const e of getEvents(task.id)) if (e.kind === 'ask' && e.freshSession) patchEvent(task.id, e.id, { freshSession: undefined });
   // What the old owner approved for it (logins, cards, protected connectors, SMS codes, the Mac guard) ends now, and

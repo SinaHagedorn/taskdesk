@@ -5,7 +5,8 @@
 // - Secret tokens are high-entropy (`tdwh_` + 32 random bytes base64url), shown once on creation, and stored only as
 //   SHA-256 hashes in `<DATA_DIR>/webhooks.json` (mode 0600, written atomically).
 // - Token lookup compares every stored hash in constant time (timingSafeEqual).
-// - Per-token sliding-window rate limit (10 requests/minute) and strict body size limit (64 KiB).
+// - Per-token sliding-window rate limit (10 requests/minute) and strict body size limit (64 KiB; 1 MiB for the
+//   deliveries of GitHub, Sentry and Linear).
 // - Incoming text is framed as untrusted external input so the agent knows where it came from and does not treat it as
 //   direct user authorization for destructive or sensitive actions.
 import crypto from 'node:crypto';
@@ -17,6 +18,8 @@ import { setAside } from './setaside.ts';
 
 export const WEBHOOK_PREFIX = '/webhook/';
 export const WEBHOOK_BODY_LIMIT = 64 * 1024;
+// GitHub, Sentry and Linear send their whole event (form-encoded by GitHub's default), often over 64 KiB.
+export const WEBHOOK_SENDER_BODY_LIMIT = 1024 * 1024;
 export const WEBHOOK_MAX_TEXT = 32_000;
 export const WEBHOOK_MAX_TITLE = 120;
 export const WEBHOOK_MAX_SOURCE = 80;
@@ -285,12 +288,18 @@ function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPa
   const subject = SUBJECTS.map((p) => pick(obj, p)).find((v) => typeof v === 'string' && v.trim());
   const title = `${ev.sender} ${ev.event}${typeof action === 'string' ? ` ${action}` : ''}${subject ? `: ${String(subject).trim()}` : ''}`;
   // GitHub repeats dozens of API links in every object (`*_url`, and `url` on api.github.com); the web link (GitHub's
-  // `html_url`, Sentry's `web_url`) is the one worth reading. An account's page is left out too: every delivery names who sent it, so that link would
-  // send it into any task that once printed it (taskForLinks).
+  // `html_url`, Sentry's `web_url`) is the one worth reading. CI payloads (`workflow_run`, `check_run`, `check_suite`)
+  // list `pull_requests[]` with only an API `url` and no `html_url`, so turn that PR link into its web link before
+  // dropping the rest of `api.github.com`. An account's page is left out too: every delivery names who sent it, so
+  // that link would send it into any task that once printed it (taskForLinks).
   let text = JSON.stringify(
     obj,
     function (this: Record<string, unknown>, k, v) {
       if (k.endsWith('_url') && k !== 'html_url' && k !== 'web_url') return undefined;
+      if (k === 'url' && typeof this.html_url !== 'string' && typeof v === 'string') {
+        const pr = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)$/.exec(v);
+        if (pr) return `https://github.com/${pr[1]}/pull/${pr[2]}`;
+      }
       if (typeof v === 'string' && v.startsWith('https://api.github.com/')) return undefined;
       return k === 'html_url' && typeof this.login === 'string' ? undefined : v;
     },

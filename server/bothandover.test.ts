@@ -18,6 +18,7 @@ const person = (id: string, name: string, admin: boolean) => ({ id, name, logins
 fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('ann', 'Ann', false), person('bob', 'Bob', false), person('cid', 'Cid', true)] }));
 
 const store = await import('./store.ts');
+const issues = await import('./issues.ts');
 const { callApi } = await import('./tools.ts');
 const { needsPerson } = await import('../web/view.ts');
 const ctx = (p: string) => ({ person: p, actor: { kind: 'person' as const, person: p } });
@@ -52,6 +53,19 @@ test('the owner offers, the new owner takes it: new owner, folder in their home,
   assert.equal(now.bot!.manager, undefined, 'the manager is the owner');
   assert.equal(needsPerson(now, 'bob'), true);
   assert.equal(needsPerson(now, 'ann'), false);
+});
+
+test('a handed-over Bot brings its done-card to-dos to the new owner', async () => {
+  const t = bot();
+  store.addEvent(t.id, { kind: 'done', summary: 'Done.', links: [], todos: [{ text: 'Sign the form' }] });
+  assert.equal(issues.syncCardTodos(t.id), true);
+  const todo = issues.myTodos('ann', { cards: true }).find((i) => i.card?.task === t.id);
+  assert.ok(todo, 'the to-do starts with the old owner');
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await take(ctx('bob'), t.id)).status, 200);
+  assert.equal(issues.findIssue('bob', todo.id)?.assignee, 'bob');
+  assert.ok(issues.myTodos('bob', { cards: true }).some((i) => i.id === todo.id), 'the new owner has it');
+  assert.ok(!issues.myTodos('ann', { cards: true }).some((i) => i.id === todo.id), 'the old owner does not');
 });
 
 test('a folder the new owner does not have: their home', async () => {

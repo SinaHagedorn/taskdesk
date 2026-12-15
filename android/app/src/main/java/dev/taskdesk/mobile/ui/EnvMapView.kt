@@ -137,7 +137,7 @@ internal fun EnvMapView(
                             val offline = device.state == "offline"
                             val name = if (device.me) tr("This device") else device.name
                             Row(
-                                Modifier.fillMaxSize().clip(card).background(p.bg.copy(alpha = if (offline) 0.75f else 1f))
+                                Modifier.fillMaxSize().clip(card).background(if (offline) p.bg.copy(alpha = 0.75f).compositeOver(p.info.copy(alpha = 0.13f).compositeOver(p.surface)) else p.bg)
                                     .drawBehind {
                                         drawRoundRect(
                                             if (isSelected) p.ink else if (offline) p.inkFaint else p.line,
@@ -179,7 +179,7 @@ internal fun EnvMapView(
                                         .size(18.dp).background(p.ink, CircleShape),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(Icons.Filled.Check, tr("New sessions run here"), Modifier.size(12.dp), tint = p.onInk)
+                                    Icon(Icons.Filled.Check, tr("New chats run here"), Modifier.size(12.dp), tint = p.onInk)
                                 }
                             }
                         }

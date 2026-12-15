@@ -90,6 +90,10 @@ test('number formats: dates, times, decimals, thousands, percent, currency', () 
   assert.equal(formatNumber(0.5, '0.00'), '0.50', 'one 0 pads nothing');
   assert.equal(formatNumber(0.1 + 0.2, undefined), '0.3');
   assert.equal(formatNumber(1.5, '[h]:mm'), '36:00');
+  // Elapsed times count on past a day, whatever the brackets' unit and whatever comes before it (a timesheet's total).
+  assert.equal(formatNumber(1.5, '[hh]:mm'), '36:00');
+  assert.equal(formatNumber(1.5, '[Red][h]:mm'), '36:00');
+  assert.equal(formatNumber(1.5, '[mm]:ss'), '2160:00');
   // Rounded as Excel shows it: the number read to 15 significant digits, a half up (toFixed rounded the binary number,
   // and 1.005 is 1.00499999999999989… there). Optional decimals and the exponent's digits as the format says.
   assert.equal(formatNumber(1.005, '0.00'), '1.01');

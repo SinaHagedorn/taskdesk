@@ -278,6 +278,8 @@ object Passwords {
     private val keys = mutableMapOf<String, Pair<PwKeys.VaultKey, Long>>()
     private val lock = Mutex()
     private var loaded = false
+    /** Counts server switches ([reset]): a refresh that started for the server before drops its answer. */
+    @Volatile private var switches = 0
     private var users: Map<String, String> = emptyMap()
     private var appCtx: Context? = null
 
@@ -361,11 +363,13 @@ object Passwords {
 
     /** The vaults and all their items from the server; the cache follows. Vaults the server no longer has go. */
     suspend fun refresh(ctx: Context, api: Api) = lock.withLock {
+        val started = switches
         load(ctx)
         // Logins saved from other apps while the server was out of reach go first (sealed, see PwSave).
         runCatching { flushPending(ctx, api) }
         try {
             val page = json.decodeFromString(PwPage.serializer(), api.call("/api/vault/passwords"))
+            if (started != switches) return@withLock // another server is current now: its list and cache stay
             val (l, got) = parse(page, mine())
             list.value = l
             items.value = withUsers(got)
@@ -516,6 +520,7 @@ object Passwords {
 
     /** Another server is current: the copy in memory goes (its file moved with the server, ServerFiles) and loads again. */
     fun reset() {
+        switches++
         lock()
         list.value = null
         items.value = emptyMap()

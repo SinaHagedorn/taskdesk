@@ -59,7 +59,7 @@
 .mcards .ubar { gap: 2px; }
 .mcards .ubar-top { flex-wrap: nowrap; }
 .mcards .ubar-top > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mcards .ubar-top > span + span { display: none; }
+.mcards .ubar-top > span:not(:first-child) { display: none; }
 .mlist .pcard-more { padding-left: 14px; }
 
 /* Shimmer skeletons for progressive per-subsection loading (ModelsPage.tsx). Heights match the real controls and

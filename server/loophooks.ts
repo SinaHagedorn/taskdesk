@@ -2,9 +2,10 @@
 // the loop's own tool calls. Claude Code runs the command hooks of the person's and the project's settings (the kit's
 // no-ai-attribution, pinned-installs, merge-needs-green, private-scan, … from `taskdesk setup`); the loop runs the
 // same commands the same way: the call as JSON on stdin, exit 2 (or a JSON "deny"/"block" answer) refuses it with the
-// hook's text. On top, a Bot's level is always checked in process (`levelBlock`, the rule merge-needs-green runs as a
-// hook), so a Bot below level 2 or 3 never merges or deploys, also without the team profile. And on a server the
-// heavy-job slots wrap a heavy Bash command (heavy.ts), as for Claude Code. Tests: agentloop.test.ts.
+// hook's text; "ask"/"defer" refuse it too, since nobody can answer during a loop turn. On top, a Bot's level is
+// always checked in process (`levelBlock`, the rule merge-needs-green runs as a hook), so a Bot below level 2 or 3
+// never merges or deploys, also without the team profile. And on a server the heavy-job slots wrap a heavy Bash
+// command (heavy.ts), as for Claude Code. Tests: agentloop.test.ts.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,8 +17,8 @@ export type GuardAnswer = { block?: string; input?: Record<string, unknown> } | 
 
 type SettingsHooks = { hooks?: Record<string, { matcher?: string; hooks?: { type?: string; command?: string; timeout?: number }[] }[]> };
 
-/** The PreToolUse command hooks to run in `cwd`: the person's settings, then the project's (from the
- *  repository root up to `cwd`: .taskdesk/settings.json and .claude/settings.json + settings.local.json). */
+/** The PreToolUse command hooks to run in `cwd`: the person's settings, then the project's (from `cwd` up to the
+ *  repository root: .taskdesk/ and .claude/ settings.json + settings.local.json); a hook found twice runs once. */
 export function preToolHooks(cwd: string, home = os.homedir()): HookEntry[] {
   const files = [path.join(home, '.taskdesk', 'settings.json'), path.join(home, '.claude', 'settings.json')];
   for (let d = path.resolve(cwd); ; d = path.dirname(d)) {
@@ -62,9 +63,10 @@ export function matches(matcher: string | undefined, tool: string): boolean {
   }
 }
 
-/** Runs one hook command: why it refuses the call, or null. A hook that fails otherwise (exit 1, a timeout) lets the
- *  call run, as in Claude Code. */
-export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd: string; env?: Record<string, string>; signal?: AbortSignal }): Promise<string | null> {
+/** Runs one hook command: why it refuses the call (`block`), the input it changed (`input`, Claude Code's
+ *  `hookSpecificOutput.updatedInput`), or null. A hook that fails otherwise (exit 1, a timeout) lets the call run, as
+ *  in Claude Code. */
+export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd: string; env?: Record<string, string>; signal?: AbortSignal }): Promise<GuardAnswer> {
   return new Promise((resolve) => {
     let out = '';
     let err = '';
@@ -78,19 +80,26 @@ export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd
     child.stdin.end(JSON.stringify(payload));
     child.on('error', () => done(null));
     child.on('close', (code) => {
-      if (code === 2) return done(err.trim() || out.trim() || 'Blocked by a hook.');
+      if (code === 2) return done({ block: err.trim() || out.trim() || 'Blocked by a hook.' });
       if (code === 0) {
         try {
-          const j = JSON.parse(out) as { decision?: string; reason?: string; hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
-          if (j.hookSpecificOutput?.permissionDecision === 'deny') return done(j.hookSpecificOutput.permissionDecisionReason || 'Blocked by a hook.');
-          if (j.decision === 'block') return done(j.reason || 'Blocked by a hook.');
+          const j = JSON.parse(out) as { decision?: string; reason?: string; hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string; updatedInput?: unknown } };
+          const d = j.hookSpecificOutput?.permissionDecision;
+          const why = j.hookSpecificOutput?.permissionDecisionReason;
+          if (d === 'deny') return done({ block: why || 'Blocked by a hook.' });
+          // "ask"/"defer": nobody can answer in the middle of a loop turn, so the call is refused like "deny".
+          if (d === 'ask' || d === 'defer') return done({ block: `Refused: a hook wants the person's OK first${why ? ` (${why})` : ''}, and nobody can answer during this turn. Ask the person in your reply instead.` });
+          if (j.decision === 'block') return done({ block: j.reason || 'Blocked by a hook.' });
+          // The hook rewrote the call (a wrapper around a command, a path made safe): it runs as the hook says.
+          const u = j.hookSpecificOutput?.updatedInput;
+          if (u && typeof u === 'object' && !Array.isArray(u)) return done({ input: u as Record<string, unknown> });
         } catch {
           /* plain output */
         }
       }
       done(null);
     });
-    function done(v: string | null) {
+    function done(v: GuardAnswer) {
       clearTimeout(timer);
       o.signal?.removeEventListener('abort', stop);
       resolve(v);
@@ -111,33 +120,45 @@ export function unwrapCallTool(tool: string, input: Record<string, unknown>): { 
 
 /**
  * The loop's guard for one session: before each tool call, the Bot level, then every matching hook (in order; the
- * first refusal wins), then `rewrite` (the heavy-job slots) for what may run. `tool` is the name Claude Code would
- * see (Bash, Edit, mcp__server__tool).
+ * first refusal wins, an input a hook changed goes on to the next and is checked against the level again), then
+ * `rewrite` (the heavy-job slots). `tool` is the name Claude Code would see (Bash, Edit, mcp__server__tool).
  */
 export function loopGuard(o: { cwd: string; env: Record<string, string>; sessionId: string; botLevel?: string; hooks?: HookEntry[]; rewrite?: (tool: string, input: Record<string, unknown>) => Record<string, unknown> | null; signal?: AbortSignal }) {
   const hooks = o.hooks ?? preToolHooks(o.cwd);
-  const check = async (tool: string, input: Record<string, unknown>): Promise<string | null> => {
-    const call = { tool_name: tool, tool_input: input, cwd: o.cwd };
-    const level = levelBlock(call, o.botLevel ?? '');
-    if (level) return `Blocked by taskdesk (merge-needs-green): ${level}`;
+  // One call through the Bot level and the matching hooks: why it is refused, or the input that runs (a hook's
+  // `updatedInput` goes on to the next hooks and is checked against the level again).
+  const check = async (tool: string, input: Record<string, unknown>): Promise<{ block: string } | { input: Record<string, unknown>; changed: boolean }> => {
+    const level = levelBlock({ tool_name: tool, tool_input: input, cwd: o.cwd }, o.botLevel ?? '');
+    if (level) return { block: `Blocked by taskdesk (merge-needs-green): ${level}` };
+    let current = input;
+    let changed = false;
     for (const h of hooks) {
       if (!matches(h.matcher, tool)) continue;
-      const why = await runHook(h, { session_id: o.sessionId, cwd: o.cwd, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input }, o);
-      if (why) return why;
+      // Stop during an earlier hook: the abort listener of a hook started now would never fire.
+      if (o.signal?.aborted) return { block: 'Stopped.' };
+      const answer = await runHook(h, { session_id: o.sessionId, cwd: o.cwd, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: current }, o);
+      if (answer?.block) return { block: answer.block };
+      if (answer?.input) (current = answer.input), (changed = true);
     }
-    return null;
+    const after = changed ? levelBlock({ tool_name: tool, tool_input: current, cwd: o.cwd }, o.botLevel ?? '') : null;
+    if (after) return { block: `Blocked by taskdesk (merge-needs-green): ${after}` };
+    return { input: current, changed };
   };
   return async (tool: string, input: Record<string, unknown>): Promise<GuardAnswer> => {
     const outer = await check(tool, input);
-    if (outer) return { block: outer };
+    if ('block' in outer) return { block: outer.block };
+    let current = outer.input;
+    let changed = outer.changed;
     // `connectors.call_tool` forwards to any connector tool (`enginemcp.ts`): evaluate the unwrapped target tool call
-    // too so a Bot cannot bypass `levelBlock` or PreToolUse hooks through the wrapper.
-    const inner = unwrapCallTool(tool, input);
+    // too so a Bot cannot bypass `levelBlock` or PreToolUse hooks through the wrapper. A hook's change to the target's
+    // input goes back into the wrapper's `arguments`.
+    const inner = unwrapCallTool(tool, current);
     if (inner) {
-      const why = await check(inner.tool, inner.input);
-      if (why) return { block: why };
+      const r = await check(inner.tool, inner.input);
+      if ('block' in r) return { block: r.block };
+      if (r.changed) (current = { ...current, arguments: r.input }), (changed = true);
     }
-    const next = o.rewrite?.(tool, input);
-    return next ? { input: next } : null;
+    const next = o.rewrite?.(tool, current);
+    return next ? { input: next } : changed ? { input: current } : null;
   };
 }
