@@ -97,7 +97,7 @@ struct EnvDevice: Decodable, Equatable, Identifiable {
 }
 
 enum EnvMap {
-    enum Action: String { case use, switchTo = "switch", remove }
+    enum Action: String { case use, switchTo = "switch", rename, remove }
     /// What Remove does: the device leaves the network, the SSH machine goes, or this phone forgets the saved server.
     enum RemoveTarget: String { case device, place, server }
 
@@ -168,7 +168,8 @@ enum EnvMap {
             let p = set(m.place) ? own.first(where: { $0.id == m.place }) : nil
             if let p { used.insert(p.id) }
             let kind: EnvDevice.Kind = m.kind == "phone" ? .phone : m.kind == "server" ? .server : .computer
-            var d = EnvDevice(id: "device:\(m.id)", kind: kind, name: p?.name ?? m.name)
+            // A name the person gave the device (Rename) wins over its place's.
+            var d = EnvDevice(id: "device:\(m.id)", kind: kind, name: m.renamed == true ? m.name : (p?.name ?? m.name))
             d.device = m.id
             d.me = m.isSelf == true && !hub.me
             d.netName = !m.name.isEmpty && m.name != d.name ? m.name : nil
@@ -216,12 +217,14 @@ enum EnvMap {
             .map(\.element)
     }
 
-    /// What a device's strip and ⋯ menu offer. Phones only Remove; this device never Remove; Use for new tasks only for a
+    /// What a device's strip and ⋯ menu offer. Phones Rename and Remove; every device of the network can be renamed (also
+    /// this device); this device never Remove; Use for new tasks only for a
     /// place an admin may pick (never the person's own linked computer); Switch to another saved server.
     static func actionsFor(_ d: EnvDevice, admin: Bool, canForget: (String) -> Bool) -> [Action] {
         var a: [Action] = []
         if d.kind != .phone, d.place != nil, !d.linked, admin { a.append(.use) }
         if d.kind == .server, d.server != nil, d.zone == .list { a.append(.switchTo) }
+        if d.device != nil { a.append(.rename) }
         if !d.me, removeTarget(d, admin: admin, canForget: canForget) != nil { a.append(.remove) }
         return a
     }

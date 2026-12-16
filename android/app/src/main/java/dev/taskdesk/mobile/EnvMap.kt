@@ -96,7 +96,8 @@ object EnvMap {
             val p = m.place?.takeIf { it.isNotEmpty() }?.let { id -> own.find { it.id == id } }
             if (p != null) used += p.id
             val kind = when (m.kind) { "phone" -> "phone"; "server" -> "server"; else -> "computer" }
-            val name = p?.name ?: m.name
+            // A name the person gave the device (Rename) wins over its place's.
+            val name = if (m.renamed == true) m.name else p?.name ?: m.name
             out += EnvDevice(
                 id = "device:${m.id}", kind = kind, name = name, device = m.id,
                 me = m.self == true && !hub.me,
@@ -126,12 +127,14 @@ object EnvMap {
         return out.sortedBy { GROUPS.indexOf(it.kind) * 2 + if (it.me) 0 else 1 }
     }
 
-    /** What a device's strip and ⋯ menu offer: "use", "switch", "remove". Phones only Remove; this device never Remove;
+    /** What a device's strip and ⋯ menu offer: "use", "switch", "rename", "remove". Phones Rename and Remove; every device
+     *  of the network can be renamed (also this device); this device never Remove;
      *  Use for new tasks only for a place an admin may pick (never the person's own linked computer); Switch to another
      *  saved server. */
     fun actionsFor(d: EnvDevice, admin: Boolean, canForget: (String) -> Boolean): List<String> = buildList {
         if (d.kind != "phone" && d.place != null && !d.linked && admin) add("use")
         if (d.kind == "server" && d.server != null && d.where == "list") add("switch")
+        if (d.device != null) add("rename")
         if (!d.me && removeTarget(d, admin, canForget) != null) add("remove")
     }
 

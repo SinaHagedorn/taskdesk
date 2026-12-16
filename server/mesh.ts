@@ -277,6 +277,55 @@ export function selfDeviceId(devices: MeshDevice[], ip: string | null): string |
   return devices.find((d) => d.ip && d.ip.toLowerCase() === a)?.id ?? null;
 }
 
+// The names people gave their devices (Settings › Environments › Rename): mesh-names.json, { <mesh user>: { <node id>:
+// name } }. Only what people read changes: the network's own name (matching, DNS) stays as the device gave it.
+const NAMES_FILE = () => path.join(path.dirname(KEYS_FILE()), 'mesh-names.json');
+export const DEVICE_NAME_MAX = 60;
+function readNames(): Record<string, Record<string, string>> {
+  try {
+    const v = JSON.parse(fs.readFileSync(NAMES_FILE(), 'utf8')) as unknown;
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, Record<string, string>>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The names the person gave their devices, by node id. */
+export function deviceNames(ctx: Ctx): Record<string, string> {
+  const user = userFor(ctx);
+  const mine = user ? readNames()[user] : undefined;
+  return mine && typeof mine === 'object' ? mine : {};
+}
+
+/** A name a person typed, made safe to show: one line, no control characters, at most DEVICE_NAME_MAX characters. */
+export function cleanDeviceName(name: unknown): string {
+  return typeof name === 'string' ? name.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, DEVICE_NAME_MAX).trim() : '';
+}
+
+/** Names one of the person's own devices; an empty name gives it back its own name. False: not theirs, or an agent. */
+export async function renameDevice(ctx: Ctx, id: string, name: unknown): Promise<boolean> {
+  if (byAgent(ctx) || !/^\d+$/.test(id)) return false;
+  const user = userFor(ctx);
+  if (!user) return false;
+  const mine = await meshDevices(ctx);
+  if (!mine.some((d) => d.id === id)) return false;
+  const all = readNames();
+  const names = { ...(all[user] ?? {}) };
+  // Names of devices that left the network go with this save.
+  for (const k of Object.keys(names)) if (!mine.some((d) => d.id === k)) delete names[k];
+  const clean = cleanDeviceName(name);
+  if (clean) names[id] = clean;
+  else delete names[id];
+  if (Object.keys(names).length) all[user] = names;
+  else delete all[user];
+  const file = NAMES_FILE();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(all, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, file);
+  return true;
+}
+
 /** Removes one of the person's own devices from the mesh (it can no longer reach the server). */
 export async function removeDevice(ctx: Ctx, id: string): Promise<boolean> {
   if (byAgent(ctx) || !/^\d+$/.test(id)) return false;

@@ -401,7 +401,7 @@ data class ChatEvent(
 /** GET /api/mesh: is the Taskdesk network on, and the person's devices on it (server/mesh.ts). */
 @Serializable data class MeshPage(val on: Boolean = false, val devices: List<MeshDevice> = emptyList())
 /** `place`: the place id when the server found this device to be the person's computer running tasks (shown once, as that place; DeviceGroups.kt). */
-@Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null, val place: String? = null, val kind: String? = null, val self: Boolean? = null)
+@Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null, val place: String? = null, val kind: String? = null, val self: Boolean? = null, val renamed: Boolean? = null)
 /** POST /api/mesh/join: a one-time code (valid once, until `expires`). */
 @Serializable data class MeshJoin(val code: String = "", val expires: String = "")
 /** Settings › Environments › Load (GET /api/system/history, server/loadhistory.ts; web/Load.tsx's LoadHistory): the last

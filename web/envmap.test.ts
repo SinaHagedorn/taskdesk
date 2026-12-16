@@ -41,8 +41,10 @@ test("groups in order: servers, computers, phones, SSH; this device first in its
   assert.equal(full().find((d) => d.kind === "computer")?.me, true);
 });
 
-test("phones get only Remove; an SSH machine with running tasks cannot go; a member picks no default", () => {
-  for (const d of full().filter((x) => x.kind === "phone")) assert.deepEqual(actionsFor(d, { admin: true, canForget: () => true }), ["remove"]);
+test("phones get only Rename and Remove; an SSH machine with running tasks cannot go; a member picks no default", () => {
+  for (const d of full().filter((x) => x.kind === "phone")) assert.deepEqual(actionsFor(d, { admin: true, canForget: () => true }), ["rename", "remove"]);
+  // Only a device of the network has a name of its own to change; this device too.
+  for (const d of full()) assert.equal(actionsFor(d, { admin: true, canForget: () => true }).includes("rename"), !!d.device);
   const busy = { ...full().find((d) => d.kind === "ssh")!, tasks: 2 };
   assert.equal(removeTarget(busy, { admin: true, canForget: () => true }), null);
   assert.ok(!full().some((d) => actionsFor(d, { admin: false, canForget: () => false }).includes("use")));

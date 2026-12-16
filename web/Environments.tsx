@@ -3,7 +3,8 @@
 // The map draws the Taskdesk network as one soft area around this device and every device in it (the server, your
 // computers and phones); an SSH environment sits outside it with an "SSH" line. Drag to move, the buttons or + − 0 to
 // zoom, ⤢ (F) opens it full size over the page (Esc closes). A click on a device (on the map or in the list) shows it in
-// the strip under the map with its actions: Use for new tasks, Switch to <server>, Remove (a second click confirms;
+// the strip under the map with its actions: Use for new tasks, Switch to <server>, Rename (a device of the network; R),
+// Remove (a dialog confirms;
 // an SSH environment comes back with Undo). Add (P, C, S, A; ⌘K) opens the existing flows: a phone's QR code, a
 // computer's invite code (Network.tsx), the browser's or desktop app's Add server (ServerSwitch.tsx), the SSH form.
 // Advanced (closed): Shared links and SSH over the Taskdesk network.
@@ -86,6 +87,7 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
   const [confirmUi, ask] = useConfirm();
   const [full, setFull] = useState(false);
   const [error, setError] = useState("");
+  const [renaming, setRenaming] = useState<string | null>(null);
   const selected = devices.find((d) => d.id === sel) ?? null;
   useEffect(() => {
     if (sel && !devices.some((d) => d.id === sel)) setSel(null);
@@ -127,6 +129,7 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
       const hit = (Object.keys(ADD_KEYS) as AddKind[]).find((x) => ADD_KEYS[x].toLowerCase() === k);
       if (hit && can[hit]) (e.preventDefault(), add(hit));
       else if (k === "f") (e.preventDefault(), setFull(true));
+      else if (k === "r" && selected && actionsFor(selected, ctx).includes("rename")) (e.preventDefault(), setRenaming(selected.id));
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
@@ -161,8 +164,21 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
       flash(tr("Removed {name}.", { name: d.name }));
     }
   };
+  const rename = (d: EnvDevice, name: string) => {
+    setRenaming(null);
+    const id = d.device;
+    const clean = name.trim();
+    if (!id || clean === d.name) return;
+    // An empty name gives the device back its own name: the server makes it, so it shows after the next load.
+    if (clean) setMeshDevices((l) => l.map((x) => (x.id === id ? { ...x, name: clean, renamed: true } : x)));
+    api
+      .meshRename(id, clean)
+      .then(() => (flash(clean ? tr("{old} is now {name}.", { old: d.name, name: clean }) : tr("{name} has its own name again.", { name: d.name })), loadMesh()))
+      .catch((e) => (setError((e as Error).message), void loadMesh()));
+  };
   const act = (d: EnvDevice, a: EnvAction) => {
-    if (a === "use") makeDefault(d);
+    if (a === "rename") (setSel(d.id), setRenaming(d.id));
+    else if (a === "use") makeDefault(d);
     else if (a === "switch" && d.server) servers.switchTo(d.server);
     else if (a === "remove") void ask({ title: tr("Remove {name}?", { name: d.name }), action: tr("Remove") }).then((yes) => yes && remove(d));
   };
@@ -199,7 +215,7 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
         ) : (
           <SkeletonRows variant="settings" rows={3} label={tr("Checking the environments…")} leading="icon" trailing="value" />
         )}
-        <Detail d={selected} actions={selected ? actionsFor(selected, ctx) : []} sub={selected ? subOf(selected, true) : null} onAct={act} />
+        <Detail d={selected} actions={selected ? actionsFor(selected, ctx) : []} sub={selected ? subOf(selected, true) : null} onAct={act} renaming={!!selected && renaming === selected.id} onRename={rename} onCancelRename={() => setRenaming(null)} />
       </div>
       {confirmUi}
       {shown && <DeviceList devices={devices} sel={sel} onSel={(id) => setSel((s) => (s === id ? null : id))} ctx={ctx} onAct={act} subOf={subOf} />}
@@ -208,7 +224,7 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
       {full && (
         <FullMap onClose={() => setFull(false)}>
           <EnvMap devices={devices} sel={sel} onSel={setSel} full />
-          <Detail d={selected} actions={selected ? actionsFor(selected, ctx) : []} sub={selected ? subOf(selected, true) : null} onAct={act} />
+          <Detail d={selected} actions={selected ? actionsFor(selected, ctx) : []} sub={selected ? subOf(selected, true) : null} onAct={act} renaming={!!selected && renaming === selected.id} onRename={rename} onCancelRename={() => setRenaming(null)} />
         </FullMap>
       )}
     </div>
@@ -340,6 +356,10 @@ function ActionButtons({ d, actions, onAct }: { d: EnvDevice; actions: EnvAction
           <Button key={a} size="sm" onClick={() => onAct(d, a)}>
             <I.swap /> {tr("Switch to {name}", { name: d.name })}
           </Button>
+        ) : a === "rename" ? (
+          <Button key={a} size="sm" onClick={() => onAct(d, a)} tip={tr("A new name, shown on all your devices")} kbd="R">
+            <I.pencil /> {tr("Rename")}
+          </Button>
         ) : (
           <Button key={a} size="sm" variant="danger" className="env-remove" onClick={() => onAct(d, a)}>
             <I.trash /> {tr("Remove")}
@@ -350,8 +370,17 @@ function ActionButtons({ d, actions, onAct }: { d: EnvDevice; actions: EnvAction
   );
 }
 
-function Detail({ d, actions, sub, onAct }: { d: EnvDevice | null; actions: EnvAction[]; sub: ReactNode; onAct: (d: EnvDevice, a: EnvAction) => void }) {
+function Detail({ d, actions, sub, onAct, renaming, onRename, onCancelRename }: {
+  d: EnvDevice | null;
+  actions: EnvAction[];
+  sub: ReactNode;
+  onAct: (d: EnvDevice, a: EnvAction) => void;
+  renaming: boolean;
+  onRename: (d: EnvDevice, name: string) => void;
+  onCancelRename: () => void;
+}) {
   const tr = useT();
+  if (d && renaming) return <RenameDevice key={d.id} d={d} onSave={(name) => onRename(d, name)} onCancel={onCancelRename} />;
   return (
     <div aria-live="polite">
       {d && (
@@ -372,6 +401,41 @@ function Detail({ d, actions, sub, onAct }: { d: EnvDevice | null; actions: EnvA
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The strip as a name field: Enter saves, Esc cancels; an empty name gives the device back its own name. */
+function RenameDevice({ d, onSave, onCancel }: { d: EnvDevice; onSave: (name: string) => void; onCancel: () => void }) {
+  const tr = useT();
+  const [name, setName] = useState(d.name);
+  const save = () => onSave(name);
+  return (
+    <div className="env-detail env-rename">
+      <Tile d={d} />
+      <Input
+        autoFocus
+        className="env-rename-input"
+        value={name}
+        maxLength={60}
+        placeholder={tr("Its own name")}
+        onChange={(e) => setName(e.target.value)}
+        onFocus={(e) => e.currentTarget.select()}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") (e.preventDefault(), save());
+          else if (e.key === "Escape") (e.preventDefault(), onCancel());
+        }}
+        aria-label={tr("New name for {name}", { name: d.name })}
+      />
+      <div className="env-acts">
+        <Button variant="ghost" size="sm" onClick={onCancel} kbd="Esc">
+          {tr("Cancel")}
+        </Button>
+        <Button variant="primary" size="sm" disabled={name.trim() === d.name} onClick={save} kbd="↵">
+          {tr("Rename")}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -440,7 +504,7 @@ function DeviceList({ devices, sel, onSel, ctx, onAct, subOf }: {
   );
 }
 
-/** A row's ⋯ menu: the strip's actions; Remove asks first in a dialog. */
+/** A row's ⋯ menu: the strip's actions; Rename opens the name field in the strip under the map; Remove asks first in a dialog. */
 function RowActions({ d, actions, onAct }: { d: EnvDevice; actions: EnvAction[]; onAct: (d: EnvDevice, a: EnvAction) => void }) {
   const tr = useT();
   return (
@@ -462,6 +526,11 @@ function RowActions({ d, actions, onAct }: { d: EnvDevice; actions: EnvAction[];
             <DropdownMenuItem key={a} onSelect={() => onAct(d, a)}>
               <I.swap />
               {tr("Switch to {name}", { name: d.name })}
+            </DropdownMenuItem>
+          ) : a === "rename" ? (
+            <DropdownMenuItem key={a} onSelect={() => onAct(d, a)}>
+              <I.pencil />
+              {tr("Rename")}
             </DropdownMenuItem>
           ) : (
             <span key={a} className="contents">

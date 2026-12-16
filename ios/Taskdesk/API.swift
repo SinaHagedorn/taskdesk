@@ -748,7 +748,9 @@ struct MeshDevice: Decodable, Identifiable, Hashable {
     var kind: String? = nil
     /// The device that asked (`GET /api/mesh?self=<the phone's own network address>`): this phone.
     var isSelf: Bool? = nil
-    private enum CodingKeys: String, CodingKey { case id, name, ip, online, lastSeen, place, kind, isSelf = "self" }
+    /// The person gave it this name (Rename, POST /api/mesh/devices/<id>): it wins over its place's name (EnvMap.swift).
+    var renamed: Bool? = nil
+    private enum CodingKeys: String, CodingKey { case id, name, ip, online, lastSeen, place, kind, isSelf = "self", renamed }
 }
 /// GET /api/tasks/<id>/devservers (server/devservers.ts): the dev servers of the task's .taskdesk/launch.json and their state.
 struct DevServerList: Decodable { var servers: [DevServer] = [] }
@@ -1996,6 +1998,8 @@ struct API {
         try JSONDecoder().decode(LoadHistory.self, from: await send("/api/system/history?days=\(days)\(computer ? "&machine=computer" : "")", timeout: 20))
     }
     func meshRemove(_ id: String) async throws { _ = try await send("/api/mesh/devices/\(id)", method: "DELETE", timeout: 20) }
+    /// Settings › Environments › Rename: an empty name gives the device back its own name.
+    func meshRename(_ id: String, name: String) async throws { _ = try await send("/api/mesh/devices/\(id)", method: "POST", body: ["name": name], timeout: 20) }
     /// Settings › Environments › Shared links: the share links the person sees (GET /api/mesh/shares, server/meshshare.ts).
     func meshShares() async throws -> [MeshShareItem] {
         struct R: Decodable { var shares: [MeshShareItem] }

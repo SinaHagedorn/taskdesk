@@ -49,7 +49,7 @@ export type PeopleAdmin = {
 export type PersonRemoved = { id: string; name: string; rid?: string; stopped: number; paused: number; devices: number; note?: string };
 
 /** One of my devices on the Taskdesk network (server/mesh.ts). */
-export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null; /** the place id when the server found this device to be the person's computer running tasks (shown once, as that place) */ place?: string | null; /** phone app, desktop app's computer, or a server (older servers send none: a computer) */ kind?: 'phone' | 'computer' | 'server'; /** the device this request came from */ self?: boolean };
+export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null; /** the place id when the server found this device to be the person's computer running tasks (shown once, as that place) */ place?: string | null; /** phone app, desktop app's computer, or a server (older servers send none: a computer) */ kind?: 'phone' | 'computer' | 'server'; /** the device this request came from */ self?: boolean; /** the person gave it this name (Rename) */ renamed?: boolean };
 /** A network-only share link for a local port on the server (server/meshshare.ts, #1240). */
 export type MeshShare = { id: string; port: number; label: string; owner: string; people: string[]; task?: string; createdAt: number; path: string; link: string };
 
@@ -1338,6 +1338,8 @@ const rawApi = {
   /** A new invite link for a person who has not joined yet (Taskdesk network servers). */
   newInvite: (id: string) => call<{ code: string; expires: number }>('POST', `/api/people-admin/${encodeURIComponent(id)}/invite`),
   meshRemove: (id: string) => call<{ ok: boolean }>('DELETE', `/api/mesh/devices/${encodeURIComponent(id)}`),
+  /** Settings › Environments › Rename: an empty name gives the device back its own name. */
+  meshRename: (id: string, name: string) => call<{ ok: boolean }>('POST', `/api/mesh/devices/${encodeURIComponent(id)}`, { name }),
   meshShares: () => call<{ shares: MeshShare[] }>('GET', '/api/mesh/shares'),
   createMeshShare: (body: { port: number; label?: string; people?: string[] }) => call<{ share: MeshShare; path: string; link: string }>('POST', '/api/mesh/shares', body),
   deleteMeshShare: (id: string) => call<{ ok: boolean }>('DELETE', `/api/mesh/shares/${encodeURIComponent(id)}`),

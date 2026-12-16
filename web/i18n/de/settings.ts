@@ -962,6 +962,11 @@ export const DE_SETTINGS: Record<string, string> = {
   "Updating Taskdesk on {computer}…": "Taskdesk auf {computer} wird aktualisiert…",
   // Confirm dialogs (web/ConfirmDialog.tsx)
   "Remove {name}?": "{name} entfernen?",
+  // Settings › Environments › Rename (web/Environments.tsx)
+  "A new name, shown on all your devices": "Ein neuer Name, auf all deinen Geräten",
+  "{name} has its own name again.": "{name} hat wieder seinen eigenen Namen.",
+  "Its own name": "Sein eigener Name",
+  "New name for {name}": "Neuer Name für {name}",
   "Sign out of GitHub?": "Von GitHub abmelden?",
   "Your agents lose GitHub until you sign in again.": "Deine Agenten verlieren GitHub, bis du dich wieder anmeldest.",
   "Its threads in the Inbox are removed too.": "Seine Unterhaltungen im Posteingang werden auch entfernt.",

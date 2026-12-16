@@ -378,6 +378,8 @@ test('Settings parity: the phone reads and changes what the web shows on AI prov
   assert.equal(ok('GET', '/api/mesh/shares/s1'), false);
   assert.equal(ok('DELETE', '/api/mesh/shares'), false);
   assert.equal(ok('GET', '/api/mesh/join'), false);
+  assert.equal(ok('POST', '/api/mesh/devices/7'), true); // Rename
+  assert.equal(ok('POST', '/api/mesh/devices'), false);
 });
 
 test('Settings › Memory on the phone: the notes, one note, save, forget, restore and the import; nothing else', () => {

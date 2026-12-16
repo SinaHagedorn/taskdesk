@@ -7,7 +7,7 @@
 /** A place where agents run, as GET /api/places has it (web/api.ts Place). */
 export type MapPlace = { id: string; name: string; ssh?: string; mac?: boolean; default: boolean; tasks: number; status: { ok: boolean; error?: string } };
 /** A device of the Taskdesk network, as GET /api/mesh has it (web/api.ts MeshDevice). */
-export type MapMeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null; place?: string | null; kind?: "phone" | "computer" | "server"; self?: boolean };
+export type MapMeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null; place?: string | null; kind?: "phone" | "computer" | "server"; self?: boolean; renamed?: boolean };
 /** A server this device keeps in its list (ServerSwitch.tsx, the phone apps' saved servers). */
 export type MapServer = { id: string; name: string; host: string; current: boolean };
 
@@ -96,7 +96,8 @@ export function envDevices(input: EnvInput): EnvDevice[] {
     const p = m.place ? own.find((x) => x.id === m.place) : undefined;
     if (p) used.add(p.id);
     const kind: EnvKind = m.kind === "phone" ? "phone" : m.kind === "server" ? "server" : "computer";
-    const d = blank(`device:${m.id}`, kind, p?.name ?? m.name);
+    // A name the person gave the device (Rename) wins over its place's.
+    const d = blank(`device:${m.id}`, kind, m.renamed ? m.name : (p?.name ?? m.name));
     d.device = m.id;
     d.me = !!m.self && !hub.me;
     d.netName = m.name && m.name !== d.name ? m.name : null;
@@ -129,14 +130,16 @@ export function envDevices(input: EnvInput): EnvDevice[] {
   return out.map((d, i) => ({ d, i })).sort((a, b) => rank(a.d) - rank(b.d) || a.i - b.i).map((x) => x.d);
 }
 
-export type EnvAction = "use" | "switch" | "remove";
+export type EnvAction = "use" | "switch" | "rename" | "remove";
 
-/** What a device's strip and ⋯ menu offer. Phones only Remove; this device never Remove; Use for new tasks only for a
+/** What a device's strip and ⋯ menu offer. Phones Rename and Remove; every device of the network can be renamed (also
+ *  this device); this device never Remove; Use for new tasks only for a
  *  place an admin may pick (never the person's own linked computer); Switch to another saved server. */
 export function actionsFor(d: EnvDevice, ctx: { admin: boolean; canForget: (serverId: string) => boolean }): EnvAction[] {
   const a: EnvAction[] = [];
   if (d.kind !== "phone" && d.place && !d.linked && ctx.admin) a.push("use");
   if (d.kind === "server" && d.server && d.where === "list") a.push("switch");
+  if (d.device) a.push("rename");
   if (!d.me && removeTarget(d, ctx)) a.push("remove");
   return a;
 }

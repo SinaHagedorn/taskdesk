@@ -515,5 +515,8 @@
   "Screenshot of an area": "Bildschirmfoto eines Bereichs",
   "Search Google or type an address": "Mit Google suchen oder Adresse eingeben",
   "Send to agent": "An Agenten senden",
-  "Steps": "Schritte"
+  "Steps": "Schritte",
+ "Rename {name}": "{name} umbenennen",
+ "Its own name": "Sein eigener Name",
+ "A new name, shown on all your devices": "Ein neuer Name, auf all deinen Geräten"
 }

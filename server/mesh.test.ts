@@ -9,7 +9,7 @@ import path from 'node:path';
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mesh-'));
 after(() => fs.rmSync(data, { recursive: true, force: true }));
 process.env.TASKDESK_DATA = data;
-const { joinCode, joinedWithOwnCode, meshConfig, meshDevices, removeDevice, removePersonDevices, personOfMeshLogin, setHeadscaleForTest, meshLogin, notAPersonText, deviceKind, selfDeviceId, deviceOnline, PHONE_ONLINE_MS } = await import('./mesh.ts');
+const { joinCode, joinedWithOwnCode, meshConfig, meshDevices, removeDevice, renameDevice, deviceNames, cleanDeviceName, removePersonDevices, personOfMeshLogin, setHeadscaleForTest, meshLogin, notAPersonText, deviceKind, selfDeviceId, deviceOnline, PHONE_ONLINE_MS } = await import('./mesh.ts');
 const { reloadPeople, personByLogin } = await import('./people.ts');
 
 const person = (id: string, logins: string[], port: number) => ({
@@ -32,6 +32,7 @@ function setPeople(list: unknown[] | null) {
 
 const alice = { person: 'alice', actor: { kind: 'person' as const, person: 'alice' } };
 const aliceAgent = { person: 'alice', actor: { kind: 'agent' as const, taskId: 't1', person: 'alice' } } as never;
+const bob = { person: 'bob', actor: { kind: 'person' as const, person: 'bob' } };
 
 /** A fake Headscale: users and nodes in memory, every call recorded. */
 function fakeHeadscale() {
@@ -140,6 +141,21 @@ test('devices: only my own untagged nodes; I can remove only those', async () =>
   assert.ok(!hs.calls.some((c) => c[1] === 'delete'));
   assert.equal(await removeDevice(alice, '2'), true);
   assert.deepEqual(hs.calls.at(-1), ['nodes', 'delete', '--identifier', '2']);
+});
+
+test('renameDevice: only my own devices, only the person; empty gives the own name back', async () => {
+  fakeHeadscale();
+  assert.equal(await renameDevice(alice, '3', 'Mine'), false); // bob's
+  assert.equal(await renameDevice(aliceAgent, '2', 'Mine'), false);
+  assert.equal(await renameDevice(alice, '2; rm -rf /', 'Mine'), false);
+  assert.deepEqual(deviceNames(alice), {});
+  assert.equal(await renameDevice(alice, '2', '  Alice\u0000s\n  iPhone  '), true);
+  assert.deepEqual(deviceNames(alice), { '2': 'Alice s iPhone' });
+  assert.deepEqual(deviceNames(bob), {});
+  assert.equal(await renameDevice(alice, '2', '   '), true);
+  assert.deepEqual(deviceNames(alice), {});
+  assert.equal(cleanDeviceName('x'.repeat(100)).length, 60);
+  assert.equal(cleanDeviceName(42), '');
 });
 
 test('deviceKind: the join code says it, else the phone apps\' names; everything else is a computer', () => {

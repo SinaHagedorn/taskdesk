@@ -7,6 +7,9 @@ struct DevicesView: View {
     @State private var mesh: MeshPage?
     @State private var places: [PlaceItem]?
     @State private var removing: MeshDevice?
+    /// Rename (POST /api/mesh/devices/<id>): the device and the name being typed; an empty name gives it back its own.
+    @State private var renaming: EnvDevice?
+    @State private var newName = ""
     @State private var error: String?
     @State private var busy = false
     @State private var addingPlace = false
@@ -81,6 +84,14 @@ struct DevicesView: View {
             Button(tr("Remove"), role: .destructive) { Task { await remove(d) } }
         } message: { _ in
             Text(tr("It can no longer reach this server until you add it again."))
+        }
+        .alert(renaming.map { tr("Rename {name}", ["name": $0.name]) } ?? "", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { d in
+            TextField(tr("Its own name"), text: $newName)
+                .onChange(of: newName) { _, v in if v.count > 60 { newName = String(v.prefix(60)) } }
+            Button(tr("Rename")) { Task { await rename(d, newName) } }
+            Button(tr("Cancel"), role: .cancel) { renaming = nil }
+        } message: { _ in
+            Text(tr("A new name, shown on all your devices"))
         }
         .confirmationDialog(removingPlace.map { tr("Remove {name}?", ["name": $0.name]) } ?? "", isPresented: Binding(get: { removingPlace != nil }, set: { if !$0 { removingPlace = nil } }), titleVisibility: .visible, presenting: removingPlace) { p in
             Button(tr("Remove"), role: .destructive) { Task { await removePlace(p) } }
@@ -184,6 +195,8 @@ struct DevicesView: View {
                 Button(tr("Switch to")) {
                     if let id = device.server { fullMap = false; store.switchServer(id) }
                 }
+            case .rename:
+                Button(tr("Rename")) { fullMap = false; newName = device.name; renaming = device }
             case .remove:
                 Button(tr("Remove"), role: .destructive) {
                     switch EnvMap.removeTarget(device, admin: admin, canForget: canForget) {
@@ -323,6 +336,17 @@ struct DevicesView: View {
             error = nil
         } catch { self.error = error.localizedDescription }
         await loadPlaces()
+    }
+
+    private func rename(_ d: EnvDevice, _ name: String) async {
+        renaming = nil
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let api = store.api, let id = d.device, clean != d.name else { return }
+        do {
+            try await api.meshRename(id, name: clean)
+            error = nil
+            await loadMesh()
+        } catch { self.error = error.localizedDescription }
     }
 
     private func remove(_ d: MeshDevice) async {

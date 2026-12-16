@@ -64,6 +64,9 @@ fun DevicesScreen(
     var mesh by remember { mutableStateOf<MeshPage?>(null) }
     var places by remember { mutableStateOf<List<Place>?>(null) }
     var removing by remember { mutableStateOf<MeshDevice?>(null) }
+    // Rename (POST /api/mesh/devices/<id>): the device and the name being typed; an empty name gives it back its own.
+    var renaming by remember { mutableStateOf<EnvMap.EnvDevice?>(null) }
+    var newName by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var addingPlace by remember { mutableStateOf(false) }
@@ -110,6 +113,7 @@ fun DevicesScreen(
         when (action) {
             "use" -> device.place?.let { id -> placeAction { api.defaultPlace(id) } }
             "switch" -> device.server?.let { id -> fullMap = false; servers?.onSwitch?.invoke(id) }
+            "rename" -> { fullMap = false; newName = device.name; renaming = device }
             "remove" -> {
                 fullMap = false
                 when (EnvMap.removeTarget(device, admin, canForget)) {
@@ -222,6 +226,26 @@ fun DevicesScreen(
         },
         dismissButton = { TextButton(onClick = { addingPlace = false }, enabled = !busy) { Text(tr("Cancel")) } },
     )
+    renaming?.let { d ->
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text(tr("Rename {name}", "name" to d.name)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(newName, { newName = it.take(60) }, placeholder = { Text(tr("Its own name")) }, singleLine = true)
+                    Text(tr("A new name, shown on all your devices"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = newName.trim() != d.name, onClick = {
+                    renaming = null
+                    val name = newName.trim()
+                    d.device?.let { id -> scope.launch { runCatching { api.meshRename(id, name) }.onSuccess { error = null; loadMesh() }.onFailure { error = it.message } } }
+                }) { Text(tr("Rename")) }
+            },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text(tr("Cancel")) } },
+        )
+    }
     removing?.let { d ->
         AlertDialog(
             onDismissRequest = { removing = null },
@@ -255,6 +279,7 @@ private fun EnvDeviceRows(
     fun label(action: String): String = when (action) {
         "use" -> if (device.isDefault) tr("Used for new chats") else tr("Use for new chats")
         "switch" -> tr("Switch to {name}", "name" to device.name)
+        "rename" -> tr("Rename")
         else -> tr("Remove")
     }
     Panel {

@@ -22,7 +22,7 @@ const scenarios: { name: string; input: EnvInput; forget: string[] }[] = [
       devices: [
         { id: "2", name: "alex-macbook", ip: "100.64.0.2", online: true, lastSeen: null, kind: "computer", self: true },
         { id: "3", name: "studio-mac", ip: "100.64.0.3", online: false, lastSeen: "2026-12-14T08:00:00.000Z", kind: "computer" },
-        { id: "4", name: "Alex's iPhone", ip: "100.64.0.4", online: true, lastSeen: null, kind: "phone" },
+        { id: "4", name: "Alex's phone", ip: "100.64.0.4", online: true, lastSeen: null, kind: "phone", renamed: true },
         { id: "5", name: "Pixel 8", ip: "100.64.0.5", online: false, lastSeen: "2026-12-13T10:00:00.000Z", kind: "phone" },
       ],
       servers: [
@@ -72,7 +72,7 @@ const scenarios: { name: string; input: EnvInput; forget: string[] }[] = [
         { id: "auto", name: "Auto", default: true, tasks: 0, status: ok },
       ],
       devices: [
-        { id: "2", name: "alex-macbook", ip: "100.64.0.2", online: true, lastSeen: null, kind: "computer", place: "my-mac" },
+        { id: "2", name: "Work laptop", ip: "100.64.0.2", online: true, lastSeen: null, kind: "computer", place: "my-mac", renamed: true },
         { id: "3", name: "studio-mac", ip: "100.64.0.3", online: true, lastSeen: null },
         { id: "6", name: "lab-pc", ip: "100.64.0.6", online: false, lastSeen: null, kind: "computer" },
         { id: "7", name: "render-box", ip: "100.64.0.7", online: true, lastSeen: null, kind: "computer" },

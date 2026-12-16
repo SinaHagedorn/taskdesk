@@ -7,6 +7,8 @@
 //                                       by hand while the server's own sign-in address listens and was reached from
 //                                       outside (paircodes.ts), else `shortPort` (the port to open for it)
 //   DELETE /api/mesh/join            → the person's typed phone code goes (the box showing it closed)
+//   POST   /api/mesh/devices/:id {name} → the person names their own device (shown everywhere; "" gives it back its
+//                                       own name); such a device has `renamed: true` in GET /api/mesh
 //   DELETE /api/mesh/devices/:id     → the person's own device leaves the network
 //   GET    /api/mesh/hostkeys        → { keys }: the server's public SSH host keys, for the desktop app (meshlive.mjs pins them)
 //   GET    /api/mesh/shares          → { shares }: network-only share links visible to the caller (#1240)
@@ -15,7 +17,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { SOLO_USER, joinCode, meshConfig, meshDevices, removeDevice, selfDeviceId, sshHostKeys } from '../mesh.ts';
+import { SOLO_USER, deviceNames, joinCode, meshConfig, meshDevices, removeDevice, renameDevice, selfDeviceId, sshHostKeys } from '../mesh.ts';
 import { viaUnixSocket } from '../identity.ts';
 import { forwardedFor } from '../macchannel.ts';
 import { createShare, deleteShare, listShares, shareDeepLink, sharePath } from '../meshshare.ts';
@@ -54,7 +56,10 @@ export function register(router: Router) {
         // counts first, so its row and the place read the same.
         const rows = devices.map((d) => ({ ...d, place: placeOfDevice(ctx.person, d.name, d.id) }));
         const names = deviceLabels(rows.map((d) => ({ name: d.name, kind: d.kind, first: !!d.place })), personName(ctx.person), getSettings().language);
-        return json(res, 200, { on: !!cfg, control: cfg?.control ?? null, devices: rows.map((d, i) => ({ ...d, name: names[i], ...(d.id === self ? { self: true } : {}) })) });
+        // A name the person gave (Rename) wins over the one made from the device's own name.
+        const given = deviceNames(ctx);
+        const out = rows.map((d, i) => ({ ...d, name: given[d.id] ?? names[i], ...(given[d.id] ? { renamed: true } : {}), ...(d.id === self ? { self: true } : {}) }));
+        return json(res, 200, { on: !!cfg, control: cfg?.control ?? null, devices: out });
       }
       if (method === 'POST' && parts[2] === 'join' && parts.length === 3) {
         const body = (await readBody(req)) as { kind?: unknown };
@@ -82,6 +87,12 @@ export function register(router: Router) {
       }
       if (method === 'GET' && parts[2] === 'hostkeys' && parts.length === 3) {
         return json(res, 200, { keys: cfg ? sshHostKeys() : [] });
+      }
+      if (method === 'POST' && parts[2] === 'devices' && parts.length === 4) {
+        if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can rename a device.' });
+        const body = (await readBody(req)) as { name?: unknown };
+        if (typeof body?.name !== 'string') return json(res, 400, { error: 'A name is missing.' });
+        return (await renameDevice(ctx, parts[3], body.name)) ? json(res, 200, { ok: true }) : json(res, 404, { error: 'No such device of yours.' });
       }
       if (method === 'DELETE' && parts[2] === 'devices' && parts.length === 4) {
         return (await removeDevice(ctx, parts[3])) ? json(res, 200, { ok: true }) : json(res, 404, { error: 'No such device of yours.' });

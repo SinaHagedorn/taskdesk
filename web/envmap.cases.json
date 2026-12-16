@@ -60,11 +60,12 @@
      },
      {
       "id": "4",
-      "name": "Alex's iPhone",
+      "name": "Alex's phone",
       "ip": "100.64.0.4",
       "online": true,
       "lastSeen": null,
-      "kind": "phone"
+      "kind": "phone",
+      "renamed": true
      },
      {
       "id": "5",
@@ -170,7 +171,7 @@
     {
      "id": "device:4",
      "kind": "phone",
-     "name": "Alex's iPhone",
+     "name": "Alex's phone",
      "state": "online",
      "tasks": 0,
      "me": false,
@@ -243,30 +244,40 @@
      ]
     },
     "device:2": {
-     "admin": [],
-     "member": []
+     "admin": [
+      "rename"
+     ],
+     "member": [
+      "rename"
+     ]
     },
     "device:3": {
      "admin": [
+      "rename",
       "remove"
      ],
      "member": [
+      "rename",
       "remove"
      ]
     },
     "device:4": {
      "admin": [
+      "rename",
       "remove"
      ],
      "member": [
+      "rename",
       "remove"
      ]
     },
     "device:5": {
      "admin": [
+      "rename",
       "remove"
      ],
      "member": [
+      "rename",
       "remove"
      ]
     },
@@ -896,12 +907,13 @@
     "devices": [
      {
       "id": "2",
-      "name": "alex-macbook",
+      "name": "Work laptop",
       "ip": "100.64.0.2",
       "online": true,
       "lastSeen": null,
       "kind": "computer",
-      "place": "my-mac"
+      "place": "my-mac",
+      "renamed": true
      },
      {
       "id": "3",
@@ -988,11 +1000,11 @@
     {
      "id": "device:2",
      "kind": "computer",
-     "name": "Alex's MacBook",
+     "name": "Work laptop",
      "state": "working",
      "tasks": 1,
      "me": false,
-     "netName": "alex-macbook",
+     "netName": null,
      "isDefault": false,
      "where": "net",
      "place": "my-mac",
@@ -1092,41 +1104,51 @@
     },
     "device:2": {
      "admin": [
+      "rename",
       "remove"
      ],
      "member": [
+      "rename",
       "remove"
      ]
     },
     "device:3": {
      "admin": [
+      "rename",
       "remove"
      ],
      "member": [
+      "rename",
       "remove"
      ]
     },
     "device:6": {
      "admin": [
+      "rename",
       "remove"
      ],
      "member": [
+      "rename",
       "remove"
      ]
     },
     "device:7": {
      "admin": [
+      "rename",
       "remove"
      ],
      "member": [
+      "rename",
       "remove"
      ]
     },
     "device:8": {
      "admin": [
+      "rename",
       "remove"
      ],
      "member": [
+      "rename",
       "remove"
      ]
     }
