@@ -165,3 +165,11 @@ test('agentAppend: no chat text before a card that the card repeats; the card is
   // Every engine reads the same rule.
   for (const e of ['codex', 'antigravity', 'acp'] as const) assert.match(agentAppend('Ann', {}, engineWords(e, 'update_plan')), /write no chat text that the card repeats/);
 });
+
+test('agentAppend: a card answered with a message is not put up again unchanged', () => {
+  const t = agentAppend('Ann');
+  assert.match(t, /answers a card with something else than a pick/);
+  assert.match(t, /never the same card a second time unchanged/);
+  // A follow-up question is not a go: the agent never runs the recommended option on its own.
+  assert.doesNotMatch(t, /go on with the work on the option you recommended/);
+});
