@@ -1136,6 +1136,37 @@ async function ensureChromeRelay() {
   }
 }
 
+/**
+ * Back from sleep with a server on the Taskdesk network: when the helper no longer reaches the server, start it again
+ * (`afterWake` in mesh.cjs has the why). Its connections of before the sleep end with it, so the window, the computer
+ * channel and the Mac's local service connect again at once instead of after their heartbeats.
+ */
+let wakeCheck = null;
+function meshAfterWake() {
+  if (!MESH || !meshNode || wakeCheck) return wakeCheck;
+  const node = meshNode;
+  wakeCheck = (async () => {
+    try {
+      const verdict = await mesh.afterWake({
+        online: () => net.isOnline(),
+        probe: async () => {
+          const r = await fetch(`${URL}/`, { headers: { 'x-taskdesk': '1', ...meshHeaders() }, cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(4000) });
+          return r.status < 500;
+        },
+      });
+      if (verdict !== 'restart' || meshNode !== node || quitting() || joining) return;
+      console.log('[mesh] no way to the server after the wake: starting the helper again');
+      await stopMeshAndWait();
+      await ensureMesh();
+    } catch (err) {
+      console.log('[mesh] after the wake', err?.message || err);
+    } finally {
+      wakeCheck = null;
+    }
+  })();
+  return wakeCheck;
+}
+
 function stopMesh() {
   meshNode?.stop();
   meshNode = null;
@@ -3328,6 +3359,7 @@ app.whenReady().then(() =>
       retryNow(); // back from sleep while waiting: try at once, not after the backoff
       computer?.retryNow();
       for (const slot of watchers.values()) slot.watcher?.poke();
+      void meshAfterWake();
     }, 1000),
   ),
 );

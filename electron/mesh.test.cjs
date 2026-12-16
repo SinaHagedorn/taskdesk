@@ -161,6 +161,40 @@ test('waitPortFree waits for the last run\'s helper to let go of its port, then 
   assert.ok(t >= 2000);
 });
 
+test('afterWake: the helper starts again only when the network is up and every probe of the server failed', async () => {
+  let t = 0;
+  const clock = { now: () => t, sleep: async (ms) => void (t += ms) };
+  // The server answers through the helper: nothing to do.
+  assert.equal(await m.afterWake({ ...clock, online: () => true, probe: async () => true }), 'ok');
+  // The first probe fails (the network still settles), the second gets through: no restart.
+  let n = 0;
+  assert.equal(await m.afterWake({ ...clock, online: () => true, probe: async () => ++n > 1 }), 'ok');
+  // Every probe fails or throws (a timeout, the proxy's 502): start the helper again, after WAKE_PROBES tries.
+  n = 0;
+  assert.equal(
+    await m.afterWake({
+      ...clock,
+      online: () => true,
+      probe: async () => {
+        n++;
+        throw new Error('timeout');
+      },
+    }),
+    'restart',
+  );
+  assert.equal(n, 2);
+  // No network yet: wait for it, then probe.
+  t = 0;
+  assert.equal(await m.afterWake({ ...clock, online: () => t >= 3000, probe: async () => true }), 'ok');
+  assert.ok(t >= 3000);
+  // No network at all: no restart (a new helper would not get through either), the next wake or retry decides.
+  t = 0;
+  n = 0;
+  assert.equal(await m.afterWake({ ...clock, online: () => false, probe: async () => (n++, false) }), 'offline');
+  assert.equal(n, 0);
+  assert.ok(t >= 15_000);
+});
+
 test('portPlan: never another port (and so no restart of the app) while the app quits (#926, #919)', () => {
   assert.equal(m.portPlan({ free: true }), 'start');
   assert.equal(m.portPlan({ free: false }), 'move');

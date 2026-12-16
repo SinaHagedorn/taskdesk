@@ -192,6 +192,32 @@ async function waitPortFree(port, ms = 10_000, { isFree = portFree, sleep = (t) 
   }
 }
 
+/** How long a wake waits for a network at all, how many probes of the server it makes, and the time between them. */
+const WAKE_ONLINE_MS = 15_000;
+const WAKE_PROBES = 2;
+const WAKE_PROBE_GAP_MS = 1000;
+
+/**
+ * Back from sleep: does the helper still reach the server, or must it start again? Its node does not notice a sleep
+ * shorter than 10 minutes (tailscale's netmon counts only those as a major change) and keeps waiting on its connections
+ * of before the sleep: the long poll to the control server ends only after its 120 s watchdog, and that clock does not
+ * run while the computer sleeps, so the server stayed out of reach for up to two minutes after every wake. A new helper
+ * is through within seconds. It starts again only when the network is up (else the next wake or retry decides) and
+ * every probe through the proxy failed. 'ok', 'offline' (no network within WAKE_ONLINE_MS) or 'restart'.
+ */
+async function afterWake({ online, probe, sleep = (t) => new Promise((r) => setTimeout(r, t)), now = Date.now, onlineMs = WAKE_ONLINE_MS, probes = WAKE_PROBES, gapMs = WAKE_PROBE_GAP_MS } = {}) {
+  const until = now() + onlineMs;
+  while (!online()) {
+    if (now() >= until) return 'offline';
+    await sleep(500);
+  }
+  for (let i = 0; i < probes; i++) {
+    if (i) await sleep(gapMs);
+    if (await probe().catch(() => false)) return 'ok';
+  }
+  return 'restart';
+}
+
 /**
  * What the app does with the saved proxy port once it waited for it (waitPortFree): 'start' the helper there, 'move'
  * to another port (save it and start the app again on it), or 'none' while the app quits. Never 'move' while it
@@ -444,6 +470,7 @@ module.exports = {
   randomPort,
   portFree,
   waitPortFree,
+  afterWake,
   freePort,
   helperArgs,
   parseReady,
