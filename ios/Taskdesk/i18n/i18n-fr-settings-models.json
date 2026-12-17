@@ -47,7 +47,7 @@
   "% of 5 h": "% sur 5 h",
   "Weekly cap in percent": "Plafond hebdomadaire en pourcentage",
   "% of the week": "% de la semaine",
-  "Empty: no cap, up to the limit": "Vide : aucun plafond, jusqu’à la limite",
+  "Empty, 0 or 100: no cap, up to the limit": "Vide, 0 ou 100 : aucun plafond, jusqu’à la limite",
   "Shared with": "Partagé avec",
   "Provider": "Fournisseur",
   "Favourite models": "Modèles favoris",
