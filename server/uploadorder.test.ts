@@ -130,11 +130,17 @@ test('a text sent right after a message with a file reaches the agent after it (
   fs.writeFileSync(path.join(log, 'hold-upload'), '');
   void send(id, `Here is the error: ${file}`, 'continue', 'person', undefined, SAM);
   await until('the file is being copied to the owner', () => fs.existsSync(path.join(log, 'upload-held')));
-  void send(id, 'Fix this one first', 'continue', 'person', undefined, SAM);
-  // The text waits behind the file message while its file is copied.
-  await new Promise((r) => setTimeout(r, 300));
+  let textSent = false;
+  const text = send(id, 'Fix this one first', 'continue', 'person', undefined, SAM).then(() => void (textSent = true));
+  // The text waits behind the file message while its file is copied. Without that wait its send would be done by now:
+  // a text without files reaches the session with no I/O after its chat row (uploadsForSession has nothing to copy),
+  // so once the row is in the chat and the loop has turned once, an unordered send has settled.
+  await until('the text is in the chat', () => store.getEvents(id).some((e: { kind: string; text?: string }) => e.kind === 'user' && e.text === 'Fix this one first'), 10_000, { poll: 1 });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(textSent, false, 'the text reached the session while the file message was still being copied');
   assert.deepEqual(lines(unit, 'queued'), []);
   fs.writeFileSync(path.join(log, 'release-upload'), '');
+  await text;
   await until('the file message is in the session', () => lines(unit, 'queued').length === 2);
   for (const f of ['hold-upload', 'upload-held', 'release-upload']) fs.rmSync(path.join(log, f), { force: true });
   fs.writeFileSync(path.join(log, `${unit}.release`), '');
