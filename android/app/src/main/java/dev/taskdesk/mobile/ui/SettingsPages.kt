@@ -993,7 +993,7 @@ private fun FoldHeading(title: String, shut: Boolean, onToggle: () -> Unit) {
 }
 
 /** The usage cap of an account, a Claude account's or an agent's (the web's CapForm): up to how much of each window its
- *  tasks use; then they go on with the next account. Empty: no cap. */
+ *  tasks use; then they go on with the next account. Empty, 0 or 100: no cap. */
 @Composable
 private fun CapForm(cap: AccountUsage.Cap?, onCancel: () -> Unit, onSave: (Int?, Int?) -> Unit) {
     val p = LocalPalette.current
@@ -1016,6 +1016,7 @@ private fun CapForm(cap: AccountUsage.Cap?, onCancel: () -> Unit, onSave: (Int?,
             TextButton(onClick = onCancel) { Text(tr("Cancel")) }
             androidx.compose.material3.Button(onClick = { onSave(AccountMenu.capValue(five), AccountMenu.capValue(week)) }, enabled = valid) { Text(tr("Save")) }
         }
+        Text(tr("Empty, 0 or 100: no cap, up to the limit"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
     }
 }
 

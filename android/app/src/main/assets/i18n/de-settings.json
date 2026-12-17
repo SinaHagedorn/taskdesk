@@ -545,6 +545,7 @@
   "Stop using this account at": "Dieses Konto nicht mehr nutzen ab",
   "% of 5 h": "% von 5 h",
   "% of the week": "% der Woche",
+  "Empty, 0 or 100: no cap, up to the limit": "Leer, 0 oder 100: keine Grenze, bis zum Limit",
   "{name}: chats stop using it at {cap}": "{name}: Chats hören bei {cap} auf, es zu nutzen",
   "{name}: no usage cap": "{name}: keine Nutzungsgrenze",
   "week {pct} %": "Woche {pct} %",

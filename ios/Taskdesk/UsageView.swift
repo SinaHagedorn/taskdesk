@@ -1927,7 +1927,7 @@ private struct UsageCard: View {
     }
 }
 
-/// The usage cap of a Claude account (the web's CapForm): up to how much of each window its tasks use; empty is no cap.
+/// The usage cap of a Claude account (the web's CapForm): up to how much of each window its tasks use; empty, 0 or 100 is no cap.
 private struct CapForm: View {
     let cap: AccountUsage.Cap?
     let onCancel: () -> Void
@@ -1956,7 +1956,7 @@ private struct CapForm: View {
                 Button { onSave(AccountMenu.capValue(five), AccountMenu.capValue(week)) } label: { CapsuleLabel(tr("Save"), primary: true) }
                     .buttonStyle(PressableStyle()).disabled(invalid).opacity(invalid ? 0.5 : 1)
             }
-            Text(tr("Empty: no cap, up to the limit")).font(.caption).foregroundStyle(Palette.inkFaint)
+            Text(tr("Empty, 0 or 100: no cap, up to the limit")).font(.caption).foregroundStyle(Palette.inkFaint)
         }
         .onAppear {
             guard !started else { return }
